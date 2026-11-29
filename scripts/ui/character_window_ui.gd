@@ -1,23 +1,27 @@
 class_name CharacterWindowUI extends DraggableWindow
-# Окно диггера: 2 вкладки — «Инвентарь» (состояние, снаряжение, контейнеры, рюкзак, хотбар)
-# и «Характеристики» (свободный опыт + 4 подробные карточки статов с эффектом и прибавкой).
-# Баффы/дебаффы переехали на верхнюю панель HUD (TopBuffBarUI).
+# Окно диггера: «Инвентарь» (кукла с user_pic.png, нагрудные карманы, пояс 1+4,
+# динамический рюкзак-контейнер) и «Характеристики» (XP + 4 стата).
 
 signal closed()
 signal slot_hovered(slot_data: Dictionary, is_loot: bool)
 signal slot_unhovered()
 signal slot_context_requested(context: Dictionary, screen_pos: Vector2)
 
+const USER_PIC_PATH: String = "res://assets/user_pic.png"
+
 var inventory: InventoryComponent = null
 var survival: SuitSurvivalComponent = null
 var stats: PlayerStatsComponent = null
 
-var _slot_uis: Array[InventorySlotUI] = []
+var _fixed_slot_uis: Array[InventorySlotUI] = []
+var _bp_slot_uis: Array[InventorySlotUI] = []
+var _bp_grid: GridContainer
+var _bp_title_lbl: Label
+var _bp_empty_lbl: Label
+var _last_bp_cap: int = -1
 
 # Параметры и статус
-var _o2_lbl: Label
 var _int_lbl: Label
-var _bat_lbl: Label
 var _sta_lbl: Label
 var _food_water_lbl: Label
 var _weight_card: PanelContainer
@@ -29,12 +33,7 @@ var tabs: TabContainer
 var _xp_lbl: Label
 var _xp_total_lbl: Label
 var _xp_hint_lbl: Label
-var _stat_rows: Dictionary = {}  # stat_id -> {lvl_lbl, effect_lbl, next_lbl, btn, title}
-
-# Контейнеры пылесоса
-var _slag_line: Label
-var _ore_line: Label
-var _ore_list: Label
+var _stat_rows: Dictionary = {}
 
 const STAT_IDS: PackedStringArray = ["strength", "agility", "endurance", "engineering"]
 
@@ -45,13 +44,47 @@ func _init() -> void:
 	super._init()
 	UITheme.apply_to(self)
 	visible = false
-	custom_minimum_size = Vector2(1080, 600)
+	custom_minimum_size = Vector2.ZERO
 	_build_layout()
 
 
+func open_window() -> void:
+	super.open_window()
+	call_deferred("_fit_compact")
+
+
+func _fit_compact() -> void:
+	if not is_inside_tree():
+		return
+	size = Vector2.ZERO
+	reset_size()
+	_clamp_to_viewport()
+
+
 func close_window() -> void:
+	InventorySlotUI.hovered_slot = {}
 	super.close_window()
 	closed.emit()
+
+
+func _input(event: InputEvent) -> void:
+	if not visible or inventory == null:
+		return
+	if not (event is InputEventKey) or not event.pressed or event.echo:
+		return
+	var hov: Dictionary = InventorySlotUI.hovered_slot
+	if hov.is_empty():
+		return
+	var hb_idx: int = -1
+	match event.physical_keycode:
+		KEY_1: hb_idx = 0
+		KEY_2: hb_idx = 1
+		KEY_3: hb_idx = 2
+		KEY_4: hb_idx = 3
+		KEY_5: hb_idx = 4
+	if hb_idx != -1:
+		inventory.set_hotbar_link_ref(hb_idx, str(hov["container"]), int(hov["index"]))
+		get_viewport().set_input_as_handled()
 
 
 func _build_layout() -> void:
@@ -62,8 +95,8 @@ func _build_layout() -> void:
 
 	var inv_tab := MarginContainer.new()
 	inv_tab.name = "Инвентарь"
-	inv_tab.add_theme_constant_override("margin_left", 4)
-	inv_tab.add_theme_constant_override("margin_right", 4)
+	inv_tab.add_theme_constant_override("margin_left", 6)
+	inv_tab.add_theme_constant_override("margin_right", 6)
 	inv_tab.add_theme_constant_override("margin_top", 8)
 	inv_tab.add_theme_constant_override("margin_bottom", 8)
 	tabs.add_child(inv_tab)
@@ -71,8 +104,8 @@ func _build_layout() -> void:
 
 	var st_tab := MarginContainer.new()
 	st_tab.name = "Характеристики"
-	st_tab.add_theme_constant_override("margin_left", 4)
-	st_tab.add_theme_constant_override("margin_right", 4)
+	st_tab.add_theme_constant_override("margin_left", 6)
+	st_tab.add_theme_constant_override("margin_right", 6)
 	st_tab.add_theme_constant_override("margin_top", 8)
 	st_tab.add_theme_constant_override("margin_bottom", 8)
 	tabs.add_child(st_tab)
@@ -87,27 +120,68 @@ func _build_inventory_tab(host: MarginContainer) -> void:
 	cols.add_theme_constant_override("separation", 14)
 	host.add_child(cols)
 
-	# ── Левая компактная панель: состояние, вес, снаряжение, контейнеры ──
+	# ── Левая колонка: кукла + состояние + вес ──
 	var col_left := VBoxContainer.new()
-	col_left.custom_minimum_size = Vector2(300, 0)
-	col_left.add_theme_constant_override("separation", 10)
+	col_left.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	col_left.add_theme_constant_override("separation", 8)
 	cols.add_child(col_left)
+
+	var doll_card := _make_card("СНАРЯЖЕНИЕ КОСТЮМА")
+	col_left.add_child(doll_card["panel"])
+	var doll_row := HBoxContainer.new()
+	doll_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	doll_row.add_theme_constant_override("separation", 8)
+	doll_card["box"].add_child(doll_row)
+
+	var left_slots := VBoxContainer.new()
+	left_slots.alignment = BoxContainer.ALIGNMENT_CENTER
+	left_slots.add_theme_constant_override("separation", 10)
+	doll_row.add_child(left_slots)
+	_add_equip_tile(left_slots, "ore_canister", "Канистра руды")
+	_add_equip_tile(left_slots, "slag_canister", "Бак шлака")
+	_add_equip_tile(left_slots, "hand_right", "Прав. рука")
+
+	var pic_frame := PanelContainer.new()
+	pic_frame.custom_minimum_size = Vector2(168, 256)
+	pic_frame.add_theme_stylebox_override("panel", UITheme.make_box(Color(0.06, 0.07, 0.10, 0.85), UITheme.COL_BORDER, 1, 6, 4, 4))
+	doll_row.add_child(pic_frame)
+
+	if ResourceLoader.exists(USER_PIC_PATH):
+		var tex := load(USER_PIC_PATH) as Texture2D
+		var pic_rect := TextureRect.new()
+		pic_rect.texture = tex
+		pic_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		pic_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		pic_rect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pic_rect.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		pic_frame.add_child(pic_rect)
+	else:
+		var ph := Label.new()
+		ph.text = "ДИГГЕР"
+		ph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		ph.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		ph.modulate = UITheme.COL_TEXT_MUTED
+		pic_frame.add_child(ph)
+
+	var right_slots := VBoxContainer.new()
+	right_slots.alignment = BoxContainer.ALIGNMENT_CENTER
+	right_slots.add_theme_constant_override("separation", 10)
+	doll_row.add_child(right_slots)
+	_add_equip_tile(right_slots, "backpack_equip", "Рюкзак")
+	_add_equip_tile(right_slots, "o2_tank", "Баллон O2")
+	_add_equip_tile(right_slots, "hand_left", "Лев. рука")
 
 	var vitals_card := _make_card("СОСТОЯНИЕ ДИГГЕРА")
 	col_left.add_child(vitals_card["panel"])
 	var vb: VBoxContainer = vitals_card["box"]
-
-	_int_lbl = _add_info_line(vb, "Костюм: 100% | Пробоины: 0")
-	_o2_lbl = _add_info_line(vb, "Кислород: 100%")
-	_bat_lbl = _add_info_line(vb, "Батарея: 100%")
+	_int_lbl = _add_info_line(vb, "Костюм: 100 / 100%  •  Пробоины: 0")
 	_sta_lbl = _add_info_line(vb, "Энергия бега: 100 / 100")
 	_food_water_lbl = _add_info_line(vb, "Еда: 100%  •  Вода: 100%")
 
-	# Интерактивная полоска веса (тултип при наведении)
 	_weight_card = PanelContainer.new()
 	_weight_card.mouse_filter = Control.MOUSE_FILTER_STOP
-	_weight_card.add_theme_stylebox_override("panel", UITheme.make_box(Color(0.07, 0.08, 0.11, 0.9), UITheme.COL_BORDER, 1, 5, 8, 6))
-	vb.add_child(_weight_card)
+	_weight_card.add_theme_stylebox_override("panel", UITheme.make_box(UITheme.COL_BG_CARD, UITheme.COL_BORDER, 1, 7, 12, 8))
+	col_left.add_child(_weight_card)
 
 	var wbox := VBoxContainer.new()
 	wbox.add_theme_constant_override("separation", 4)
@@ -127,61 +201,85 @@ func _build_inventory_tab(host: MarginContainer) -> void:
 	_weight_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	wbox.add_child(_weight_bar)
 
-	var eq_card := _make_card("СНАРЯЖЕНИЕ КОСТЮМА")
-	col_left.add_child(eq_card["panel"])
-	var eq_grid := GridContainer.new()
-	eq_grid.columns = 2
-	eq_grid.add_theme_constant_override("h_separation", 14)
-	eq_grid.add_theme_constant_override("v_separation", 14)
-	eq_card["box"].add_child(eq_grid)
-
-	_add_equip_tile(eq_grid, "ore_canister", "Канистра руды")
-	_add_equip_tile(eq_grid, "slag_canister", "Бак шлака")
-	_add_equip_tile(eq_grid, "o2_tank", "Баллон O2")
-	_add_equip_tile(eq_grid, "battery", "Аккумулятор")
-
-	var can_card := _make_card("КОНТЕЙНЕРЫ ПЫЛЕСОСА")
-	can_card["panel"].size_flags_vertical = Control.SIZE_EXPAND_FILL
-	col_left.add_child(can_card["panel"])
-	var cb: VBoxContainer = can_card["box"]
-
-	_slag_line = _add_info_line(cb, "Бак шлака: —")
-	_ore_line = _add_info_line(cb, "Канистра руды: —")
-	cb.add_child(HSeparator.new())
-	_ore_list = Label.new()
-	_ore_list.text = "Внутри пусто"
-	_ore_list.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_ore_list.add_theme_font_size_override("font_size", 13)
-	_ore_list.modulate = UITheme.COL_TEXT_MUTED
-	cb.add_child(_ore_list)
-
-	# ── Правая часть: рюкзак + быстрый доступ ──
+	# ── Правая колонка: нагрудные карманы, пояс, динамический рюкзак ──
 	var col_right := VBoxContainer.new()
-	col_right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	col_right.add_theme_constant_override("separation", 10)
+	col_right.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	col_right.custom_minimum_size = Vector2(354, 0)
+	col_right.add_theme_constant_override("separation", 8)
 	cols.add_child(col_right)
 
-	var bp_card := _make_card("РЮКЗАК (32 СЛОТА)")
+	var chest_card := _make_card("НАГРУДНЫЕ КАРМАНЫ (2)")
+	col_right.add_child(chest_card["panel"])
+	var chest_row := HBoxContainer.new()
+	chest_row.add_theme_constant_override("separation", 8)
+	chest_card["box"].add_child(chest_row)
+	for i in range(InventoryComponent.CHEST_SIZE):
+		chest_row.add_child(_create_fixed_slot("chest", i))
+
+	var belt_card := _make_card("ПОЯС (АККУМУЛЯТОР + 4 СЛОТА)")
+	col_right.add_child(belt_card["panel"])
+	var belt_row := HBoxContainer.new()
+	belt_row.add_theme_constant_override("separation", 8)
+	belt_card["box"].add_child(belt_row)
+
+	var bat_wrap := VBoxContainer.new()
+	bat_wrap.alignment = BoxContainer.ALIGNMENT_CENTER
+	bat_wrap.add_theme_constant_override("separation", 2)
+	belt_row.add_child(bat_wrap)
+	var bat_slot := _create_fixed_slot("battery", 0)
+	bat_slot.set_accent_highlight(true)
+	bat_wrap.add_child(bat_slot)
+	var bat_cap := Label.new()
+	bat_cap.text = "Аккум."
+	bat_cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	bat_cap.add_theme_font_size_override("font_size", 10)
+	bat_cap.modulate = Color(1.0, 0.85, 0.25)
+	bat_wrap.add_child(bat_cap)
+
+	belt_row.add_child(VSeparator.new())
+
+	for i in range(InventoryComponent.BELT_SIZE):
+		var wrap := VBoxContainer.new()
+		wrap.alignment = BoxContainer.ALIGNMENT_CENTER
+		wrap.add_theme_constant_override("separation", 2)
+		belt_row.add_child(wrap)
+		wrap.add_child(_create_fixed_slot("belt", i))
+		var sp := Label.new()
+		sp.text = " "
+		sp.add_theme_font_size_override("font_size", 10)
+		wrap.add_child(sp)
+
+	var bp_card := _make_card("РЮКЗАК (0 СЛОТОВ)")
+	bp_card["panel"].size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col_right.add_child(bp_card["panel"])
-	var bp_grid := GridContainer.new()
-	bp_grid.columns = 8
-	bp_grid.add_theme_constant_override("h_separation", 6)
-	bp_grid.add_theme_constant_override("v_separation", 6)
-	bp_card["box"].add_child(bp_grid)
+	_bp_title_lbl = bp_card["title"]
 
-	for i in range(InventoryComponent.BACKPACK_SIZE):
-		var s := _create_slot("backpack", i)
-		bp_grid.add_child(s)
+	_bp_empty_lbl = Label.new()
+	_bp_empty_lbl.text = "Рюкзак не надет. Поместите рюкзак в слот справа от диггера."
+	_bp_empty_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_bp_empty_lbl.modulate = UITheme.COL_TEXT_MUTED
+	_bp_empty_lbl.visible = false
+	bp_card["box"].add_child(_bp_empty_lbl)
 
-	var hb_card := _make_card("БЫСТРЫЙ ДОСТУП (1–5)  •  перетащи из рюкзака, ПКМ — меню")
-	col_right.add_child(hb_card["panel"])
-	var hb_row := HBoxContainer.new()
-	hb_row.add_theme_constant_override("separation", 8)
-	hb_card["box"].add_child(hb_row)
+	var bp_scroll := ScrollContainer.new()
+	bp_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	bp_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	bp_scroll.custom_minimum_size = Vector2(326, 184)
+	bp_card["box"].add_child(bp_scroll)
 
-	for i in range(InventoryComponent.HOTBAR_SIZE):
-		var s := _create_slot("hotbar", i)
-		hb_row.add_child(s)
+	_bp_grid = GridContainer.new()
+	_bp_grid.columns = 5
+	_bp_grid.add_theme_constant_override("h_separation", 6)
+	_bp_grid.add_theme_constant_override("v_separation", 6)
+	bp_scroll.add_child(_bp_grid)
+
+	var hint_lbl := Label.new()
+	hint_lbl.text = "Подсказка: наведите на предмет и нажмите 1–5 или перетащите прямо на панель внизу экрана."
+	hint_lbl.add_theme_font_size_override("font_size", 11)
+	hint_lbl.modulate = UITheme.COL_TEXT_MUTED
+	hint_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint_lbl.custom_minimum_size = Vector2(330, 0)
+	col_right.add_child(hint_lbl)
 
 
 # ══════════════════════════════════════════════════════════════
@@ -217,12 +315,12 @@ func _build_stats_tab(host: MarginContainer) -> void:
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	grid.add_theme_constant_override("h_separation", 12)
-	grid.add_theme_constant_override("v_separation", 12)
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
 	root_box.add_child(grid)
 
 	_add_stat_card(grid, "strength", "Сила", "Лимит веса (+3 кг), дальность броска (+10%) и смягчение штрафов перегруза (-8%).")
-	_add_stat_card(grid, "agility", "Ловкость", "Скорость (+3.5%), экономия стамины, еды, воды и O2 при беге (-5%) и шанс крита (+2.5%, урон x2).")
+	_add_stat_card(grid, "agility", "Ловкость", "Скорость (+3.5%), экономия стамины/еды/воды/O2 при беге (-5%) и шанс крита (+2.5%, урон x2).")
 	_add_stat_card(grid, "endurance", "Выносливость", "Запас стамины (+15), регенерация стамины (+8%) и базовый расход еды/воды/O2 (-4%).")
 	_add_stat_card(grid, "engineering", "Инженерия", "Скорость бурения (+6%) и экономия заряда батареи (-4%).")
 
@@ -245,7 +343,7 @@ func _add_stat_card(parent: GridContainer, stat_id: String, title: String, tip: 
 	effect_lbl.add_theme_font_size_override("font_size", 12)
 	effect_lbl.modulate = UITheme.COL_TEXT_MUTED
 	effect_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	effect_lbl.custom_minimum_size = Vector2(430, 34)
+	effect_lbl.custom_minimum_size = Vector2(310, 34)
 	box.add_child(effect_lbl)
 
 	var next_lbl := Label.new()
@@ -253,7 +351,7 @@ func _add_stat_card(parent: GridContainer, stat_id: String, title: String, tip: 
 	next_lbl.add_theme_font_size_override("font_size", 12)
 	next_lbl.modulate = UITheme.COL_GOOD
 	next_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	next_lbl.custom_minimum_size = Vector2(430, 34)
+	next_lbl.custom_minimum_size = Vector2(310, 34)
 	box.add_child(next_lbl)
 
 	var btn := Button.new()
@@ -268,20 +366,15 @@ func _add_stat_card(parent: GridContainer, stat_id: String, title: String, tip: 
 	box.add_child(btn)
 
 	_stat_rows[stat_id] = {
-		"lvl_lbl": lvl_lbl,
-		"effect_lbl": effect_lbl,
-		"next_lbl": next_lbl,
-		"btn": btn,
-		"title": title,
-		"tip": tip,
+		"lvl_lbl": lvl_lbl, "effect_lbl": effect_lbl, "next_lbl": next_lbl, "btn": btn, "title": title,
 	}
 
 
 func _make_card(title_text: String) -> Dictionary:
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", UITheme.make_box(UITheme.COL_BG_CARD, UITheme.COL_BORDER, 1, 7, 12, 10))
+	panel.add_theme_stylebox_override("panel", UITheme.make_box(UITheme.COL_BG_CARD, UITheme.COL_BORDER, 1, 7, 12, 9))
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 6)
+	box.add_theme_constant_override("separation", 5)
 	panel.add_child(box)
 
 	var lbl := Label.new()
@@ -290,7 +383,7 @@ func _make_card(title_text: String) -> Dictionary:
 	lbl.modulate = UITheme.COL_ACCENT
 	box.add_child(lbl)
 
-	return {"panel": panel, "box": box}
+	return {"panel": panel, "box": box, "title": lbl}
 
 
 func _add_info_line(parent: VBoxContainer, text: String) -> Label:
@@ -301,41 +394,69 @@ func _add_info_line(parent: VBoxContainer, text: String) -> Label:
 	return lbl
 
 
-func _add_equip_tile(parent: GridContainer, container_id: String, caption: String) -> void:
+func _add_equip_tile(parent: VBoxContainer, container_id: String, caption: String) -> void:
 	var tile := VBoxContainer.new()
 	tile.alignment = BoxContainer.ALIGNMENT_CENTER
-	tile.add_theme_constant_override("separation", 6)
-	tile.custom_minimum_size = Vector2(90, 92)
+	tile.add_theme_constant_override("separation", 3)
+	tile.custom_minimum_size = Vector2(82, 78)
 	parent.add_child(tile)
 
 	var center := CenterContainer.new()
 	tile.add_child(center)
-
-	var slot := _create_slot(container_id, 0)
-	center.add_child(slot)
+	center.add_child(_create_fixed_slot(container_id, 0))
 
 	var lbl := Label.new()
 	lbl.text = caption
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lbl.add_theme_font_size_override("font_size", 12)
+	lbl.add_theme_font_size_override("font_size", 11)
 	lbl.modulate = UITheme.COL_TEXT_MUTED
 	tile.add_child(lbl)
 
 
-func _create_slot(container_id: String, idx: int) -> InventorySlotUI:
+func _create_fixed_slot(container_id: String, idx: int) -> InventorySlotUI:
+	var s := _make_slot_ui(container_id, idx)
+	_fixed_slot_uis.append(s)
+	return s
+
+
+func _make_slot_ui(container_id: String, idx: int) -> InventorySlotUI:
 	var s := InventorySlotUI.new()
 	s.setup(container_id, idx, inventory)
 	s.slot_hovered.connect(func(sd: Dictionary, is_l: bool): slot_hovered.emit(sd, is_l))
 	s.slot_unhovered.connect(func(): slot_unhovered.emit())
 	s.slot_right_clicked.connect(func(ctx: Dictionary, pos: Vector2): slot_context_requested.emit(ctx, pos))
-	_slot_uis.append(s)
 	return s
+
+
+func _rebuild_backpack_grid_if_needed() -> void:
+	var cap: int = inventory.get_backpack_capacity() if inventory != null else 0
+	if cap == _last_bp_cap:
+		return
+	_last_bp_cap = cap
+	for s in _bp_slot_uis:
+		s.queue_free()
+	_bp_slot_uis.clear()
+
+	if _bp_title_lbl:
+		var bonus: int = inventory.get_equipped_backpack_bonus() if inventory != null else 0
+		var suffix: String = " (+%d ур.)" % bonus if bonus > 0 else ""
+		_bp_title_lbl.text = "РЮКЗАК (%d СЛОТОВ%s)" % [cap, suffix]
+
+	if _bp_empty_lbl:
+		_bp_empty_lbl.visible = (cap <= 0)
+	if _bp_grid:
+		_bp_grid.visible = (cap > 0)
+		for i in range(cap):
+			var s := _make_slot_ui("backpack", i)
+			_bp_grid.add_child(s)
+			_bp_slot_uis.append(s)
 
 
 func bind_inventory(inv: InventoryComponent) -> void:
 	inventory = inv
-	for s in _slot_uis:
+	for s in _fixed_slot_uis:
 		s.inventory = inv
+	_last_bp_cap = -1
 	if not inventory.inventory_changed.is_connected(_refresh_all):
 		inventory.inventory_changed.connect(_refresh_all)
 	if not inventory.canisters_changed.is_connected(_on_canisters_changed):
@@ -364,19 +485,18 @@ func _on_canisters_changed(_ore: Vector2, _slag: Vector2) -> void:
 
 
 func _refresh_all() -> void:
-	for s in _slot_uis:
+	_rebuild_backpack_grid_if_needed()
+	for s in _fixed_slot_uis:
+		s.refresh()
+	for s in _bp_slot_uis:
 		s.refresh()
 
-	# 1. Выживание
 	if survival:
 		_int_lbl.text = "Костюм: %.0f / %.0f%%  •  Пробоины: %d" % [survival.integrity, survival.max_integrity, survival.breaches]
 		_int_lbl.modulate = UITheme.COL_DANGER if survival.breaches > 0 or survival.integrity < 35.0 else UITheme.COL_TEXT
-		_o2_lbl.text = "Кислород (O2): %.0f%%" % survival.oxygen
-		_bat_lbl.text = "Батарея: %.0f%%" % survival.battery
 		_sta_lbl.text = "Энергия бега: %.0f / %.0f" % [survival.stamina, survival.max_stamina]
 		_food_water_lbl.text = "Еда: %.0f%%  •  Вода: %.0f%%" % [survival.food, survival.water]
 
-	# 2. Вес и перегруз
 	var total_w: float = inventory.get_total_weight() if inventory else 0.0
 	var enc: Dictionary = stats.get_encumbrance_info(total_w) if stats else {
 		"tier": 0, "name": "Норма", "ratio": total_w / 20.0, "limit": 20.0,
@@ -388,7 +508,6 @@ func _refresh_all() -> void:
 	_weight_bar.modulate = enc["color"] as Color
 	_weight_card.tooltip_text = str(enc["tooltip"])
 
-	# 3. Характеристики и XP
 	if stats:
 		_xp_lbl.text = "Свободный опыт: %d XP" % stats.xp
 		_xp_total_lbl.text = "Всего заработано: %d XP" % stats.total_xp_earned
@@ -404,38 +523,19 @@ func _refresh_all() -> void:
 			btn.text = "Улучшить (+1) — %d XP" % cost
 			btn.disabled = not stats.can_upgrade(stat_id)
 
-	# 4. Контейнеры пылесоса
-	if inventory:
-		var slag: Vector2 = inventory.get_slag_fill()
-		if inventory.slag_canister_slot.get("item") == null:
-			_slag_line.text = "Бак шлака: не установлен"
-		else:
-			_slag_line.text = "Бак шлака: %.1f / %.0f (%.0f%%)" % [slag.x, slag.y, (slag.x / maxf(slag.y, 1.0)) * 100.0]
-
-		var ore: Vector2 = inventory.get_ore_fill()
-		if inventory.ore_canister_slot.get("item") == null:
-			_ore_line.text = "Канистра руды: не установлена"
-			_ore_list.text = "Установите канистру в слот выше."
-		else:
-			_ore_line.text = "Канистра руды: %.1f / %.0f (%.0f%%)" % [ore.x, ore.y, (ore.x / maxf(ore.y, 1.0)) * 100.0]
-			_ore_list.text = OreCatalog.format_ore_breakdown(inventory.get_ore_breakdown())
-
-
-# ── Текст эффектов статов (текущий уровень и прибавка следующего) ──
 
 static func _stat_effect_text(stat_id: String, lvl: int) -> String:
 	var steps: int = maxi(0, lvl - 1)
 	match stat_id:
 		"strength":
 			var limit: float = PlayerStatsComponent.BASE_WEIGHT_LIMIT + float(steps) * PlayerStatsComponent.WEIGHT_PER_STR
-			var mitigation: int = mini(56, steps * 8)
-			return "Лимит веса: %.1f кг | Дальность броска: +%d%% | Штраф перегруза: -%d%%" % [limit, steps * 10, mitigation]
+			return "Лимит веса: %.1f кг | Дальность броска: +%d%% | Штраф перегруза: -%d%%" % [limit, steps * 10, mini(56, steps * 8)]
 		"agility":
-			return "Скорость: +%.1f%% | Расход стамины, еды, воды и O2 при беге: -%d%% | Шанс крита: %.1f%%" % [
+			return "Скорость: +%.1f%% | Расход при беге: -%d%% | Шанс крита: %.1f%%" % [
 				float(steps) * 3.5, mini(50, steps * 5), minf(PlayerStatsComponent.CRIT_CHANCE_MAX, float(steps) * PlayerStatsComponent.CRIT_CHANCE_PER_AGI) * 100.0]
 		"endurance":
 			var stam: float = PlayerStatsComponent.BASE_STAMINA + float(steps) * PlayerStatsComponent.STAMINA_PER_END
-			return "Запас стамины: %.0f | Реген стамины: +%d%% | Базовый расход еды/воды/O2: -%d%%" % [stam, steps * 8, mini(45, steps * 4)]
+			return "Запас стамины: %.0f | Реген стамины: +%d%% | Базовый расход: -%d%%" % [stam, steps * 8, mini(45, steps * 4)]
 		"engineering":
 			return "Скорость бура: +%d%% | Расход батареи: -%d%%" % [steps * 6, mini(45, steps * 4)]
 	return ""
@@ -445,22 +545,17 @@ static func _stat_next_text(stat_id: String, lvl: int) -> String:
 	var d: int = maxi(0, lvl - 1)
 	match stat_id:
 		"strength":
-			var d_mit: int = 8 if d < 7 else 0
-			return "След. уровень (+1): +%.1f кг веса, +10%% дальность броска, -%d%% к штрафам" % [PlayerStatsComponent.WEIGHT_PER_STR, d_mit]
+			return "След. уровень (+1): +%.1f кг веса, +10%% дальность броска, -%d%% к штрафам" % [PlayerStatsComponent.WEIGHT_PER_STR, 8 if d < 7 else 0]
 		"agility":
-			var d_cost: int = 5 if d < 10 else 0
 			var d_crit: float = 0.0 if d >= int(PlayerStatsComponent.CRIT_CHANCE_MAX / PlayerStatsComponent.CRIT_CHANCE_PER_AGI) else PlayerStatsComponent.CRIT_CHANCE_PER_AGI * 100.0
-			return "След. уровень (+1): +3.5%% скорость, -%d%% расход стамины, еды, воды и O2, +%.1f%% шанс крита" % [d_cost, d_crit]
+			return "След. уровень (+1): +3.5%% скорость, -%d%% расход при беге, +%.1f%% шанс крита" % [5 if d < 10 else 0, d_crit]
 		"endurance":
-			var d_drain: int = 4 if d < 11 else 0
-			return "След. уровень (+1): +%.0f стамины, +8%% реген, -%d%% базовый расход" % [PlayerStatsComponent.STAMINA_PER_END, d_drain]
+			return "След. уровень (+1): +%.0f стамины, +8%% реген, -%d%% базовый расход" % [PlayerStatsComponent.STAMINA_PER_END, 4 if d < 11 else 0]
 		"engineering":
-			var d_bat: int = 4 if d < 11 else 0
-			return "След. уровень (+1): +6%% скорость бура, -%d%% расход батареи" % d_bat
+			return "След. уровень (+1): +6%% скорость бура, -%d%% расход батареи" % [4 if d < 11 else 0]
 	return ""
 
 
-# Активная вкладка: 0 — Инвентарь, 1 — Характеристики (для тестов и внешних вызовов).
 func show_stats_tab() -> void:
 	if tabs:
 		tabs.current_tab = 1

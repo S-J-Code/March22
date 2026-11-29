@@ -4,72 +4,245 @@ extends Node
 const ItemDataGd = preload("res://scripts/inventory/item_data.gd")
 
 const HOTBAR_SIZE: int = 5
-const BACKPACK_SIZE: int = 32
+const CHEST_SIZE: int = 2
+const BELT_SIZE: int = 4
+const MAX_BACKPACK_BONUS_SLOTS: int = 5
+const MAX_COMFORTABLE_WEIGHT: float = 25.0
+const CANISTER_FULL_EXTRA_WEIGHT: float = 5.0
 
 signal inventory_changed()
 signal selected_slot_changed(index: int)
 signal canisters_changed(ore_fill: Vector2, slag_fill: Vector2)
 
-const MAX_COMFORTABLE_WEIGHT: float = 25.0
-const CANISTER_FULL_EXTRA_WEIGHT: float = 5.0
-
+# Динамическая сетка надетого рюкзака (0 слотов, если рюкзак не надет)
 var backpack_slots: Array[Dictionary] = []
-var hotbar_links: Array[int] = [-1, -1, -1, -1, -1]
+var chest_slots: Array[Dictionary] = []
+var belt_slots: Array[Dictionary] = []
+
+# Ссылки хотбара 1..5: {"container": "hand_right"|"hand_left"|"chest"|"belt"|"backpack", "index": int}
+var hotbar_links: Array[Dictionary] = []
 var selected_index: int = 0:
 	set(v):
 		selected_index = clampi(v, 0, HOTBAR_SIZE - 1)
 		selected_slot_changed.emit(selected_index)
-var ore_canister_slot: Dictionary = {"item": null, "count": 0, "meta": {"capacity": 100.0, "total": 0.0, "ores": {}}}
-var slag_canister_slot: Dictionary = {"item": null, "count": 0, "meta": {"capacity": 100.0, "slag": 0.0}}
-var o2_tank_slot: Dictionary = {"item": null, "count": 0, "meta": {"charge": 0.0, "max_charge": 100.0}}
-var battery_slot: Dictionary = {"item": null, "count": 0, "meta": {"charge": 0.0, "max_charge": 100.0}}
+
+# Слоты экипировки костюма (вокруг персонажа + батарея на поясе)
+var ore_canister_slot: Dictionary = {"item": null, "count": 0, "meta": {}}
+var slag_canister_slot: Dictionary = {"item": null, "count": 0, "meta": {}}
+var o2_tank_slot: Dictionary = {"item": null, "count": 0, "meta": {}}
+var battery_slot: Dictionary = {"item": null, "count": 0, "meta": {}}
+var backpack_equip_slot: Dictionary = {"item": null, "count": 0, "meta": {}}
+var hand_right_slot: Dictionary = {"item": null, "count": 0, "meta": {}}
+var hand_left_slot: Dictionary = {"item": null, "count": 0, "meta": {}}
+
+const LINKABLE_CONTAINERS: PackedStringArray = ["hand_right", "hand_left", "chest", "belt", "backpack"]
+const SINGLE_EQUIP_CONTAINERS: PackedStringArray = [
+	"ore_canister", "slag_canister", "o2_tank", "battery", "backpack_equip", "hand_right", "hand_left"
+]
+
+
+static func _db() -> Variant:
+	var loop := Engine.get_main_loop()
+	if loop is SceneTree and (loop as SceneTree).root != null:
+		return (loop as SceneTree).root.get_node_or_null("GameDB")
+	return null
 
 
 func _init() -> void:
-	backpack_slots.resize(BACKPACK_SIZE)
-	for i in BACKPACK_SIZE:
-		backpack_slots[i] = {"item": null, "count": 0, "meta": {}}
+	chest_slots.resize(CHEST_SIZE)
+	for i in range(CHEST_SIZE):
+		chest_slots[i] = _empty_slot()
+	belt_slots.resize(BELT_SIZE)
+	for i in range(BELT_SIZE):
+		belt_slots[i] = _empty_slot()
+	hotbar_links.resize(HOTBAR_SIZE)
+	for i in range(HOTBAR_SIZE):
+		hotbar_links[i] = _empty_link()
+
+
+func _ready() -> void:
+	reset_to_starter()
 
 
 func _empty_slot() -> Dictionary:
 	return {"item": null, "count": 0, "meta": {}}
 
 
+static func _empty_link() -> Dictionary:
+	return {"container": "", "index": -1}
+
+
+static func is_hand_weapon_type(it_type: int) -> bool:
+	return it_type == ItemDataGd.ItemType.TOOL_DRILL \
+		or it_type == ItemDataGd.ItemType.LASER_PISTOL \
+		or it_type == ItemDataGd.ItemType.FLAMETHROWER
+
+
+static func is_backpack_non_empty(slot: Dictionary) -> bool:
+	var it: ItemData = slot.get("item") as ItemData
+	if it == null or it.item_type != ItemDataGd.ItemType.BACKPACK:
+		return false
+	var meta: Dictionary = slot.get("meta", {}) as Dictionary
+	var inner: Variant = meta.get("slots", [])
+	if inner is Array:
+		for s in (inner as Array):
+			if s is Dictionary and s.get("item") != null:
+				return true
+	return false
+
+
+func is_equipped_backpack_non_empty() -> bool:
+	for s in backpack_slots:
+		if s.get("item") != null:
+			return true
+	return false
+
+
+func get_backpack_capacity() -> int:
+	var it: ItemData = backpack_equip_slot.get("item") as ItemData
+	if it == null or it.item_type != ItemDataGd.ItemType.BACKPACK:
+		return 0
+	var base_cap: int = maxi(1, int(round(it.max_capacity)))
+	var meta: Dictionary = backpack_equip_slot.get("meta", {}) as Dictionary
+	var bonus: int = clampi(int(meta.get("bonus_slots", 0)), 0, MAX_BACKPACK_BONUS_SLOTS)
+	return base_cap + bonus
+
+
+func get_equipped_backpack_bonus() -> int:
+	if backpack_equip_slot.get("item") == null:
+		return 0
+	var meta: Dictionary = backpack_equip_slot.get("meta", {}) as Dictionary
+	return clampi(int(meta.get("bonus_slots", 0)), 0, MAX_BACKPACK_BONUS_SLOTS)
+
+
+func can_upgrade_equipped_backpack() -> bool:
+	return backpack_equip_slot.get("item") != null and get_equipped_backpack_bonus() < MAX_BACKPACK_BONUS_SLOTS
+
+
+func upgrade_equipped_backpack() -> bool:
+	if not can_upgrade_equipped_backpack():
+		return false
+	var meta: Dictionary = backpack_equip_slot.get("meta", {}) as Dictionary
+	meta["bonus_slots"] = get_equipped_backpack_bonus() + 1
+	backpack_equip_slot["meta"] = meta
+	backpack_slots.append(_empty_slot())
+	sync_backpack_meta()
+	inventory_changed.emit()
+	return true
+
+
+func sync_backpack_meta() -> void:
+	if backpack_equip_slot.get("item") == null:
+		return
+	var meta: Dictionary = backpack_equip_slot.get("meta", {}) as Dictionary
+	var copy_slots: Array[Dictionary] = []
+	for s in backpack_slots:
+		if s.get("item") != null:
+			copy_slots.append({
+				"item": s["item"],
+				"count": int(s.get("count", 1)),
+				"meta": (s.get("meta", {}) as Dictionary).duplicate(true),
+			})
+		else:
+			copy_slots.append(_empty_slot())
+	meta["slots"] = copy_slots
+	backpack_equip_slot["meta"] = meta
+
+
+func _load_backpack_from_equip_slot() -> void:
+	var cap: int = get_backpack_capacity()
+	backpack_slots.clear()
+	if cap <= 0:
+		_clear_links_for_container("backpack")
+		return
+	var meta: Dictionary = backpack_equip_slot.get("meta", {}) as Dictionary
+	var raw_slots: Variant = meta.get("slots", [])
+	backpack_slots.resize(cap)
+	for i in range(cap):
+		if raw_slots is Array and i < (raw_slots as Array).size() and (raw_slots as Array)[i] is Dictionary:
+			var rs: Dictionary = (raw_slots as Array)[i]
+			if rs.get("item") != null:
+				backpack_slots[i] = {
+					"item": rs["item"],
+					"count": int(rs.get("count", 1)),
+					"meta": (rs.get("meta", {}) as Dictionary).duplicate(true),
+				}
+			else:
+				backpack_slots[i] = _empty_slot()
+		else:
+			backpack_slots[i] = _empty_slot()
+
+
+func _clear_links_for_container(c_id: String) -> void:
+	for i in range(HOTBAR_SIZE):
+		if str(hotbar_links[i].get("container", "")) == c_id:
+			hotbar_links[i] = _empty_link()
+
+
+# ─── Доступ к слотам и хотбару ────────────────────────────────
 func select_slot(idx: int) -> void:
 	selected_index = clampi(idx, 0, HOTBAR_SIZE - 1)
 
 
 func cycle_slot(step: int) -> void:
-	var n = (selected_index + step) % HOTBAR_SIZE
+	var n: int = (selected_index + step) % HOTBAR_SIZE
 	if n < 0:
 		n += HOTBAR_SIZE
 	selected_index = n
 
 
+func get_hotbar_target(hotbar_idx: int) -> Dictionary:
+	if hotbar_idx < 0 or hotbar_idx >= HOTBAR_SIZE:
+		return _empty_link()
+	var lnk: Dictionary = hotbar_links[hotbar_idx]
+	var c_id: String = str(lnk.get("container", ""))
+	var idx: int = int(lnk.get("index", -1))
+	if c_id.is_empty() or idx < 0:
+		return _empty_link()
+	if get_slot(c_id, idx).get("item") == null:
+		return _empty_link()
+	return {"container": c_id, "index": idx}
+
+
+func get_selected_target() -> Dictionary:
+	return get_hotbar_target(selected_index)
+
+
+func get_hotbar_index_for(container_id: String, idx: int) -> int:
+	var norm_idx: int = 0 if container_id in SINGLE_EQUIP_CONTAINERS else idx
+	for i in range(HOTBAR_SIZE):
+		var lnk: Dictionary = hotbar_links[i]
+		if str(lnk.get("container", "")) == container_id and int(lnk.get("index", -1)) == norm_idx:
+			return i
+	return -1
+
+
+# Обратная совместимость со старыми вызовами
 func get_hotbar_backpack_index(hotbar_idx: int) -> int:
-	if hotbar_idx < 0 or hotbar_idx >= HOTBAR_SIZE: return -1
-	var bp_idx: int = hotbar_links[hotbar_idx]
-	if bp_idx < 0 or bp_idx >= BACKPACK_SIZE: return -1
-	if backpack_slots[bp_idx]["item"] == null: return -1
-	return bp_idx
+	var t: Dictionary = get_hotbar_target(hotbar_idx)
+	return int(t["index"]) if str(t["container"]) == "backpack" else -1
 
 
 func get_hotbar_index_for_backpack(bp_idx: int) -> int:
-	for i in range(HOTBAR_SIZE):
-		if hotbar_links[i] == bp_idx:
-			return i
-	return -1
+	return get_hotbar_index_for("backpack", bp_idx)
 
 
 func get_slot(container_id: String, idx: int) -> Dictionary:
 	match container_id:
 		"backpack":
-			if idx >= 0 and idx < BACKPACK_SIZE:
+			if idx >= 0 and idx < backpack_slots.size():
 				return backpack_slots[idx]
+		"chest":
+			if idx >= 0 and idx < chest_slots.size():
+				return chest_slots[idx]
+		"belt":
+			if idx >= 0 and idx < belt_slots.size():
+				return belt_slots[idx]
 		"hotbar":
-			var bp_idx: int = get_hotbar_backpack_index(idx)
-			if bp_idx != -1:
-				return backpack_slots[bp_idx]
+			var t: Dictionary = get_hotbar_target(idx)
+			var tc: String = str(t["container"])
+			if not tc.is_empty():
+				return get_slot(tc, int(t["index"]))
 		"ore_canister":
 			return ore_canister_slot
 		"slag_canister":
@@ -78,93 +251,191 @@ func get_slot(container_id: String, idx: int) -> Dictionary:
 			return o2_tank_slot
 		"battery":
 			return battery_slot
+		"backpack_equip":
+			return backpack_equip_slot
+		"hand_right":
+			return hand_right_slot
+		"hand_left":
+			return hand_left_slot
 	return _empty_slot()
+
+
+func set_slot_direct(container_id: String, idx: int, sd: Dictionary) -> void:
+	match container_id:
+		"backpack":
+			if idx >= 0 and idx < backpack_slots.size():
+				backpack_slots[idx] = sd
+		"chest":
+			if idx >= 0 and idx < chest_slots.size():
+				chest_slots[idx] = sd
+		"belt":
+			if idx >= 0 and idx < belt_slots.size():
+				belt_slots[idx] = sd
+		"ore_canister":
+			ore_canister_slot = sd
+		"slag_canister":
+			slag_canister_slot = sd
+		"o2_tank":
+			o2_tank_slot = sd
+		"battery":
+			battery_slot = sd
+		"backpack_equip":
+			backpack_equip_slot = sd
+			_load_backpack_from_equip_slot()
+		"hand_right":
+			hand_right_slot = sd
+		"hand_left":
+			hand_left_slot = sd
 
 
 func get_selected_slot() -> Dictionary:
 	return get_slot("hotbar", selected_index)
 
 
-func set_hotbar_link(hotbar_idx: int, bp_idx: int) -> void:
-	if hotbar_idx < 0 or hotbar_idx >= HOTBAR_SIZE: return
-	if bp_idx < 0 or bp_idx >= BACKPACK_SIZE or backpack_slots[bp_idx]["item"] == null: return
+func set_hotbar_link_ref(hotbar_idx: int, container_id: String, idx: int) -> bool:
+	if hotbar_idx < 0 or hotbar_idx >= HOTBAR_SIZE:
+		return false
+	if not (container_id in LINKABLE_CONTAINERS):
+		return false
+	var norm_idx: int = 0 if container_id in SINGLE_EQUIP_CONTAINERS else idx
+	var sd: Dictionary = get_slot(container_id, norm_idx)
+	var it: ItemData = sd.get("item") as ItemData
+	if it == null or it.item_type == ItemDataGd.ItemType.BACKPACK:
+		return false
 	for i in range(HOTBAR_SIZE):
-		if hotbar_links[i] == bp_idx:
-			hotbar_links[i] = -1
-	hotbar_links[hotbar_idx] = bp_idx
+		var lnk: Dictionary = hotbar_links[i]
+		if str(lnk.get("container", "")) == container_id and int(lnk.get("index", -1)) == norm_idx:
+			hotbar_links[i] = _empty_link()
+	hotbar_links[hotbar_idx] = {"container": container_id, "index": norm_idx}
 	inventory_changed.emit()
+	return true
+
+
+func set_hotbar_link(hotbar_idx: int, bp_idx: int) -> void:
+	set_hotbar_link_ref(hotbar_idx, "backpack", bp_idx)
 
 
 func clear_hotbar_link(hotbar_idx: int) -> void:
-	if hotbar_idx < 0 or hotbar_idx >= HOTBAR_SIZE: return
-	if hotbar_links[hotbar_idx] != -1:
-		hotbar_links[hotbar_idx] = -1
+	if hotbar_idx < 0 or hotbar_idx >= HOTBAR_SIZE:
+		return
+	if not str(hotbar_links[hotbar_idx].get("container", "")).is_empty():
+		hotbar_links[hotbar_idx] = _empty_link()
 		inventory_changed.emit()
 
 
-func _relink_or_clear_empty_slot(bp_idx: int, old_item_id: String) -> void:
+func _relink_or_clear_empty_ref(container_id: String, idx: int, old_item_id: String) -> void:
+	var norm_idx: int = 0 if container_id in SINGLE_EQUIP_CONTAINERS else idx
 	for i in range(HOTBAR_SIZE):
-		if hotbar_links[i] == bp_idx:
-			var replacement: int = -1
-			if old_item_id != "":
-				for j in range(BACKPACK_SIZE):
-					var s: Dictionary = backpack_slots[j]
-					if s["item"] != null and s["item"].id == old_item_id and get_hotbar_index_for_backpack(j) == -1:
-						replacement = j
-						break
-			hotbar_links[i] = replacement
+		var lnk: Dictionary = hotbar_links[i]
+		if str(lnk.get("container", "")) == container_id and int(lnk.get("index", -1)) == norm_idx:
+			var rep: Dictionary = _empty_link()
+			if not old_item_id.is_empty():
+				rep = _find_unlinked_same_item(old_item_id)
+			hotbar_links[i] = rep
 
 
+func _relink_or_clear_empty_slot(bp_idx: int, old_item_id: String) -> void:
+	_relink_or_clear_empty_ref("backpack", bp_idx, old_item_id)
+
+
+func _find_unlinked_same_item(item_id: String) -> Dictionary:
+	for c_id in ["belt", "chest", "backpack"]:
+		var arr: Array[Dictionary] = _get_array_for_container(c_id)
+		for j in range(arr.size()):
+			var s: Dictionary = arr[j]
+			if s.get("item") != null and (s["item"] as ItemData).id == item_id and get_hotbar_index_for(c_id, j) == -1:
+				return {"container": c_id, "index": j}
+	return _empty_link()
+
+
+func _get_array_for_container(c_id: String) -> Array[Dictionary]:
+	match c_id:
+		"backpack": return backpack_slots
+		"belt": return belt_slots
+		"chest": return chest_slots
+		_: return []
+
+
+# ─── Добавление / списание предметов ──────────────────────────
 func add_item(item, amount: int, meta_data: Dictionary = {}) -> int:
-	if amount <= 0: return 0
-	var rem := amount
+	if item == null or amount <= 0:
+		return 0
+
+	# Если подбираем рюкзак, а слот рюкзака пуст — сразу надеваем его
+	if item.item_type == ItemDataGd.ItemType.BACKPACK and backpack_equip_slot.get("item") == null:
+		var m: Dictionary = meta_data.duplicate(true)
+		if not m.has("bonus_slots"): m["bonus_slots"] = 0
+		if not m.has("slots"): m["slots"] = []
+		backpack_equip_slot = {"item": item, "count": 1, "meta": m}
+		_load_backpack_from_equip_slot()
+		inventory_changed.emit()
+		return amount - 1
+
+	# Непустой рюкзак нельзя положить внутрь хранилищ
+	if item.item_type == ItemDataGd.ItemType.BACKPACK and is_backpack_non_empty({"item": item, "meta": meta_data}):
+		return amount
+
+	var rem: int = amount
 	var stackable: bool = item.max_stack > 1 and meta_data.is_empty()
+
+	# 1. Добиваем существующие стаки: пояс -> грудь -> рюкзак
 	if stackable:
-		for i in BACKPACK_SIZE:
-			var s = backpack_slots[i]
-			if s.item != null and s.item.id == item.id and s.count < item.max_stack \
-					and (s.get("meta", {}) as Dictionary).is_empty():
-				var space = item.max_stack - s.count
-				var add = mini(rem, space)
-				s.count += add
-				rem -= add
+		for c_id in ["belt", "chest", "backpack"]:
+			var arr: Array[Dictionary] = _get_array_for_container(c_id)
+			for i in range(arr.size()):
+				var s: Dictionary = arr[i]
+				if s.item != null and s.item.id == item.id and s.count < item.max_stack \
+						and (s.get("meta", {}) as Dictionary).is_empty():
+					var add_n: int = mini(rem, item.max_stack - s.count)
+					s.count += add_n
+					rem -= add_n
+					if rem <= 0:
+						inventory_changed.emit()
+						return 0
+
+	# 2. Кладём в пустые слоты: рюкзак -> пояс -> грудь
+	for c_id in ["backpack", "belt", "chest"]:
+		var arr: Array[Dictionary] = _get_array_for_container(c_id)
+		for i in range(arr.size()):
+			var s: Dictionary = arr[i]
+			if s.item == null:
+				var add_n: int = mini(rem, item.max_stack)
+				s.item = item
+				s.count = add_n
+				rem -= add_n
+				if not meta_data.is_empty():
+					s.meta = meta_data.duplicate(true)
+				_init_reusable_meta(s)
 				if rem <= 0:
 					inventory_changed.emit()
 					return 0
-	for i in BACKPACK_SIZE:
-		var s = backpack_slots[i]
-		if s.item == null:
-			var add = mini(rem, item.max_stack)
-			s.item = item
-			s.count = add
-			rem -= add
-			if not meta_data.is_empty():
-				s.meta = meta_data.duplicate(true)
-			_init_reusable_meta(s)
-			if rem <= 0:
-				inventory_changed.emit()
-				return 0
+
 	inventory_changed.emit()
 	return rem
 
 
 func consume_from_slot(container_id: String, idx: int, amount: int = 1) -> bool:
-	var bp_idx: int = idx
-	if container_id == "hotbar":
-		bp_idx = get_hotbar_backpack_index(idx)
-		if bp_idx == -1: return false
-	if bp_idx < 0 or bp_idx >= BACKPACK_SIZE: return false
-	var s = backpack_slots[bp_idx]
-	if s.item == null or s.count < amount: return false
-	s.count -= amount
-	var old_id: String = s.item.id if s.item else ""
-	if s.count <= 0:
-		var it_type: int = s.item.item_type if s.item else -1
+	var c_id: String = container_id
+	var c_idx: int = idx
+	if c_id == "hotbar":
+		var t: Dictionary = get_hotbar_target(idx)
+		c_id = str(t["container"])
+		c_idx = int(t["index"])
+		if c_id.is_empty() or c_idx < 0:
+			return false
+	var s: Dictionary = get_slot(c_id, c_idx)
+	var it: ItemData = s.get("item") as ItemData
+	if it == null or int(s.get("count", 0)) < amount:
+		return false
+	s["count"] = int(s["count"]) - amount
+	var old_id: String = it.id
+	if int(s["count"]) <= 0:
+		var it_type: int = it.item_type
 		if it_type == ItemDataGd.ItemType.O2_TANK or it_type == ItemDataGd.ItemType.BATTERY:
 			pass
 		else:
-			backpack_slots[bp_idx] = _empty_slot()
-			_relink_or_clear_empty_slot(bp_idx, old_id)
+			set_slot_direct(c_id, c_idx, _empty_slot())
+			_relink_or_clear_empty_ref(c_id, c_idx, old_id)
 	inventory_changed.emit()
 	return true
 
@@ -173,62 +444,83 @@ func consume_selected(amount: int = 1) -> bool:
 	return consume_from_slot("hotbar", selected_index, amount)
 
 
-func drain_slot_charge(container_id: String, idx: int, amount: float) -> float:
-	var bp_idx: int = idx
-	if container_id == "hotbar":
-		bp_idx = get_hotbar_backpack_index(idx)
-		if bp_idx == -1: return 0.0
-	if bp_idx < 0 or bp_idx >= BACKPACK_SIZE: return 0.0
-	var s: Dictionary = backpack_slots[bp_idx]
-	if s.item == null: return 0.0
-	var it_type: int = s.item.item_type
-	if it_type != ItemDataGd.ItemType.O2_TANK and it_type != ItemDataGd.ItemType.BATTERY:
-		return 0.0
-	var charge: float = float(s.meta.get("charge", 0.0))
-	if charge <= 0.0: return 0.0
-	var drained: float = minf(amount, charge)
-	s.meta["charge"] = charge - drained
-	inventory_changed.emit()
-	return drained
+func count_item_id(item_id: String) -> int:
+	var total: int = 0
+	for c_id in ["backpack", "belt", "chest", "hand_right", "hand_left"]:
+		if c_id in SINGLE_EQUIP_CONTAINERS:
+			var s: Dictionary = get_slot(c_id, 0)
+			if s.get("item") != null and (s["item"] as ItemData).id == item_id:
+				total += int(s.get("count", 0))
+		else:
+			for s in _get_array_for_container(c_id):
+				if s.get("item") != null and (s["item"] as ItemData).id == item_id:
+					total += int(s.get("count", 0))
+	return total
 
 
-# Масса предмета с учётом количества и содержимого канистры (тара + руда/шлак).
+func consume_item_id(item_id: String, amount: int) -> int:
+	var left: int = amount
+	for c_id in ["backpack", "belt", "chest"]:
+		var arr: Array[Dictionary] = _get_array_for_container(c_id)
+		for i in range(arr.size()):
+			if left <= 0:
+				return 0
+			var s: Dictionary = arr[i]
+			var it: ItemData = s.get("item") as ItemData
+			if it != null and it.id == item_id:
+				var take: int = mini(left, int(s.get("count", 0)))
+				consume_from_slot(c_id, i, take)
+				left -= take
+	return left
+
+
+# ─── Вес груза ────────────────────────────────────────────────
 static func compute_item_weight(item, count: int = 1, meta: Dictionary = {}) -> float:
 	if item == null:
 		return 0.2
+	var extra_w: float = CANISTER_FULL_EXTRA_WEIGHT
+	var db: Variant = _db()
+	if db != null:
+		extra_w = float(db.get_rpg_section("throw_ballistics").get("canister_full_extra_weight_kg", extra_w))
 	var w: float = item.weight * float(maxi(1, count))
 	var cap: float = maxf(float(meta.get("capacity", 100.0)), 1.0)
 	if item.item_type == ItemData.ItemType.ORE_CANISTER:
-		w += (float(meta.get("total", 0.0)) / cap) * CANISTER_FULL_EXTRA_WEIGHT
+		w += (float(meta.get("total", 0.0)) / cap) * extra_w
 	elif item.item_type == ItemData.ItemType.SLAG_CANISTER:
-		w += (float(meta.get("slag", 0.0)) / cap) * CANISTER_FULL_EXTRA_WEIGHT
+		w += (float(meta.get("slag", 0.0)) / cap) * extra_w
+	elif item.item_type == ItemData.ItemType.BACKPACK:
+		var inner: Variant = meta.get("slots", [])
+		if inner is Array:
+			for s in (inner as Array):
+				if s is Dictionary and s.get("item") != null:
+					w += compute_item_weight(s["item"], int(s.get("count", 1)), s.get("meta", {}) as Dictionary)
 	return maxf(0.05, w)
 
 
 func get_total_weight() -> float:
 	var total: float = 0.0
-	for s in backpack_slots:
-		if s.item:
-			total += compute_item_weight(s.item, s.count, s.meta)
-	if ore_canister_slot.item:
-		total += compute_item_weight(ore_canister_slot.item, ore_canister_slot.count, ore_canister_slot.meta)
-	if slag_canister_slot.item:
-		total += compute_item_weight(slag_canister_slot.item, slag_canister_slot.count, slag_canister_slot.meta)
-	if o2_tank_slot.item:
-		total += compute_item_weight(o2_tank_slot.item, o2_tank_slot.count, o2_tank_slot.meta)
-	if battery_slot.item:
-		total += compute_item_weight(battery_slot.item, battery_slot.count, battery_slot.meta)
+	for c_id in ["backpack", "belt", "chest"]:
+		for s in _get_array_for_container(c_id):
+			if s.get("item") != null:
+				total += compute_item_weight(s["item"], int(s.get("count", 1)), s.get("meta", {}) as Dictionary)
+	for eq_id in ["ore_canister", "slag_canister", "o2_tank", "battery", "hand_right", "hand_left"]:
+		var es: Dictionary = get_slot(eq_id, 0)
+		if es.get("item") != null:
+			total += compute_item_weight(es["item"], int(es.get("count", 1)), es.get("meta", {}) as Dictionary)
+	# Сам надетый рюкзак считаем без повторного суммирования его содержимого (оно уже в backpack_slots)
+	if backpack_equip_slot.get("item") != null:
+		total += (backpack_equip_slot["item"] as ItemData).weight
 	return total
 
 
-# Доля от лимита комфортного веса. limit_kg передаёт владелец статов
-# (PlayerStatsComponent.get_max_comfortable_weight) — иначе Сила не учитывалась бы.
 func get_weight_ratio(limit_kg: float = MAX_COMFORTABLE_WEIGHT) -> float:
 	var limit: float = limit_kg if limit_kg > 0.0 else MAX_COMFORTABLE_WEIGHT
-	if limit <= 0.0: return 1.0
+	if limit <= 0.0:
+		return 1.0
 	return get_total_weight() / limit
 
 
+# ─── Канистры, O2, Батарея ────────────────────────────────────
 func can_mine_rock() -> bool:
 	if slag_canister_slot.get("item") == null:
 		return false
@@ -317,168 +609,6 @@ func get_ore_breakdown() -> Dictionary:
 	return (ores as Dictionary).duplicate() if ores is Dictionary else {}
 
 
-func _init_reusable_meta(s: Dictionary) -> void:
-	if not s.item: return
-	var it_type: int = s.item.item_type
-	if it_type == ItemDataGd.ItemType.O2_TANK or it_type == ItemDataGd.ItemType.BATTERY \
-		or it_type == ItemDataGd.ItemType.LASER_PISTOL or it_type == ItemDataGd.ItemType.FLAMETHROWER:
-		if s.meta.is_empty():
-			s.meta = {"charge": s.item.max_charge, "max_charge": s.item.max_charge}
-	elif it_type == ItemDataGd.ItemType.ORE_CANISTER:
-		if s.meta.is_empty():
-			s.meta = {"capacity": s.item.max_capacity, "total": 0.0, "ores": {}}
-	elif it_type == ItemDataGd.ItemType.SLAG_CANISTER:
-		if s.meta.is_empty():
-			s.meta = {"capacity": s.item.max_capacity, "slag": 0.0}
-
-
-func can_accept_in_container(container_id: String, item) -> bool:
-	if item == null: return true
-	if container_id == "ore_canister": return item.item_type == ItemDataGd.ItemType.ORE_CANISTER
-	if container_id == "slag_canister": return item.item_type == ItemDataGd.ItemType.SLAG_CANISTER
-	if container_id == "o2_tank": return item.item_type == ItemDataGd.ItemType.O2_TANK
-	if container_id == "battery": return item.item_type == ItemDataGd.ItemType.BATTERY
-	return true
-
-
-func swap_slots(from_container: String, from_idx: int, to_container: String, to_idx: int) -> bool:
-	if from_container == "hotbar" and to_container == "hotbar":
-		if from_idx < 0 or from_idx >= HOTBAR_SIZE: return false
-		if to_idx < 0 or to_idx >= HOTBAR_SIZE: return false
-		var tmp = hotbar_links[from_idx]
-		hotbar_links[from_idx] = hotbar_links[to_idx]
-		hotbar_links[to_idx] = tmp
-		inventory_changed.emit()
-		return true
-	if to_container == "hotbar" and from_container == "backpack":
-		if from_idx < 0 or from_idx >= BACKPACK_SIZE: return false
-		if backpack_slots[from_idx]["item"] == null: return false
-		set_hotbar_link(to_idx, from_idx)
-		return true
-	if from_container == "hotbar" and to_container == "backpack":
-		clear_hotbar_link(from_idx)
-		return true
-	if from_container == "backpack" and to_container == "backpack":
-		return _swap_backpack_slots(from_idx, to_idx)
-	if (from_container == "backpack" and _is_equip_container(to_container)) \
-		or (_is_equip_container(from_container) and to_container == "backpack"):
-		return _swap_backpack_equip(from_container, from_idx, to_container, to_idx)
-	return false
-
-
-func _is_equip_container(container_id: String) -> bool:
-	return container_id == "ore_canister" or container_id == "slag_canister" \
-		or container_id == "o2_tank" or container_id == "battery"
-
-
-func _get_equip_slot(container_id: String) -> Dictionary:
-	match container_id:
-		"ore_canister": return ore_canister_slot
-		"slag_canister": return slag_canister_slot
-		"o2_tank": return o2_tank_slot
-		"battery": return battery_slot
-	return ore_canister_slot
-
-
-func _swap_backpack_slots(from_idx: int, to_idx: int) -> bool:
-	if from_idx < 0 or from_idx >= BACKPACK_SIZE: return false
-	if to_idx < 0 or to_idx >= BACKPACK_SIZE: return false
-	if from_idx == to_idx: return false
-	var src = backpack_slots[from_idx]
-	var dst = backpack_slots[to_idx]
-	if src.item != null and dst.item != null and src.item.id == dst.item.id \
-		and dst.item.max_stack > 1 \
-		and (src.get("meta", {}) as Dictionary).is_empty() \
-		and (dst.get("meta", {}) as Dictionary).is_empty():
-		var space = dst.item.max_stack - dst.count
-		var move = mini(src.count, space)
-		if move > 0:
-			src.count -= move
-			dst.count += move
-			var old_id: String = src.item.id if src.item else ""
-			if src.count <= 0:
-				backpack_slots[from_idx] = _empty_slot()
-				_relink_or_clear_empty_slot(from_idx, old_id)
-			inventory_changed.emit()
-			return true
-	var tmp_item = src.item; var tmp_count = src.count; var tmp_meta = src.meta
-	src.item = dst.item; src.count = dst.count; src.meta = dst.meta
-	dst.item = tmp_item; dst.count = tmp_count; dst.meta = tmp_meta
-	for i in range(HOTBAR_SIZE):
-		if hotbar_links[i] == from_idx:
-			hotbar_links[i] = to_idx
-		elif hotbar_links[i] == to_idx:
-			hotbar_links[i] = from_idx
-	inventory_changed.emit()
-	return true
-
-
-func _swap_backpack_equip(from_cont: String, from_idx: int, to_cont: String, to_idx: int) -> bool:
-	var bp_idx: int = from_idx if from_cont == "backpack" else to_idx
-	var equip_slot: Dictionary = _get_equip_slot(to_cont if from_cont == "backpack" else from_cont)
-	if bp_idx < 0 or bp_idx >= BACKPACK_SIZE: return false
-	var bp_slot = backpack_slots[bp_idx]
-
-	if not can_accept_in_container(from_cont, equip_slot.item if from_cont != "backpack" else bp_slot.item): return false
-	if not can_accept_in_container(to_cont, bp_slot.item if to_cont != "backpack" else equip_slot.item): return false
-
-	var tmp_item = bp_slot.item; var tmp_count = bp_slot.count; var tmp_meta = bp_slot.meta
-	bp_slot.item = equip_slot.item; bp_slot.count = equip_slot.count
-	bp_slot.meta = equip_slot.meta.duplicate(true) if equip_slot.meta else {}
-	equip_slot.item = tmp_item; equip_slot.count = tmp_count
-	equip_slot.meta = tmp_meta.duplicate(true) if tmp_meta else {}
-
-	if bp_slot.item == null or _is_equip_type_item(bp_slot.item.item_type):
-		for i in range(HOTBAR_SIZE):
-			if hotbar_links[i] == bp_idx:
-				hotbar_links[i] = -1
-
-	inventory_changed.emit()
-	canisters_changed.emit(get_ore_fill(), get_slag_fill())
-	return true
-
-
-func quick_swap_equipment(bp_idx: int) -> bool:
-	if bp_idx < 0 or bp_idx >= BACKPACK_SIZE: return false
-	var slot: Dictionary = backpack_slots[bp_idx]
-	if slot.item == null: return false
-	var it_type: int = slot.item.item_type
-
-	var target_id: String = ""
-	match it_type:
-		ItemDataGd.ItemType.O2_TANK: target_id = "o2_tank"
-		ItemDataGd.ItemType.BATTERY: target_id = "battery"
-		ItemDataGd.ItemType.ORE_CANISTER: target_id = "ore_canister"
-		ItemDataGd.ItemType.SLAG_CANISTER: target_id = "slag_canister"
-		_: return false
-
-	var equip_slot: Dictionary = _get_equip_slot(target_id)
-	if equip_slot.item != null and not can_accept_in_container(target_id, slot.item):
-		return false
-
-	var tmp_item = slot.item; var tmp_count = slot.count; var tmp_meta = slot.meta
-	slot.item = equip_slot.item; slot.count = equip_slot.count
-	slot.meta = equip_slot.meta.duplicate(true) if equip_slot.meta else {}
-	equip_slot.item = tmp_item; equip_slot.count = tmp_count
-	equip_slot.meta = tmp_meta.duplicate(true) if tmp_meta else {}
-
-	if slot.item == null or _is_equip_type_item(slot.item.item_type):
-		for i in range(HOTBAR_SIZE):
-			if hotbar_links[i] == bp_idx:
-				hotbar_links[i] = -1
-
-	inventory_changed.emit()
-	canisters_changed.emit(get_ore_fill(), get_slag_fill())
-	return true
-
-
-func _is_equip_type_item(it_type: int) -> bool:
-	return it_type == ItemDataGd.ItemType.ORE_CANISTER \
-		or it_type == ItemDataGd.ItemType.SLAG_CANISTER \
-		or it_type == ItemDataGd.ItemType.O2_TANK \
-		or it_type == ItemDataGd.ItemType.BATTERY
-
-
 func get_o2_fill() -> Vector2:
 	if not o2_tank_slot.item:
 		return Vector2(0.0, 100.0)
@@ -517,78 +647,276 @@ func drain_equipped_battery(amount: float) -> bool:
 func refill_equipped_o2_full() -> void:
 	if not o2_tank_slot.item:
 		return
-	var max_ch: float = float(o2_tank_slot.meta.get("max_charge", 100.0))
-	o2_tank_slot.meta["charge"] = max_ch
+	o2_tank_slot.meta["charge"] = float(o2_tank_slot.meta.get("max_charge", 100.0))
 	inventory_changed.emit()
 
 
 func refill_equipped_battery_full() -> void:
 	if not battery_slot.item:
 		return
-	var max_ch: float = float(battery_slot.meta.get("max_charge", 100.0))
-	battery_slot.meta["charge"] = max_ch
+	battery_slot.meta["charge"] = float(battery_slot.meta.get("max_charge", 100.0))
 	inventory_changed.emit()
 
 
-# ─── Лазерный пистолет ────────────────────────────────────────
-func _is_pistol_slot(bp_idx: int) -> bool:
-	if bp_idx < 0 or bp_idx >= BACKPACK_SIZE: return false
-	var s: Dictionary = backpack_slots[bp_idx]
-	return s.item != null and s.item.item_type == ItemDataGd.ItemType.LASER_PISTOL
+func _init_reusable_meta(s: Dictionary) -> void:
+	if not s.item:
+		return
+	var it_type: int = s.item.item_type
+	if it_type == ItemDataGd.ItemType.O2_TANK or it_type == ItemDataGd.ItemType.BATTERY:
+		if s.meta.is_empty():
+			s.meta = {"charge": s.item.max_charge, "max_charge": s.item.max_charge}
+	elif it_type == ItemDataGd.ItemType.LASER_PISTOL or it_type == ItemDataGd.ItemType.FLAMETHROWER:
+		if s.meta.is_empty():
+			s.meta = {"charge": s.item.max_charge, "max_charge": s.item.max_charge, "has_battery": true}
+		elif not s.meta.has("has_battery"):
+			s.meta["has_battery"] = float(s.meta.get("charge", 0.0)) > 0.001
+	elif it_type == ItemDataGd.ItemType.ORE_CANISTER:
+		if s.meta.is_empty():
+			s.meta = {"capacity": s.item.max_capacity, "total": 0.0, "ores": {}}
+	elif it_type == ItemDataGd.ItemType.SLAG_CANISTER:
+		if s.meta.is_empty():
+			s.meta = {"capacity": s.item.max_capacity, "slag": 0.0}
+	elif it_type == ItemDataGd.ItemType.BACKPACK:
+		if not s.meta.has("bonus_slots"):
+			s.meta["bonus_slots"] = 0
+		if not s.meta.has("slots"):
+			s.meta["slots"] = []
 
 
-func drain_pistol_shot(bp_idx: int, percent: float = 1.0) -> bool:
-	if not _is_pistol_slot(bp_idx): return false
-	var m: Dictionary = backpack_slots[bp_idx].meta
+# ─── Фильтры контейнеров и обмен слотами ──────────────────────
+func can_accept_in_container(container_id: String, item, slot_meta: Dictionary = {}) -> bool:
+	if item == null:
+		return true
+	match container_id:
+		"ore_canister": return item.item_type == ItemDataGd.ItemType.ORE_CANISTER
+		"slag_canister": return item.item_type == ItemDataGd.ItemType.SLAG_CANISTER
+		"o2_tank": return item.item_type == ItemDataGd.ItemType.O2_TANK
+		"battery": return item.item_type == ItemDataGd.ItemType.BATTERY
+		"backpack_equip": return item.item_type == ItemDataGd.ItemType.BACKPACK
+		"hand_right", "hand_left": return is_hand_weapon_type(item.item_type)
+		"hotbar": return item.item_type != ItemDataGd.ItemType.BACKPACK
+		"backpack", "belt", "chest":
+			if item.item_type == ItemDataGd.ItemType.BACKPACK:
+				return not is_backpack_non_empty({"item": item, "meta": slot_meta})
+			return true
+	return true
+
+
+func swap_slots(from_container: String, from_idx: int, to_container: String, to_idx: int) -> bool:
+	# 1. Хотбар <-> Хотбар
+	if from_container == "hotbar" and to_container == "hotbar":
+		if from_idx < 0 or from_idx >= HOTBAR_SIZE or to_idx < 0 or to_idx >= HOTBAR_SIZE:
+			return false
+		var tmp_l: Dictionary = hotbar_links[from_idx]
+		hotbar_links[from_idx] = hotbar_links[to_idx]
+		hotbar_links[to_idx] = tmp_l
+		inventory_changed.emit()
+		return true
+
+	# 2. Назначение на хотбар из любого линкуемого контейнера
+	if to_container == "hotbar":
+		return set_hotbar_link_ref(to_idx, from_container, from_idx)
+
+	# 3. Снятие с хотбара
+	if from_container == "hotbar":
+		clear_hotbar_link(from_idx)
+		return true
+
+	var f_idx: int = 0 if from_container in SINGLE_EQUIP_CONTAINERS else from_idx
+	var t_idx: int = 0 if to_container in SINGLE_EQUIP_CONTAINERS else to_idx
+	if from_container == to_container and f_idx == t_idx:
+		return false
+
+	# Если затрагивается слот надетого рюкзака — синхронизируем его содержимое
+	if from_container == "backpack_equip" or to_container == "backpack_equip":
+		sync_backpack_meta()
+		# Нельзя положить непустой надетый рюкзак в другой контейнер (рюкзак/пояс/грудь)
+		if from_container == "backpack_equip" and is_equipped_backpack_non_empty():
+			return false
+		if to_container == "backpack_equip" and is_equipped_backpack_non_empty():
+			return false
+
+	var src: Dictionary = get_slot(from_container, f_idx)
+	var dst: Dictionary = get_slot(to_container, t_idx)
+	var s_item: ItemData = src.get("item") as ItemData
+	var d_item: ItemData = dst.get("item") as ItemData
+	var s_meta: Dictionary = src.get("meta", {}) as Dictionary
+	var d_meta: Dictionary = dst.get("meta", {}) as Dictionary
+
+	if not can_accept_in_container(to_container, s_item, s_meta):
+		return false
+	if not can_accept_in_container(from_container, d_item, d_meta):
+		return false
+
+	# Стакание одинаковых предметов без meta
+	if s_item != null and d_item != null and s_item.id == d_item.id \
+			and d_item.max_stack > 1 and s_meta.is_empty() and d_meta.is_empty():
+		var space: int = d_item.max_stack - int(dst.get("count", 0))
+		var move: int = mini(int(src.get("count", 0)), space)
+		if move > 0:
+			src["count"] = int(src["count"]) - move
+			dst["count"] = int(dst["count"]) + move
+			if int(src["count"]) <= 0:
+				set_slot_direct(from_container, f_idx, _empty_slot())
+				_relink_or_clear_empty_ref(from_container, f_idx, s_item.id)
+			inventory_changed.emit()
+			return true
+
+	# Прямой обмен
+	var src_copy: Dictionary = {"item": s_item, "count": int(src.get("count", 0)), "meta": s_meta.duplicate(true)}
+	var dst_copy: Dictionary = {"item": d_item, "count": int(dst.get("count", 0)), "meta": d_meta.duplicate(true)}
+	set_slot_direct(to_container, t_idx, src_copy)
+	set_slot_direct(from_container, f_idx, dst_copy)
+
+	# Переносим ссылки хотбара вслед за предметами
+	for i in range(HOTBAR_SIZE):
+		var lnk: Dictionary = hotbar_links[i]
+		var lc: String = str(lnk.get("container", ""))
+		var li: int = int(lnk.get("index", -1))
+		if lc == from_container and li == f_idx:
+			if to_container in LINKABLE_CONTAINERS and s_item != null and s_item.item_type != ItemDataGd.ItemType.BACKPACK:
+				hotbar_links[i] = {"container": to_container, "index": t_idx}
+			else:
+				hotbar_links[i] = _empty_link()
+		elif lc == to_container and li == t_idx:
+			if from_container in LINKABLE_CONTAINERS and d_item != null and d_item.item_type != ItemDataGd.ItemType.BACKPACK:
+				hotbar_links[i] = {"container": from_container, "index": f_idx}
+			else:
+				hotbar_links[i] = _empty_link()
+
+	inventory_changed.emit()
+	canisters_changed.emit(get_ore_fill(), get_slag_fill())
+	return true
+
+
+func quick_swap_equipment_from(container_id: String, idx: int) -> bool:
+	var slot: Dictionary = get_slot(container_id, idx)
+	var it: ItemData = slot.get("item") as ItemData
+	if it == null:
+		return false
+	var target_id: String = ""
+	match it.item_type:
+		ItemDataGd.ItemType.O2_TANK: target_id = "o2_tank"
+		ItemDataGd.ItemType.BATTERY: target_id = "battery"
+		ItemDataGd.ItemType.ORE_CANISTER: target_id = "ore_canister"
+		ItemDataGd.ItemType.SLAG_CANISTER: target_id = "slag_canister"
+		ItemDataGd.ItemType.BACKPACK: target_id = "backpack_equip"
+		ItemDataGd.ItemType.TOOL_DRILL, ItemDataGd.ItemType.LASER_PISTOL, ItemDataGd.ItemType.FLAMETHROWER:
+			target_id = "hand_right" if hand_right_slot.get("item") == null else "hand_left"
+		_:
+			return false
+	return swap_slots(container_id, idx, target_id, 0)
+
+
+func quick_swap_equipment(bp_idx: int) -> bool:
+	return quick_swap_equipment_from("backpack", bp_idx)
+
+
+func _is_equip_type_item(it_type: int) -> bool:
+	return it_type == ItemDataGd.ItemType.ORE_CANISTER \
+		or it_type == ItemDataGd.ItemType.SLAG_CANISTER \
+		or it_type == ItemDataGd.ItemType.O2_TANK \
+		or it_type == ItemDataGd.ItemType.BATTERY \
+		or it_type == ItemDataGd.ItemType.BACKPACK
+
+
+# ─── Оружие и батареи (работает для рук, пояса, груди и рюкзака) ───
+static func has_weapon_battery(slot: Dictionary) -> bool:
+	var meta: Dictionary = slot.get("meta", {}) as Dictionary
+	if meta.has("has_battery"):
+		return bool(meta["has_battery"])
+	return float(meta.get("charge", 0.0)) > 0.001
+
+
+func is_charge_weapon_slot(container_id: String, idx: int) -> bool:
+	var it: ItemData = get_slot(container_id, idx).get("item") as ItemData
+	if it == null:
+		return false
+	return it.item_type == ItemDataGd.ItemType.LASER_PISTOL \
+		or it.item_type == ItemDataGd.ItemType.FLAMETHROWER
+
+
+func is_charge_weapon(bp_idx: int) -> bool:
+	return is_charge_weapon_slot("backpack", bp_idx)
+
+
+func drain_pistol_shot_ref(container_id: String, idx: int, percent: float = 1.0) -> bool:
+	var s: Dictionary = get_slot(container_id, idx)
+	var it: ItemData = s.get("item") as ItemData
+	if it == null or it.item_type != ItemDataGd.ItemType.LASER_PISTOL:
+		return false
+	if not has_weapon_battery(s):
+		return false
+	var m: Dictionary = s.meta
 	var max_ch: float = float(m.get("max_charge", 100.0))
 	var cost: float = max_ch * percent * 0.01
 	var charge: float = float(m.get("charge", 0.0))
-	if charge < cost - 0.0001: return false
+	if charge < cost - 0.0001:
+		return false
 	m["charge"] = maxf(charge - cost, 0.0)
+	m["has_battery"] = true
 	inventory_changed.emit()
 	return true
 
 
-func get_slot_charge_fill(slot: Dictionary) -> Vector2:
-	if slot.get("item") == null: return Vector2.ZERO
-	var m: Dictionary = slot.get("meta", {})
-	return Vector2(float(m.get("charge", 0.0)), float(m.get("max_charge", 100.0)))
+func drain_pistol_shot(bp_idx: int, percent: float = 1.0) -> bool:
+	return drain_pistol_shot_ref("backpack", bp_idx, percent)
+
+
+func reload_pistol_ref(container_id: String, idx: int) -> bool:
+	var wep_slot: Dictionary = get_slot(container_id, idx)
+	var it: ItemData = wep_slot.get("item") as ItemData
+	if it == null or it.item_type != ItemDataGd.ItemType.LASER_PISTOL:
+		return false
+	var pm: Dictionary = wep_slot.meta
+	var had_battery: bool = has_weapon_battery(wep_slot)
+	var cur: float = float(pm.get("charge", 0.0)) if had_battery else 0.0
+	var best_c: String = ""
+	var best_i: int = -1
+	var best_ch: float = cur + 1.0 if had_battery else 0.001
+
+	for c_id in ["belt", "chest", "backpack"]:
+		var arr: Array[Dictionary] = _get_array_for_container(c_id)
+		for i in range(arr.size()):
+			var s: Dictionary = arr[i]
+			if s.item == null or s.item.item_type != ItemDataGd.ItemType.BATTERY:
+				continue
+			var ch: float = float(s.meta.get("charge", 0.0))
+			if ch > best_ch:
+				best_ch = ch
+				best_c = c_id
+				best_i = i
+
+	if best_i == -1:
+		return false
+
+	var max_ch: float = float(pm.get("max_charge", 100.0))
+	pm["charge"] = minf(best_ch, max_ch)
+	pm["max_charge"] = max_ch
+	pm["has_battery"] = true
+
+	if had_battery:
+		var bm: Dictionary = get_slot(best_c, best_i).meta
+		bm["charge"] = cur
+	else:
+		var b_slot: Dictionary = get_slot(best_c, best_i)
+		var old_id: String = (b_slot.item as ItemData).id if b_slot.item else ""
+		set_slot_direct(best_c, best_i, _empty_slot())
+		_relink_or_clear_empty_ref(best_c, best_i, old_id)
+
+	inventory_changed.emit()
+	return true
 
 
 func reload_pistol(bp_idx: int) -> bool:
-	if not _is_pistol_slot(bp_idx): return false
-	var pm: Dictionary = backpack_slots[bp_idx].meta
-	var cur: float = float(pm.get("charge", 0.0))
-	var best: int = -1
-	var best_ch: float = cur + 1.0
-	for i in range(BACKPACK_SIZE):
-		var s: Dictionary = backpack_slots[i]
-		if s.item == null or s.item.item_type != ItemDataGd.ItemType.BATTERY:
-			continue
-		var ch: float = float(s.meta.get("charge", 0.0))
-		if ch > best_ch:
-			best_ch = ch
-			best = i
-	if best == -1: return false
-	var bm: Dictionary = backpack_slots[best].meta
-	pm["charge"] = minf(best_ch, float(pm.get("max_charge", 100.0)))
-	bm["charge"] = cur
-	inventory_changed.emit()
-	return true
+	return reload_pistol_ref("backpack", bp_idx)
 
 
-# Установка конкретной батареи перетаскиванием на оружие: заряды честно меняются местами
-# (пистолет/огнемёт получает заряд батареи, а батарея — старый заряд оружия).
-func swap_battery_with_weapon(battery_bp_idx: int, weapon_bp_idx: int) -> bool:
-	if battery_bp_idx < 0 or battery_bp_idx >= BACKPACK_SIZE:
+func swap_battery_with_weapon_ref(bat_c: String, bat_i: int, wep_c: String, wep_i: int) -> bool:
+	if bat_c == wep_c and bat_i == wep_i:
 		return false
-	if weapon_bp_idx < 0 or weapon_bp_idx >= BACKPACK_SIZE:
-		return false
-	if battery_bp_idx == weapon_bp_idx:
-		return false
-
-	var bat_slot: Dictionary = backpack_slots[battery_bp_idx]
-	var wep_slot: Dictionary = backpack_slots[weapon_bp_idx]
+	var bat_slot: Dictionary = get_slot(bat_c, bat_i)
+	var wep_slot: Dictionary = get_slot(wep_c, wep_i)
 	var bat_item: ItemData = bat_slot.get("item") as ItemData
 	var wep_item: ItemData = wep_slot.get("item") as ItemData
 
@@ -598,77 +926,74 @@ func swap_battery_with_weapon(battery_bp_idx: int, weapon_bp_idx: int) -> bool:
 			and wep_item.item_type != ItemDataGd.ItemType.FLAMETHROWER):
 		return false
 
+	var had_battery: bool = has_weapon_battery(wep_slot)
 	var b_meta: Dictionary = (bat_slot.get("meta", {}) as Dictionary).duplicate(true)
 	var w_meta: Dictionary = (wep_slot.get("meta", {}) as Dictionary).duplicate(true)
 
 	var bat_charge: float = float(b_meta.get("charge", bat_item.max_charge))
-	var wep_charge: float = float(w_meta.get("charge", 0.0))
+	var wep_charge: float = float(w_meta.get("charge", 0.0)) if had_battery else 0.0
 	var wep_max: float = float(w_meta.get("max_charge", wep_item.max_charge))
 	if wep_max <= 0.0:
 		wep_max = wep_item.max_charge
 
 	w_meta["charge"] = clampf(bat_charge, 0.0, wep_max)
 	w_meta["max_charge"] = wep_max
-	b_meta["charge"] = wep_charge
-	b_meta["max_charge"] = float(b_meta.get("max_charge", bat_item.max_charge))
-
+	w_meta["has_battery"] = true
 	wep_slot["meta"] = w_meta
-	bat_slot["meta"] = b_meta
+
+	if had_battery:
+		b_meta["charge"] = wep_charge
+		b_meta["max_charge"] = float(b_meta.get("max_charge", bat_item.max_charge))
+		bat_slot["meta"] = b_meta
+	else:
+		var old_id: String = bat_item.id
+		set_slot_direct(bat_c, bat_i, _empty_slot())
+		_relink_or_clear_empty_ref(bat_c, bat_i, old_id)
 
 	inventory_changed.emit()
 	return true
 
 
-# ─── Снятие батареи из оружия («Разрядить») ───────────────────
-func is_charge_weapon(bp_idx: int) -> bool:
-	if bp_idx < 0 or bp_idx >= BACKPACK_SIZE:
-		return false
-	var it: ItemData = backpack_slots[bp_idx].get("item") as ItemData
-	if it == null:
-		return false
-	return it.item_type == ItemDataGd.ItemType.LASER_PISTOL \
-		or it.item_type == ItemDataGd.ItemType.FLAMETHROWER
+func swap_battery_with_weapon(battery_bp_idx: int, weapon_bp_idx: int) -> bool:
+	return swap_battery_with_weapon_ref("backpack", battery_bp_idx, "backpack", weapon_bp_idx)
 
 
-func make_battery_item(_charge: float, max_charge: float = 100.0) -> ItemData:
-	var it := ItemDataGd.new()
-	it.id = "battery"
-	it.display_name = "Аккумулятор"
-	it.item_type = ItemDataGd.ItemType.BATTERY
-	it.max_stack = 1
-	it.weight = 1.0
-	it.icon_color = Color(1.0, 0.85, 0.2)
-	it.short_label = "BAT"
-	it.max_charge = max_charge
-	it.can_drop = true
-	it.short_description = "Съёмная энергоячейка, снятая с оружия."
-	it.detailed_description = "Заряжается на базе (зарядник). Ставится обратно в оружие клавишей R."
-	it.usage_hint = "Держите в рюкзаке: с оружием в руках нажмите R для перезарядки."
-	return it
-
-
-# Возвращает {"ok": bool, "msg": String}
-func unload_weapon(bp_idx: int) -> Dictionary:
-	if not is_charge_weapon(bp_idx):
+func unload_weapon_ref(container_id: String, idx: int) -> Dictionary:
+	if not is_charge_weapon_slot(container_id, idx):
 		return {"ok": false, "msg": "Из этого предмета нельзя снять батарею"}
-	var slot: Dictionary = backpack_slots[bp_idx]
+	var slot: Dictionary = get_slot(container_id, idx)
+	if not has_weapon_battery(slot):
+		return {"ok": false, "msg": "В оружии нет батареи"}
 	var meta: Dictionary = slot.get("meta", {})
 	var charge: float = float(meta.get("charge", 0.0))
 	var max_ch: float = float(meta.get("max_charge", 100.0))
-	if charge <= 0.001:
-		return {"ok": false, "msg": "Оружие уже разряжено"}
-	var rem: int = add_item(make_battery_item(charge, max_ch), 1, {"charge": charge, "max_charge": max_ch})
+
+	var db: Variant = _db()
+	var bat_item: ItemData = db.make_item_data("battery") if db != null else null
+	if bat_item == null:
+		return {"ok": false, "msg": "Ошибка базы данных (battery)"}
+
+	var rem: int = add_item(bat_item, 1, {"charge": charge, "max_charge": max_ch})
 	if rem > 0:
-		return {"ok": false, "msg": "Нет места в рюкзаке под батарею"}
+		return {"ok": false, "msg": "Нет свободного места под батарею"}
+
 	meta["charge"] = 0.0
 	meta["max_charge"] = max_ch
+	meta["has_battery"] = false
 	slot["meta"] = meta
 	inventory_changed.emit()
 	return {"ok": true, "msg": "Батарея снята с оружия (заряд %d%%)" % int(round(charge))}
 
 
-# ─── Выброс, снятие и фабрика лута ────────────────────────────
+func unload_weapon(bp_idx: int) -> Dictionary:
+	return unload_weapon_ref("backpack", bp_idx)
+
+
+# ─── Выброс на пол и снятие экипировки ────────────────────────
 func extract_slot_for_drop(container_id: String, idx: int) -> Dictionary:
+	if container_id == "backpack_equip":
+		sync_backpack_meta()
+
 	var slot: Dictionary = get_slot(container_id, idx)
 	var item: ItemData = slot.get("item") as ItemData
 	if item == null or not item.can_drop:
@@ -680,21 +1005,9 @@ func extract_slot_for_drop(container_id: String, idx: int) -> Dictionary:
 		"meta": (slot.get("meta", {}) as Dictionary).duplicate(true),
 	}
 
-	match container_id:
-		"backpack":
-			var old_id: String = item.id
-			backpack_slots[idx] = _empty_slot()
-			_relink_or_clear_empty_slot(idx, old_id)
-		"ore_canister":
-			ore_canister_slot = _empty_slot()
-		"slag_canister":
-			slag_canister_slot = _empty_slot()
-		"o2_tank":
-			o2_tank_slot = _empty_slot()
-		"battery":
-			battery_slot = _empty_slot()
-		_:
-			return {}
+	var norm_idx: int = 0 if container_id in SINGLE_EQUIP_CONTAINERS else idx
+	set_slot_direct(container_id, norm_idx, _empty_slot())
+	_relink_or_clear_empty_ref(container_id, norm_idx, item.id)
 
 	inventory_changed.emit()
 	canisters_changed.emit(get_ore_fill(), get_slag_fill())
@@ -705,22 +1018,28 @@ func unequip_to_backpack(container_id: String) -> bool:
 	var slot: Dictionary = get_slot(container_id, 0)
 	if slot.get("item") == null:
 		return false
-	for i in range(BACKPACK_SIZE):
-		if backpack_slots[i]["item"] == null:
-			return swap_slots(container_id, 0, "backpack", i)
+	if container_id == "backpack_equip" and is_equipped_backpack_non_empty():
+		return false
+	for c_id in ["backpack", "belt", "chest"]:
+		if container_id == "backpack_equip" and c_id == "backpack":
+			continue
+		var arr: Array[Dictionary] = _get_array_for_container(c_id)
+		for i in range(arr.size()):
+			if arr[i]["item"] == null:
+				return swap_slots(container_id, 0, c_id, i)
 	return false
 
 
-# ─── Быстрый перенос рюкзак <-> внешний контейнер (Shift+ЛКМ, двойной клик) ───
-func move_backpack_slot_to_loot(owner: Node, bp_idx: int) -> bool:
+# ─── Быстрый перенос <-> внешний контейнер (Shift+ЛКМ) ────────
+func move_slot_to_loot(owner: Node, container_id: String, idx: int) -> bool:
 	if owner == null or not is_instance_valid(owner) or not owner.has_method("get_loot_slot_count"):
 		return false
-	if bp_idx < 0 or bp_idx >= BACKPACK_SIZE:
-		return false
-	var slot: Dictionary = backpack_slots[bp_idx]
+	var slot: Dictionary = get_slot(container_id, idx)
 	var item: ItemData = slot.get("item") as ItemData
 	if item == null or not item.can_drop:
 		return false
+	if container_id == "backpack_equip":
+		sync_backpack_meta()
 	var src: Dictionary = {
 		"item": item,
 		"count": int(slot.get("count", 0)),
@@ -731,13 +1050,18 @@ func move_backpack_slot_to_loot(owner: Node, bp_idx: int) -> bool:
 	if not _deposit_into_loot(owner, src):
 		return false
 	var old_id: String = item.id
+	var norm_idx: int = 0 if container_id in SINGLE_EQUIP_CONTAINERS else idx
 	if int(src.get("count", 0)) <= 0:
-		backpack_slots[bp_idx] = _empty_slot()
-		_relink_or_clear_empty_slot(bp_idx, old_id)
+		set_slot_direct(container_id, norm_idx, _empty_slot())
+		_relink_or_clear_empty_ref(container_id, norm_idx, old_id)
 	else:
 		slot["count"] = int(src.get("count", 0))
 	inventory_changed.emit()
 	return true
+
+
+func move_backpack_slot_to_loot(owner: Node, bp_idx: int) -> bool:
+	return move_slot_to_loot(owner, "backpack", bp_idx)
 
 
 func _deposit_into_loot(owner: Node, src: Dictionary) -> bool:
@@ -835,161 +1159,81 @@ static func make_loot_item(
 	return it
 
 
-# ─── Стартовый набор ──────────────────────────────────────────
-func _make_item(
-	p_id: String, p_name: String, p_type: int, p_short: String, p_color: Color,
-	p_stack: int, p_weight: float, p_short_d: String, p_detail_d: String, p_usage: String,
-	p_can_drop: bool = true, p_max_charge: float = 100.0
-) -> ItemData:
-	var it := ItemDataGd.new()
-	it.id = p_id
-	it.display_name = p_name
-	it.item_type = p_type
-	it.short_label = p_short
-	it.icon_color = p_color
-	it.max_stack = p_stack
-	it.weight = p_weight
-	it.can_drop = p_can_drop
-	it.max_charge = p_max_charge
-	it.short_description = p_short_d
-	it.detailed_description = p_detail_d
-	it.usage_hint = p_usage
-	return it
+# ─── Стартовый набор (строго из GameDB res://data/items.json) ─
+func reset_to_starter() -> void:
+	chest_slots.resize(CHEST_SIZE)
+	for i in range(CHEST_SIZE):
+		chest_slots[i] = _empty_slot()
+	belt_slots.resize(BELT_SIZE)
+	for i in range(BELT_SIZE):
+		belt_slots[i] = _empty_slot()
+	hotbar_links.resize(HOTBAR_SIZE)
+	for i in range(HOTBAR_SIZE):
+		hotbar_links[i] = _empty_link()
+	selected_index = 0
+
+	ore_canister_slot = _empty_slot()
+	slag_canister_slot = _empty_slot()
+	o2_tank_slot = _empty_slot()
+	battery_slot = _empty_slot()
+	backpack_equip_slot = _empty_slot()
+	hand_right_slot = _empty_slot()
+	hand_left_slot = _empty_slot()
+	backpack_slots.clear()
+
+	var db: Variant = _db()
+	if db == null:
+		push_error("InventoryComponent: GameDB не найден, стартовый набор не загружен.")
+		inventory_changed.emit()
+		canisters_changed.emit(get_ore_fill(), get_slag_fill())
+		return
+
+	# 1. Экипировка костюма (включая рюкзак и слоты рук)
+	var eq: Dictionary = db.items_db.get("starter_equipment", {})
+	for eq_key in SINGLE_EQUIP_CONTAINERS:
+		if not eq.has(eq_key) or not (eq[eq_key] is Dictionary):
+			continue
+		var ed: Dictionary = eq[eq_key]
+		var it: ItemData = db.make_item_data(str(ed.get("id", eq_key)))
+		if it == null:
+			continue
+		var meta: Dictionary = (ed.get("meta", {}) as Dictionary).duplicate(true)
+		var slot_dict: Dictionary = {"item": it, "count": 1, "meta": meta}
+		_init_reusable_meta(slot_dict)
+		set_slot_direct(eq_key, 0, slot_dict)
+		if ed.has("hotbar"):
+			var hb: int = int(ed["hotbar"])
+			if hb >= 0 and hb < HOTBAR_SIZE:
+				hotbar_links[hb] = {"container": eq_key, "index": 0}
+
+	# 2. Нагрудные карманы, пояс и рюкзак
+	_fill_starter_array(db, "chest", db.items_db.get("starter_chest", []))
+	_fill_starter_array(db, "belt", db.items_db.get("starter_belt", []))
+	_fill_starter_array(db, "backpack", db.items_db.get("starter_backpack", []))
+
+	sync_backpack_meta()
+	inventory_changed.emit()
+	canisters_changed.emit(get_ore_fill(), get_slag_fill())
 
 
-func _ready() -> void:
-	# Экипировка на костюме (4 слота)
-	var ore_can := _make_item(
-		"ore_canister", "Канистра руды", ItemDataGd.ItemType.ORE_CANISTER, "ORE", Color(0.2, 0.6, 0.9),
-		1, 1.0,
-		"Съёмный контейнер для сбора ценной руды.",
-		"Устанавливается в дезинтегратор. Автоматически втягивает выпиленную руду. Полная канистра ощутимо утяжеляет костюм.",
-		"Установите в слот снаряжения. При заполнении замените на запасную."
-	)
-	ore_canister_slot.item = ore_can
-	ore_canister_slot.count = 1
-	ore_canister_slot.meta = {"capacity": 100.0, "total": 0.0, "ores": {}}
-
-	var slag_can := _make_item(
-		"slag_canister", "Бак шлака", ItemDataGd.ItemType.SLAG_CANISTER, "SLG", Color(0.9, 0.45, 0.15),
-		1, 0.9,
-		"Ёмкость для спрессованной пустой породы.",
-		"Наполняется при бурении камня. Содержимое используется для мгновенного возведения заграждений и плотин.",
-		"Зажмите V / СКМ, чтобы выплевывать раскалённый шлак."
-	)
-	slag_canister_slot.item = slag_can
-	slag_canister_slot.count = 1
-	slag_canister_slot.meta = {"capacity": 100.0, "slag": 30.0}
-
-	var o2_eq := _make_item(
-		"o2_tank", "Баллон O2", ItemDataGd.ItemType.O2_TANK, "O2", Color(0.3, 0.85, 1.0),
-		1, 1.2,
-		"Многоразовый баллон сжатого кислорода.",
-		"Обеспечивает дыхание в шахте. При разрядке не исчезает — можно заправить на базе или сбросить ради места.",
-		"Перетащите в слот костюма или выберите в хотбаре и нажмите ЛКМ для быстрой замены."
-	)
-	o2_tank_slot.item = o2_eq
-	o2_tank_slot.count = 1
-	o2_tank_slot.meta = {"charge": 100.0, "max_charge": 100.0}
-
-	var bat_eq := _make_item(
-		"battery", "Аккумулятор", ItemDataGd.ItemType.BATTERY, "BAT", Color(1.0, 0.85, 0.2),
-		1, 1.0,
-		"Многоразовая энергоячейка костюма.",
-		"Питает налобный фонарь, дезинтегратор и перезаряжает лазерный пистолет.",
-		"Установите в слот питания или нажмите R с лазером в руках для перезарядки."
-	)
-	battery_slot.item = bat_eq
-	battery_slot.count = 1
-	battery_slot.meta = {"charge": 100.0, "max_charge": 100.0}
-
-	# Рюкзак + стартовые ссылки хотбара
-	var drill := _make_item(
-		"tool_drill", "Дезинтегратор", ItemDataGd.ItemType.TOOL_DRILL, "BUR", Color(0.85, 0.65, 0.15),
-		1, 1.4,
-		"Шахтёрский пылесос-дезинтегратор.",
-		"Разрушает породу и распределяет её по бакам шлака и руды. Работает от аккумулятора костюма.",
-		"Удерживайте ЛКМ для бурения, V / СКМ — для сброса шлака.",
-		false
-	)
-	backpack_slots[0] = {"item": drill, "count": 1, "meta": {}}
-	hotbar_links[0] = 0
-
-	var flare := _make_item(
-		"flare", "Файер", ItemDataGd.ItemType.FLARE, "FLR", Color(1.0, 0.6, 0.1),
-		16, 0.06,
-		"Химическая сигнальная шашка.",
-		"Ярко освещает тоннель в течение 2–3 минут и отпугивает светобоязливых тварей.",
-		"Бросайте вперёд клавишей Q или через меню ПКМ."
-	)
-	backpack_slots[1] = {"item": flare, "count": 6, "meta": {}}
-	hotbar_links[1] = 1
-
-	var patch := _make_item(
-		"patch_kit", "Заплатка костюма", ItemDataGd.ItemType.PATCH_KIT, "PAT", Color(0.3, 0.8, 0.3),
-		8, 0.08,
-		"Полевой герметизирующий пластырь.",
-		"Заделывает одну пробоину скафандра, останавливая утечку кислорода и шипение.",
-		"Выберите в хотбаре (ЛКМ, 1.5 сек) или нажмите «Использовать» через ПКМ."
-	)
-	backpack_slots[2] = {"item": patch, "count": 3, "meta": {}}
-	hotbar_links[2] = 2
-
-	var o2_spare := o2_eq.duplicate() as ItemData
-	backpack_slots[3] = {"item": o2_spare, "count": 1, "meta": {"charge": 100.0, "max_charge": 100.0}}
-	hotbar_links[3] = 3
-
-	var bat_spare := bat_eq.duplicate() as ItemData
-	backpack_slots[4] = {"item": bat_spare, "count": 1, "meta": {"charge": 100.0, "max_charge": 100.0}}
-	hotbar_links[4] = 4
-
-	var bp_ore := ore_can.duplicate() as ItemData
-	backpack_slots[5] = {"item": bp_ore, "count": 1, "meta": {"capacity": 100.0, "total": 0.0, "ores": {}}}
-
-	var bp_slag := slag_can.duplicate() as ItemData
-	backpack_slots[6] = {"item": bp_slag, "count": 1, "meta": {"capacity": 100.0, "slag": 0.0}}
-
-	var ration := _make_item(
-		"ration", "Сухпаёк", ItemDataGd.ItemType.RATION, "FD", Color(0.7, 0.5, 0.2),
-		8, 0.25,
-		"Концентрированный питательный брикет.",
-		"Восстанавливает +45 сытости и +5 гидратации. Голод замедляет бег и ускоряет расход O2.",
-		"ПКМ → «Съесть» или ЛКМ из хотбара."
-	)
-	backpack_slots[7] = {"item": ration, "count": 2, "meta": {}}
-
-	var water := _make_item(
-		"water_pack", "Фляга воды", ItemDataGd.ItemType.WATER_PACK, "H2O", Color(0.3, 0.6, 0.9),
-		8, 0.35,
-		"Герметичный пакет очищенной воды.",
-		"Восстанавливает +50 гидратации, предотвращая обезвоживание в глубоких шахтах.",
-		"ПКМ → «Выпить» или ЛКМ из хотбара."
-	)
-	backpack_slots[8] = {"item": water, "count": 2, "meta": {}}
-
-	var adr := _make_item(
-		"injector_adrenaline", "Инъектор «Адреналин»", ItemDataGd.ItemType.INJECTOR_ADRENALINE, "ADR", Color(1.0, 0.2, 0.15),
-		4, 0.10,
-		"Стимулятор скорости и бурения.",
-		"На 45 сек даёт +30% к скорости бега и +35% к скорости копания. Побочка: +25% к расходу кислорода.",
-		"ПКМ → «Использовать» или ЛКМ из хотбара."
-	)
-	backpack_slots[9] = {"item": adr, "count": 2, "meta": {}}
-
-	var cog := _make_item(
-		"injector_coagulant", "Инъектор «Коагулянт»", ItemDataGd.ItemType.INJECTOR_COAGULANT, "COG", Color(0.2, 0.85, 0.7),
-		4, 0.10,
-		"Аварийный состав от утечек O2.",
-		"На 60 сек снижает утечку кислорода через пробоины на 60%.",
-		"ПКМ → «Использовать» или ЛКМ из хотбара."
-	)
-	backpack_slots[10] = {"item": cog, "count": 2, "meta": {}}
-
-	var pistol := _make_item(
-		"laser_pistol", "Лазерный пистолет", ItemDataGd.ItemType.LASER_PISTOL, "LAS", Color(0.3, 0.6, 1.0),
-		1, 1.2,
-		"Компактный импульсный лазер.",
-		"Стреляет энергоимпульсами, отбрасывая и уничтожая подземных тварей. Питается от встроенного аккумулятора.",
-		"Перетащите на хотбар. ЛКМ — огонь, R — перезарядка из аккумулятора в рюкзаке."
-	)
-	backpack_slots[11] = {"item": pistol, "count": 1, "meta": {"charge": 100.0, "max_charge": 100.0}}
+func _fill_starter_array(db: Variant, container_id: String, raw_list: Variant) -> void:
+	if not (raw_list is Array):
+		return
+	var arr: Array[Dictionary] = _get_array_for_container(container_id)
+	for raw in (raw_list as Array):
+		if not (raw is Dictionary):
+			continue
+		var s_idx: int = int(raw.get("slot", -1))
+		if s_idx < 0 or s_idx >= arr.size():
+			continue
+		var it: ItemData = db.make_item_data(str(raw.get("id", "")))
+		if it == null:
+			continue
+		var meta: Dictionary = (raw.get("meta", {}) as Dictionary).duplicate(true)
+		var sd: Dictionary = {"item": it, "count": maxi(1, int(raw.get("count", 1))), "meta": meta}
+		_init_reusable_meta(sd)
+		arr[s_idx] = sd
+		if raw.has("hotbar"):
+			var hb: int = int(raw["hotbar"])
+			if hb >= 0 and hb < HOTBAR_SIZE:
+				hotbar_links[hb] = {"container": container_id, "index": s_idx}

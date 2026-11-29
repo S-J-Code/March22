@@ -1,31 +1,25 @@
 class_name PlayerController extends CharacterBody3D
 # Управление персонажем: движение, камера 360°, наведение, копание/шлак.
 
-# ═══════════════════════════════════════════════════════════════
-#  Экспортируемые настройки
-# ═══════════════════════════════════════════════════════════════
-
 @export var move_speed: float = 5.0
 @export var sprint_multiplier: float = 1.55
 @export var jump_velocity: float = 5.6
 @export var gravity_force: float = 16.0
-@export var cam_rotate_speed: float = 2.5        # Q/E (рад/с)
-@export var cam_mouse_sensitivity: float = 0.005  # ПКМ-драг
-@export var visuals_turn_speed: float = 12.0      # поворот Visuals в сторону курсора
+@export var cam_rotate_speed: float = 2.5
+@export var cam_mouse_sensitivity: float = 0.005
+@export var visuals_turn_speed: float = 12.0
 
 @export var dig_radius: float = 1.35
 @export var dig_strength: float = 220.0
 @export var dig_range: float = 1.6
-# Скорость всасывания руды в канистру (доля от снятой за кадр руды, было 0.08)
 const ORE_INTAKE_RATE: float = 0.02
-# Громкость шагов: тише прочих звуков костюма (было -12 дБ)
 const STEP_VOLUME_DB: float = -15.0
 
 @export var slag_radius: float = 1.2
 @export var slag_strength: float = 260.0
 @export var slag_min_distance: float = 1.1
-@export var slag_fill_mult: float = 0.012   # множитель наполнения шлака (было 0.04)
-@export var slag_dump_speed: float = 50.0   # скорость сброса шлака в ед/сек (~5x быстрее наполнения)
+@export var slag_fill_mult: float = 0.012
+@export var slag_dump_speed: float = 50.0
 
 @export var zoom_min: float = 7.5
 @export var zoom_max: float = 22.0
@@ -36,30 +30,25 @@ const STEP_VOLUME_DB: float = -15.0
 @export var max_throw_distance: float = 6.4
 const FLARE_THROW_WEIGHT: float = 0.06
 
-@export var laser_cooldown: float = 0.75    # скорострельность: 1 выстрел в 0.75 с (было 0.25)
-@export var laser_cost_percent: float = 1.0    # % заряда за выстрел
-@export var laser_combat_height: float = 0.5   # высота луча над полом (уровень врагов, а не головы)
+@export var laser_cooldown: float = 0.75
+@export var laser_cost_percent: float = 1.0
+@export var laser_combat_height: float = 0.5
 @export var laser_muzzle_forward: float = 0.7
 var _laser_cd: float = 0.0
 
-# ── Огнемёт ──
 @export var flame_range: float = 5.5
-@export var flame_half_angle_deg: float = 15.0    # конус ~30°
+@export var flame_half_angle_deg: float = 15.0
 @export var flame_fuel_per_sec: float = 14.0
 @export var flame_dps: float = 10.0
 @export var flame_burn_duration: float = 3.5
 @export var flame_burn_dps: float = 4.0
-@export var flame_refuel_amount: float = 35.0     # 1 Вязник = +35% топлива
+@export var flame_refuel_amount: float = 35.0
 var _flame_particles: GPUParticles3D
 var _flame_light: OmniLight3D
 
 @export var interact_distance: float = 2.8
 
-# ═══════════════════════════════════════════════════════════════
-#  Поля
-# ═══════════════════════════════════════════════════════════════
-
-var world_manager: WorldManager  # устанавливается main.gd
+var world_manager: WorldManager
 var inventory
 var survival: SuitSurvivalComponent
 var stats: PlayerStatsComponent
@@ -75,13 +64,13 @@ var _camera: Camera3D
 var _visuals: Node3D
 var _mouse_rotation: float = 0.0
 var _last_warning_time: float = 0.0
-var _dig_particles: GPUParticles3D  # минимальные искры на самой стене
-var _disintegrator_vfx: DisintegratorVFX  # всасывание породы в сопло бура
+var _dig_particles: GPUParticles3D
+var _disintegrator_vfx: DisintegratorVFX
 var _disin_active: bool = false
 var _disin_pos: Vector3 = Vector3.ZERO
 var _disin_color: Color = Color(0.68, 0.54, 0.38)
 var _disin_is_ore: bool = false
-var _leak_particles: GPUParticles3D  # пар при пробоине
+var _leak_particles: GPUParticles3D
 var _target_zoom: float = 0.0
 var _current_zoom: float = 0.0
 var _cam_dir: Vector3
@@ -90,13 +79,27 @@ var is_inventory_open: bool = false
 var is_flashlight_on: bool = true
 var _base_flash_energy: float = 5.5
 var _base_spill_energy: float = 1.5
-var _patch_timer: float = 0.0
-var _patch_slot_index: int = -1
+var _action_timer: float = 0.0
+var _action_duration: float = 0.0
+var _action_label: String = ""
+var _action_anim: PlayerModelRig.ActionAnim = PlayerModelRig.ActionAnim.NONE
+var _action_data: Dictionary = {}   # {kind, container, index, item_id, from_hotbar}
 var _step_timer: float = 0.0
-var _last_battery_state: float = 100.0  # для детекта опустошения
-var _knockback: Vector3 = Vector3.ZERO  # отталкивание от врагов
+var _last_battery_state: float = 100.0
+var _knockback: Vector3 = Vector3.ZERO
+var _loco_vel: Vector3 = Vector3.ZERO
 var _hovered_world_target: Node = null
 var _hovered_in_range: bool = false
+
+# Кэшируемые настройки из GameDB
+var _dig_battery_per_sec: float = 0.65
+var _ore_intake_rate: float = ORE_INTAKE_RATE
+var _flash_drain_per_sec: float = 0.06
+var _flash_low_bat: float = 15.0
+var _laser_damage: float = 10.0
+var _flame_light_energy: float = 4.5
+var _rock_density_per_xp: float = 200.0
+var _flare_throw_weight: float = FLARE_THROW_WEIGHT
 
 signal inventory_toggled(is_open: bool)
 signal status_message(text: String, duration: float)
@@ -105,9 +108,13 @@ signal world_hover_changed(target: Node, in_range: bool)
 signal corpse_loot_requested(corpse: Node)
 signal player_died_in_mine(death_pos: Vector3)
 
-# ═══════════════════════════════════════════════════════════════
-#  _ready
-# ═══════════════════════════════════════════════════════════════
+
+static func _db() -> Variant:
+	var loop := Engine.get_main_loop()
+	if loop is SceneTree and (loop as SceneTree).root != null:
+		return (loop as SceneTree).root.get_node_or_null("GameDB")
+	return null
+
 
 func _ready() -> void:
 	_camera_pivot = $CameraPivot as Node3D
@@ -117,12 +124,10 @@ func _ready() -> void:
 	up_direction = Vector3.UP
 	floor_stop_on_slope = true
 	floor_constant_speed = true
-	wall_min_slide_angle = 0.0   # мягкое скольжение вдоль неровных стен тоннелей
+	wall_min_slide_angle = 0.0
 
-	# Принудительная регистрация Input Map (если не загрузилась из project.godot)
 	_ensure_input_actions()
 
-	# ── Частицы крошки ──
 	_dig_particles = GPUParticles3D.new()
 	_dig_particles.name = "DigParticles"
 	_dig_particles.local_coords = false
@@ -150,10 +155,8 @@ func _ready() -> void:
 	box_mat.roughness = 0.85
 	box.surface_set_material(0, box_mat)
 	_dig_particles.draw_pass_1 = box
-
 	add_child(_dig_particles)
 
-	# ── Струя огнемёта (висит на Visuals и смотрит вперёд) ──
 	_flame_particles = GPUParticles3D.new()
 	_flame_particles.name = "FlameJet"
 	_flame_particles.local_coords = false
@@ -193,7 +196,6 @@ func _ready() -> void:
 	_flame_light.position = Vector3(0.0, 0.5, -1.2)
 	_visuals.add_child(_flame_light)
 
-	# ── Survival Component ──
 	survival = load("res://scripts/player/suit_survival_component.gd").new()
 	survival.name = "SuitSurvivalComponent"
 	add_child(survival)
@@ -201,13 +203,11 @@ func _ready() -> void:
 	survival.breaches_changed.connect(_on_breaches_changed)
 	survival.stats_changed.connect(_check_battery_empty)
 
-	# ── Player Stats Component (XP, характеристики, перегруз) ──
 	stats = load("res://scripts/player/player_stats_component.gd").new()
 	stats.name = "PlayerStatsComponent"
 	add_child(stats)
 	survival.bind_stats(stats)
 
-	# ── Частицы утечки (пар) ──
 	_leak_particles = GPUParticles3D.new()
 	_leak_particles.name = "LeakParticles"
 	_leak_particles.local_coords = false
@@ -237,7 +237,6 @@ func _ready() -> void:
 	leak_mat.transparency = StandardMaterial3D.TRANSPARENCY_ALPHA
 	sphere.surface_set_material(0, leak_mat)
 	_leak_particles.draw_pass_1 = sphere
-
 	_visuals.add_child(_leak_particles)
 
 	_cam_dir = _camera.position.normalized()
@@ -250,7 +249,7 @@ func _ready() -> void:
 	var spill_node := _visuals.get_node_or_null("FlashlightSpill") as SpotLight3D
 	if spill_node:
 		_base_spill_energy = spill_node.light_energy
-# ── Заменяем старый плейсхолдер BodyMesh на процедурную модель ──
+
 	var old_body := _visuals.get_node_or_null("BodyMesh")
 	if old_body:
 		old_body.visible = false
@@ -263,14 +262,91 @@ func _ready() -> void:
 	_model_rig.position = Vector3(0.0, -_get_half_height(), 0.0)
 	_visuals.add_child(_model_rig)
 
-	# ── Эффект пылесоса-дезинтегратора (мировые координаты, top_level) ──
 	_disintegrator_vfx = DisintegratorVFX.new()
 	_disintegrator_vfx.name = "DisintegratorVFX"
 	add_child(_disintegrator_vfx)
 
-# ═══════════════════════════════════════════════════════════════
-#  _input  —  поворот камеры и перехват Tab раньше фокуса UI
-# ═══════════════════════════════════════════════════════════════
+	_apply_db_config()
+
+
+func _apply_db_config() -> void:
+	var db: Variant = _db()
+	if db == null:
+		return
+
+	var mov: Dictionary = db.get_rpg_section("movement")
+	move_speed = float(mov.get("move_speed", move_speed))
+	jump_velocity = float(mov.get("jump_velocity", jump_velocity))
+	gravity_force = float(mov.get("gravity_force", gravity_force))
+	interact_distance = float(mov.get("interact_distance", interact_distance))
+
+	var sd: Dictionary = db.get_rpg_section("sprint_and_dodge")
+	sprint_multiplier = 1.0 + float(sd.get("sprint_speed_bonus", 0.55))
+
+	var tb: Dictionary = db.get_rpg_section("throw_ballistics")
+	min_throw_distance = float(tb.get("min_throw_distance", min_throw_distance))
+	max_throw_distance = float(tb.get("max_throw_distance", max_throw_distance))
+
+	var xpt: Dictionary = db.get_rpg_section("xp_and_tiers")
+	_rock_density_per_xp = maxf(1.0, float(xpt.get("rock_density_per_1_xp", 200.0)))
+
+	# Фонарик
+	var fl: Dictionary = db.get_weapon("flashlight")
+	if not fl.is_empty():
+		_flash_drain_per_sec = float(fl.get("battery_drain_per_sec", 0.06))
+		_flash_low_bat = float(fl.get("low_battery_threshold", 15.0))
+		_base_flash_energy = float(fl.get("main_energy", _base_flash_energy))
+		_base_spill_energy = float(fl.get("spill_energy", _base_spill_energy))
+		var flash_node := _visuals.get_node_or_null("Flashlight") as SpotLight3D
+		if flash_node:
+			flash_node.light_energy = _base_flash_energy
+			flash_node.spot_range = float(fl.get("spot_range", flash_node.spot_range))
+			flash_node.spot_angle = float(fl.get("spot_angle_deg", flash_node.spot_angle))
+		var spill_node := _visuals.get_node_or_null("FlashlightSpill") as SpotLight3D
+		if spill_node:
+			spill_node.light_energy = _base_spill_energy
+			spill_node.spot_range = float(fl.get("spill_range", spill_node.spot_range))
+			spill_node.spot_angle = float(fl.get("spill_angle_deg", spill_node.spot_angle))
+
+	# Дезинтегратор
+	var dg: Dictionary = db.get_weapon("disintegrator")
+	if not dg.is_empty():
+		dig_radius = float(dg.get("dig_radius", dig_radius))
+		dig_strength = float(dg.get("dig_strength", dig_strength))
+		dig_range = float(dg.get("dig_range", dig_range))
+		_dig_battery_per_sec = float(dg.get("battery_drain_per_sec", _dig_battery_per_sec))
+		_ore_intake_rate = float(dg.get("ore_intake_rate", _ore_intake_rate))
+		slag_radius = float(dg.get("slag_radius", slag_radius))
+		slag_strength = float(dg.get("slag_strength", slag_strength))
+		slag_min_distance = float(dg.get("slag_min_distance", slag_min_distance))
+		slag_fill_mult = float(dg.get("slag_fill_mult", slag_fill_mult))
+		slag_dump_speed = float(dg.get("slag_dump_speed", slag_dump_speed))
+
+	# Лазерный пистолет
+	var lp: Dictionary = db.get_weapon("laser_pistol")
+	if not lp.is_empty():
+		laser_cooldown = float(lp.get("cooldown", laser_cooldown))
+		laser_cost_percent = float(lp.get("cost_percent", laser_cost_percent))
+		_laser_damage = float(lp.get("damage", _laser_damage))
+		laser_combat_height = float(lp.get("combat_height", laser_combat_height))
+		laser_muzzle_forward = float(lp.get("muzzle_forward", laser_muzzle_forward))
+
+	# Огнемёт
+	var ft: Dictionary = db.get_weapon("flamethrower")
+	if not ft.is_empty():
+		flame_range = float(ft.get("range", flame_range))
+		flame_half_angle_deg = float(ft.get("half_angle_deg", flame_half_angle_deg))
+		flame_fuel_per_sec = float(ft.get("fuel_per_sec", flame_fuel_per_sec))
+		flame_dps = float(ft.get("dps", flame_dps))
+		flame_burn_duration = float(ft.get("burn_duration", flame_burn_duration))
+		flame_burn_dps = float(ft.get("burn_dps", flame_burn_dps))
+		flame_refuel_amount = float(ft.get("refuel_amount", flame_refuel_amount))
+		_flame_light_energy = float(ft.get("light_energy", _flame_light_energy))
+
+	var fr: Dictionary = db.get_weapon("flare")
+	if not fr.is_empty():
+		_flare_throw_weight = float(fr.get("throw_weight_kg", _flare_throw_weight))
+
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.is_action_pressed("cam_rotate_drag"):
@@ -282,10 +358,6 @@ func _input(event: InputEvent) -> void:
 			inventory_toggled.emit(is_inventory_open)
 			get_viewport().set_input_as_handled()
 
-
-# ═══════════════════════════════════════════════════════════════
-#  Выброс и использование предметов из UI / Drag & Drop
-# ═══════════════════════════════════════════════════════════════
 
 func drop_from_drag_data(drag_data: Dictionary) -> void:
 	var from_c: String = str(drag_data.get("from_container", ""))
@@ -313,44 +385,200 @@ func drop_specific_slot(container_id: String, idx: int) -> void:
 	world_manager.spawn_pickup(extracted["item"], extracted["count"], spawn_pos, vel, extracted["meta"])
 
 
-func use_backpack_item(bp_idx: int) -> void:
-	var sd: Dictionary = inventory.get_slot("backpack", bp_idx)
-	var item: ItemData = sd.get("item") as ItemData
-	if item == null or survival == null:
+func _get_item_restore(item_id: String, def_food: float, def_water: float) -> Vector2:
+	var db: Variant = _db()
+	if db != null:
+		var d: Dictionary = db.get_item_def(item_id)
+		return Vector2(float(d.get("food_restore", def_food)), float(d.get("water_restore", def_water)))
+	return Vector2(def_food, def_water)
+
+
+func _get_buff_dur(key: String, fallback: float) -> float:
+	var db: Variant = _db()
+	if db != null:
+		return float(db.get_rpg_section("buffs").get(key, fallback))
+	return fallback
+
+
+# ═══════════════════════════════════════════════════════════════
+#  Универсальные действия применения предметов (с таймером на ходу)
+# ═══════════════════════════════════════════════════════════════
+func _start_timed_action(
+	kind: String,
+	duration: float,
+	label: String,
+	anim: PlayerModelRig.ActionAnim,
+	container_id: String,
+	idx: int,
+	item_id: String,
+	from_hotbar: bool = false
+) -> void:
+	if _action_timer > 0.0:
 		return
-	match item.item_type:
-		ItemData.ItemType.FLARE:
-			if inventory.consume_from_slot("backpack", bp_idx, 1):
-				_drop_flare()
-		ItemData.ItemType.RATION:
-			if inventory.consume_from_slot("backpack", bp_idx, 1):
-				survival.restore_food_water(45.0, 5.0)
-				status_message.emit("Паёк съеден", 1.5)
-		ItemData.ItemType.WATER_PACK:
-			if inventory.consume_from_slot("backpack", bp_idx, 1):
-				survival.restore_food_water(0.0, 50.0)
-				status_message.emit("Вода выпита", 1.5)
-		ItemData.ItemType.INJECTOR_ADRENALINE:
-			if inventory.consume_from_slot("backpack", bp_idx, 1):
-				survival.apply_buff("adrenaline", 45.0)
-				status_message.emit("Адреналин введён!", 1.5)
-		ItemData.ItemType.INJECTOR_COAGULANT:
-			if inventory.consume_from_slot("backpack", bp_idx, 1):
-				survival.apply_buff("coagulant", 60.0)
-				status_message.emit("Коагулянт введён!", 1.5)
-		ItemData.ItemType.PATCH_KIT:
-			if survival.breaches > 0 and inventory.consume_from_slot("backpack", bp_idx, 1):
+	_action_duration = maxf(duration, 0.15)
+	_action_timer = _action_duration
+	_action_label = label
+	_action_anim = anim
+	_action_data = {
+		"kind": kind,
+		"container": container_id,
+		"index": idx,
+		"item_id": item_id,
+		"from_hotbar": from_hotbar,
+	}
+	action_progress.emit(0.01, _action_label)
+
+
+func _cancel_timed_action(msg: String = "") -> void:
+	_action_timer = 0.0
+	_action_duration = 0.0
+	_action_label = ""
+	_action_anim = PlayerModelRig.ActionAnim.NONE
+	_action_data.clear()
+	action_progress.emit(0.0, "")
+	if not msg.is_empty():
+		status_message.emit(msg, 1.1)
+
+
+func _tick_timed_action(delta: float) -> void:
+	if _action_timer <= 0.0:
+		return
+	_action_timer -= delta
+	var progress: float = clampf(1.0 - _action_timer / maxf(_action_duration, 0.01), 0.0, 1.0)
+	action_progress.emit(progress, _action_label)
+	if _action_timer <= 0.0:
+		var data: Dictionary = _action_data.duplicate()
+		_cancel_timed_action()
+		_complete_timed_action(data)
+
+
+func _complete_timed_action(data: Dictionary) -> void:
+	if inventory == null or survival == null:
+		return
+	var kind: String = str(data.get("kind", ""))
+	var c_id: String = str(data.get("container", ""))
+	var c_idx: int = int(data.get("index", -1))
+	var expected_id: String = str(data.get("item_id", ""))
+
+	var sd: Dictionary = inventory.get_slot(c_id, c_idx)
+	var it: ItemData = sd.get("item") as ItemData
+	if it == null or (not expected_id.is_empty() and it.id != expected_id):
+		status_message.emit("Предмет перемещён — действие отменено", 1.2)
+		return
+
+	match kind:
+		"patch":
+			if survival.breaches > 0 and inventory.consume_from_slot(c_id, c_idx, 1):
 				survival.patch_breach()
-				status_message.emit("Пробоина заклеена!", 1.5)
+				if SoundManager.instance != null:
+					SoundManager.instance.play_2d("patch_apply", -5.0, 0.05, 120)
+				status_message.emit("Пробоина заклеена!", 1.8)
 			else:
 				status_message.emit("Нет пробоин для ремонта", 1.2)
-		ItemData.ItemType.ORE_CANISTER, ItemData.ItemType.SLAG_CANISTER, ItemData.ItemType.O2_TANK, ItemData.ItemType.BATTERY:
-			inventory.quick_swap_equipment(bp_idx)
+		"ration":
+			if inventory.consume_from_slot(c_id, c_idx, 1):
+				var rv: Vector2 = _get_item_restore(it.id, 45.0, 5.0)
+				survival.restore_food_water(rv.x, rv.y)
+				status_message.emit("Паёк съеден", 1.5)
+		"water":
+			if inventory.consume_from_slot(c_id, c_idx, 1):
+				var rv: Vector2 = _get_item_restore(it.id, 0.0, 50.0)
+				survival.restore_food_water(rv.x, rv.y)
+				status_message.emit("Вода выпита", 1.5)
+		"adrenaline":
+			if inventory.consume_from_slot(c_id, c_idx, 1):
+				if SoundManager.instance != null:
+					SoundManager.instance.play_2d("injector_use", -5.0, 0.05, 120)
+				survival.apply_buff("adrenaline", _get_buff_dur("adrenaline_duration", 45.0))
+				status_message.emit("Адреналин: +скорость, +расход O2", 2.0)
+		"coagulant":
+			if inventory.consume_from_slot(c_id, c_idx, 1):
+				if SoundManager.instance != null:
+					SoundManager.instance.play_2d("injector_use", -5.0, 0.05, 120)
+				survival.apply_buff("coagulant", _get_buff_dur("coagulant_duration", 60.0))
+				status_message.emit("Коагулянт: утечка O2 замедлена", 2.0)
+		"o2_swap":
+			if inventory.quick_swap_equipment_from(c_id, c_idx):
+				_play_battery_click()
+				status_message.emit("Баллон O2 заменён!", 1.5)
+			else:
+				status_message.emit("Не удалось заменить баллон O2", 1.5)
+		"battery_swap":
+			if inventory.quick_swap_equipment_from(c_id, c_idx):
+				_play_battery_click()
+				status_message.emit("Аккумулятор заменён!", 1.5)
+			else:
+				status_message.emit("Не удалось заменить аккумулятор", 1.5)
+		"reload_laser":
+			if inventory.reload_pistol_ref(c_id, c_idx):
+				_play_battery_click()
+				status_message.emit("Аккумулятор пистолета заменён", 1.5)
+			else:
+				status_message.emit("Нет более заряженного аккумулятора", 1.5)
+		"reload_flamer":
+			var meta: Dictionary = sd.get("meta", {})
+			var max_fuel: float = float(meta.get("max_charge", 100.0))
+			var cur_fuel: float = float(meta.get("charge", 0.0))
+			if inventory.consume_item_id("ore_vyaznik", 1) == 0:
+				_play_battery_click()
+				meta["charge"] = minf(max_fuel, cur_fuel + flame_refuel_amount)
+				sd["meta"] = meta
+				inventory.inventory_changed.emit()
+				status_message.emit("Огнемёт заправлен Вязником (+%d%%)" % int(flame_refuel_amount), 1.6)
+			else:
+				status_message.emit("Нужен Вязник в инвентаре", 1.5)
 
 
-# ═══════════════════════════════════════════════════════════════
-#  _unhandled_input  —  взаимодействие, клавиши, зум
-# ═══════════════════════════════════════════════════════════════
+func use_slot_item(container_id: String, idx: int, from_hotbar: bool = false) -> void:
+	if inventory == null or survival == null:
+		return
+	var c_id: String = container_id
+	var c_idx: int = idx
+	if c_id == "hotbar":
+		var t: Dictionary = inventory.get_hotbar_target(idx)
+		c_id = str(t.get("container", ""))
+		c_idx = int(t.get("index", -1))
+		from_hotbar = true
+		if c_id.is_empty() or c_idx < 0:
+			return
+
+	var sd: Dictionary = inventory.get_slot(c_id, c_idx)
+	var item: ItemData = sd.get("item") as ItemData
+	if item == null:
+		return
+
+	match item.item_type:
+		ItemData.ItemType.FLARE:
+			if inventory.consume_from_slot(c_id, c_idx, 1):
+				_drop_flare()
+		ItemData.ItemType.DYNAMITE:
+			_throw_dynamite(c_id, c_idx)
+		ItemData.ItemType.RATION:
+			_start_timed_action("ration", 1.8, "Перекус пайком...", PlayerModelRig.ActionAnim.DRINK_EAT, c_id, c_idx, item.id, from_hotbar)
+		ItemData.ItemType.WATER_PACK:
+			_start_timed_action("water", 1.4, "Пьём воду...", PlayerModelRig.ActionAnim.DRINK_EAT, c_id, c_idx, item.id, from_hotbar)
+		ItemData.ItemType.INJECTOR_ADRENALINE:
+			_start_timed_action("adrenaline", 0.9, "Вводим Адреналин...", PlayerModelRig.ActionAnim.INJECT, c_id, c_idx, item.id, from_hotbar)
+		ItemData.ItemType.INJECTOR_COAGULANT:
+			_start_timed_action("coagulant", 0.9, "Вводим Коагулянт...", PlayerModelRig.ActionAnim.INJECT, c_id, c_idx, item.id, from_hotbar)
+		ItemData.ItemType.PATCH_KIT:
+			if survival.breaches <= 0:
+				status_message.emit("Нет пробоин для ремонта", 1.2)
+				return
+			var db: Variant = _db()
+			var dur: float = float(db.get_rpg_section("survival").get("patch_duration_sec", 1.5)) if db != null else 1.5
+			_start_timed_action("patch", dur, "Заклеивание пробоины...", PlayerModelRig.ActionAnim.CLAP_TINKER, c_id, c_idx, item.id, from_hotbar)
+		ItemData.ItemType.O2_TANK:
+			_start_timed_action("o2_swap", 1.6, "Замена баллона O2...", PlayerModelRig.ActionAnim.FIST_BUMP, c_id, c_idx, item.id, from_hotbar)
+		ItemData.ItemType.BATTERY:
+			_start_timed_action("battery_swap", 1.3, "Замена аккумулятора...", PlayerModelRig.ActionAnim.FIST_BUMP, c_id, c_idx, item.id, from_hotbar)
+		ItemData.ItemType.ORE_CANISTER, ItemData.ItemType.SLAG_CANISTER, ItemData.ItemType.BACKPACK:
+			inventory.quick_swap_equipment_from(c_id, c_idx)
+
+
+func use_backpack_item(bp_idx: int) -> void:
+	use_slot_item("backpack", bp_idx)
+
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
@@ -399,50 +627,41 @@ func _unhandled_input(event: InputEvent) -> void:
 			_target_zoom = clampf(_target_zoom + zoom_step, zoom_min, zoom_max)
 
 
-# ═══════════════════════════════════════════════════════════════
-#  _process  —  шейдерный глобал и зум камеры
-# ═══════════════════════════════════════════════════════════════
-
 func _process(delta: float) -> void:
 	RenderingServer.global_shader_parameter_set("player_world_pos", global_position)
 	_current_zoom = lerpf(_current_zoom, _target_zoom, clampf(zoom_smooth * delta, 0.0, 1.0))
 	_camera.position = _cam_dir * _current_zoom
 
 
-# ═══════════════════════════════════════════════════════════════
-#  _physics_process  —  движение, камера, наведение, кисть
-# ═══════════════════════════════════════════════════════════════
-
 func _physics_process(delta: float) -> void:
-	# ══ Гравитация и прыжок (Space) ══
 	if not is_on_floor():
 		velocity.y -= gravity_force * delta
 	elif not is_inventory_open and Input.is_action_just_pressed("move_jump"):
 		velocity.y = jump_velocity
 
-	# ══ Движение: ходьба + бег по Shift ══
 	var input_dir: Vector2 = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	var sprint_intent: bool = not is_inventory_open and Input.is_action_pressed("move_sprint") \
-		and input_dir.length_squared() > 0.01 and _patch_timer <= 0.0
+		and input_dir.length_squared() > 0.01 and _action_timer <= 0.0
 
-	# ══ Передаём внешние факторы в survival (вес, движение, бег) ══
 	var horiz_speed: float = Vector2(velocity.x, velocity.z).length()
 	var weight_ratio: float = _weight_ratio()
 	if survival:
 		survival.set_external_factors(weight_ratio, horiz_speed > 0.2, sprint_intent)
 
-	# Бег разрешён только при запасе стамины и без критичного перегруза — решает survival
 	var is_sprinting: bool = survival.is_sprinting if survival else sprint_intent
+
+	var db: Variant = _db()
+	var mov_cfg: Dictionary = db.get_rpg_section("movement") if db != null else {}
+	var surv_cfg: Dictionary = db.get_rpg_section("survival") if db != null else {}
 
 	var effective_speed: float = move_speed
 	if survival:
 		effective_speed *= survival.get_speed_multiplier(weight_ratio)
 	elif sprint_intent:
 		effective_speed *= sprint_multiplier
-	if _patch_timer > 0.0:
-		effective_speed *= 0.5  # замедление при заклеивании
+	if _action_timer > 0.0:
+		effective_speed *= float(mov_cfg.get("patch_walk_speed_mult", 0.78))
 
-	# ══ Взаимодействие с жидкостями (вода / лава) ══
 	_in_water_with_breach = false
 	_liquid_type = 0
 	if world_manager:
@@ -453,17 +672,19 @@ func _physics_process(delta: float) -> void:
 			_liquid_type = l_type
 			if l_type == ChunkData.LiquidType.WATER:
 				if survival and survival.breaches > 0:
-					effective_speed *= 0.52
+					effective_speed *= float(mov_cfg.get("water_breach_speed_mult", 0.52))
 					_in_water_with_breach = true
 				else:
-					effective_speed *= 0.70
+					effective_speed *= float(mov_cfg.get("water_no_breach_speed_mult", 0.70))
 			elif l_type == ChunkData.LiquidType.LAVA:
-				effective_speed *= 0.60
+				effective_speed *= float(mov_cfg.get("lava_walk_speed_mult", 0.60))
 				_lava_damage_timer -= delta
 				if _lava_damage_timer <= 0.0:
-					_lava_damage_timer = 0.45
+					_lava_damage_timer = float(surv_cfg.get("lava_tick_interval", 0.45))
+					var l_dmg: float = float(surv_cfg.get("lava_integrity_damage", 9.0))
+					var l_br: float = float(surv_cfg.get("lava_breach_chance", 0.35))
 					if survival:
-						survival.take_suit_hit(9.0 * survival.lava_damage_mult, survival.roll_breach(0.35))
+						survival.take_suit_hit(l_dmg * survival.lava_damage_mult, survival.roll_breach(l_br))
 					if Time.get_ticks_msec() - _last_warning_time > 1400:
 						status_message.emit("ОПАСНОСТЬ: Лава плавит костюм!", 1.5)
 						_last_warning_time = Time.get_ticks_msec()
@@ -473,14 +694,12 @@ func _physics_process(delta: float) -> void:
 	var cam_basis: Basis = _camera_pivot.global_transform.basis
 	var forward: Vector3 = -cam_basis.z
 	var right: Vector3 = cam_basis.x
-
 	var direction: Vector3 = (forward * (-input_dir.y) + right * input_dir.x).normalized()
 
-	# ══ Тактический отскок (Ctrl) и инерция веса ══
 	var enc: Dictionary = stats.get_encumbrance_info(inventory.get_total_weight()) if (stats and inventory) else {}
 	var enc_tier: int = int(enc.get("tier", 0))
 	var enc_can_sprint: bool = bool(enc.get("can_sprint", true)) if not enc.is_empty() else true
-	if Input.is_action_just_pressed("action_dodge") and not is_inventory_open and _patch_timer <= 0.0:
+	if Input.is_action_just_pressed("action_dodge") and not is_inventory_open and _action_timer <= 0.0:
 		if locomotion.try_start_dodge(direction, -_visuals.global_transform.basis.z, survival, enc_can_sprint):
 			status_message.emit("Рывок!", 0.8)
 			if SoundManager.instance != null:
@@ -488,15 +707,17 @@ func _physics_process(delta: float) -> void:
 
 	var horiz_vel: Vector3 = locomotion.compute_horizontal_velocity(
 		velocity, direction, effective_speed, enc_tier, _liquid_type, delta)
-	velocity.x = horiz_vel.x + _knockback.x
-	velocity.z = horiz_vel.z + _knockback.z
+	if _knockback.length_squared() < 0.001:
+		_loco_vel = Vector3(velocity.x, 0.0, velocity.z)
+	_loco_vel = locomotion.compute_horizontal_velocity(
+		_loco_vel, direction, effective_speed, enc_tier, _liquid_type, delta)
+	velocity.x = _loco_vel.x + _knockback.x
+	velocity.z = _loco_vel.z + _knockback.z
 	move_and_slide()
 	_knockback = _knockback.move_toward(Vector3.ZERO, 14.0 * delta)
 
-	# ══ Звук шагов (камень тихо / вода со всплеском) ══
 	_update_footsteps(delta)
 
-	# ══ Вращение камеры ══
 	var key_rot: float = Input.get_axis("cam_rotate_left", "cam_rotate_right")
 	if abs(key_rot) > 0.01:
 		_camera_pivot.rotate_y(-key_rot * cam_rotate_speed * delta)
@@ -505,22 +726,18 @@ func _physics_process(delta: float) -> void:
 		_camera_pivot.rotate_y(_mouse_rotation)
 		_mouse_rotation = 0.0
 
-	# ══ Горячие клавиши слотов 1-5 — отмена патча при переключении ══
 	var slot_changed: bool = false
-	for i in range(5):
-		if Input.is_action_just_pressed("hotbar_" + str(i + 1)):
-			if inventory:
-				inventory.select_slot(i)
-				slot_changed = true
-	if slot_changed and _patch_timer > 0.0:
-		_patch_timer = 0.0
-		action_progress.emit(0.0, "")
-		status_message.emit("Заклеивание прервано!", 1.0)
+	if not is_inventory_open:
+		for i in range(5):
+			if Input.is_action_just_pressed("hotbar_" + str(i + 1)):
+				if inventory:
+					inventory.select_slot(i)
+					slot_changed = true
+	if slot_changed and _action_timer > 0.0 and bool(_action_data.get("from_hotbar", false)):
+		_cancel_timed_action("Действие прервано!")
 
-	# ══ Батарея фонаря ══
 	_tick_flashlight(delta)
 
-	# ══ Наведение (Visuals в сторону курсора + ховер лута/предметов) ══
 	_update_world_hover()
 	var target_point: Vector3 = _get_target_point()
 	if target_point != Vector3.ZERO:
@@ -528,14 +745,13 @@ func _physics_process(delta: float) -> void:
 
 	var hovering_interactable: bool = _hovered_world_target != null and is_instance_valid(_hovered_world_target)
 	var pointer_over_ui: bool = get_viewport().gui_get_hovered_control() != null
-	var can_use_world_lmb: bool = not is_inventory_open and not pointer_over_ui and not hovering_interactable
+	var can_use_world_lmb: bool = not is_inventory_open and not pointer_over_ui and not hovering_interactable \
+		and _action_timer <= 0.0
 
-	# ══ Использование расходников (ЛКМ just_pressed, не над UI и не по луту) ══
 	var lmb_pressed: bool = can_use_world_lmb and Input.is_action_just_pressed("action_dig")
 	if lmb_pressed and inventory and survival:
 		_use_selected_item()
 
-	# ══ Копание (ЛКМ held) — только TOOL_DRILL ══
 	var is_digging: bool = can_use_world_lmb and Input.is_action_pressed("action_dig") \
 		and world_manager != null and inventory \
 		and inventory.get_selected_slot().get("item") \
@@ -545,7 +761,7 @@ func _physics_process(delta: float) -> void:
 		and inventory.consume_slag(delta * slag_dump_speed)
 
 	if is_digging:
-		if survival and not survival.consume_battery(0.65 * _battery_mult() * _drill_battery_mult() * delta):
+		if survival and not survival.consume_battery(_dig_battery_per_sec * _battery_mult() * _drill_battery_mult() * delta):
 			if _last_warning_time + 2000 < Time.get_ticks_msec():
 				status_message.emit("Батарея разряжена! Используй аккумулятор", 2.0)
 				_last_warning_time = Time.get_ticks_msec()
@@ -565,14 +781,14 @@ func _physics_process(delta: float) -> void:
 				inventory.add_slag(rock_amt)
 			for k in ore_d:
 				if inventory.can_mine_ore():
-					inventory.add_ore(k, ore_d[k] * ORE_INTAKE_RATE)
+					inventory.add_ore(k, ore_d[k] * _ore_intake_rate)
 			if not ore_d.is_empty() and SoundManager.instance != null:
 				SoundManager.instance.play_2d("ore_ping", -10.0, 0.14, 180)
 			if result.get("blocked_rock", false) and Time.get_ticks_msec() - _last_warning_time > 1500:
-				status_message.emit("Slag canister full or missing!", 2.0)
+				status_message.emit("Бак шлака полон или не установлен!", 2.0)
 				_last_warning_time = Time.get_ticks_msec()
 			if result.get("blocked_ore", false) and Time.get_ticks_msec() - _last_warning_time > 1500:
-				status_message.emit("Ore canister full or missing!", 2.0)
+				status_message.emit("Канистра руды полна или не установлена!", 2.0)
 				_last_warning_time = Time.get_ticks_msec()
 			if rock_amt > 0 or ore_d.size() > 0:
 				_dig_particles.global_position = Vector3(dig_target.x, 0.7, dig_target.z)
@@ -583,7 +799,6 @@ func _physics_process(delta: float) -> void:
 				elif not _disin_active:
 					_disin_is_ore = false
 					_disin_color = _dig_chunk_color({})
-			# Осколки породы/руды затягиваются в сопло дезинтегратора, пока идёт бурение
 			_disin_active = true
 			_disin_pos = dig_target
 
@@ -599,7 +814,6 @@ func _physics_process(delta: float) -> void:
 	else:
 		_dig_particles.emitting = false
 
-	# ══ Лазерный пистолет ══
 	_laser_cd = maxf(_laser_cd - delta, 0.0)
 	if not is_inventory_open and _is_laser_selected():
 		if can_use_world_lmb and Input.is_action_pressed("action_dig"):
@@ -607,7 +821,6 @@ func _physics_process(delta: float) -> void:
 		if Input.is_action_just_pressed("weapon_reload"):
 			_reload_laser()
 
-	# ══ Огнемёт ══
 	if not is_inventory_open and _is_flamethrower_selected():
 		if can_use_world_lmb and Input.is_action_pressed("action_dig"):
 			_tick_flamethrower(delta)
@@ -618,25 +831,9 @@ func _physics_process(delta: float) -> void:
 	elif _flame_particles != null and _flame_particles.emitting:
 		_set_flame_active(false)
 
-	# ══ Тикаем таймер заклеивания ══
-	if _patch_timer > 0.0:
-		_patch_timer -= delta
-		var progress: float = clampf(1.0 - _patch_timer / 1.5, 0.0, 1.0)
-		action_progress.emit(progress, "Заклеивание пробоины...")
-		if _patch_timer <= 0.0:
-			_patch_timer = 0.0
-			action_progress.emit(0.0, "")
-			if inventory and survival:
-				var slot = inventory.get_selected_slot()
-				if slot.get("item") and slot.item.item_type == 2 and survival.patch_breach():
-					inventory.consume_selected()
-					if SoundManager.instance != null:
-						SoundManager.instance.play_2d("patch_apply", -5.0, 0.05, 120)
-					status_message.emit("Пробоина заклеена!", 2.0)
-				else:
-					status_message.emit("Не удалось заклеить пробоину", 1.5)
+	# ══ Тикаем таймер применения предмета ══
+	_tick_timed_action(delta)
 
-	# ══ Всасывание породы дезинтегратором ══
 	if _disintegrator_vfx:
 		if _disin_active and _model_rig:
 			_disintegrator_vfx.set_suction_state(
@@ -647,11 +844,12 @@ func _physics_process(delta: float) -> void:
 				_disin_is_ore
 			)
 		else:
-			_disintegrator_vfx.set_suction_state(false, Vector3.ZERO, Vector3.ZERO)
+			var noz: Vector3 = _model_rig.get_drill_nozzle_world_pos() if _model_rig else Vector3.ZERO
+			_disintegrator_vfx.set_suction_state(false, noz, Vector3.ZERO)
 		_disin_active = false
 
-	# ══ Анимация модели (после расчёта бурения/огнемёта) ══
 	if _model_rig:
+		_model_rig.set_action_anim(_action_anim if _action_timer > 0.0 else PlayerModelRig.ActionAnim.NONE)
 		_model_rig.set_equipped_tool(_resolve_equipped_tool())
 		_model_rig.update_animation_v2(
 			delta,
@@ -666,7 +864,6 @@ func _physics_process(delta: float) -> void:
 			survival.is_exhausted if survival else false
 		)
 
-	# ══ Колбы за спиной: руда сверху, шлак снизу — по экипировке и заполнению ══
 	if _model_rig and inventory:
 		var ore_fill: Vector2 = inventory.get_ore_fill()
 		var slag_fill: Vector2 = inventory.get_slag_fill()
@@ -677,23 +874,16 @@ func _physics_process(delta: float) -> void:
 			slag_fill.x / maxf(slag_fill.y, 1.0)
 		)
 
-	# ══ Лупы инструментов: бур и огнемёт ══
 	if SoundManager.instance != null:
 		SoundManager.instance.set_loop_active("drill", is_digging, 1.0)
 		SoundManager.instance.set_loop_active("flamer", _flame_particles != null and _flame_particles.emitting, 1.0)
 
 
-# ═══════════════════════════════════════════════════════════════
-#  Вспомогательные методы
-# ═══════════════════════════════════════════════════════════════
-
-# ── Технический «чик-чик-щёлк»: перезарядка/замена блока питания ────
 func _play_battery_click() -> void:
 	if SoundManager.instance != null:
 		SoundManager.instance.play_2d("battery_click_sequence", -3.0, 0.04, 150)
 
 
-# ── Шаги: покрытие под ногами решает, какой звук играть ─────
 func _update_footsteps(delta: float) -> void:
 	if SoundManager.instance == null:
 		return
@@ -706,13 +896,11 @@ func _update_footsteps(delta: float) -> void:
 		return
 	var sprinting: bool = survival.is_sprinting if survival else false
 	_step_timer = 0.23 if sprinting else 0.34
-	# Покрытие под ногами — тот же источник, что и пятна на шейдере пола
 	var surf: GroundSurface.SurfaceType = GroundSurface.detect_surface(global_position, world_manager)
 	SoundManager.instance.play_3d(
 		GroundSurface.get_step_sound_id(surf), global_position, STEP_VOLUME_DB, 0.08, 120, world_manager != null)
 
 
-# ── Точка прицела на плоскости y=0 ──────────────────────────
 func _get_target_point() -> Vector3:
 	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
 	var mouse_pos: Vector2 = get_viewport().get_mouse_position()
@@ -737,11 +925,9 @@ func _get_target_point() -> Vector3:
 	return _aim_world_pos
 
 
-# ── Наведение курсора на трупы и предметы на полу ───────────
 func _update_world_hover() -> void:
 	if _camera == null:
 		return
-	# Если мышь сейчас над окном интерфейса — сбрасываем 3D-ховер
 	if get_viewport().gui_get_hovered_control() != null:
 		if _hovered_world_target != null:
 			_hovered_world_target = null
@@ -753,7 +939,7 @@ func _update_world_hover() -> void:
 	var from: Vector3 = _camera.project_ray_origin(mpos)
 	var to: Vector3 = from + _camera.project_ray_normal(mpos) * 60.0
 
-	var query := PhysicsRayQueryParameters3D.create(from, to, 8)  # Layer 4: Pickups, Corpses & BaseStations
+	var query := PhysicsRayQueryParameters3D.create(from, to, 8)
 	var hit: Dictionary = get_world_3d().direct_space_state.intersect_ray(query)
 
 	var found: Node = null
@@ -777,7 +963,6 @@ func _update_world_hover() -> void:
 	world_hover_changed.emit(found, in_range)
 
 
-# ── Точка копания/шлака в сторону Visuals ───────────────────
 func _get_dig_target() -> Vector3:
 	var forward_dir: Vector3 = -_visuals.global_transform.basis.z
 	var pos: Vector3 = global_position + forward_dir * dig_range
@@ -785,15 +970,12 @@ func _get_dig_target() -> Vector3:
 	return pos
 
 
-# ── Плавный поворот Visuals в сторону цели ───────────────────
 func _rotate_visuals_toward(target: Vector3, delta: float) -> void:
 	var dir: Vector3 = target - _visuals.global_position
 	dir.y = 0.0
 	if dir.length_squared() < 0.01:
 		return
 	dir = dir.normalized()
-
-	# DrillMesh смотрит в -Z, обе оси с минусом
 	var target_angle: float = atan2(-dir.x, -dir.z)
 	_visuals.global_rotation.y = lerp_angle(
 		_visuals.global_rotation.y,
@@ -802,7 +984,6 @@ func _rotate_visuals_toward(target: Vector3, delta: float) -> void:
 	)
 
 
-# ── Сбросить выделенный предмет ──────────────────────────────
 func drop_selected_item() -> void:
 	if not inventory or not world_manager: return
 	var slot = inventory.get_selected_slot()
@@ -826,24 +1007,18 @@ func drop_selected_item() -> void:
 			world_manager.spawn_pickup(item, 1, spawn_pos, vel, drop_meta)
 
 
-# ── Бросить факел (встроенный вызов из копания) ──────────────
 func _drop_flare() -> void:
 	if not world_manager: return
 	var dir: Vector3 = -_visuals.global_transform.basis.z
 	dir.y = 0.0
 	dir = dir.normalized()
 	var spawn_pos: Vector3 = global_position + dir * 0.65 + Vector3(0, 0.3, 0)
-	var vel: Vector3 = _compute_throw_velocity(spawn_pos, 1.2, FLARE_THROW_WEIGHT)
+	var vel: Vector3 = _compute_throw_velocity(spawn_pos, 1.2, _flare_throw_weight)
 	world_manager.spawn_flare(spawn_pos, vel)
 	if SoundManager.instance != null:
 		SoundManager.instance.play_3d("flare_ignite", spawn_pos, -4.0)
 
 
-# ═══════════════════════════════════════════════════════════════
-#  Лазерный пистолет
-# ═══════════════════════════════════════════════════════════════
-
-# ── Полувысота капсулы игрока — отсчёт высоты вылета от пола ─
 func _get_half_height() -> float:
 	var cs := get_node_or_null("CollisionShape3D") as CollisionShape3D
 	if cs and cs.shape is CapsuleShape3D:
@@ -859,13 +1034,15 @@ func _is_laser_selected() -> bool:
 
 
 func _try_fire_laser() -> void:
-	if _laser_cd > 0.0 or _patch_timer > 0.0: return
+	if _laser_cd > 0.0 or _action_timer > 0.0: return
 	if not inventory or not world_manager: return
 
-	var bp_idx: int = inventory.get_hotbar_backpack_index(inventory.selected_index)
-	if bp_idx == -1: return
+	var t: Dictionary = inventory.get_selected_target()
+	var tc: String = str(t.get("container", ""))
+	var ti: int = int(t.get("index", -1))
+	if tc.is_empty() or ti < 0: return
 
-	if not inventory.drain_pistol_shot(bp_idx, laser_cost_percent * _battery_mult()):
+	if not inventory.drain_pistol_shot_ref(tc, ti, laser_cost_percent * _battery_mult()):
 		_laser_cd = 0.4
 		if Time.get_ticks_msec() - _last_warning_time > 1200:
 			status_message.emit("Аккумулятор пистолета пуст! (R — перезарядка)", 1.5)
@@ -896,7 +1073,6 @@ func _try_fire_laser() -> void:
 		if to_enemy.length_squared() > 0.001:
 			shot_dir = to_enemy.normalized()
 	else:
-		# Если под курсором нет моба — ведём в точку прицела на высоте боевого уровня
 		var aim_target := Vector3(_aim_world_pos.x, combat_y, _aim_world_pos.z)
 		var to_aim: Vector3 = aim_target - muzzle
 		if to_aim.length_squared() > 0.01:
@@ -906,7 +1082,7 @@ func _try_fire_laser() -> void:
 			shot_dir = flat_dir.normalized()
 
 	var bolt := LaserBolt.new()
-	# Ловкость: шанс крита (x2 урон) — цифра урона прилетит жёлтой с «!»
+	bolt.damage = _laser_damage
 	var is_crit: bool = stats != null and stats.roll_crit()
 	if is_crit:
 		bolt.damage *= stats.get_crit_damage_mult()
@@ -915,6 +1091,7 @@ func _try_fire_laser() -> void:
 	bolt.launch(muzzle, muzzle, shot_dir)
 	if SoundManager.instance != null:
 		SoundManager.instance.play_3d("laser_shot", muzzle, -4.0)
+
 
 func _get_aimed_enemy_target() -> Node3D:
 	if _hovered_world_target != null and is_instance_valid(_hovered_world_target):
@@ -929,7 +1106,7 @@ func _get_aimed_enemy_target() -> Node3D:
 	var from: Vector3 = _camera.project_ray_origin(mpos)
 	var to: Vector3 = from + _camera.project_ray_normal(mpos) * 120.0
 
-	var query := PhysicsRayQueryParameters3D.create(from, to, 16)  # Layer 5: Enemies
+	var query := PhysicsRayQueryParameters3D.create(from, to, 16)
 	var hit: Dictionary = get_world_3d().direct_space_state.intersect_ray(query)
 	if not hit.is_empty():
 		var col: Object = hit["collider"]
@@ -941,18 +1118,18 @@ func _get_aimed_enemy_target() -> Node3D:
 
 	return null
 
+
 func _reload_laser() -> void:
-	var bp_idx: int = inventory.get_hotbar_backpack_index(inventory.selected_index)
-	if bp_idx != -1 and inventory.reload_pistol(bp_idx):
-		_play_battery_click()
-		status_message.emit("Аккумулятор пистолета заменён", 1.5)
-	else:
-		status_message.emit("Нет более заряженного аккумулятора в рюкзаке", 1.5)
-
-
-# ═══════════════════════════════════════════════════════════════
-#  Динамит и огнемёт
-# ═══════════════════════════════════════════════════════════════
+	if not inventory or _action_timer > 0.0:
+		return
+	var t: Dictionary = inventory.get_selected_target()
+	var tc: String = str(t.get("container", ""))
+	var ti: int = int(t.get("index", -1))
+	if tc.is_empty() or ti < 0:
+		return
+	var it: ItemData = inventory.get_slot(tc, ti).get("item") as ItemData
+	if it != null:
+		_start_timed_action("reload_laser", 1.0, "Перезарядка лазера...", PlayerModelRig.ActionAnim.FIST_BUMP, tc, ti, it.id, true)
 
 func _is_dynamite_selected() -> bool:
 	if not inventory: return false
@@ -961,9 +1138,16 @@ func _is_dynamite_selected() -> bool:
 	return it != null and it.item_type == ItemData.ItemType.DYNAMITE
 
 
-func _throw_dynamite() -> void:
+func _throw_dynamite(container_id: String = "", idx: int = -1) -> void:
 	if not world_manager or not inventory: return
-	var slot = inventory.get_selected_slot()
+	var c_id: String = container_id
+	var c_idx: int = idx
+	if c_id.is_empty() or c_idx < 0:
+		var t: Dictionary = inventory.get_selected_target()
+		c_id = str(t.get("container", ""))
+		c_idx = int(t.get("index", -1))
+	if c_id.is_empty() or c_idx < 0: return
+	var slot: Dictionary = inventory.get_slot(c_id, c_idx)
 	if not slot.get("item"): return
 	var dir: Vector3 = -_visuals.global_transform.basis.z
 	dir.y = 0.0
@@ -971,11 +1155,11 @@ func _throw_dynamite() -> void:
 	var spawn_pos: Vector3 = global_position + dir * 0.65 + Vector3(0.0, 0.45, 0.0)
 	var vel: Vector3 = _compute_throw_velocity(spawn_pos, 1.0,
 		_get_throw_item_weight(slot.get("item") as ItemData, 1, slot.get("meta", {}) as Dictionary))
-	if inventory.consume_selected():
+	if inventory.consume_from_slot(c_id, c_idx, 1):
 		world_manager.spawn_dynamite(spawn_pos, vel)
 		if SoundManager.instance != null:
 			SoundManager.instance.play_3d("dynamite_fuse", spawn_pos, -4.0)
-		status_message.emit("Динамит брошен! Фитиль 2.2 с", 1.3)
+		status_message.emit("Динамит брошен!", 1.3)
 
 
 func _is_flamethrower_selected() -> bool:
@@ -989,7 +1173,7 @@ func _set_flame_active(on: bool) -> void:
 	if _flame_particles != null:
 		_flame_particles.emitting = on
 	if _flame_light != null:
-		_flame_light.light_energy = 4.5 if on else 0.0
+		_flame_light.light_energy = _flame_light_energy if on else 0.0
 
 
 func _flamethrower_slot() -> int:
@@ -999,11 +1183,13 @@ func _flamethrower_slot() -> int:
 func _tick_flamethrower(delta: float) -> void:
 	if not inventory or not world_manager:
 		return
-	var bp_idx: int = _flamethrower_slot()
-	if bp_idx == -1:
+	var t: Dictionary = inventory.get_selected_target()
+	var tc: String = str(t.get("container", ""))
+	var ti: int = int(t.get("index", -1))
+	if tc.is_empty() or ti < 0:
 		_set_flame_active(false)
 		return
-	var slot: Dictionary = inventory.backpack_slots[bp_idx]
+	var slot: Dictionary = inventory.get_slot(tc, ti)
 	var meta: Dictionary = slot.get("meta", {})
 	var fuel: float = float(meta.get("charge", 0.0))
 	if fuel <= 0.0:
@@ -1014,9 +1200,9 @@ func _tick_flamethrower(delta: float) -> void:
 		return
 
 	meta["charge"] = maxf(fuel - flame_fuel_per_sec * delta, 0.0)
+	slot["meta"] = meta
 	inventory.inventory_changed.emit()
 	_set_flame_active(true)
-	# Струя вылетает из сопла модели огнемёта, а не из середины корпуса
 	if _model_rig:
 		var muzzle: Vector3 = _model_rig.get_flamer_muzzle_world_pos()
 		if _flame_particles:
@@ -1053,100 +1239,31 @@ func _damage_flame_cone(delta: float) -> void:
 
 
 func _reload_flamethrower() -> void:
-	if not inventory:
+	if not inventory or _action_timer > 0.0:
 		return
-	var bp_idx: int = _flamethrower_slot()
-	if bp_idx == -1:
+	var t: Dictionary = inventory.get_selected_target()
+	var tc: String = str(t.get("container", ""))
+	var ti: int = int(t.get("index", -1))
+	if tc.is_empty() or ti < 0:
 		return
-	var meta: Dictionary = inventory.backpack_slots[bp_idx].get("meta", {})
-	var max_fuel: float = float(meta.get("max_charge", 100.0))
-	var cur: float = float(meta.get("charge", 0.0))
-	if cur >= max_fuel - 0.1:
+	var sd: Dictionary = inventory.get_slot(tc, ti)
+	var it: ItemData = sd.get("item") as ItemData
+	var meta: Dictionary = sd.get("meta", {})
+	if float(meta.get("charge", 0.0)) >= float(meta.get("max_charge", 100.0)) - 0.1:
 		status_message.emit("Огнемёт уже полон", 1.5)
 		return
-	for i in range(inventory.BACKPACK_SIZE):
-		var s: Dictionary = inventory.backpack_slots[i]
-		var it: ItemData = s.get("item") as ItemData
-		if it != null and it.id == "ore_vyaznik" and int(s.get("count", 0)) > 0:
-			if not inventory.consume_from_slot("backpack", i, 1):
-				continue
-			_play_battery_click()
-			var meta2: Dictionary = inventory.backpack_slots[bp_idx].get("meta", {})
-			var cur2: float = float(meta2.get("charge", 0.0))
-			meta2["charge"] = minf(max_fuel, cur2 + flame_refuel_amount)
-			inventory.inventory_changed.emit()
-			status_message.emit("Огнемёт заправлен Вязником (+%d%%)" % int(flame_refuel_amount), 1.6)
-			return
-	status_message.emit("Нужен Вязник в рюкзаке", 1.5)
+	if inventory.count_item_id("ore_vyaznik") <= 0:
+		status_message.emit("Нужен Вязник в инвентаре", 1.5)
+		return
+	if it != null:
+		_start_timed_action("reload_flamer", 1.2, "Заправка огнемёта...", PlayerModelRig.ActionAnim.FIST_BUMP, tc, ti, it.id, true)
 
-
-# ═══════════════════════════════════════════════════════════════
-#  Использование расходников
-# ═══════════════════════════════════════════════════════════════
 
 func _use_selected_item() -> void:
-	if not inventory or not survival: return
-	var slot = inventory.get_selected_slot()
-	if not slot.get("item"): return
+	if not inventory:
+		return
+	use_slot_item("hotbar", inventory.selected_index, true)
 
-	var it: ItemData = slot.item
-	var it_type: int = it.item_type
-
-	match it_type:
-		8:  # O2_TANK
-			if inventory.quick_swap_equipment(inventory.get_hotbar_backpack_index(inventory.selected_index)):
-				_play_battery_click()
-				status_message.emit("Баллон O2 заменён!", 1.5)
-			else:
-				status_message.emit("Нет баллона в слоте экипировки", 1.5)
-
-		3:  # BATTERY
-			if inventory.quick_swap_equipment(inventory.get_hotbar_backpack_index(inventory.selected_index)):
-				_play_battery_click()
-				status_message.emit("Аккумулятор заменён!", 1.5)
-			else:
-				status_message.emit("Нет аккумулятора в слоте", 1.5)
-
-		9:  # RATION
-			if inventory.consume_selected():
-				survival.restore_food_water(45.0, 5.0)
-				status_message.emit("Паёк использован", 1.5)
-
-		10:  # WATER_PACK
-			if inventory.consume_selected():
-				survival.restore_food_water(0.0, 50.0)
-				status_message.emit("Вода выпита", 1.5)
-
-		11:  # INJECTOR_ADRENALINE
-			if inventory.consume_selected():
-				if SoundManager.instance != null:
-					SoundManager.instance.play_2d("injector_use", -5.0, 0.05, 120)
-				survival.apply_buff("adrenaline", 45.0)
-				status_message.emit("Адреналин: +скорость, +расход O2", 2.0)
-
-		12:  # INJECTOR_COAGULANT
-			if inventory.consume_selected():
-				if SoundManager.instance != null:
-					SoundManager.instance.play_2d("injector_use", -5.0, 0.05, 120)
-				survival.apply_buff("coagulant", 60.0)
-				status_message.emit("Коагулянт: утечка O2 замедлена", 2.0)
-
-		ItemData.ItemType.DYNAMITE:
-			_throw_dynamite()
-
-		2:  # PATCH_KIT
-			if survival.breaches > 0:
-				if _patch_timer <= 0.0:
-					_patch_timer = 1.5
-					_patch_slot_index = inventory.selected_index
-					status_message.emit("Заклеивание пробоины...", 1.5)
-			else:
-				status_message.emit("Нет пробоин для заклеивания", 1.5)
-
-
-# ═══════════════════════════════════════════════════════════════
-#  Фонарь и батарея
-# ═══════════════════════════════════════════════════════════════
 
 func _tick_flashlight(delta: float) -> void:
 	var flash: SpotLight3D = _visuals.get_node_or_null("Flashlight") as SpotLight3D
@@ -1162,16 +1279,17 @@ func _tick_flashlight(delta: float) -> void:
 	if not survival:
 		return
 
-	survival.consume_battery(0.06 * _battery_mult() * delta)
+	survival.consume_battery(_flash_drain_per_sec * _battery_mult() * delta)
 
 	var bat: float = survival.battery
 	if bat <= 0.0:
 		flash.visible = false
 		spill.visible = false
-	elif bat < 15.0:
+	elif bat < _flash_low_bat:
 		var flicker: float = 1.0 + sin(Time.get_ticks_msec() * 0.03) * 0.25
-		flash.light_energy = _base_flash_energy * flicker * (bat / 15.0)
-		spill.light_energy = _base_spill_energy * flicker * (bat / 15.0)
+		var ratio: float = bat / maxf(_flash_low_bat, 1.0)
+		flash.light_energy = _base_flash_energy * flicker * ratio
+		spill.light_energy = _base_spill_energy * flicker * ratio
 		flash.visible = true
 		spill.visible = true
 	elif _in_water_with_breach:
@@ -1187,12 +1305,7 @@ func _tick_flashlight(delta: float) -> void:
 		spill.light_energy = _base_spill_energy
 
 
-# ═══════════════════════════════════════════════════════════════
-#  Колбэки survival
-# ═══════════════════════════════════════════════════════════════
-
 func _on_player_died() -> void:
-	# В шахте смерть обрабатывает координатор (цена смерти + двойник).
 	if world_manager != null:
 		player_died_in_mine.emit(global_position)
 		return
@@ -1202,7 +1315,6 @@ func _on_player_died() -> void:
 		survival.reset_suit()
 
 
-# Направление камеры — для компаса-маячка на HUD.
 func get_camera_yaw() -> float:
 	return _camera_pivot.global_rotation.y if _camera_pivot else 0.0
 
@@ -1213,15 +1325,17 @@ func _on_breaches_changed(count: int) -> void:
 
 
 func _check_battery_empty() -> void:
-	pass  # вся логика уже в _tick_flashlight
+	pass
 
 
-# ── Прокачка: расход батареи и опыт за бурение ───────────────
-
-# Цвет втягиваемых осколков: руда даёт свой цвет, порода — цвет биома.
 func _dig_chunk_color(ore_collected: Dictionary) -> Color:
+	var db: Variant = _db()
 	for k in ore_collected.keys():
 		var mat_id: int = int(k)
+		if db != null:
+			var od: Dictionary = db.get_ore_by_material(mat_id)
+			if od.has("color"):
+				return Color(str(od["color"]))
 		if OreCatalog.ORE_DEFS.has(mat_id):
 			return OreCatalog.ORE_DEFS[mat_id]["color"] as Color
 	if world_manager and world_manager.biome:
@@ -1233,7 +1347,6 @@ func _battery_mult() -> float:
 	return stats.get_battery_drain_mult() if stats else 1.0
 
 
-# Доля переносимого веса от лимита, который считается от Силы (20 кг + 3/ур.).
 func _weight_ratio() -> float:
 	if inventory == null:
 		return 0.0
@@ -1241,7 +1354,6 @@ func _weight_ratio() -> float:
 	return inventory.get_weight_ratio(limit)
 
 
-# Тир бура (ProgressionManager): +22% скорость бурения и -10% расход батареи за тир.
 func _drill_speed_mult() -> float:
 	return progression.get_drill_speed_mult() if progression else 1.0
 
@@ -1250,27 +1362,34 @@ func _drill_battery_mult() -> float:
 	return progression.get_drill_battery_mult() if progression else 1.0
 
 
-# +1 XP за каждые 200 ед. снятой породы и +3..10 XP за каждый добытый тип руды.
+# XP за породу и за каждую конкретную руду (читает xp_min..xp_max из ores.json)
 func _award_dig_xp(rock_removed: float, ore_collected: Dictionary) -> void:
 	if stats == null:
 		return
 	var gain: int = 0
 	_dig_xp_accum += rock_removed
-	while _dig_xp_accum >= 200.0:
-		_dig_xp_accum -= 200.0
+	while _dig_xp_accum >= _rock_density_per_xp:
+		_dig_xp_accum -= _rock_density_per_xp
 		gain += 1
-	if not ore_collected.is_empty():
-		gain += randi_range(3, 10) * ore_collected.size()
+	var db: Variant = _db()
+	for k in ore_collected.keys():
+		var mat_id: int = int(k)
+		var x_min: int = 3
+		var x_max: int = 10
+		if db != null:
+			var od: Dictionary = db.get_ore_by_material(mat_id)
+			if not od.is_empty():
+				x_min = int(od.get("xp_min", x_min))
+				x_max = int(od.get("xp_max", x_max))
+		gain += randi_range(mini(x_min, x_max), maxi(x_min, x_max))
 	if gain > 0:
 		stats.add_xp(gain, "dig")
 
 
-# ── Отталкивание (удары врагов) ──────────────────────────────
 func apply_knockback(impulse: Vector3) -> void:
 	_knockback += Vector3(impulse.x, 0.0, impulse.z)
 
 
-# ── Тест: заспавнить врага перед собой ───────────────────────
 func _debug_spawn_enemy(id: String) -> void:
 	if not world_manager:
 		return
@@ -1280,12 +1399,10 @@ func _debug_spawn_enemy(id: String) -> void:
 	status_message.emit("ТЕСТ: заспавнен " + id, 1.5)
 
 
-# ── Масса бросаемого предмета (тара + содержимое канистры) ───
 func _get_throw_item_weight(item: ItemData, count: int = 1, meta: Dictionary = {}) -> float:
 	return InventoryComponent.compute_item_weight(item, count, meta)
 
 
-# ── Какой инструмент держит диггер (для стойки модели) ──────
 func _resolve_equipped_tool() -> int:
 	if inventory == null:
 		return PlayerModelRig.EquippedTool.NONE
@@ -1299,9 +1416,6 @@ func _resolve_equipped_tool() -> int:
 		_: return PlayerModelRig.EquippedTool.NONE
 
 
-# ── Баллистическая скорость броска к курсору ────────────────
-# Дальность ограничена Силой и массой предмета: файер летит далеко, полная
-# канистра руды глухо плюхается почти под ноги.
 func _compute_throw_velocity(spawn_pos: Vector3, linear_damp_val: float, item_weight_kg: float = 0.2) -> Vector3:
 	var eff_max_dist: float = stats.get_max_throw_distance(max_throw_distance, item_weight_kg) if stats else max_throw_distance
 	var eff_min_dist: float = minf(min_throw_distance, eff_max_dist)
@@ -1318,10 +1432,14 @@ func _compute_throw_velocity(spawn_pos: Vector3, linear_damp_val: float, item_we
 		dir.y = 0.0
 		dir = dir.normalized()
 
+	var db: Variant = _db()
+	var heavy_k: float = 0.22
+	if db != null:
+		heavy_k = float(db.get_rpg_section("throw_ballistics").get("heavy_arc_factor", 0.22))
+
 	var g: float = float(ProjectSettings.get_setting("physics/3d/default_gravity", 9.8))
 	var ratio: float = clampf(dist / maxf(eff_max_dist, 0.1), 0.0, 1.0)
-	# Тяжёлые предметы бросаются ниже по дуге
-	var heavy_arc: float = clampf(1.0 / (1.0 + maxf(0.0, item_weight_kg - 0.5) * 0.22), 0.55, 1.0)
+	var heavy_arc: float = clampf(1.0 / (1.0 + maxf(0.0, item_weight_kg - 0.5) * heavy_k), 0.55, 1.0)
 	var v_y: float = lerpf(1.4, 4.0, ratio) * heavy_arc
 	var drop_h: float = maxf(spawn_pos.y - 0.15, 0.0)
 	var flight_time: float = (v_y + sqrt(v_y * v_y + 2.0 * g * drop_h)) / maxf(g, 0.1)
@@ -1330,7 +1448,6 @@ func _compute_throw_velocity(spawn_pos: Vector3, linear_damp_val: float, item_we
 	return dir * v_horiz + Vector3.UP * v_y
 
 
-# ── Принудительная регистрация Input Map ─────────────────────
 func _ensure_input_actions() -> void:
 	var actions := {
 		"move_forward":     [["key", KEY_W]],

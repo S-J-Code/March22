@@ -1,0 +1,80 @@
+[gd_scene format=3 uid="uid://player"]
+
+[ext_resource type="Script" uid="uid://di6e2hro2r12y" path="res://scripts/player/player_controller.gd" id="1_player_ctrl"]
+
+[sub_resource type="CapsuleShape3D" id="PlayerCollision"]
+radius = 0.4
+height = 1.6
+
+[sub_resource type="CapsuleMesh" id="PlayerBodyMesh"]
+radius = 0.3
+
+[sub_resource type="StandardMaterial3D" id="PlayerBodyMat"]
+albedo_color = Color(0.3, 0.5, 0.8, 1)
+metallic = 0.4
+roughness = 0.6
+
+[sub_resource type="CylinderMesh" id="PlayerDrillMesh"]
+top_radius = 0.08
+bottom_radius = 0.12
+height = 0.3
+
+[sub_resource type="StandardMaterial3D" id="PlayerDrillMat"]
+albedo_color = Color(0.7, 0.3, 0.3, 1)
+metallic = 0.8
+roughness = 0.3
+
+[node name="Player" type="CharacterBody3D" unique_id=1017044078]
+collision_layer = 4
+collision_mask = 3
+script = ExtResource("1_player_ctrl")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=1770274806]
+shape = SubResource("PlayerCollision")
+
+[node name="Visuals" type="Node3D" parent="." unique_id=359554436]
+
+[node name="BodyMesh" type="MeshInstance3D" parent="Visuals" unique_id=1308877217]
+mesh = SubResource("PlayerBodyMesh")
+surface_material_override/0 = SubResource("PlayerBodyMat")
+
+[node name="DrillMesh" type="MeshInstance3D" parent="Visuals" unique_id=925528126]
+transform = Transform3D(1, 0, 0, 0, -3.6199901e-06, -1, 0, 1, -3.6199901e-06, -0.17048264, 0.36410552, -0.5)
+mesh = SubResource("PlayerDrillMesh")
+surface_material_override/0 = SubResource("PlayerDrillMat")
+
+[node name="Flashlight" type="SpotLight3D" parent="Visuals" unique_id=1565050706]
+transform = Transform3D(1, 0, 0, 0, 0.9393727, 0.3428978, 0, -0.3428978, 0.9393727, 0, 1.2, -0.2409398)
+light_color = Color(1, 0.94, 0.82, 1)
+light_energy = 7.5
+shadow_enabled = true
+shadow_bias = 0.05
+shadow_blur = 1.5
+spot_range = 19.0
+spot_attenuation = 1.6
+spot_angle = 34.0
+spot_angle_attenuation = 2.6
+
+[node name="FlashlightSpill" type="SpotLight3D" parent="Visuals" unique_id=1594695918]
+transform = Transform3D(1, 0, 0, 0, 0.9393727, 0.3428978, 0, -0.3428978, 0.9393727, 0, 1.2, -0.2409398)
+light_color = Color(0.85, 0.88, 1, 1)
+light_energy = 7.0
+shadow_enabled = true
+shadow_bias = 0.05
+shadow_blur = 1.5
+spot_range = 12.5
+spot_attenuation = 1.8
+spot_angle = 62.0
+spot_angle_attenuation = 2.4
+
+[node name="AmbientFill" type="OmniLight3D" parent="Visuals" unique_id=591048396]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, 0)
+light_color = Color(0.3, 0.35, 0.5, 1)
+light_energy = 0.8
+omni_range = 5.5
+
+[node name="CameraPivot" type="Node3D" parent="." unique_id=1861035272]
+
+[node name="Camera3D" type="Camera3D" parent="CameraPivot" unique_id=1882899018]
+transform = Transform3D(1, 0, 0, 0, 0.64279115, 0.76604146, 0, -0.76604146, 0.64279115, 0, 12, 10)
+current = true

@@ -1,13 +1,15 @@
 class_name EnemyBase extends CharacterBody3D
 # Хост врага: владеет компонентами и общей state-машиной
-#   IDLE -> CHASE -> ATTACK -> CHASE ... ; CHASE -> FLEE -> CHASE ; любое -> DEAD.
-# Конкретный враг (наследник) только строит модель и собирает набор компонентов.
+#   IDLE -> CHASE -> ATTACK -> CHASE ... ; CHASE -> FLEE -> CHASE ;
+#   CHASE/FLEE -> RETURN -> IDLE ; любое -> DEAD.
+# Параметры и лут подтягиваются из GameDB (res://data/enemies.json).
 
 signal died(spawn_key: String)
 signal state_changed(old_state: int, new_state: int)
 signal loot_changed()
 
-enum State { IDLE, CHASE, ATTACK, FLEE, DEAD }
+enum State { IDLE, CHASE, ATTACK, FLEE, RETURN, DEAD }
+enum IdleAction { STAND, LOOK, WALK }
 
 const LOOT_SLOT_COUNT: int = 8
 
@@ -23,8 +25,20 @@ const LOOT_SLOT_COUNT: int = 8
 @export var xp_reward: int = 25
 @export var death_sound_id: String = ""
 
+@export var leash_range: float = 22.0
+@export var return_speed_factor: float = 1.15
+@export var return_arrive_dist: float = 1.6
+@export var wander_enabled: bool = true
+@export var wander_radius: float = 4.5
+@export var wander_speed_factor: float = 0.35
+@export var idle_pause_min: float = 1.8
+@export var idle_pause_max: float = 4.8
+@export var idle_turn_speed: float = 2.6
+
 var world_manager: WorldManager
 var spawn_key: String = ""
+var home_position: Vector3 = Vector3.ZERO
+var _home_set: bool = false
 var state: State = State.IDLE
 var visual: Node3D
 var loot_slots: Array[Dictionary] = []
@@ -43,6 +57,21 @@ var _burn_left: float = 0.0
 var _burn_dps: float = 0.0
 var _burn_tick: float = 0.0
 const BURN_TICK_INTERVAL: float = 0.5
+
+var _idle_action: IdleAction = IdleAction.STAND
+var _idle_timer: float = 0.0
+var _idle_look_yaw: float = 0.0
+var _idle_target: Vector3 = Vector3.ZERO
+
+var _return_stuck_timer: float = 0.0
+var _return_best_dist: float = INF
+
+
+static func _db() -> Variant:
+	var loop := Engine.get_main_loop()
+	if loop is SceneTree and (loop as SceneTree).root != null:
+		return (loop as SceneTree).root.get_node_or_null("GameDB")
+	return null
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -102,19 +131,28 @@ func _play_death_fx() -> void:
 
 
 # ═══════════════════════════════════════════════════════════════
-#  Сборка
+#  Сборка + применение настроек из GameDB
 # ═══════════════════════════════════════════════════════════════
 func _ready() -> void:
-	collision_layer = 16   # Enemies
-	collision_mask = 3     # WorldWalls + Floor
+	collision_layer = 16
+	collision_mask = 3
 	add_to_group("enemies")
 
 	visual = Node3D.new()
 	visual.name = "Visual"
+	visual.rotation.y = randf() * TAU
 	add_child(visual)
 	_model = Node3D.new()
 	_model.name = "Model"
 	visual.add_child(_model)
+
+	if not _home_set:
+		home_position = global_position
+		_home_set = true
+
+	_idle_action = IdleAction.STAND
+	_idle_timer = randf_range(0.6, idle_pause_max)
+	_idle_look_yaw = visual.rotation.y
 
 	_build_collision()
 	_build_model(_model)
@@ -124,7 +162,60 @@ func _ready() -> void:
 		push_error("%s: нужны компоненты health, movement и perception" % name)
 		set_physics_process(false)
 		return
+
+	_apply_db_config()
 	_wire_components()
+
+
+func _apply_db_config() -> void:
+	if enemy_id.is_empty():
+		return
+	var db: Variant = _db()
+	if db == null:
+		return
+	var d: Dictionary = db.get_enemy_def(enemy_id)
+	if d.is_empty():
+		return
+
+	corpse_display_name = db.get_enemy_display_name(enemy_id)
+	xp_reward = int(d.get("xp_reward", xp_reward))
+	move_speed_factor = float(d.get("move_speed_factor", move_speed_factor))
+	base_move_speed = float(d.get("base_move_speed", base_move_speed))
+	direct_chase_range = float(d.get("direct_chase_range", direct_chase_range))
+	hit_knockback = float(d.get("hit_knockback", hit_knockback))
+	leash_range = float(d.get("leash_range", leash_range))
+	wander_radius = float(d.get("wander_radius", wander_radius))
+	wander_speed_factor = float(d.get("wander_speed_factor", wander_speed_factor))
+	if d.has("death_sound_id"):
+		death_sound_id = str(d["death_sound_id"])
+
+	if health:
+		health.max_health = float(d.get("max_health", health.max_health))
+		health.health = health.max_health
+	if perception:
+		perception.aggro_range = float(d.get("aggro_range", perception.aggro_range))
+		perception.lose_range = float(d.get("lose_range", perception.lose_range))
+		perception.close_sense_range = float(d.get("close_sense_range", perception.close_sense_range))
+	if attack is MeleeAttackComponent:
+		var m := attack as MeleeAttackComponent
+		m.attack_range = float(d.get("attack_range", m.attack_range))
+		m.cooldown = float(d.get("attack_cooldown", m.cooldown))
+		m.windup_time = float(d.get("windup_time", m.windup_time))
+		m.integrity_damage = float(d.get("integrity_damage", m.integrity_damage))
+		m.breach_chance = float(d.get("breach_chance", m.breach_chance))
+		m.knockback_force = float(d.get("knockback_force", m.knockback_force))
+	if light_fear:
+		if not bool(d.get("light_fear_enabled", true)):
+			light_fear.fear_chance = 0.0
+		else:
+			light_fear.fear_chance = float(d.get("fear_chance", light_fear.fear_chance))
+			light_fear.flee_time = float(d.get("flee_time", light_fear.flee_time))
+			light_fear.brave_time = float(d.get("brave_time", light_fear.brave_time))
+
+
+func set_home_position(pos: Vector3) -> void:
+	home_position = pos
+	_home_set = true
 
 
 func _add_component(comp: Node, node_name: String) -> void:
@@ -192,7 +283,7 @@ func get_move_speed() -> float:
 
 func has_los_between(from: Vector3, to: Vector3) -> bool:
 	var q := PhysicsRayQueryParameters3D.create(from, to)
-	q.collision_mask = 1   # только стены
+	q.collision_mask = 1
 	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 
 
@@ -200,15 +291,46 @@ func has_los_to(to: Vector3) -> bool:
 	return has_los_between(global_position + Vector3(0.0, center_offset, 0.0), to)
 
 
+func _dist_to_home() -> float:
+	return Vector2(global_position.x - home_position.x, global_position.z - home_position.z).length()
+
+
 # ═══════════════════════════════════════════════════════════════
-#  Лут трупа
+#  Лут трупа (с приоритетом таблицы из GameDB)
 # ═══════════════════════════════════════════════════════════════
+func _get_db_loot_table() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var db: Variant = _db()
+	if db == null or enemy_id.is_empty():
+		return out
+	var d: Dictionary = db.get_enemy_def(enemy_id)
+	var raw_list: Variant = d.get("loot_table", [])
+	if not (raw_list is Array):
+		return out
+	for entry in (raw_list as Array):
+		if not (entry is Dictionary):
+			continue
+		var iid: String = str(entry.get("item_id", ""))
+		var item: ItemData = db.make_item_data(iid)
+		if item == null:
+			continue
+		out.append({
+			"item": item,
+			"min": int(entry.get("min", 1)),
+			"max": int(entry.get("max", 1)),
+			"chance": float(entry.get("chance", 1.0)),
+		})
+	return out
+
+
 func _generate_corpse_loot() -> void:
 	loot_slots.clear()
 	for i in range(LOOT_SLOT_COUNT):
 		loot_slots.append({ "item": null, "count": 0, "meta": {} })
 
-	var drops: Array[Dictionary] = get_loot_table()
+	var drops: Array[Dictionary] = _get_db_loot_table()
+	if drops.is_empty():
+		drops = get_loot_table()
 	var idx: int = 0
 	for entry in drops:
 		if idx >= LOOT_SLOT_COUNT:
@@ -252,19 +374,35 @@ func _physics_process(delta: float) -> void:
 	_tick_burn(delta)
 	if state == State.DEAD:
 		return
-	if not perception.update(delta):
-		_set_state(State.IDLE)
-		movement.stop(delta)
-		return
+
+	var has_target: bool = perception.update(delta)
+	if not has_target:
+		if state != State.IDLE and state != State.RETURN:
+			if _dist_to_home() > return_arrive_dist + 1.0:
+				_set_state(State.RETURN)
+			else:
+				_set_state(State.IDLE)
+
 	match state:
 		State.IDLE:
-			_state_idle(delta)
+			_state_idle(delta, has_target)
 		State.CHASE:
-			_state_chase(delta)
+			if not has_target:
+				_enter_return_or_idle()
+			else:
+				_state_chase(delta)
 		State.ATTACK:
-			_state_attack(delta)
+			if not has_target:
+				_enter_return_or_idle()
+			else:
+				_state_attack(delta)
 		State.FLEE:
-			_state_flee(delta)
+			if not has_target:
+				_enter_return_or_idle()
+			else:
+				_state_flee(delta)
+		State.RETURN:
+			_state_return(delta, has_target)
 
 
 func apply_burn(duration: float, dps: float) -> void:
@@ -299,26 +437,102 @@ func _set_state(new_state: State) -> void:
 	state = new_state
 	if old == State.ATTACK and attack:
 		attack.cancel()
-	if new_state == State.CHASE:
+	if new_state == State.CHASE or new_state == State.RETURN or new_state == State.IDLE:
 		movement.clear_path()
+	if new_state == State.RETURN:
+		_return_stuck_timer = 0.0
+		_return_best_dist = _dist_to_home()
+	elif new_state == State.IDLE:
+		_idle_action = IdleAction.STAND
+		_idle_timer = randf_range(idle_pause_min, idle_pause_max)
 	state_changed.emit(old, new_state)
 	_on_state_changed_fx(old, new_state)
+
+
+func _enter_return_or_idle() -> void:
+	if _dist_to_home() > return_arrive_dist + 1.0:
+		_set_state(State.RETURN)
+	else:
+		_set_state(State.IDLE)
 
 
 func _on_state_changed_fx(_old_state: State, _new_state: State) -> void:
 	pass
 
 
-func _state_idle(delta: float) -> void:
-	movement.stop(delta)
-	if perception.should_aggro():
+func _state_idle(delta: float, has_target: bool) -> void:
+	if has_target and perception.should_aggro():
 		_set_state(State.CHASE)
+		return
+
+	if not wander_enabled or not visible:
+		movement.stop(delta)
+		return
+
+	_idle_timer -= delta
+
+	match _idle_action:
+		IdleAction.STAND:
+			movement.stop(delta)
+			if _idle_timer <= 0.0:
+				_pick_next_idle_action()
+
+		IdleAction.LOOK:
+			movement.stop(delta)
+			var done: bool = movement.face_angle(_idle_look_yaw, delta, idle_turn_speed)
+			if done or _idle_timer <= 0.0:
+				_idle_action = IdleAction.STAND
+				_idle_timer = randf_range(idle_pause_min * 0.6, idle_pause_max * 0.85)
+
+		IdleAction.WALK:
+			var dist: float = Vector2(_idle_target.x - global_position.x, _idle_target.z - global_position.z).length()
+			if dist <= 0.65 or _idle_timer <= 0.0:
+				movement.clear_path()
+				movement.stop(delta)
+				if randf() < 0.45:
+					_start_idle_look()
+				else:
+					_idle_action = IdleAction.STAND
+					_idle_timer = randf_range(idle_pause_min, idle_pause_max)
+				return
+
+			var walk_speed: float = get_move_speed() * wander_speed_factor
+			var target_eye := Vector3(_idle_target.x, center_offset, _idle_target.z)
+			if has_los_to(target_eye):
+				movement.steer_to(_idle_target, walk_speed, delta)
+			else:
+				movement.navigate_to(_idle_target, walk_speed, delta)
+
+
+func _pick_next_idle_action() -> void:
+	var roll: float = randf()
+	if roll < 0.42:
+		var pt: Vector3 = movement.pick_point_around(home_position, 1.3, wander_radius, 8)
+		if Vector2(pt.x - global_position.x, pt.z - global_position.z).length() >= 0.9:
+			_idle_target = pt
+			_idle_action = IdleAction.WALK
+			_idle_timer = randf_range(2.8, 5.5)
+			movement.clear_path()
+			return
+	if roll < 0.82:
+		_start_idle_look()
+	else:
+		_idle_action = IdleAction.STAND
+		_idle_timer = randf_range(idle_pause_min, idle_pause_max)
+
+
+func _start_idle_look() -> void:
+	var base_yaw: float = visual.rotation.y if visual else 0.0
+	var offset: float = randf_range(0.6, 2.3) * (1.0 if randf() < 0.5 else -1.0)
+	_idle_look_yaw = wrapf(base_yaw + offset, -PI, PI)
+	_idle_action = IdleAction.LOOK
+	_idle_timer = randf_range(0.9, 2.2)
 
 
 func _state_chase(delta: float) -> void:
 	var p := perception
-	if p.is_lost():
-		_set_state(State.IDLE)
+	if p.is_lost() or _dist_to_home() > leash_range:
+		_enter_return_or_idle()
 		return
 
 	if attack and p.distance <= attack.attack_range:
@@ -345,12 +559,47 @@ func _state_flee(delta: float) -> void:
 	_flee_left -= delta
 	if _flee_left <= 0.0 or movement.is_path_finished():
 		_on_flee_ended()
-		_set_state(State.CHASE)
+		if _dist_to_home() > leash_range:
+			_set_state(State.RETURN)
+		else:
+			_set_state(State.CHASE)
 		return
 	if movement.has_path():
 		movement.follow_path(get_move_speed(), delta)
 	else:
 		movement.steer_away_from(perception.target.global_position, get_move_speed(), delta)
+
+
+func _state_return(delta: float, has_target: bool) -> void:
+	var dist: float = _dist_to_home()
+	if dist <= return_arrive_dist:
+		movement.clear_path()
+		movement.stop(delta)
+		_set_state(State.IDLE)
+		return
+
+	if has_target and dist <= leash_range * 0.65 and perception.should_aggro():
+		_set_state(State.CHASE)
+		return
+
+	if dist < _return_best_dist - 0.4:
+		_return_best_dist = dist
+		_return_stuck_timer = 0.0
+	else:
+		_return_stuck_timer += delta
+		if _return_stuck_timer >= 3.5:
+			home_position = global_position
+			movement.clear_path()
+			movement.stop(delta)
+			_set_state(State.IDLE)
+			return
+
+	var speed: float = get_move_speed() * return_speed_factor
+	var home_eye := Vector3(home_position.x, center_offset, home_position.z)
+	if dist < direct_chase_range and has_los_to(home_eye):
+		movement.steer_to(home_position, speed, delta)
+	else:
+		movement.navigate_to(home_position, speed, delta)
 
 
 func _enter_flee(duration: float) -> void:
@@ -380,14 +629,16 @@ func _on_attack_finished() -> void:
 
 
 func _on_damaged(amount: float, dir: Vector3, hit_pos: Vector3, type: int, crit: bool = false) -> void:
+	_spawn_damage_number(amount, hit_pos, type, crit)
 	if health.is_dead:
 		return
 	if hit_knockback > 0.0 and dir.length_squared() > 0.001:
 		movement.add_knockback(dir.normalized() * hit_knockback)
 	if state == State.IDLE:
 		_set_state(State.CHASE)
+	elif state == State.RETURN and _dist_to_home() <= leash_range * 0.85:
+		_set_state(State.CHASE)
 	_play_hit_fx()
-	_spawn_damage_number(amount, hit_pos, type, crit)
 
 
 func _spawn_damage_number(amount: float, hit_pos: Vector3, type: int, crit: bool = false) -> void:
@@ -457,7 +708,6 @@ func _on_died() -> void:
 	_set_state(State.DEAD)
 	_burn_left = 0.0
 
-	# Останавливаем ИИ, анимацию и компоненты
 	set_physics_process(false)
 	set_process(false)
 	for ch in get_children():
@@ -465,7 +715,6 @@ func _on_died() -> void:
 			ch.set_process(false)
 			ch.set_physics_process(false)
 
-	# Переводим на слой 4 (Pickups/Interactables), чтобы не мешать ходьбе, но ловить луч мыши
 	remove_from_group("enemies")
 	add_to_group("lootable_corpses")
 	collision_layer = 8

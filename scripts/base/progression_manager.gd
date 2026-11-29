@@ -1,6 +1,6 @@
-
 class_name ProgressionManager extends Node
 # Управляет открытием уровней бур-лифта (1..5) и постоянными апгрейдами снаряжения/базы.
+# Рецепты и бонусы за тир читаются из GameDB (recipes.json и player_rpg.json).
 
 signal progression_changed()
 
@@ -8,33 +8,48 @@ const MAX_LEVEL: int = 5
 const MAX_UPGRADE_TIER: int = 4
 
 var max_unlocked_level: int = 1
-var drill_tier: int = 1     # +20% скорость бура и -10% расход батареи за тир
-var suit_tier: int = 1      # +25 макс. целостности, -12% шанс пробоины, термозащита от лавы
-var sorter_tier: int = 1    # +50% скорость переработки руды за тир
+var drill_tier: int = 1
+var suit_tier: int = 1
+var sorter_tier: int = 1
 
-# Рецепты пробития бур-лифта на следующий уровень (ключ = целевой уровень 2..5)
 const ELEVATOR_UNLOCK_RECIPES: Dictionary = {
 	2: [
 		{"item_id": "ore_korit", "name": "Корит", "count": 12},
 		{"item_id": "ore_lumit", "name": "Люмит", "count": 6},
-		{"item_id": "ore_valf", "name": "Вальф (дальнее кольцо -1)", "count": 2},
+		{"item_id": "ore_valf", "name": "Вальф", "count": 2},
 	],
 	3: [
 		{"item_id": "ore_valf", "name": "Вальф", "count": 14},
 		{"item_id": "ore_vyaznik", "name": "Вязник", "count": 8},
-		{"item_id": "ore_piroklast", "name": "Пирокласт (дальнее кольцо -2)", "count": 2},
+		{"item_id": "ore_piroklast", "name": "Пирокласт", "count": 2},
 	],
 	4: [
 		{"item_id": "ore_piroklast", "name": "Пирокласт", "count": 16},
 		{"item_id": "ore_aurit", "name": "Аурит", "count": 6},
-		{"item_id": "ore_kriolit", "name": "Криолит (дальнее кольцо -3)", "count": 2},
+		{"item_id": "ore_kriolit", "name": "Криолит", "count": 2},
 	],
 	5: [
 		{"item_id": "ore_kriolit", "name": "Криолит", "count": 18},
 		{"item_id": "ore_aurit", "name": "Аурит", "count": 10},
-		{"item_id": "ore_nekrit", "name": "Некрит (дальнее кольцо -4)", "count": 3},
+		{"item_id": "ore_nekrit", "name": "Некрит", "count": 3},
 	],
 }
+
+
+static func _db() -> Variant:
+	var loop := Engine.get_main_loop()
+	if loop is SceneTree and (loop as SceneTree).root != null:
+		return (loop as SceneTree).root.get_node_or_null("GameDB")
+	return null
+
+
+func _tier_cfg() -> Dictionary:
+	var db: Variant = _db()
+	return db.get_rpg_section("xp_and_tiers") if db != null else {}
+
+
+func _max_tier() -> int:
+	return maxi(1, int(_tier_cfg().get("max_upgrade_tier", MAX_UPGRADE_TIER)))
 
 
 func is_level_unlocked(lvl: int) -> bool:
@@ -46,6 +61,21 @@ func get_next_unlock_level() -> int:
 
 
 func get_elevator_unlock_recipe(target_lvl: int) -> Array:
+	var db: Variant = _db()
+	if db != null:
+		var elev: Dictionary = db.recipes_db.get("elevator_unlocks", {})
+		var raw: Variant = elev.get(str(target_lvl), [])
+		if raw is Array and not (raw as Array).is_empty():
+			var out: Array = []
+			for ing in (raw as Array):
+				if ing is Dictionary:
+					var iid: String = str(ing.get("item_id", ""))
+					out.append({
+						"item_id": iid,
+						"name": db.get_item_display_name(iid),
+						"count": int(ing.get("count", 1)),
+					})
+			return out
 	return ELEVATOR_UNLOCK_RECIPES.get(target_lvl, [])
 
 
@@ -70,8 +100,6 @@ func unlock_next_level(inv: InventoryComponent, chest: BaseStationsImpl.BaseChes
 	return true
 
 
-# ── Постоянные апгрейды (Бур / Костюм / Сортировщик) ─────────
-
 func get_upgrade_tier(upgrade_id: String) -> int:
 	match upgrade_id:
 		"drill": return drill_tier
@@ -82,8 +110,26 @@ func get_upgrade_tier(upgrade_id: String) -> int:
 
 func get_upgrade_recipe(upgrade_id: String) -> Array[Dictionary]:
 	var cur: int = get_upgrade_tier(upgrade_id)
-	if cur >= MAX_UPGRADE_TIER:
+	if cur >= _max_tier():
 		return []
+
+	var db: Variant = _db()
+	if db != null:
+		var upg: Dictionary = db.recipes_db.get("base_upgrades", {})
+		var by_id: Dictionary = upg.get(upgrade_id, {})
+		var raw: Variant = by_id.get(str(cur), [])
+		if raw is Array and not (raw as Array).is_empty():
+			var out: Array[Dictionary] = []
+			for ing in (raw as Array):
+				if ing is Dictionary:
+					var iid: String = str(ing.get("item_id", ""))
+					out.append({
+						"item_id": iid,
+						"name": db.get_item_display_name(iid),
+						"count": int(ing.get("count", 1)),
+					})
+			return out
+
 	match upgrade_id:
 		"drill":
 			match cur:
@@ -127,33 +173,45 @@ func buy_upgrade(upgrade_id: String, inv: InventoryComponent, chest: BaseStation
 	return true
 
 
-# ── Бонусы от тиров ──────────────────────────────────────────
+# ── Бонусы от тиров (из player_rpg.json -> xp_and_tiers) ──────
 
 func get_drill_speed_mult() -> float:
-	return 1.0 + float(drill_tier - 1) * 0.22
+	var per_t: float = float(_tier_cfg().get("drill_speed_per_tier", 0.22))
+	return 1.0 + float(drill_tier - 1) * per_t
 
 
 func get_drill_battery_mult() -> float:
-	return maxf(0.60, 1.0 - float(drill_tier - 1) * 0.10)
+	var cfg: Dictionary = _tier_cfg()
+	var red: float = float(cfg.get("drill_battery_reduction_per_tier", 0.10))
+	var min_m: float = float(cfg.get("drill_battery_min_mult", 0.60))
+	return maxf(min_m, 1.0 - float(drill_tier - 1) * red)
 
 
 func get_suit_max_integrity() -> float:
-	return 100.0 + float(suit_tier - 1) * 25.0
+	var per_t: float = float(_tier_cfg().get("suit_integrity_per_tier", 25.0))
+	return 100.0 + float(suit_tier - 1) * per_t
 
 
 func get_breach_chance_mult() -> float:
-	return maxf(0.55, 1.0 - float(suit_tier - 1) * 0.12)
+	var cfg: Dictionary = _tier_cfg()
+	var red: float = float(cfg.get("suit_breach_reduction_per_tier", 0.12))
+	var min_m: float = float(cfg.get("suit_breach_min_mult", 0.55))
+	return maxf(min_m, 1.0 - float(suit_tier - 1) * red)
 
 
 func get_lava_damage_mult() -> float:
-	return maxf(0.45, 1.0 - float(suit_tier - 1) * 0.18)
+	var cfg: Dictionary = _tier_cfg()
+	var red: float = float(cfg.get("suit_lava_reduction_per_tier", 0.18))
+	var min_m: float = float(cfg.get("suit_lava_min_mult", 0.45))
+	return maxf(min_m, 1.0 - float(suit_tier - 1) * red)
 
 
 func get_sorter_speed() -> float:
-	return 12.0 * (1.0 + float(sorter_tier - 1) * 0.50)
+	var cfg: Dictionary = _tier_cfg()
+	var base_s: float = float(cfg.get("sorter_base_speed", 12.0))
+	var per_t: float = float(cfg.get("sorter_speed_per_tier", 0.50))
+	return base_s * (1.0 + float(sorter_tier - 1) * per_t)
 
-
-# ── Сериализация ─────────────────────────────────────────────
 
 func get_save_data() -> Dictionary:
 	return {
@@ -165,8 +223,9 @@ func get_save_data() -> Dictionary:
 
 
 func load_save_data(d: Dictionary) -> void:
+	var mt: int = _max_tier()
 	max_unlocked_level = clampi(int(d.get("max_unlocked_level", 1)), 1, MAX_LEVEL)
-	drill_tier = clampi(int(d.get("drill_tier", 1)), 1, MAX_UPGRADE_TIER)
-	suit_tier = clampi(int(d.get("suit_tier", 1)), 1, MAX_UPGRADE_TIER)
-	sorter_tier = clampi(int(d.get("sorter_tier", 1)), 1, MAX_UPGRADE_TIER)
+	drill_tier = clampi(int(d.get("drill_tier", 1)), 1, mt)
+	suit_tier = clampi(int(d.get("suit_tier", 1)), 1, mt)
+	sorter_tier = clampi(int(d.get("sorter_tier", 1)), 1, mt)
 	progression_changed.emit()

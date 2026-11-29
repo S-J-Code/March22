@@ -149,15 +149,13 @@ void fragment() {
 
 	// ── Туман войны ──
 	float fog_vis = fog_visibility(world_pos.xz, fog_start, fog_end);
-	// Дальний край меша не должен рисовать блик от фонаря: гасим и альбедо, и блик.
-	float deep = 1.0 - step(0.001, fog_vis);
+	float spec_fade = smoothstep(0.0, 0.25, fog_vis);
 
-	ALBEDO = col * fog_vis * (1.0 - deep);
-	EMISSION = emit * fog_vis * (1.0 - deep);
+	ALBEDO = col * fog_vis;
+	EMISSION = emit * fog_vis;
 
-	// Влажные участки (accent) на 1-2 уровне более гладкие и блестят от фонаря
 	float wet = (biome_level <= 2) ? accent_mask * 0.35 : 0.0;
-	ROUGHNESS = mix(clamp(0.88 - wet + slab_crack * 0.12 - micro_grit * 0.08 + dust_mask * 0.06 - slime_mask * 0.30, 0.32, 0.96), 1.0, deep);
+	ROUGHNESS = mix(1.0, clamp(0.88 - wet + slab_crack * 0.12 - micro_grit * 0.08 + dust_mask * 0.06 - slime_mask * 0.30, 0.32, 0.96), spec_fade);
 	METALLIC = (biome_level == 4) ? 0.15 : 0.04;
-	SPECULAR = 1.0 - deep;
+	SPECULAR = spec_fade;
 }

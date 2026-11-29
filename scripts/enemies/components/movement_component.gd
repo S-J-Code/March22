@@ -110,6 +110,15 @@ func face(dir: Vector3, delta: float) -> void:
 	host.visual.rotation.y = lerp_angle(host.visual.rotation.y, a, minf(turn_speed * delta, 1.0))
 
 
+# Плавный поворот на заданный угол Y (для оглядывания в IDLE). Возвращает true, когда повернулся.
+func face_angle(target_yaw: float, delta: float, speed_override: float = -1.0) -> bool:
+	if host.visual == null:
+		return true
+	var spd: float = turn_speed if speed_override < 0.0 else speed_override
+	host.visual.rotation.y = lerp_angle(host.visual.rotation.y, target_yaw, minf(spd * delta, 1.0))
+	return absf(angle_difference(host.visual.rotation.y, target_yaw)) < 0.06
+
+
 func add_knockback(impulse: Vector3) -> void:
 	knockback += Vector3(impulse.x, 0.0, impulse.z)
 
@@ -131,6 +140,20 @@ func pick_point_away_from(threat: Vector3, min_dist: float = 7.0, max_dist: floa
 				best_d = d
 				best = cand
 	return best
+
+
+# Случайная проходимая точка вокруг центра (для спокойного брожения в IDLE).
+# Использует кэшированную проверку, чтобы прогулки не порождали новые чанки.
+func pick_point_around(center: Vector3, min_dist: float = 1.4, max_dist: float = 4.5, tries: int = 8) -> Vector3:
+	if host.world_manager == null:
+		return center
+	for _i in range(tries):
+		var ang: float = randf() * TAU
+		var dist: float = randf_range(min_dist, max_dist)
+		var cand := Vector3(center.x + cos(ang) * dist, host.global_position.y, center.z + sin(ang) * dist)
+		if host.world_manager.is_cell_walkable_cached(roundi(cand.x), roundi(cand.z), can_cross_liquids):
+			return cand
+	return host.global_position
 
 
 func _decay_knockback(delta: float) -> void:

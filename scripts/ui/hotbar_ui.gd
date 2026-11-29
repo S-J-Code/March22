@@ -3,6 +3,51 @@ class_name HotbarUI extends CanvasLayer
 # Ширина отдельной полоски выносливости: 5 слотов по 58 px + 4 зазора по 6 px + блок кнопок (92) + зазор
 const HOTBAR_BAR_WIDTH: float = 412.0
 
+
+class HotbarSlotButton extends Button:
+	var slot_index: int = 0
+	var inventory: InventoryComponent = null
+
+	func _init() -> void:
+		focus_mode = Control.FOCUS_NONE
+
+	func _can_drop_data(_at_position: Vector2, data: Variant) -> bool:
+		if inventory == null or not is_instance_valid(inventory) or not (data is Dictionary) or not data.has("from_container"):
+			return false
+		var from_c: String = str(data["from_container"])
+		var item: ItemData = data.get("item") as ItemData
+		if item == null or item.item_type == ItemData.ItemType.BACKPACK:
+			return false
+		return from_c == "hotbar" or (from_c in InventoryComponent.LINKABLE_CONTAINERS)
+
+	func _drop_data(_at_position: Vector2, data: Variant) -> void:
+		if inventory == null or not is_instance_valid(inventory) or not (data is Dictionary):
+			return
+		inventory.swap_slots(str(data["from_container"]), int(data["from_index"]), "hotbar", slot_index)
+
+	func _get_drag_data(_at_position: Vector2) -> Variant:
+		if inventory == null or not is_instance_valid(inventory):
+			return null
+		var sd: Dictionary = inventory.get_slot("hotbar", slot_index)
+		var item: ItemData = sd.get("item") as ItemData
+		if item == null:
+			return null
+		var preview := ColorRect.new()
+		preview.custom_minimum_size = Vector2(44, 44)
+		preview.color = item.icon_color
+		preview.color.a = 0.85
+		preview.z_as_relative = false
+		preview.z_index = 4000
+		set_drag_preview(preview)
+		return {"from_container": "hotbar", "from_index": slot_index, "item": item}
+
+	func _gui_input(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
+			if inventory != null and is_instance_valid(inventory):
+				inventory.clear_hotbar_link(slot_index)
+				accept_event()
+
+
 var inventory: InventoryComponent
 var survival: SuitSurvivalComponent
 var stats: PlayerStatsComponent
@@ -20,8 +65,8 @@ var _root: Control
 var _o2_bar: ProgressBar
 var _integrity_bar: ProgressBar
 var _battery_bar: ProgressBar
-var _sta_bar: ProgressBar          # отдельная тонкая полоска по центру над хотбаром
-var _sta_label: Label              # подпись «STA 100/100»
+var _sta_bar: ProgressBar
+var _sta_label: Label
 var _enc_label: Label
 var _beacon_label: Label
 var _food_bar: ProgressBar
@@ -31,7 +76,6 @@ var _buffs_label: Label
 var _o2_no_tank: Label
 var _battery_no_tank: Label
 
-# Лента оповещений (создаётся в main.gd). Если её нет — сообщения просто игнорируются.
 var status_feed: NotificationFeedUI = null
 var _cast_bar: ProgressBar
 var _cast_label: Label
@@ -61,6 +105,9 @@ func _make_panel_style(bg: Color, border: Color = Color(0.3, 0.35, 0.45, 0.7), r
 
 func bind_inventory(inv: InventoryComponent) -> void:
 	inventory = inv
+	for b in _slot_buttons:
+		if b is HotbarSlotButton:
+			(b as HotbarSlotButton).inventory = inv
 	if not inventory.inventory_changed.is_connected(_refresh):
 		inventory.inventory_changed.connect(_refresh)
 	if not inventory.selected_slot_changed.is_connected(_highlight_slot):
@@ -93,7 +140,6 @@ func bind_survival(surv: SuitSurvivalComponent) -> void:
 
 
 func _ready() -> void:
-	# Прозрачный корневой Control (НЕ Panel, чтобы не было серой дымки)
 	_root = Control.new()
 	_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -245,7 +291,6 @@ func _ready() -> void:
 	h_foodw.add_child(_water_bar)
 	vb_a.add_child(h_foodw)
 
-	# Маячок костюма: направление и дистанция до ожившего двойника
 	_beacon_label = Label.new()
 	_beacon_label.add_theme_font_size_override("font_size", 13)
 	_beacon_label.modulate = Color(0.55, 1.0, 0.75)
@@ -253,7 +298,6 @@ func _ready() -> void:
 	_beacon_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vb_a.add_child(_beacon_label)
 
-	# Бейдж перегруза (показывается при tier >= 2)
 	_enc_label = Label.new()
 	_enc_label.add_theme_font_size_override("font_size", 13)
 	_enc_label.visible = false
@@ -294,7 +338,6 @@ func _ready() -> void:
 	_cast_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vb_b.add_child(_cast_bar)
 
-	# ── Отдельная тонкая полоска выносливости: строго по центру над самим хотбаром ──
 	var sta_row := VBoxContainer.new()
 	sta_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	sta_row.add_theme_constant_override("separation", 1)
@@ -347,9 +390,10 @@ func _ready() -> void:
 	bar_bg.set_corner_radius_all(2)
 
 	for i in range(5):
-		var btn := Button.new()
+		var btn := HotbarSlotButton.new()
+		btn.slot_index = i
+		btn.inventory = inventory
 		btn.custom_minimum_size = Vector2(58, 58)
-		btn.focus_mode = Control.FOCUS_NONE
 		btn.pressed.connect(_on_slot_clicked.bind(i))
 		h_hot.add_child(btn)
 		_slot_buttons.append(btn)
@@ -361,6 +405,7 @@ func _ready() -> void:
 		frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		btn.add_child(frame)
 		_slot_frames.append(frame)
+
 		var cbar := ProgressBar.new()
 		cbar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 		cbar.offset_left = 6
@@ -419,7 +464,7 @@ func _ready() -> void:
 	h_hot.add_child(vb_btns)
 
 	# ═══════════════════════════════════════════
-	#  ЗОНА В — Правый нижний угол (пылесос)
+	#  ЗОНА В — Правый нижний угол (контейнеры)
 	# ═══════════════════════════════════════════
 	var zone_c := MarginContainer.new()
 	zone_c.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
@@ -442,7 +487,7 @@ func _ready() -> void:
 	panel_c.add_child(vb_c)
 
 	var header_c := Label.new()
-	header_c.text = "ПЫЛЕСОС"
+	header_c.text = "КОНТЕЙНЕРЫ"
 	header_c.add_theme_font_size_override("font_size", 12)
 	header_c.modulate = Color(0.75, 0.85, 0.95)
 	header_c.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -517,7 +562,6 @@ func _on_drop_pressed() -> void:
 		p.drop_selected_item()
 
 
-# Слабый радиосигнал: стрелка-компас на двойника относительно камеры + дистанция.
 const BEACON_ARROWS: PackedStringArray = ["↑", "↗", "→", "↘", "↓", "↙", "←", "↖"]
 
 
@@ -540,8 +584,6 @@ func update_beacon(target: Node3D, player: PlayerController) -> void:
 	_beacon_label.visible = true
 
 
-# Одиночная метка статуса заменена лентой оповещений (NotificationFeedUI).
-# Метод сохранён как точка входа: сообщение уходит в ленту, если она привязана.
 func show_status_message(text: String, duration: float = 2.0) -> void:
 	if status_feed != null:
 		status_feed.push_message(text, maxf(duration, 1.2))
@@ -651,11 +693,9 @@ func _refresh_survival_hud() -> void:
 		_sta_bar.max_value = maxf(survival.max_stamina, 1.0)
 		_sta_bar.value = survival.stamina
 		if survival.is_exhausted:
-			# Истощение — пульсирует красным
 			var pulse: float = 0.55 + 0.45 * sin(Time.get_ticks_msec() * 0.008)
 			_sta_bar.modulate = Color(1.0, 0.35, 0.2, pulse)
 		elif survival.stamina >= survival.max_stamina - 0.01:
-			# Полная стамина — слегка приглушена по прозрачности
 			_sta_bar.modulate = Color(0.75, 0.95, 0.3, 0.55)
 		else:
 			_sta_bar.modulate = Color(0.75, 0.95, 0.3)

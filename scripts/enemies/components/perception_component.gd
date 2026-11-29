@@ -2,7 +2,7 @@ class_name PerceptionComponent extends EnemyComponent
 # Выбор цели (ближайший живой игрок), дистанция, прямая видимость (LOS по таймеру).
 
 @export var aggro_range: float = 12.0
-@export var lose_range: float = 26.0
+@export var lose_range: float = 35.0
 @export var close_sense_range: float = 5.0   # ближе этого замечает и без LOS
 @export var los_interval: float = 0.1
 @export var target_eye_height: float = 0.5

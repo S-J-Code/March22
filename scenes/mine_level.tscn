@@ -1,11 +1,10 @@
-[gd_scene load_steps=7 format=3]
+[gd_scene format=3 uid="uid://c15gi3sxihkgt"]
 
-[ext_resource type="Script" path="res://scripts/world/mine_level.gd" id="1_mine"]
-[ext_resource type="Script" path="res://scripts/world/world_manager.gd" id="2_wm"]
-[ext_resource type="Shader" path="res://shaders/cave_floor.gdshader" id="3_floor"]
+[ext_resource type="Script" uid="uid://d13opgg4rea47" path="res://scripts/world/mine_level.gd" id="1_mine"]
+[ext_resource type="Script" uid="uid://ttbon5xvm5k1" path="res://scripts/world/world_manager.gd" id="2_wm"]
+[ext_resource type="Shader" uid="uid://rjno31tbdle7" path="res://shaders/cave_floor.gdshader" id="3_floor"]
 
 [sub_resource type="WorldBoundaryShape3D" id="FloorShape"]
-plane = Plane(0, 1, 0, 0)
 
 [sub_resource type="PlaneMesh" id="FloorMesh"]
 size = Vector2(120, 120)
@@ -13,30 +12,42 @@ size = Vector2(120, 120)
 [sub_resource type="ShaderMaterial" id="FloorMat"]
 render_priority = 0
 shader = ExtResource("3_floor")
-shader_parameter/fog_start = 13.0
-shader_parameter/fog_end = 20.0
+shader_parameter/fog_start = 12.0
+shader_parameter/fog_end = 24.0
 shader_parameter/color_base = Color(0.13, 0.12, 0.14, 1)
 shader_parameter/color_dark = Color(0.06, 0.06, 0.08, 1)
 shader_parameter/color_dust = Color(0.2, 0.17, 0.15, 1)
 shader_parameter/color_pebble = Color(0.26, 0.24, 0.27, 1)
 shader_parameter/noise_scale = 0.9
 shader_parameter/pebble_scale = 4.2
+shader_parameter/color_primary = Color(0.22, 0.19, 0.16, 1)
+shader_parameter/color_secondary = Color(0.13, 0.14, 0.15, 1)
+shader_parameter/color_accent = Color(0.1, 0.18, 0.2, 1)
+shader_parameter/biome_mix = 0.65
+shader_parameter/biome_level = 1
+shader_parameter/ground_mask_tile = 128.0
+shader_parameter/ground_mask_offset = Vector2(0, 0)
+shader_parameter/ground_dust_threshold = 0.4
+shader_parameter/ground_slime_threshold = 0.66
+shader_parameter/ground_slime_on = 0.0
+shader_parameter/color_ground_dust = Color(0.26, 0.21, 0.15, 1)
+shader_parameter/color_ground_slime = Color(0.14, 0.3, 0.13, 1)
 
-[node name="MineLevel" type="Node3D"]
+[node name="MineLevel" type="Node3D" unique_id=830171783]
 script = ExtResource("1_mine")
 
-[node name="MineFloor" type="StaticBody3D" parent="."]
+[node name="MineFloor" type="StaticBody3D" parent="." unique_id=1275352549]
 collision_layer = 2
 collision_mask = 0
 
-[node name="MineFloorCollision" type="CollisionShape3D" parent="MineFloor"]
+[node name="MineFloorCollision" type="CollisionShape3D" parent="MineFloor" unique_id=46816042]
 shape = SubResource("FloorShape")
 
-[node name="MineFloorMesh" type="MeshInstance3D" parent="MineFloor"]
+[node name="MineFloorMesh" type="MeshInstance3D" parent="MineFloor" unique_id=139412080]
 mesh = SubResource("FloorMesh")
 surface_material_override/0 = SubResource("FloorMat")
 
-[node name="WorldManager" type="Node3D" parent="."]
+[node name="WorldManager" type="Node3D" parent="." unique_id=1695758699]
 script = ExtResource("2_wm")
 
-[node name="SpawnPoint" type="Marker3D" parent="."]
+[node name="SpawnPoint" type="Marker3D" parent="." unique_id=837887100]

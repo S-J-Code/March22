@@ -1,12 +1,13 @@
 class_name DamageNumber extends Label3D
 # Летящие цифры урона в 3D-мире: billboard, обводка, no_depth_test (читается поверх модели).
-# Спавнится одной строкой из EnemyBase._on_damaged(). Безопасен для headless-тестов.
+# Спавнится из EnemyBase._on_damaged(). Безопасен для headless-тестов.
 
 enum Kind { NORMAL, CRIT, BURN, EXPLOSION }
 
 var _vel: Vector3 = Vector3.ZERO
 var _age: float = 0.0
-var _duration: float = 0.75
+var _duration: float = 1.35
+var _base_color: Color = Color.WHITE
 
 
 static func spawn(parent: Node, world_pos: Vector3, amount: float, kind: Kind = Kind.NORMAL) -> DamageNumber:
@@ -20,7 +21,7 @@ static func spawn(parent: Node, world_pos: Vector3, amount: float, kind: Kind = 
 
 func setup(world_pos: Vector3, amount: float, kind: Kind = Kind.NORMAL) -> void:
 	top_level = true
-	position = world_pos + Vector3(randf_range(-0.22, 0.22), 0.75, randf_range(-0.22, 0.22))
+	position = world_pos + Vector3(randf_range(-0.22, 0.22), 0.78, randf_range(-0.22, 0.22))
 	billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	no_depth_test = true
 	render_priority = 20
@@ -32,31 +33,28 @@ func setup(world_pos: Vector3, amount: float, kind: Kind = Kind.NORMAL) -> void:
 	match kind:
 		Kind.CRIT:
 			text = "%d!" % dmg_int
-			modulate = Color(1.0, 0.88, 0.22)
-			font_size = 42
-			_duration = 0.95
+			_base_color = Color(1.0, 0.88, 0.22)
+			font_size = 44
+			_duration = 1.70
 		Kind.BURN:
 			text = "%d" % dmg_int
-			modulate = Color(1.0, 0.45, 0.14)
-			font_size = 28
-			_duration = 0.65
+			_base_color = Color(1.0, 0.45, 0.14)
+			font_size = 30
+			_duration = 1.15
 		Kind.EXPLOSION:
 			text = "%d" % dmg_int
-			modulate = Color(1.0, 0.26, 0.22)
-			font_size = 44
-			_duration = 0.95
+			_base_color = Color(1.0, 0.26, 0.22)
+			font_size = 46
+			_duration = 1.70
 		_:
 			text = "%d" % dmg_int
-			modulate = Color(0.96, 0.97, 1.0)
-			font_size = 34
-			_duration = 0.75
+			_base_color = Color(0.96, 0.97, 1.0)
+			font_size = 36
+			_duration = 1.35
 
-	_vel = Vector3(randf_range(-0.65, 0.65), randf_range(2.1, 2.7), randf_range(-0.65, 0.65))
+	modulate = _base_color
+	_vel = Vector3(randf_range(-0.45, 0.45), randf_range(1.4, 1.85), randf_range(-0.45, 0.45))
 	scale = Vector3.ONE * 0.45
-
-
-func get_lifetime() -> float:
-	return _duration
 
 
 func _process(delta: float) -> void:
@@ -65,14 +63,19 @@ func _process(delta: float) -> void:
 		queue_free()
 		return
 
-	var t: float = _age / _duration
 	position += _vel * delta
-	_vel.y = lerpf(_vel.y, 0.2, clampf(4.5 * delta, 0.0, 1.0))
+	_vel.y = lerpf(_vel.y, 0.15, clampf(delta * 3.2, 0.0, 1.0))
+	_vel.x = lerpf(_vel.x, 0.0, clampf(delta * 3.0, 0.0, 1.0))
+	_vel.z = lerpf(_vel.z, 0.0, clampf(delta * 3.0, 0.0, 1.0))
 
-	# Пружинистый «поп» в начале и плавное исчезновение во второй половине
-	var pop: float = lerpf(0.45, 1.18, clampf(t / 0.16, 0.0, 1.0)) if t < 0.16 else lerpf(1.18, 0.95, (t - 0.16) / 0.84)
+	var t: float = _age / _duration
+	# Быстрый «выстрел» размера в начале
+	var pop: float = lerpf(0.45, 1.0, clampf(t / 0.12, 0.0, 1.0))
 	scale = Vector3.ONE * pop
 
-	var alpha: float = 1.0 if t < 0.55 else clampf(1.0 - (t - 0.55) / 0.45, 0.0, 1.0)
-	modulate.a = alpha
-	outline_modulate.a = alpha * 0.95
+	# Держим 100% видимости 65% времени, затем плавно гасим
+	var alpha: float = 1.0
+	if t > 0.65:
+		alpha = clampf(1.0 - (t - 0.65) / 0.35, 0.0, 1.0)
+	modulate = Color(_base_color.r, _base_color.g, _base_color.b, alpha)
+	outline_modulate.a = 0.95 * alpha

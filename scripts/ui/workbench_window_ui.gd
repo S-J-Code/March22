@@ -277,6 +277,46 @@ func _render_upgrades() -> void:
 			btn.disabled = not can
 			btn.pressed.connect(_on_buy_upgrade.bind(uid))
 		_list_box.add_child(card["card"])
+	# ── Улучшение надетого рюкзака (+1 ячейка за шаг, макс. +5) ──
+	if _inv != null:
+		var bp_item: ItemData = _inv.backpack_equip_slot.get("item") as ItemData
+		if bp_item == null:
+			var empty_card := _make_upgrade_card("Расширение рюкзака", "Наденьте рюкзак, чтобы добавить ячейки (до +5).")
+			(empty_card["ing"] as Label).text = "Рюкзак не надет."
+			(empty_card["btn"] as Button).disabled = true
+			_list_box.add_child(empty_card["card"])
+		else:
+			var cur_bonus: int = _inv.get_equipped_backpack_bonus()
+			var cur_cap: int = _inv.get_backpack_capacity()
+			var bp_card := _make_upgrade_card(
+				"Расширение рюкзака (%s) — +%d/%d" % [bp_item.display_name, cur_bonus, InventoryComponent.MAX_BACKPACK_BONUS_SLOTS],
+				"Текущая вместимость: %d ячеек. Каждый шаг добавляет +1 ячейку." % cur_cap
+			)
+			var ing_lbl: Label = bp_card["ing"]
+			var btn: Button = bp_card["btn"]
+			if not _inv.can_upgrade_equipped_backpack():
+				ing_lbl.text = "Достигнут максимум расширения (+5 ячеек)."
+				ing_lbl.modulate = Color(0.75, 0.90, 0.75)
+				btn.text = "МАКС"
+				btn.disabled = true
+			else:
+				var need_korit: int = 3 + cur_bonus * 2
+				var need_chitin: int = 1 + cur_bonus
+				var have_k: int = CraftRecipes.count_item_available("ore_korit", _inv, _chest)
+				var have_c: int = CraftRecipes.count_item_available("mite_chitin", _inv, _chest)
+				var can_bp: bool = have_k >= need_korit and have_c >= need_chitin
+				ing_lbl.text = "Шаг +%d: Корит: %d/%d, Хитин клеща: %d/%d" % [cur_bonus + 1, have_k, need_korit, have_c, need_chitin]
+				ing_lbl.modulate = Color(0.65, 0.90, 0.65) if can_bp else Color(0.85, 0.55, 0.50)
+				btn.disabled = not can_bp
+				btn.pressed.connect(func():
+					if CraftRecipes.consume_item("ore_korit", need_korit, _inv, _chest) \
+						and CraftRecipes.consume_item("mite_chitin", need_chitin, _inv, _chest):
+						_inv.upgrade_equipped_backpack()
+						_play_battery_click()
+						_status_lbl.text = "Рюкзак расширен! Теперь %d ячеек." % _inv.get_backpack_capacity()
+						refresh()
+				)
+			_list_box.add_child(bp_card["card"])
 
 
 func _on_buy_upgrade(upgrade_id: String) -> void:
@@ -332,13 +372,23 @@ func _on_repair_suit() -> void:
 	_status_lbl.text = "Костюм полностью восстановлен (100%, пробоин: 0)!"
 	refresh()
 
+func _all_player_weapon_slots() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if _inv == null:
+		return out
+	out.append(_inv.hand_right_slot)
+	out.append(_inv.hand_left_slot)
+	out.append_array(_inv.chest_slots)
+	out.append_array(_inv.belt_slots)
+	out.append_array(_inv.backpack_slots)
+	return out
 
 # Вязник ×1 — заправка огнемёта до 100%; Люмит ×1 — зарядка лазерного пистолета до 100%.
 func _on_service_weapon() -> void:
 	if _inv == null:
 		return
 	_play_battery_click()
-	for i in range(_inv.BACKPACK_SIZE):
+	for i in range(_all_player_weapon_slots()):
 		var s: Dictionary = _inv.backpack_slots[i]
 		var it: ItemData = s.get("item") as ItemData
 		if it == null or it.item_type != ItemData.ItemType.FLAMETHROWER:
@@ -356,7 +406,7 @@ func _on_service_weapon() -> void:
 		refresh()
 		return
 
-	for i in range(_inv.BACKPACK_SIZE):
+	for i in range(_all_player_weapon_slots()):
 		var s2: Dictionary = _inv.backpack_slots[i]
 		var it2: ItemData = s2.get("item") as ItemData
 		if it2 == null or it2.item_type != ItemData.ItemType.LASER_PISTOL:

@@ -1,15 +1,19 @@
 class_name ChunkMesher extends RefCounted
-# Чистый Marching Squares -> 3D экструзия рубленых стен + коллизия + кристаллы руды + меш жидкостей.
+# Чистый Marching Squares -> 3D экструзия рубленых стен + коллизия + кристаллы руды
+# + лёгкий декор на полу (камни, пыль, биомные детали) + меш жидкостей.
 
 const ISO_LEVEL: int = ChunkData.ISO_LEVEL
 const LAYER_Y: PackedFloat32Array = [0.0, 0.75, 1.75, 2.6]
 const LAYER_STRENGTH: PackedFloat32Array = [0.10, 0.32, 0.28, 0.30]
 const CAP_Y: float = 2.6
 
-# Контрастная палитра пород
+const MAX_FLOOR_ROCKS: int = 16
+const MAX_FLOOR_DUST: int = 10
+const MAX_FLOOR_DETAILS: int = 6
+
 const MAT_COLOR_ROCK: Color = Color(0.42, 0.35, 0.28)
 const MAT_COLOR_HARD_ROCK: Color = Color(0.28, 0.31, 0.38)
-const MAT_COLOR_ORE_LUMIT: Color = Color(0.16, 0.72, 0.95)
+const MAT_COLOR_ORE_LUMIT: Color = Color(0.10, 0.72, 1.00)
 const MAT_COLOR_BEDROCK: Color = Color(0.08, 0.08, 0.10)
 const MAT_COLOR_SLAG: Color = Color(0.48, 0.20, 0.10)
 const MAT_COLOR_BASALT: Color = Color(0.15, 0.16, 0.20)
@@ -58,6 +62,13 @@ static var _rock_noise: FastNoiseLite = null
 static var _facet_noise: FastNoiseLite = null
 
 
+static func _db() -> Variant:
+	var loop := Engine.get_main_loop()
+	if loop is SceneTree and (loop as SceneTree).root != null:
+		return (loop as SceneTree).root.get_node_or_null("GameDB")
+	return null
+
+
 static func _get_rock_noise() -> FastNoiseLite:
 	if _rock_noise == null:
 		_rock_noise = FastNoiseLite.new()
@@ -88,18 +99,43 @@ static func _shade_color(c: Color, mult: float, add_v: float) -> Color:
 	)
 
 
+static func _decor_hash(wx: int, wz: int, salt: int) -> float:
+	var h: int = (wx * 374761393 + wz * 668265263 + salt * 1442695041) & 0x7fffffff
+	h = ((h ^ (h >> 13)) * 1274126177) & 0x7fffffff
+	h = (h ^ (h >> 16)) & 0x7fffffff
+	return float(h % 100000) / 100000.0
+
+
 static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfig = null) -> Dictionary:
 	var vertices: PackedVector3Array = PackedVector3Array()
 	var normals: PackedVector3Array = PackedVector3Array()
 	var colors: PackedColorArray = PackedColorArray()
 	var collision_verts: PackedVector3Array = PackedVector3Array()
-	# 3 архетипа руд — по массиву на каждый (в ChunkNode это 3 MultiMeshInstance3D)
+
 	var ore_crystals: Array[Transform3D] = []
 	var ore_crystal_colors: PackedColorArray = PackedColorArray()
 	var ore_metals: Array[Transform3D] = []
 	var ore_metal_colors: PackedColorArray = PackedColorArray()
 	var ore_blobs: Array[Transform3D] = []
 	var ore_blob_colors: PackedColorArray = PackedColorArray()
+	var ore_lights: Array[Dictionary] = []
+
+	var floor_rocks: Array[Transform3D] = []
+	var floor_rock_colors: PackedColorArray = PackedColorArray()
+	var floor_dust: Array[Transform3D] = []
+	var floor_dust_colors: PackedColorArray = PackedColorArray()
+	var floor_details: Array[Transform3D] = []
+	var floor_detail_colors: PackedColorArray = PackedColorArray()
+
+	var max_rocks: int = MAX_FLOOR_ROCKS
+	var max_dust: int = MAX_FLOOR_DUST
+	var max_details: int = MAX_FLOOR_DETAILS
+	var db: Variant = _db()
+	if db != null:
+		var g: Dictionary = db.get_world_global()
+		max_rocks = int(g.get("max_floor_rocks_per_chunk", max_rocks))
+		max_dust = int(g.get("max_floor_dust_per_chunk", max_dust))
+		max_details = int(g.get("max_floor_details_per_chunk", max_details))
 
 	var chunk_origin := Vector3(
 		data.chunk_coord.x * ChunkData.CHUNK_SIZE,
@@ -107,11 +143,63 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 		data.chunk_coord.y * ChunkData.CHUNK_SIZE
 	)
 	var fn: FastNoiseLite = _get_facet_noise()
+	var rock_col: Color = biome.rock_color if biome else MAT_COLOR_ROCK
+	var hard_col: Color = biome.hard_rock_color if biome else MAT_COLOR_HARD_ROCK
+	var dust_base: Color = (biome.floor_primary if biome else Color(0.20, 0.17, 0.15)).lerp(rock_col, 0.35)
+	var biome_lvl: int = biome.level if biome else 1
 
 	for cz in range(ChunkData.CHUNK_SIZE):
 		for cx in range(ChunkData.CHUNK_SIZE):
 			var cell_case: int = _get_cell_case(data, cx, cz)
+
 			if cell_case == 0:
+				var wx_i: int = int(chunk_origin.x) + cx
+				var wz_i: int = int(chunk_origin.z) + cz
+				var r_gate: float = _decor_hash(wx_i, wz_i, 11)
+				if r_gate >= 0.16:
+					continue
+				if Vector2(float(wx_i) + 0.5, float(wz_i) + 0.5).length() <= 3.6:
+					continue
+				if data.get_liquid_level(cx, cz) >= 20:
+					continue
+
+				var near_wall: bool = _is_adjacent_to_wall(data, cx, cz)
+				if not near_wall and r_gate >= 0.045:
+					continue
+
+				var r_kind: float = _decor_hash(wx_i, wz_i, 29)
+				var ox_p: float = 0.20 + _decor_hash(wx_i, wz_i, 71) * 0.60
+				var oz_p: float = 0.20 + _decor_hash(wx_i, wz_i, 97) * 0.60
+				var yaw: float = _decor_hash(wx_i, wz_i, 131) * TAU
+
+				if r_kind < 0.54:
+					if floor_rocks.size() < max_rocks:
+						var sc: float = 0.35 + _decor_hash(wx_i, wz_i, 113) * (0.48 if near_wall else 0.32)
+						var pitch: float = (_decor_hash(wx_i, wz_i, 149) - 0.5) * 0.45
+						var ppos := Vector3(float(cx) + ox_p, 0.025 * sc, float(cz) + oz_p)
+						var basis := Basis.from_euler(Vector3(pitch, yaw, 0.0)).scaled(Vector3(sc * 1.12, sc * 0.52, sc * 0.88))
+						floor_rocks.append(Transform3D(basis, ppos))
+						var rc: Color = rock_col.lerp(hard_col, _decor_hash(wx_i, wz_i, 167))
+						rc = _shade_color(rc, 0.62 + r_kind * 0.35, 0.0)
+						rc.a = 0.0
+						floor_rock_colors.append(rc)
+				elif r_kind < 0.84:
+					if floor_dust.size() < max_dust:
+						var dsc: float = 0.55 + _decor_hash(wx_i, wz_i, 241) * 0.65
+						var dpos := Vector3(float(cx) + ox_p, 0.015, float(cz) + oz_p)
+						var dbasis := Basis.from_euler(Vector3(0.0, yaw, 0.0)).scaled(Vector3(dsc * 1.15, 0.50 + r_gate * 2.0, dsc))
+						floor_dust.append(Transform3D(dbasis, dpos))
+						var dc: Color = _shade_color(dust_base, 0.72 + r_gate * 0.8, 0.0)
+						dc.a = 0.0
+						floor_dust_colors.append(dc)
+				else:
+					if floor_details.size() < max_details:
+						var bsc: float = 0.48 + _decor_hash(wx_i, wz_i, 331) * 0.55
+						var bpitch: float = (_decor_hash(wx_i, wz_i, 359) - 0.5) * 0.28
+						var bpos := Vector3(float(cx) + ox_p, 0.055 * bsc, float(cz) + oz_p)
+						var bbasis := Basis.from_euler(Vector3(bpitch, yaw, 0.0)).scaled(Vector3(bsc, bsc * 1.05, bsc))
+						floor_details.append(Transform3D(bbasis, bpos))
+						floor_detail_colors.append(_biome_detail_color(biome_lvl, biome))
 				continue
 
 			var segments: Array = [] if cell_case == 15 else SEGMENT_TABLE[cell_case]
@@ -125,7 +213,6 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 				var mat_id: int = _get_segment_material(data, cx, cz, e1, e2)
 				var c_base: Color = _material_color(mat_id, biome)
 
-				# Телеграфирование: если рядом за стеной есть карман с водой или лавой
 				var hint_liq: int = _get_nearby_liquid_hint(data, cx, cz)
 				if hint_liq == ChunkData.LiquidType.WATER:
 					c_base = c_base.lerp(Color(0.14, 0.34, 0.48), 0.35)
@@ -157,7 +244,6 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 
 					var tc1: Vector3 = (v0 + v1 + v2) / 3.0 + chunk_origin
 					var tc2: Vector3 = (v0 + v2 + v3) / 3.0 + chunk_origin
-					# Слоистость породы: геологические пласты по высоте + сколы
 					var strata1: float = sin(tc1.y * 5.2 + fn.get_noise_2d(tc1.x * 0.4, tc1.z * 0.4) * 3.0) * 0.055
 					var strata2: float = sin(tc2.y * 5.2 + fn.get_noise_2d(tc2.x * 0.4, tc2.z * 0.4) * 3.0) * 0.055
 					var vv1: float = fn.get_noise_3d(tc1.x, tc1.y * 1.5, tc1.z) * 0.14 + strata1
@@ -176,7 +262,6 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 					normals.append(n2); normals.append(n2); normals.append(n2)
 					colors.append(c2_bot); colors.append(c2_top); colors.append(c2_top)
 
-				# ── Коллизия ──
 				var cseg_dir: Vector3 = p2_2d - p1_2d
 				if cseg_dir.length_squared() < 1e-8:
 					continue
@@ -188,25 +273,37 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 				collision_verts.append(c1b); collision_verts.append(c2b); collision_verts.append(c2t)
 				collision_verts.append(c1b); collision_verts.append(c2t); collision_verts.append(c1t)
 
-				# ── Руда: 3 архетипа силуэта (кристаллы / металлы / натёки) ──
-				# Сила свечения упакована в COLOR.a инстанса — её читает шейдер руд.
 				if ChunkData.is_ore(mat_id):
 					var mid: Vector3 = (p1_2d + p2_2d) * 0.5
 					var oc: Color = _ore_color(mat_id)
+					var em_alpha: float = _ore_emission_alpha(mat_id)
 					var archetype: int = _ore_archetype(mat_id)
-					var packed: Color = Color(oc.r, oc.g, oc.b, _ore_emission_alpha(mat_id))
+					var packed: Color = Color(oc.r, oc.g, oc.b, em_alpha)
 					var sdir: Vector3 = cseg_dir.normalized()
 					var cnorm_yaw: float = atan2(cnorm.x, cnorm.z)
 					var rs: int = abs(cx * 37 + cz * 17 + mat_id * 1013)
 
+					if em_alpha >= 0.30 and ore_lights.size() < 3:
+						var lpos := Vector3(mid.x + cnorm.x * 0.45, 0.85, mid.z + cnorm.z * 0.45)
+						var too_close: bool = false
+						for existing in ore_lights:
+							if lpos.distance_squared_to(existing["pos"] as Vector3) < 25.0:
+								too_close = true
+								break
+						if not too_close:
+							ore_lights.append({
+								"pos": lpos,
+								"color": oc,
+								"energy": lerpf(0.28, 0.55, em_alpha),
+							})
+
 					match archetype:
 						0:
-							# Кристаллы-шпили: пучок из 2–3 острых игл под разными углами
 							var needles: int = 2 + (rs % 2)
 							for k in range(needles):
 								var ch_y: float = 0.62 + float((rs + k * 53) % 100) / 100.0 * 1.15
 								var ca: float = -0.26 + float(k) * (0.52 / maxf(1.0, float(needles - 1)))
-								var cpos: Vector3 = mid + sdir * ca + cnorm * 0.12
+								var cpos: Vector3 = mid + sdir * ca + cnorm * 0.08
 								cpos.y = ch_y
 								var csc: float = 0.62 + float((cx * 11 + cz * 23 + k * 29) % 100) / 100.0 * 0.60
 								var cyaw: float = cnorm_yaw + (float(k) - 0.5) * 0.62
@@ -218,11 +315,10 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 								ore_crystals.append(ct)
 								ore_crystal_colors.append(packed)
 						1:
-							# Металлические жилы: 2 массивных скошенных блока, утопленных в стену
 							for k in range(2):
 								var mh: float = 0.45 + float((rs + k * 71) % 100) / 100.0 * 0.85
 								var ma: float = -0.20 + float(k) * 0.40
-								var mpos: Vector3 = mid + sdir * ma + cnorm * 0.06
+								var mpos: Vector3 = mid + sdir * ma + cnorm * 0.04
 								mpos.y = mh
 								var msc: float = 0.85 + float((cx * 13 + cz * 31 + k * 17) % 100) / 100.0 * 0.70
 								var myaw: float = cnorm_yaw + (float(k) - 0.5) * 0.35
@@ -234,12 +330,11 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 								ore_metals.append(mt)
 								ore_metal_colors.append(packed)
 						_:
-							# Натёки / кластеры: 2–3 приплюснутые глянцевые капли
 							var blobs: int = 2 + (rs % 2)
 							for k in range(blobs):
 								var bh: float = 0.35 + float((rs + k * 41) % 100) / 100.0 * 0.90
 								var ba: float = -0.24 + float(k) * (0.48 / maxf(1.0, float(blobs - 1)))
-								var bpos: Vector3 = mid + sdir * ba + cnorm * 0.16
+								var bpos: Vector3 = mid + sdir * ba + cnorm * 0.10
 								bpos.y = bh
 								var bsc: float = 0.70 + float((cx * 17 + cz * 29 + k * 37) % 100) / 100.0 * 0.80
 								var byaw: float = cnorm_yaw + (float(k) - 0.5) * 0.90
@@ -250,13 +345,13 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 								ore_blobs.append(bt)
 								ore_blob_colors.append(packed)
 
-			# ── Верхняя крышка ──
 			_add_cap(data, cx, cz, cell_case, noise, chunk_origin, fn, vertices, normals, colors)
 
 	var mesh := ArrayMesh.new()
 	if vertices.size() == 0:
 		return _pack_result(mesh, collision_verts, ore_crystals, ore_crystal_colors,
-			ore_metals, ore_metal_colors, ore_blobs, ore_blob_colors)
+			ore_metals, ore_metal_colors, ore_blobs, ore_blob_colors, ore_lights,
+			floor_rocks, floor_rock_colors, floor_dust, floor_dust_colors, floor_details, floor_detail_colors)
 
 	var arrays: Array = []
 	arrays.resize(Mesh.ARRAY_MAX)
@@ -266,7 +361,32 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 
 	return _pack_result(mesh, collision_verts, ore_crystals, ore_crystal_colors,
-		ore_metals, ore_metal_colors, ore_blobs, ore_blob_colors)
+		ore_metals, ore_metal_colors, ore_blobs, ore_blob_colors, ore_lights,
+		floor_rocks, floor_rock_colors, floor_dust, floor_dust_colors, floor_details, floor_detail_colors)
+
+
+static func _is_adjacent_to_wall(data: ChunkData, cx: int, cz: int) -> bool:
+	if cx > 0 and data.get_density(cx - 1, cz) >= ISO_LEVEL:
+		return true
+	if cx + 2 < ChunkData.GRID_SIZE and data.get_density(cx + 2, cz) >= ISO_LEVEL:
+		return true
+	if cz > 0 and data.get_density(cx, cz - 1) >= ISO_LEVEL:
+		return true
+	if cz + 2 < ChunkData.GRID_SIZE and data.get_density(cx, cz + 2) >= ISO_LEVEL:
+		return true
+	return false
+
+
+static func _biome_detail_color(lvl: int, biome: BiomeConfig) -> Color:
+	match lvl:
+		1: return Color(0.32, 0.34, 0.33, 0.0)
+		2: return Color(0.24, 0.56, 0.30, 0.22)
+		3: return Color(0.82, 0.28, 0.08, 0.28)
+		4: return Color(0.46, 0.36, 0.78, 0.22)
+		5: return Color(0.68, 0.14, 0.28, 0.24)
+		_:
+			var c: Color = biome.floor_accent if biome else Color(0.3, 0.3, 0.3)
+			return Color(c.r, c.g, c.b, 0.0)
 
 
 static func _pack_result(
@@ -274,9 +394,12 @@ static func _pack_result(
 	collision_verts: PackedVector3Array,
 	crystals: Array[Transform3D], crystal_cols: PackedColorArray,
 	metals: Array[Transform3D], metal_cols: PackedColorArray,
-	blobs: Array[Transform3D], blob_cols: PackedColorArray
+	blobs: Array[Transform3D], blob_cols: PackedColorArray,
+	ore_lights: Array[Dictionary],
+	f_rocks: Array[Transform3D], f_rock_cols: PackedColorArray,
+	f_dust: Array[Transform3D], f_dust_cols: PackedColorArray,
+	f_details: Array[Transform3D], f_detail_cols: PackedColorArray
 ) -> Dictionary:
-	# Плоские ключи ore_transforms/ore_colors — сумма всех трёх архетипов (обратная совместимость).
 	var all_t: Array[Transform3D] = []
 	var all_c: PackedColorArray = PackedColorArray()
 	for pair in [[crystals, crystal_cols], [metals, metal_cols], [blobs, blob_cols]]:
@@ -293,11 +416,22 @@ static func _pack_result(
 		"ore_metal_colors": metal_cols,
 		"ore_blobs": blobs,
 		"ore_blob_colors": blob_cols,
+		"ore_lights": ore_lights,
+		"floor_rocks": f_rocks,
+		"floor_rock_colors": f_rock_cols,
+		"floor_dust": f_dust,
+		"floor_dust_colors": f_dust_cols,
+		"floor_details": f_details,
+		"floor_detail_colors": f_detail_cols,
 	}
 
 
 static func _ore_archetype(mat_id: int) -> int:
-	# 0 — кристаллы-шпили, 1 — металлические жилы, 2 — натёки/кластеры
+	var db: Variant = _db()
+	if db != null:
+		var od: Dictionary = db.get_ore_by_material(mat_id)
+		if od.has("archetype"):
+			return int(od["archetype"])
 	match mat_id:
 		ChunkData.MaterialType.ORE_LUMIT, ChunkData.MaterialType.ORE_KRIOLIT, ChunkData.MaterialType.ORE_SINGULIT:
 			return 0
@@ -308,17 +442,21 @@ static func _ore_archetype(mat_id: int) -> int:
 
 
 static func _ore_emission_alpha(mat_id: int) -> float:
-	# Сила свечения в альфа-канале цвета инстанса (в шейдере умножается на 3.2)
+	var db: Variant = _db()
+	if db != null:
+		var od: Dictionary = db.get_ore_by_material(mat_id)
+		if od.has("emission_alpha"):
+			return float(od["emission_alpha"])
 	match mat_id:
 		ChunkData.MaterialType.ORE_LUMIT:     return 0.90
 		ChunkData.MaterialType.ORE_SINGULIT:  return 1.00
-		ChunkData.MaterialType.ORE_KRIOLIT:   return 0.78
-		ChunkData.MaterialType.ORE_PIROKLAST: return 0.65
-		ChunkData.MaterialType.ORE_NEKRIT:    return 0.55
-		ChunkData.MaterialType.ORE_VYAZNIK:   return 0.45
-		ChunkData.MaterialType.ORE_AURIT:     return 0.30
+		ChunkData.MaterialType.ORE_KRIOLIT:   return 0.80
+		ChunkData.MaterialType.ORE_PIROKLAST: return 0.72
+		ChunkData.MaterialType.ORE_NEKRIT:    return 0.65
+		ChunkData.MaterialType.ORE_VYAZNIK:   return 0.58
+		ChunkData.MaterialType.ORE_AURIT:     return 0.36
 		_:
-			return 0.14  # Корит, Вальф — больше металлический блик
+			return 0.18
 
 
 static func build_liquid_mesh(data: ChunkData) -> ArrayMesh:
@@ -405,9 +543,9 @@ static func _get_nearby_liquid_hint(data: ChunkData, cx: int, cz: int) -> int:
 static func _get_cell_case(data: ChunkData, cx: int, cz: int) -> int:
 	var bl: int = 1 if data.get_density(cx,     cz    ) >= ISO_LEVEL else 0
 	var br: int = 1 if data.get_density(cx + 1, cz    ) >= ISO_LEVEL else 0
-	var tr: int = 1 if data.get_density(cx + 1, cz + 1) >= ISO_LEVEL else 0
+	var c_tr: int = 1 if data.get_density(cx + 1, cz + 1) >= ISO_LEVEL else 0
 	var tl: int = 1 if data.get_density(cx,     cz + 1) >= ISO_LEVEL else 0
-	return (bl << 0) | (br << 1) | (tr << 2) | (tl << 3)
+	return (bl << 0) | (br << 1) | (c_tr << 2) | (tl << 3)
 
 
 static func _edge_point_world(data: ChunkData, cx: int, cz: int, edge: int) -> Vector3:
@@ -453,22 +591,28 @@ static func _offset_noise(base: Vector3, y: float, _noise: FastNoiseLite, streng
 
 
 static func _ore_color(mat_id: int) -> Color:
+	var db: Variant = _db()
+	if db != null:
+		var od: Dictionary = db.get_ore_by_material(mat_id)
+		if od.has("color"):
+			return Color(str(od["color"]))
 	match mat_id:
-		ChunkData.MaterialType.ORE_LUMIT:     return Color(0.18, 0.82, 1.00)  # Голубой
-		ChunkData.MaterialType.ORE_VYAZNIK:   return Color(0.52, 0.86, 0.22)  # Кислотно-янтарный
-		ChunkData.MaterialType.ORE_AURIT:     return Color(1.00, 0.80, 0.16)  # Золотой
-		ChunkData.MaterialType.ORE_KORIT:     return Color(0.84, 0.48, 0.24)  # Медно-бронзовый (-1)
-		ChunkData.MaterialType.ORE_VALF:      return Color(0.56, 0.68, 0.82)  # Стальной (-2)
-		ChunkData.MaterialType.ORE_PIROKLAST: return Color(1.00, 0.34, 0.12)  # Магматический (-3)
-		ChunkData.MaterialType.ORE_KRIOLIT:   return Color(0.70, 0.56, 1.00)  # Кристальный (-4)
-		ChunkData.MaterialType.ORE_NEKRIT:    return Color(0.92, 0.16, 0.44)  # Некрит (-5)
-		ChunkData.MaterialType.ORE_SINGULIT:  return Color(0.82, 0.96, 1.00)  # Сингулит (эндгейм)
+		ChunkData.MaterialType.ORE_LUMIT:     return Color(0.10, 0.72, 1.00)
+		ChunkData.MaterialType.ORE_VYAZNIK:   return Color(0.38, 0.82, 0.14)
+		ChunkData.MaterialType.ORE_AURIT:     return Color(1.00, 0.74, 0.10)
+		ChunkData.MaterialType.ORE_KORIT:     return Color(0.86, 0.42, 0.16)
+		ChunkData.MaterialType.ORE_VALF:      return Color(0.48, 0.64, 0.84)
+		ChunkData.MaterialType.ORE_PIROKLAST: return Color(1.00, 0.28, 0.06)
+		ChunkData.MaterialType.ORE_KRIOLIT:   return Color(0.64, 0.36, 1.00)
+		ChunkData.MaterialType.ORE_NEKRIT:    return Color(0.92, 0.10, 0.38)
+		ChunkData.MaterialType.ORE_SINGULIT:  return Color(0.55, 0.96, 0.92)
 		_:                                    return Color(0.30, 0.30, 0.30)
 
 
 static func _material_color(mat_id: int, biome: BiomeConfig = null) -> Color:
 	if ChunkData.is_ore(mat_id):
-		return _ore_color(mat_id)
+		var rock: Color = biome.rock_color if biome else MAT_COLOR_ROCK
+		return rock.lerp(_ore_color(mat_id), 0.45)
 	match mat_id:
 		ChunkData.MaterialType.ROCK:
 			return biome.rock_color if biome else MAT_COLOR_ROCK

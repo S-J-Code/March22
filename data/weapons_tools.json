@@ -1,0 +1,63 @@
+{
+	"disintegrator": {
+		"battery_drain_per_sec": 0.75,
+		"dig_radius": 1.35,
+		"dig_range": 1.6,
+		"dig_strength": 25.0,
+		"ore_intake_rate": 0.02,
+		"slag_dump_speed": 10.0,
+		"slag_fill_mult": 0.02,
+		"slag_min_distance": 1.1,
+		"slag_radius": 1.2,
+		"slag_strength": 200.0,
+		"vfx_light_energy": 0.42,
+		"vfx_light_range": 1.1
+	},
+	"dynamite": {
+		"blast_radius": 3.2,
+		"blast_strength": 340.0,
+		"damage": 45.0,
+		"damage_radius": 4.5,
+		"fuse_time": 1.5,
+		"knockback": 16.0,
+		"self_breach_chance": 0.9,
+		"self_damage": 55.0,
+		"self_radius": 3.5
+	},
+	"flamethrower": {
+		"burn_dps": 4.0,
+		"burn_duration": 3.5,
+		"dps": 3.0,
+		"fuel_per_sec": 14.0,
+		"half_angle_deg": 15.0,
+		"light_energy": 4.5,
+		"range": 5.5,
+		"refuel_amount": 5.0
+	},
+	"flare": {
+		"fade_duration_sec": 20.0,
+		"max_active_flares": 8.0,
+		"max_lifetime_sec": 240.0,
+		"max_spent_flares": 100.0,
+		"min_lifetime_sec": 180.0,
+		"throw_weight_kg": 0.06
+	},
+	"flashlight": {
+		"battery_drain_per_sec": 0.06,
+		"low_battery_threshold": 15.0,
+		"main_energy": 7.5,
+		"spill_angle_deg": 62.0,
+		"spill_energy": 7.0,
+		"spill_range": 12.5,
+		"spot_angle_deg": 34.0,
+		"spot_range": 19.0
+	},
+	"laser_pistol": {
+		"bolt_speed": 42.0,
+		"combat_height": 0.5,
+		"cooldown": 0.75,
+		"cost_percent": 1.5,
+		"damage": 5.0,
+		"muzzle_forward": 0.7
+	}
+}

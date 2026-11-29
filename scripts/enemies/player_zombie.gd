@@ -1,9 +1,12 @@
 class_name PlayerZombie extends EnemyBase
 # Оживший труп погибшего диггера: носит вещи игрока, мигает фонариком,
-# окружён заражённой зоной (радиус 6 м). Убийство снимает заражение и снижает Резонанс.
+# окружён заражённой зоной. Убийство снимает заражение и снижает Резонанс.
 
 const INFECTED_RADIUS: float = 6.0
-const DOUBLE_LOOT_SLOTS: int = 24  # вмещает рюкзак и экипировку погибшего
+const DOUBLE_LOOT_SLOTS: int = 24
+
+var infected_radius: float = INFECTED_RADIUS
+var infected_o2_drain: float = 3.5
 
 var _rig: PlayerModelRig
 var _flash: SpotLight3D
@@ -23,6 +26,20 @@ func _init() -> void:
 	move_speed_factor = 0.78
 	direct_chase_range = 10.0
 	hit_knockback = 1.8
+
+
+func _apply_db_config() -> void:
+	super._apply_db_config()
+	var db: Variant = _db()
+	if db == null:
+		return
+	var d: Dictionary = db.get_enemy_def(enemy_id)
+	infected_radius = float(d.get("infected_radius", INFECTED_RADIUS))
+	infected_o2_drain = float(d.get("infected_o2_drain", 3.5))
+	if _zone_decal and _zone_decal.mesh is CylinderMesh:
+		var disc := _zone_decal.mesh as CylinderMesh
+		disc.top_radius = infected_radius
+		disc.bottom_radius = infected_radius
 
 
 func _build_collision() -> void:
@@ -61,8 +78,8 @@ func _build_model(root: Node3D) -> void:
 
 	_zone_decal = MeshInstance3D.new()
 	var disc := CylinderMesh.new()
-	disc.top_radius = INFECTED_RADIUS
-	disc.bottom_radius = INFECTED_RADIUS
+	disc.top_radius = infected_radius
+	disc.bottom_radius = infected_radius
 	disc.height = 0.02
 	disc.radial_segments = 24
 	_zone_decal.mesh = disc
@@ -144,15 +161,14 @@ func _process(delta: float) -> void:
 		var spd: float = Vector2(velocity.x, velocity.z).length()
 		_rig.update_animation(delta, spd, false, true, 0.0)
 
-	# Эффект поражённой зоны на игрока (списываем напрямую из баллона O2, чтобы SuitSurvivalComponent не откатил значение)
 	if _zone_active:
 		var players := get_tree().get_nodes_in_group("player")
 		if not players.is_empty():
 			var p := players[0] as Node3D
-			if p and global_position.distance_to(p.global_position) <= INFECTED_RADIUS:
+			if p and global_position.distance_to(p.global_position) <= infected_radius:
 				if "survival" in p and p.survival and p.survival.breaches > 0:
 					if not p.survival.active_buffs.has("coagulant"):
-						var drain: float = 3.5 * delta
+						var drain: float = infected_o2_drain * delta
 						if "inventory" in p and p.inventory:
 							p.inventory.drain_equipped_o2(drain)
 						p.survival.oxygen = maxf(0.0, p.survival.oxygen - drain)

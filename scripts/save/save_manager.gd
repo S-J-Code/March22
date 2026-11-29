@@ -18,6 +18,7 @@ func has_save(slot: String) -> bool:
 
 func create_new_game(slot: String, base_seed: int = 0) -> Dictionary:
 	current_slot = slot
+	_last_delta.clear()
 	var rng := RandomNumberGenerator.new()
 	if base_seed == 0:
 		rng.randomize()
@@ -36,6 +37,7 @@ func create_new_game(slot: String, base_seed: int = 0) -> Dictionary:
 		"level_entities": {},
 		"player_inventory": {},
 		"player_stats": {},
+		"player_survival": {},
 		"progression": {},
 		"entity_resonance": 0,
 		"doppelganger": {},
@@ -51,6 +53,7 @@ func create_new_game(slot: String, base_seed: int = 0) -> Dictionary:
 
 func load_game(slot: String) -> bool:
 	current_slot = slot
+	_last_delta.clear()
 	var path: String = get_slot_path(slot)
 	if not FileAccess.file_exists(path):
 		return false
@@ -76,6 +79,8 @@ func load_game(slot: String) -> bool:
 		data["player_inventory"] = {}
 	if not data.has("player_stats"):
 		data["player_stats"] = {}
+	if not data.has("player_survival"):
+		data["player_survival"] = {}
 	if not data.has("progression"):
 		data["progression"] = {}
 	if not data.has("entity_resonance"):
@@ -109,9 +114,6 @@ const DELTA_MOVE_EPSILON: float = 0.05   # м: меньше — считаем, 
 var _last_delta: Dictionary = {}         # level, pos, sign, mat, time последней записи
 
 
-# Запись дельты копания (strength < 0) или шлака (strength > 0, mat_id = SLAG).
-# Троттлинг: новая запись при смещении >= 0.45 м, смене знака/материала или раз в 0.4 с.
-# Стоя на месте сила суммируется в последнюю запись — дубли не плодятся.
 func record_dig_event(level_num: int, world_pos: Vector3, radius: float, strength: float, mat_id: int = -1) -> void:
 	if level_num <= 0 or is_zero_approx(strength):
 		return
@@ -157,8 +159,6 @@ func get_level_delta_count(level_num: int) -> int:
 	return (deltas.get(str(clampi(level_num, 1, MAX_MINE_LEVEL)), []) as Array).size()
 
 
-# Восстановление: WorldManager применяет дельты лениво, в момент генерации чанка,
-# поэтому дальние тоннели (60+ м от лифта) восстанавливаются без генерации всего мира.
 func apply_saved_deltas_to_world(level_num: int, world_mgr: WorldManager) -> void:
 	if level_num <= 0 or world_mgr == null or not is_instance_valid(world_mgr):
 		return
@@ -217,6 +217,11 @@ static func serialize_slot(sd: Dictionary) -> Dictionary:
 		for k in (meta_copy["ores"] as Dictionary).keys():
 			str_ores[str(k)] = float(meta_copy["ores"][k])
 		meta_copy["ores"] = str_ores
+	if meta_copy.has("slots") and meta_copy["slots"] is Array:
+		var ser_inner: Array = []
+		for inner_sd in (meta_copy["slots"] as Array):
+			ser_inner.append(serialize_slot(inner_sd) if inner_sd is Dictionary else {})
+		meta_copy["slots"] = ser_inner
 	return {
 		"count": int(sd.get("count", 1)),
 		"meta": meta_copy,
@@ -238,6 +243,13 @@ static func serialize_slot(sd: Dictionary) -> Dictionary:
 	}
 
 
+static func _db() -> Variant:
+	var loop := Engine.get_main_loop()
+	if loop is SceneTree and (loop as SceneTree).root != null:
+		return (loop as SceneTree).root.get_node_or_null("GameDB")
+	return null
+
+
 static func deserialize_slot(raw: Variant) -> Dictionary:
 	if typeof(raw) != TYPE_DICTIONARY or (raw as Dictionary).is_empty():
 		return {"item": null, "count": 0, "meta": {}}
@@ -246,25 +258,32 @@ static func deserialize_slot(raw: Variant) -> Dictionary:
 	if idata.is_empty():
 		return {"item": null, "count": 0, "meta": {}}
 
-	var item := ItemData.new()
-	item.id = str(idata.get("id", ""))
-	item.display_name = str(idata.get("display_name", "Предмет"))
-	item.item_type = int(idata.get("item_type", ItemData.ItemType.GENERIC))
-	item.max_stack = int(idata.get("max_stack", 16))
-	item.can_drop = bool(idata.get("can_drop", true))
-	var col_arr: Array = idata.get("icon_color", [1.0, 1.0, 1.0, 1.0])
-	if col_arr.size() >= 3:
-		item.icon_color = Color(
-			float(col_arr[0]), float(col_arr[1]), float(col_arr[2]),
-			float(col_arr[3]) if col_arr.size() >= 4 else 1.0
-		)
-	item.short_label = str(idata.get("short_label", "ITM"))
-	item.max_capacity = float(idata.get("max_capacity", 100.0))
-	item.max_charge = float(idata.get("max_charge", 100.0))
-	item.weight = float(idata.get("weight", 0.5))
-	item.short_description = str(idata.get("short_description", ""))
-	item.detailed_description = str(idata.get("detailed_description", ""))
-	item.usage_hint = str(idata.get("usage_hint", ""))
+	var item_id: String = str(idata.get("id", ""))
+	var item: ItemData = null
+	var db: Variant = _db()
+	if db != null and not item_id.is_empty():
+		item = db.make_item_data(item_id)
+
+	if item == null:
+		item = ItemData.new()
+		item.id = item_id
+		item.display_name = str(idata.get("display_name", "Предмет"))
+		item.item_type = int(idata.get("item_type", ItemData.ItemType.GENERIC))
+		item.max_stack = int(idata.get("max_stack", 16))
+		item.can_drop = bool(idata.get("can_drop", true))
+		var col_arr: Array = idata.get("icon_color", [1.0, 1.0, 1.0, 1.0])
+		if col_arr.size() >= 3:
+			item.icon_color = Color(
+				float(col_arr[0]), float(col_arr[1]), float(col_arr[2]),
+				float(col_arr[3]) if col_arr.size() >= 4 else 1.0
+			)
+		item.short_label = str(idata.get("short_label", "ITM"))
+		item.max_capacity = float(idata.get("max_capacity", 100.0))
+		item.max_charge = float(idata.get("max_charge", 100.0))
+		item.weight = float(idata.get("weight", 0.5))
+		item.short_description = str(idata.get("short_description", ""))
+		item.detailed_description = str(idata.get("detailed_description", ""))
+		item.usage_hint = str(idata.get("usage_hint", ""))
 
 	var meta: Dictionary = (d.get("meta", {}) as Dictionary).duplicate(true)
 	if meta.has("ores") and meta["ores"] is Dictionary:
@@ -272,6 +291,9 @@ static func deserialize_slot(raw: Variant) -> Dictionary:
 		for k in (meta["ores"] as Dictionary).keys():
 			int_ores[int(k)] = float(meta["ores"][k])
 		meta["ores"] = int_ores
+	if meta.has("slots") and meta["slots"] is Array:
+		var raw_inner: Array = meta["slots"] as Array
+		meta["slots"] = deserialize_slot_array(raw_inner, raw_inner.size())
 
 	return {
 		"item": item,
@@ -304,9 +326,15 @@ static func deserialize_slot_array(raw: Variant, target_size: int) -> Array[Dict
 func capture_player_inventory(inv: InventoryComponent) -> void:
 	if inv == null:
 		return
+	inv.sync_backpack_meta()
 	data["player_inventory"] = {
+		"backpack_equip": serialize_slot(inv.backpack_equip_slot),
 		"backpack": serialize_slot_array(inv.backpack_slots),
-		"hotbar_links": inv.hotbar_links.duplicate(),
+		"chest": serialize_slot_array(inv.chest_slots),
+		"belt": serialize_slot_array(inv.belt_slots),
+		"hand_right": serialize_slot(inv.hand_right_slot),
+		"hand_left": serialize_slot(inv.hand_left_slot),
+		"hotbar_links": inv.hotbar_links.duplicate(true),
 		"ore_canister": serialize_slot(inv.ore_canister_slot),
 		"slag_canister": serialize_slot(inv.slag_canister_slot),
 		"o2_tank": serialize_slot(inv.o2_tank_slot),
@@ -319,17 +347,105 @@ func restore_player_inventory(inv: InventoryComponent) -> void:
 		return
 	var saved: Dictionary = data.get("player_inventory", {})
 	if saved.is_empty():
+		inv.reset_to_starter()
 		return
-	inv.backpack_slots = deserialize_slot_array(saved.get("backpack", []), inv.BACKPACK_SIZE)
-	var links: Array = saved.get("hotbar_links", [])
-	for i in range(mini(links.size(), inv.HOTBAR_SIZE)):
-		inv.hotbar_links[i] = int(links[i])
+
 	inv.ore_canister_slot = deserialize_slot(saved.get("ore_canister", {}))
 	inv.slag_canister_slot = deserialize_slot(saved.get("slag_canister", {}))
 	inv.o2_tank_slot = deserialize_slot(saved.get("o2_tank", {}))
 	inv.battery_slot = deserialize_slot(saved.get("battery", {}))
+	inv.hand_right_slot = deserialize_slot(saved.get("hand_right", {}))
+	inv.hand_left_slot = deserialize_slot(saved.get("hand_left", {}))
+	inv.chest_slots = deserialize_slot_array(saved.get("chest", []), InventoryComponent.CHEST_SIZE)
+	inv.belt_slots = deserialize_slot_array(saved.get("belt", []), InventoryComponent.BELT_SIZE)
+
+	inv.backpack_equip_slot = deserialize_slot(saved.get("backpack_equip", {}))
+	var bp_cap: int = inv.get_backpack_capacity()
+	if bp_cap > 0:
+		inv.backpack_slots = deserialize_slot_array(saved.get("backpack", []), bp_cap)
+	else:
+		inv.backpack_slots.clear()
+
+	inv.hotbar_links.resize(InventoryComponent.HOTBAR_SIZE)
+	for i in range(InventoryComponent.HOTBAR_SIZE):
+		inv.hotbar_links[i] = InventoryComponent._empty_link()
+	var links: Array = saved.get("hotbar_links", [])
+	for i in range(mini(links.size(), InventoryComponent.HOTBAR_SIZE)):
+		var entry: Variant = links[i]
+		if entry is Dictionary:
+			inv.hotbar_links[i] = {
+				"container": str(entry.get("container", "")),
+				"index": int(entry.get("index", -1)),
+			}
+		elif typeof(entry) == TYPE_INT or typeof(entry) == TYPE_FLOAT:
+			var old_idx: int = int(entry)
+			if old_idx >= 0 and old_idx < inv.backpack_slots.size():
+				inv.hotbar_links[i] = {"container": "backpack", "index": old_idx}
+
+	inv.selected_index = 0
 	inv.inventory_changed.emit()
 	inv.canisters_changed.emit(inv.get_ore_fill(), inv.get_slag_fill())
+
+
+# ── Состояние костюма и выживания ────────────────────────────
+
+func capture_player_survival(surv: SuitSurvivalComponent) -> void:
+	if surv == null:
+		return
+	var buffs_copy: Dictionary = {}
+	for k in surv.active_buffs.keys():
+		buffs_copy[str(k)] = float(surv.active_buffs[k])
+	data["player_survival"] = {
+		"integrity": snappedf(surv.integrity, 0.1),
+		"breaches": int(surv.breaches),
+		"food": snappedf(surv.food, 0.1),
+		"water": snappedf(surv.water, 0.1),
+		"stamina": snappedf(surv.stamina, 0.1),
+		"active_buffs": buffs_copy,
+	}
+
+
+func restore_player_survival(surv: SuitSurvivalComponent) -> void:
+	if surv == null:
+		return
+	var saved: Dictionary = data.get("player_survival", {})
+	if saved.is_empty():
+		surv.integrity = surv.max_integrity
+		surv.breaches = 0
+		surv.food = surv.max_stamina_food
+		surv.water = surv.max_stamina_food
+		surv.stamina = surv.max_stamina
+		surv.active_buffs.clear()
+	else:
+		surv.integrity = clampf(float(saved.get("integrity", surv.max_integrity)), 0.0, surv.max_integrity)
+		surv.breaches = clampi(int(saved.get("breaches", 0)), 0, SuitSurvivalComponent.MAX_BREACHES)
+		surv.food = clampf(float(saved.get("food", surv.max_stamina_food)), 0.0, surv.max_stamina_food)
+		surv.water = clampf(float(saved.get("water", surv.max_stamina_food)), 0.0, surv.max_stamina_food)
+		surv.stamina = clampf(float(saved.get("stamina", surv.max_stamina)), 0.0, surv.max_stamina)
+		surv.active_buffs.clear()
+		var raw_buffs: Variant = saved.get("active_buffs", {})
+		if typeof(raw_buffs) == TYPE_DICTIONARY:
+			for k in (raw_buffs as Dictionary).keys():
+				var rem: float = float(raw_buffs[k])
+				if rem > 0.0:
+					surv.active_buffs[str(k)] = rem
+
+	# Синхронизируем O2 и BAT из уже восстановленного инвентаря (без дозаправки до 100%)
+	if surv.inventory:
+		var of: Vector2 = surv.inventory.get_o2_fill()
+		surv.oxygen = of.x
+		surv.max_oxygen = maxf(of.y, 1.0)
+		var bf: Vector2 = surv.inventory.get_battery_fill()
+		surv.battery = bf.x
+		surv.max_battery = maxf(bf.y, 1.0)
+	surv.is_sprinting = false
+	surv.is_exhausted = false
+	surv.sprint_intent = false
+	surv.is_dead = false
+	surv.suffocation_timer = 0.0
+	surv.breaches_changed.emit(surv.breaches)
+	surv.buffs_changed.emit(surv.active_buffs.duplicate())
+	surv.stats_changed.emit()
 
 
 # ── Опыт и характеристики игрока (XP, сила, ловкость, выносливость, инженерия) ──
@@ -359,7 +475,6 @@ func restore_progression(p: ProgressionManager) -> void:
 	if p == null:
 		return
 	var d: Dictionary = data.get("progression", {})
-	# Старые сейвы знали только max_unlocked_level — не теряем прогресс
 	if d.is_empty():
 		d = {"max_unlocked_level": int(data.get("max_unlocked_level", 1))}
 	p.load_save_data(d)

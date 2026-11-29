@@ -1,0 +1,180 @@
+# АРХИТЕКТУРА ПРОЕКТА И ПРАВИЛА ДЛЯ АГЕНТА
+
+Проект: подземный extraction-выживач на **Godot 4.x** (типизированный GDScript, рендер `Mobile`, прицел на Windows + Android + будущий кооператив).
+Геймдизайн, лор, экономика и дорожная карта — в **`IDEA.md`**. Этот файл описывает **реальное устройство кода и строгие инварианты**, которые нельзя нарушать.
+
+---
+
+## 1. Структура проекта (`res://`)
+
+* `scenes/`: `main.tscn` (координатор), `base.tscn` (`BaseWorld`), `mine_level.tscn` (`MineLevel`), `player.tscn` (`PlayerController`).
+* `scripts/world/`: `world_manager.gd`, `chunk_data.gd`, `chunk_mesher.gd`, `chunk_node.gd`, `biome_config.gd`, `fog_visibility.gd`, `ground_surface.gd`, `mine_level.gd`, `mine_return_pad.gd`, `tunnel_healer.gd`, `elevator_pad_visuals.gd`.
+* `scripts/enemies/`: `enemy_base.gd`, `enemy_registry.gd`, `cave_mite.gd`, `cave_bat.gd`, `player_zombie.gd`, `components/` (`enemy_component.gd`, `health_component.gd`, `movement_component.gd`, `ground_movement_component.gd`, `flying_movement_component.gd`, `perception_component.gd`, `attack_component.gd`, `melee_attack_component.gd`, `light_fear_component.gd`).
+* `scripts/player/`: `player_controller.gd`, `player_locomotion.gd`, `player_model_rig.gd`, `player_stats_component.gd`, `suit_survival_component.gd`, `disintegrator_vfx.gd`.
+* `scripts/inventory/` и `scripts/items/`: `item_data.gd`, `inventory_component.gd`, `ore_catalog.gd`, `world_pickup.gd`, `flare_entity.gd`, `dynamite_entity.gd`, `laser_bolt.gd`.
+* `scripts/base/`: `base_world.gd`, `base_station.gd`, `base_stations_impl.gd`, `craft_recipes.gd`, `progression_manager.gd`.
+* `scripts/save/`: `save_manager.gd`.
+* `scripts/ui/`: `draggable_window.gd`, `window_stack_manager.gd`, `ui_theme.gd`, `item_icon_baker.gd`, `hotbar_ui.gd`, `character_window_ui.gd`, `loot_window_ui.gd`, `workbench_window_ui.gd`, `codex_window_ui.gd`, `pause_menu_ui.gd`, `pause_input_router.gd`, `save_menu_ui.gd`, окна станков и тултипы.
+* `shaders/`: `fog.gdshaderinc`, `cave_wall.gdshader`, `cave_floor.gdshader`, `liquid.gdshader`.
+* `tests/`: headless-проверки (`*_check.gd`, `*_integration.gd`).
+* `data/`: `player_rpg.json`, `items.json`, `ores.json`, `weapons_tools.json`, `enemies.json`, `levels.json`, `recipes.json`, `localization.json`.
+* `scripts/data/`: `game_db.gd` (Autoload `GameDB`).
+* `addons/game_db_editor/`: `plugin.cfg`, `plugin.gd` (вкладка «База игры» в редакторе Godot).
+
+---
+
+## 2. Жизненный цикл сцен и пауза
+
+* **`scripts/main.gd`** — постоянный координатор: владеет `Player`, `SaveManager`, `ProgressionManager`, `ui_layer`, `WindowStackManager` и текущей локацией (`current_scene_root`).
+* **Локации взаимоисключающие:** при переходе старая сцена удаляется через `queue_free()` (никаких скрытых через `visible = false` локаций):
+  * Уровень `0` — `scenes/base.tscn` (`BaseWorld`), `player.world_manager = null`.
+  * Уровни `1..5` — `scenes/mine_level.tscn` (`MineLevel`), бесконечный коллайдер пола (`WorldBoundaryShape3D`) + скользящий визуал `120×120 м`, `MineReturnPad`.
+* **Пауза:** `process_mode = PROCESS_MODE_ALWAYS` ставится **только** на `ui_layer` и `PauseInputRouter` (ловит `Escape` при `get_tree().paused == true`). Никогда не ставить `ALWAYS` на корень `main.gd`.
+* **Стек окон (`Escape`):** меню сохранения → экран загрузки → База знаний → `window_stack.pop_top_window()` (закрыть верхнее окно без открытия паузы) → меню паузы / базы.
+
+---
+
+## 3. Устройство мира (`scripts/world/`)
+
+### Чанки и данные
+* **`ChunkData`:** `CHUNK_SIZE = 16`, `GRID_SIZE = 17` (1 клетка = 1 м). Плоские `PackedByteArray`: `density` (0..255, порог `ISO_LEVEL`), `material_id` (порода, твёрдая порода, бедрок, шлак, базальт и 9 видов руд), `liquid_type`, `liquid_level`.
+* **Стыки чанков:** граничные узлы (`lx == 0/16`, `lz == 0/16`) обязаны синхронизироваться через `_sync_node_to_neighbors()` и `_sync_liquid_to_neighbors()`.
+* **`WorldManager`:**
+  * `chunk_data_map: Dictionary` (`Vector2i -> ChunkData`) хранит все посещённые/изменённые чанки.
+  * `active_chunks: Dictionary` (`Vector2i -> ChunkNode`) — окно `5×5` (`active_radius = 2`).
+  * `update_chunks_around(positions)` принимает массив позиций (под кооператив). **Сначала** загружает новые чанки, **затем** выгружает старые (нужно для переноса живых врагов).
+  * Пересборка грязных чанков (`is_dirty`, `is_liquid_dirty`) выполняется порциями в `_process()` (до 3 мешей стен и 5 мешей жидкостей за кадр), **не** внутри `apply_brush()`.
+
+### Генерация, дефицит руды и жидкости
+* **`BiomeConfig`:** профили уровней `1..5` (палитра, пороги воды/лавы, `tier_ore`, `next_tier_ore`, `cave_openness`) и 3 кольца (`RING_NEAR_RADIUS = 28 м`, `RING_MID_RADIUS = 64 м`).
+* **Геология (`_generate_chunk_data`):** 5 шумов — база породы (`_cave_noise`), макро-зоны (`_region_noise`), тоннели (`_tunnel_noise`), расщелины (`_ravine_noise`) и комнаты/залы с колоннами (`_chamber_noise`). Вокруг `(0, 0)` всегда вырезается стартовая площадка (`r = 5.8 м`).
+* **Моно-жилы и дефицит:** сектора `14×14 м` (`ORE_SECTOR_SIZE`). В одном секторе — максимум один тип руды; часть секторов пустая (`ORE_SECTOR_CHANCE_BY_RING = [0.24, 0.38, 0.54]`).
+* **Жидкости:** `_step_liquids()` каждые `0.12 с` (лимит `420` клеток/тик). `WATER + LAVA → BASALT`. Пробой стены в `apply_brush()` вызывает `_wake_liquid_area()`. Лава только с уровня `-3`.
+
+### Визуал, руды, декор и видимость
+* **`ChunkMesher` + `ChunkNode`:** Marching Squares → 3-слойная экструзия стен + верхняя крышка + `ConcavePolygonShape3D`.
+* **Руды:** 3 `MultiMeshInstance3D` архетипа (кристаллы, металлы, натёки), сила свечения в `COLOR.a`, мягкий `emission_energy` без выгорания в белый, до 3 слабых `OmniLight3D` без теней на чанк (`distance_fade_begin = 30.0`, т.к. расстояние считается от камеры).
+* **Декор пола:** 3 лёгких `MultiMeshInstance3D` без теней и коллизий (`FloorRocks`, `FloorDust`, `FloorDetails`) с лимитами на чанк (`16 / 10 / 6`) и `visibility_range_end = 26.0`.
+* **Туман войны и culling:** глобальные параметры `player_world_pos`, `fog_tex`, `fog_params` (`shaders/fog.gdshaderinc`). Отсечение врагов/трупов/предметов за стенами делает **`FogVisibility`** (дочерний узел `WorldManager`) через `has_grid_los()`. Не дублировать управление `.visible`.
+* **Покрытия пола:** единый источник правды — `GroundSurface` (шейдер пола и звуки шагов/падения читают одну маску).
+
+---
+
+## 4. Архитектура врагов (`scripts/enemies/`)
+
+### Компонентная сборка
+Все враги наследуются от **`EnemyBase extends CharacterBody3D`** и регистрируются в **`EnemyRegistry`**.
+Наследник переопределяет: `_init()`, `_build_collision()`, `_build_model(root)` (модель смотрит в `-Z`), `_create_components()` (через `_add_component()`), `get_loot_table()`.
+
+**Компоненты (`EnemyComponent`):**
+* **Обязательные:** `HealthComponent` (`health`, `max_health`, `is_dead`, `DamageType`), `MovementComponent` (`GroundMovementComponent` с `_at_rest()` или `FlyingMovementComponent` с `can_cross_liquids = true`), `PerceptionComponent` (цель из группы `"player"`, LOS по таймеру).
+* **Опциональные:** `AttackComponent` / `MeleeAttackComponent`, `LightFearComponent`.
+
+### State-машина и жизненный цикл
+* Состояния `EnemyBase.State`: `IDLE`, `CHASE`, `ATTACK`, `FLEE`, `RETURN`, `DEAD`.
+* **`IDLE`:** чередует `STAND` / `LOOK` / `WALK` в радиусе `wander_radius` вокруг `home_position`. Если `not visible` — прогулки на паузе.
+* **`RETURN`:** при уходе дальше `leash_range` от `home_position` или потере цели моб убегает обратно к `home_position`. При застревании на `3.5 с` обновляет `home_position`.
+* **`DEAD` (труп):** враг **не удаляется** через `queue_free()`. Отключаются процессы и компоненты, снимается `"enemies"`, добавляется `"lootable_corpses"`, `collision_layer` меняется `16 → 8`, гасится эмиссия (`_extinguish_corpse_glow`), заполняется `loot_slots` (8 слотов).
+* **Спавн и защита от исчезновения:**
+  * Детерминированный ключ `spawn_key = "%d_%d_%d" % [cx, cz, i]` и целочисленный `_spawn_seed(coord)` (без `Array.hash()`).
+  * Все вызовы `rng` в `_spawn_chunk_enemies()` идут **до** проверок `_dead_spawns` и `_active_spawn_keys`.
+  * В `_despawn_chunk_enemies()`: живой враг в другом **активном** чанке переносится в `_chunk_enemies[cur_coord]` вместо удаления; `_active_spawn_keys` предотвращает дубликаты.
+  * Трупы с лутом перед выгрузкой чанка записываются в `_corpse_records`.
+
+---
+
+## 5. Система сохранений (`scripts/save/save_manager.gd`)
+
+* **Формат:** 3 слота (`user://saves/slot_1.json` .. `slot_3.json`), автосохранение в `main._save_all_state()` при переходах, выходе в меню и закрытии окна.
+* **Разделы `SaveManager.data`:**
+  * `master_seed`, `level_seeds["1".."5"]` — фиксируются при создании новой игры.
+  * `world_deltas["1".."5"]` — правки `apply_brush` (через сигнал `terrain_modified`). Применяются **лениво** при генерации чанка (`_apply_pending_deltas_for_chunk(..., record_delta = false)`). Все затронутые клетки попадают в `_delta_cells`, куда спавн врагов запрещён навсегда.
+  * `level_entities["1".."5"]` — `dead_spawns`, `corpses` (`_corpse_records` + живой скан), `pickups`.
+  * `level_flares["1".."5"]` — маркеры файеров (`start_extinguished = true`).
+  * `base_stations` — сундук, зарядник, сортировщик (с офлайн-досчётом времени), выбранный уровень лифта.
+  * `player_inventory`, `player_stats`, `progression`, `entity_resonance`, `doppelganger`.
+* **Строгий порядок загрузки уровня шахты (`_load_mine_level`):**
+  1. `world_manager.set_level_and_seed(lvl, seed)`;
+  2. `save_manager.apply_saved_deltas_to_world(lvl, world_manager)`;
+  3. `save_manager.restore_level_entities(lvl, world_manager)`;
+  4. `save_manager.restore_level_flares(lvl, world_manager)`;
+  5. `world_manager.update_chunks_around([player_pos])`.
+* **Сериализация слотов:** только через `SaveManager.serialize_slot()` / `deserialize_slot()` (восстанавливает числовые ключи `meta["ores"]` после JSON).
+
+---
+
+## 6. Игрок, инвентарь и UI
+
+* **Композиция под кооператив:** никаких синглтонов `Global.player`. `InventoryComponent`, `SuitSurvivalComponent`, `PlayerStatsComponent` — дети конкретного `PlayerController`; `main.gd` держит словарь `players`.
+* **Инвентарь:** рюкзак (32 слота) + 4 слота экипировки (`ore_canister`, `slag_canister`, `o2_tank`, `battery`). Хотбар (5 слотов) хранит индексы-ссылки на рюкзак.
+* **UI:** все окна наследуются от `DraggableWindow`, стилизуются через `UITheme`, управляются через `WindowStackManager`; 3D-иконки пекутся через `ItemIconBaker`.
+
+---
+
+## 7. Критические правила и инварианты
+
+1. **Слои 3D-физики (не менять):**
+   * `1` (`WorldWalls`) — стены чанков (`ChunkNode`);
+   * `2` (`Floor`) — пол шахты и базы;
+   * `4` (Layer 3, `Player`) — игрок;
+   * `8` (Layer 4, `Pickups`) — `world_pickups`, `lootable_corpses`, `base_stations`, `MineReturnPad`;
+   * `16` (Layer 5, `Enemies`) — живые враги.
+2. **Не генерировать чанки при чтении:** `_get_global_density()` и `_get_global_liquid()` вызывают `_get_or_create_data()` и плодят чанки. Для culling, звуков шагов, падения предметов и прогулок в `IDLE` использовать **только** кэшированные методы: `_get_cached_density()`, `peek_liquid_at()`, `is_cell_walkable_cached()`, `has_grid_los()`.
+3. **Бюджет производительности (Mobile / Android):**
+   * Не использовать `intersect_ray` каждый кадр для десятков объектов — для LOS использовать `has_grid_los()` по таймеру.
+   * Не поднимать `active_radius` выше `2` (`5×5` чанков).
+   * Не включать `shadow_enabled` на массовых источниках света (файеры, свет руды, VFX бура).
+   * Не плодить отдельные `Node3D` на мелкий декор/частицы — использовать `MultiMeshInstance3D`.
+4. **Имена в GDScript:**
+   * В `EnemyBase` есть метод `is_dead() -> bool` — не объявлять поле `var is_dead`.
+   * В `HealthComponent` поле здоровья называется `health` (не `current_health`).
+   * В `DisintegratorVFX.set_suction_state(false, ...)` не обнулять `_nozzle_pos` в `Vector3.ZERO`, иначе оставшиеся частицы полетят к лифту в `(0, 0, 0)`.
+5. **Headless-безопасность и тесты:** визуальные/аудио хелперы (`DamageNumber`, частицы, `SoundManager.instance`) должны безопасно работать при `null` и без GPU. После архитектурных правок прогонять проверки в `tests/` и добавлять регрессионные тесты.
+
+## 8. Единая база данных (`GameDB`), локализация и редактор
+
+Все игровые параметры, предметы, руды, враги, уровни, рецепты, RPG-формулы и переводы вынесены из кода в JSON-файлы в **`res://data/`** и читаются через Autoload-синглтон **`GameDB`** (`res://scripts/data/game_db.gd`).
+
+### Состав базы (`res://data/`)
+* **`player_rpg.json`** — движение, спринт, отскок, формулы XP и 4 характеристик (`strength`, `agility`, `endurance`, `engineering`), 5 ступеней перегруза (`encumbrance_tiers`), баллистика броска, выживание, баффы, бонусы тиров базы.
+* **`items.json`** — все предметы (веса, стаки, цвета, ёмкости/заряды, 3 поля описаний), а также `starter_equipment` и `starter_backpack` (стартовый набор для `InventoryComponent.reset_to_starter()`).
+* **`ores.json`** — твёрдость пород (`rock_hardness`) и все 9 руд (`material_id`, архетип, `hardness`, `emission_alpha`, `xp_min`/`xp_max`, вес, цвет, описание).
+* **`weapons_tools.json`** — фонарик, дезинтегратор, лазерный пистолет, огнемёт, динамит, файеры.
+* **`enemies.json`** — статы, радиусы ИИ (`aggro_range`, `lose_range`, `leash_range`, `wander_radius`), урон, страх света, `xp_reward` и таблицы лута (`loot_table`) всех врагов.
+* **`levels.json`** — глобальные параметры генерации (`global`: кольца, плотность породы, ширина тоннелей/расщелин, дефицит руды, лимиты декора и света жил) + профили 5 уровней (`levels["1".."5"]`: палитры, вода/лава, `cave_openness`, тировые руды, `spawn_table`).
+* **`recipes.json`** — ремонт костюма (`suit_repair`), крафты верстака (`workbench`), пробитие бур-лифта (`elevator_unlocks`) и постоянные апгрейды (`base_upgrades`).
+* **`localization.json`** — словарь переводов `KEY -> {"ru": "...", "en": "..."}`. Регистрируется в `TranslationServer` при старте `GameDB`; выбранный язык хранится в `user://settings.cfg`.
+
+### Встроенный редактор в Godot
+* Плагин **`res://addons/game_db_editor/`** добавляет вкладку **«База игры»** в верхнюю панель редактора Godot (рядом с `2D / 3D / Script`).
+* При добавлении нового поля в любой JSON желательно добавить его русское описание в `FIELD_HINTS` внутри `addons/game_db_editor/plugin.gd`.
+* Кнопка **«Проверить ошибки»** (и метод `GameDB.validate_all()`) проверяет, что все `item_id` и `enemy_id` в рецептах, луте и таблицах спавна реально существуют.
+* Кнопка **«Синхронизировать ключи локализации»** автоматически переносит новые названия и описания из 7 JSON-файлов в `localization.json` без затирания уже готовых `en`-переводов.
+
+### Строгие правила работы с `GameDB` для агента
+1. **Запрет хардкода контента и баланса в коде:**
+   * Не создавать предметы через `ItemData.new()` вручную в игровых скриптах — всегда фабриковать через `GameDB.make_item_data(item_id)`.
+   * Не дублировать стартовый набор инвентаря в `InventoryComponent.reset_to_starter()` — стартовые предметы и экипировка задаются строго в `res://data/items.json`.
+   * Не зашивать новые рецепты, цены апгрейдов, лут врагов, XP или параметры уровней в GDScript — добавлять их в соответствующий файл в `res://data/`.
+2. **Безопасный доступ к `GameDB` (Headless-совместимость):**
+   * В классах `RefCounted` и скриптах, которые могут запускаться в изолированных тестах `tests/` без Autoload, получать `GameDB` через хелпер:
+     ```gdscript
+     static func _db() -> Variant:
+         var loop := Engine.get_main_loop()
+         if loop is SceneTree and (loop as SceneTree).root != null:
+             return (loop as SceneTree).root.get_node_or_null("GameDB")
+         return null
+     ```
+   * Всегда проверять `if db != null:` и оставлять безопасное значение по умолчанию (кроме `reset_to_starter()`, который логирует `push_error` без `GameDB`).
+3. **Синхронизация сохранений с `GameDB`:**
+   * `SaveManager.deserialize_slot()` при загрузке предмета **сначала** пересобирает `ItemData` по `id` из `GameDB.make_item_data(item_id)` и только затем применяет сохранённые `count` и `meta`.
+   * Не менять `id` существующих предметов без миграции в `SaveManager`, иначе старые сейвы потеряют связь с базой.
+4. **Локализация (`RU / EN`):**
+   * Формат автоключей: `ITEM_<ID>_NAME`, `ITEM_<ID>_SHORT`, `ITEM_<ID>_DETAIL`, `ITEM_<ID>_HINT`, `ORE_<ID>_NAME`, `ORE_<ID>_DESC`, `ENEMY_<ID>_NAME`, `BIOME_<N>_NAME`, `RECIPE_<ID>_TITLE`.
+   * Для текстов в коде использовать `GameDB.t("KEY", "Русский фолбэк")` или `tr("KEY")`. Если `en` пустой — `GameDB` безопасно отдаёт `ru`.
+   * Никогда не завязывать логику (например, цвет уведомлений) на поиск русских подстрок в тексте сообщения.
+5. **Добавление новой сущности (чек-лист):**
+   * *Новый предмет / руда:* добавить запись в `items.json` или `ores.json` → добавить ключи в `localization.json` (или синхронизировать через плагин) → при необходимости добавить 3D-модель в `ItemIconBaker`.
+   * *Новый враг:* создать наследника `EnemyBase` → зарегистрировать в `EnemyRegistry.SCRIPTS` → добавить статы и `loot_table` в `enemies.json` → прописать веса в `levels.json` (`spawn_table`).
+   * После любых правок JSON запускать `GameDB.validate_all()` (или кнопку «Проверить ошибки» в плагине) — список ошибок обязан быть пустым.
+

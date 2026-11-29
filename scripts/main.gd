@@ -16,10 +16,9 @@ var icon_baker: ItemIconBaker
 var progression: ProgressionManager
 var _live_doppelganger: PlayerZombie = null
 var _previous_level: int = 0
+var _session_active: bool = false
 var loot_window: LootWindowUI
-# Окна осмотра предметов: их может быть несколько одновременно — осмотр нового
-# предмета открывает своё окно и не закрывает уже открытые.
-var inspect_window: ItemInspectWindowUI = null   # самое свежее окно осмотра
+var inspect_window: ItemInspectWindowUI = null
 var inspect_windows: Array[ItemInspectWindowUI] = []
 const MAX_INSPECT_WINDOWS: int = 4
 var chest_window: BaseChestWindowUI
@@ -64,7 +63,6 @@ func _ready() -> void:
 	save_manager.name = "SaveManager"
 	add_child(save_manager)
 
-	# Звуковой движок: сам создаёт шины UI/Ambient/CaveSFX/OccludedSFX
 	sound_manager = SoundManager.new()
 	sound_manager.name = "SoundManager"
 	add_child(sound_manager)
@@ -100,30 +98,25 @@ func _ready() -> void:
 		player.survival.bind_progression(progression)
 	player.progression = progression
 
-	# ── Общий слой для всех перетаскиваемых окон и подсказок ──
 	ui_layer = CanvasLayer.new()
 	ui_layer.layer = 10
-	ui_layer.process_mode = Node.PROCESS_MODE_ALWAYS   # UI работает при get_tree().paused = true
+	ui_layer.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(ui_layer)
 
-	# 1. Слой ховера и перехвата выброса за пределы окон (ОБЯЗАТЕЛЬНО первым!)
 	world_hover_ui = WorldHoverUI.new()
 	ui_layer.add_child(world_hover_ui)
 	world_hover_ui.item_dropped_to_world.connect(player.drop_from_drag_data)
 
-	# 1a. Чат-лента оповещений: до 4 сообщений по центру над хотбаром (замена одиночной метки)
 	notification_feed = NotificationFeedUI.new()
 	notification_feed.name = "NotificationFeedUI"
 	ui_layer.add_child(notification_feed)
 	hotbar.status_feed = notification_feed
 
-	# 1b. Верхняя панель баффов/дебаффов (баффы убраны из окна персонажа)
 	top_buff_bar = TopBuffBarUI.new()
 	top_buff_bar.name = "TopBuffBarUI"
 	ui_layer.add_child(top_buff_bar)
 	top_buff_bar.bind_sources(player.survival, inv, player.stats)
 
-	# 2. Перетаскиваемые окна
 	character_window = CharacterWindowUI.new()
 	character_window.name = "CharacterWindowUI"
 	ui_layer.add_child(character_window)
@@ -137,8 +130,6 @@ func _ready() -> void:
 	loot_window.name = "LootWindowUI"
 	ui_layer.add_child(loot_window)
 	loot_window.bind_player_inventory(inv)
-
-	# Окна осмотра создаются лениво, по одному на предмет (см. _open_inspect)
 
 	chest_window = BaseChestWindowUI.new()
 	chest_window.name = "BaseChestWindowUI"
@@ -159,7 +150,6 @@ func _ready() -> void:
 	workbench_window.name = "WorkbenchWindowUI"
 	ui_layer.add_child(workbench_window)
 
-	# 3. Панель бур-лифта
 	elevator_panel = ElevatorPanelUI.new()
 	elevator_panel.name = "ElevatorPanelUI"
 	elevator_panel.position = Vector2(24, 150)
@@ -169,14 +159,12 @@ func _ready() -> void:
 	elevator_panel.unlock_requested.connect(_on_elevator_unlock_requested)
 	ui_layer.add_child(elevator_panel)
 
-	# 4. Тултип и контекстное меню поверх всех окон
 	tooltip_ui = ItemTooltipUI.new()
 	ui_layer.add_child(tooltip_ui)
 
 	context_menu_ui = ItemContextMenuUI.new()
 	ui_layer.add_child(context_menu_ui)
 
-	# 5. Экран загрузки сессии и меню сохранения
 	loading_screen = LoadingScreenUI.new()
 	loading_screen.name = "LoadingScreenUI"
 	ui_layer.add_child(loading_screen)
@@ -207,7 +195,6 @@ func _ready() -> void:
 	pause_input.escape_pressed.connect(_on_escape_pressed)
 	ui_layer.add_child(pause_input)
 
-	# ── Единый стек открытых окон: LIFO по Escape и запрет дублей ──
 	window_stack = WindowStackManager.new()
 	for win in [character_window, loot_window, chest_window, sorter_window, charger_window, workbench_window]:
 		win.window_opened.connect(window_stack.register_opened.bind(win))
@@ -231,7 +218,6 @@ func _ready() -> void:
 	player.world_hover_changed.connect(_on_world_hover_changed)
 	player.player_died_in_mine.connect(_on_player_died_in_mine)
 
-	# ── Запекание 3D-моделей предметов в 2D-иконки (пока открыто меню) ──
 	icon_baker = ItemIconBaker.new()
 	icon_baker.name = "ItemIconBaker"
 	icon_baker.icons_baked.connect(_on_icons_baked)
@@ -242,7 +228,6 @@ func _ready() -> void:
 	save_menu.visible = true
 
 
-# ── Лента оповещений: цвет по смыслу сообщения ──────────────
 func _on_player_status_message(text: String, duration: float = 2.0) -> void:
 	if notification_feed == null or not is_instance_valid(notification_feed):
 		return
@@ -253,14 +238,13 @@ func _status_message_color(text: String) -> Color:
 	var low: String = text.to_lower()
 	for word in ["разгермет", "пробо", "опасн", "закрыт", "тревог", "недостаточ", "разряжен", "нет места", "полн"]:
 		if low.contains(word):
-			return Color(1.0, 0.36, 0.30)      # красный: пробоины, тревоги, отказы
+			return Color(1.0, 0.36, 0.30)
 	for word in ["пробит", "открыт", "опыт", "xp", "уровень", "заправлен", "создано"]:
 		if low.contains(word):
-			return Color(1.0, 0.84, 0.30)      # золотой: XP, прогресс, обслуживание
-	return Color(0.90, 0.93, 0.98)             # светло-серый: обычные сообщения
+			return Color(1.0, 0.84, 0.30)
+	return Color(0.90, 0.93, 0.98)
 
 
-# Запечённые иконки готовы — перерисовываем все окна со слотами.
 func _on_icons_baked() -> void:
 	for w in [hotbar, character_window, loot_window, chest_window, sorter_window, charger_window, workbench_window]:
 		if w == null or not is_instance_valid(w):
@@ -287,6 +271,8 @@ func _save_all_state() -> void:
 		save_manager.capture_player_inventory(player.inventory)
 	if player and player.stats:
 		save_manager.capture_player_stats(player.stats)
+	if player and player.survival:
+		save_manager.capture_player_survival(player.survival)
 	if progression:
 		save_manager.capture_progression(progression)
 	if base_world and is_instance_valid(base_world):
@@ -297,8 +283,6 @@ func _save_all_state() -> void:
 	save_manager.save_game()
 
 
-# Копание и шлак: WorldManager сообщает об изменении породы, SaveManager решает,
-# писать ли новую дельту (троттлинг + суммирование силы).
 func _on_terrain_modified(pos: Vector3, radius: float, strength: float, mat_id: int) -> void:
 	if current_level <= 0:
 		return
@@ -316,7 +300,6 @@ func _on_escape_pressed() -> void:
 	if codex_window != null and codex_window.visible:
 		codex_window.close_codex()
 		return
-	# Окна закрываются строго в обратном порядке открытия; меню — только когда окон нет
 	if window_stack != null and window_stack.pop_top_window():
 		if tooltip_ui != null:
 			tooltip_ui.hide_tooltip()
@@ -338,13 +321,21 @@ func _close_pause_menu() -> void:
 
 
 func _on_save_and_menu_requested() -> void:
-	_save_all_state()
+	if _session_active:
+		_save_all_state()
+	_session_active = false
 	get_tree().paused = false
 	pause_menu.close_pause()
 	if codex_window != null:
 		codex_window.close_codex()
+	if character_window != null and character_window.visible:
+		character_window.close_window()
 	_unload_current_location()
+	if save_manager != null:
+		save_manager.data.clear()
 	current_level = 0
+	_previous_level = 0
+	_live_doppelganger = null
 	_set_gameplay_active(false)
 	save_menu.refresh_slot_info()
 	save_menu.visible = true
@@ -352,16 +343,29 @@ func _on_save_and_menu_requested() -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
-		_save_all_state()
+		if _session_active:
+			_save_all_state()
 
 
 func _on_start_new_game(slot: String) -> void:
 	save_manager.create_new_game(slot)
+	# Полный сброс состояния игрока, чтобы ничего не перетекло из предыдущего слота
+	if player and player.inventory:
+		player.inventory.reset_to_starter()
+	if player and player.stats:
+		player.stats.load_save_data({})
 	if progression:
 		progression.load_save_data({})
 	_apply_progression()
+	if player and player.survival:
+		player.survival.reset_suit()
+	selected_mine_level = 1
+	current_level = 0
+	_previous_level = 0
+	_live_doppelganger = null
+	_session_active = true
 	save_menu.visible = false
-	_enter_level_session(0)
+	_enter_level_session(0, false)
 
 
 func _on_load_game(slot: String) -> void:
@@ -374,17 +378,25 @@ func _on_load_game(slot: String) -> void:
 	if progression:
 		save_manager.restore_progression(progression)
 	_apply_progression()
+	if player and player.survival:
+		save_manager.restore_player_survival(player.survival)
+	_live_doppelganger = null
+	_session_active = true
 	save_menu.visible = false
 	var saved_lvl: int = clampi(int(save_manager.data.get("current_level", 0)), 0, SaveManager.MAX_MINE_LEVEL)
-	selected_mine_level = clampi(progression.max_unlocked_level if progression else 1, 1, SaveManager.MAX_MINE_LEVEL)
-	_enter_level_session(saved_lvl)
+	var max_unlocked: int = progression.max_unlocked_level if progression else 1
+	selected_mine_level = clampi(int(save_manager.data.get("selected_level", 1)), 1, max_unlocked)
+	# Ставим current_level = saved_lvl до входа, чтобы при загрузке в шахте не срабатывало _heal_tunnels()
+	current_level = saved_lvl
+	_enter_level_session(saved_lvl, false)
 
 
 # ─── Переход между локациями ──────────────────────────────────
-func _enter_level_session(target_level: int) -> void:
+func _enter_level_session(target_level: int, save_before_leave: bool = true) -> void:
 	if _is_transitioning:
 		return
-	_save_all_state()
+	if save_before_leave and _session_active:
+		_save_all_state()
 	_is_transitioning = true
 	_set_gameplay_active(false)
 	elevator_panel.visible = false
@@ -397,11 +409,9 @@ func _enter_level_session(target_level: int) -> void:
 	_previous_level = current_level
 	current_level = clean_lvl
 	save_manager.data["current_level"] = current_level
-	# Открытые уровни задаёт прогрессия, а не сам факт спуска
 	if progression:
 		save_manager.data["max_unlocked_level"] = progression.max_unlocked_level
 
-	# Старая локация удаляется полностью — ни коллизий, ни подсказок от неё не остаётся
 	loading_screen.set_progress("Выгрузка предыдущей локации...", 35.0)
 	_unload_current_location()
 	await get_tree().process_frame
@@ -415,7 +425,8 @@ func _enter_level_session(target_level: int) -> void:
 		await get_tree().process_frame
 		_load_mine_level(current_level)
 
-	save_manager.save_game()
+	# Сразу фиксируем актуальное состояние нового/загруженного слота на диск
+	_save_all_state()
 	loading_screen.set_progress("Готово", 95.0)
 	await get_tree().process_frame
 
@@ -492,7 +503,6 @@ func _load_base_world() -> void:
 		base_world.elevator_pad.descend_requested.connect(_on_elevator_descend_requested)
 		base_world.elevator_pad.return_to_base_requested.connect(_on_return_to_base_requested)
 
-	# Сундук, сортировщик, зарядник и выбранный уровень — из сейва
 	save_manager.restore_base_stations(base_world)
 	_apply_progression()
 	if base_world.elevator_pad != null:
@@ -530,7 +540,6 @@ func _load_mine_level(level_num: int) -> void:
 	mine_return_pad = mine_level.return_pad
 	mine_level.return_to_base_requested.connect(_on_return_to_base_requested)
 
-	# Между вылазками часть дальних тоннелей зарастает рубцовой породой
 	if _previous_level == 0:
 		_heal_tunnels(level_num)
 	save_manager.apply_saved_deltas_to_world(level_num, world_manager)
@@ -571,7 +580,6 @@ func _on_elevator_descend_requested(target_level: int) -> void:
 	if sound_manager:
 		sound_manager.play_2d("elevator_hum", -12.0, 0.04, 200)
 	selected_mine_level = clampi(target_level, 1, SaveManager.MAX_MINE_LEVEL)
-	# Уровни глубже пробитого бур-лифта закрыты
 	if progression != null and selected_mine_level > progression.max_unlocked_level:
 		if player:
 			player.status_message.emit("Уровень -%d закрыт: пробейте бур-лифт." % selected_mine_level, 2.5)
@@ -655,7 +663,6 @@ func _input(event: InputEvent) -> void:
 			player.drop_selected_item()
 
 
-# Убийство врага: награда берётся из EnemyBase.xp_reward (клещ 25, нетопырь 35, двойник 60).
 func _on_enemy_killed(enemy_id: String, xp_reward: int) -> void:
 	if player == null or player.stats == null:
 		return
@@ -687,47 +694,92 @@ func _on_player_died_in_mine(death_pos: Vector3) -> void:
 	_enter_level_session(0)
 
 
-# Выбрасываемое снаряжение: рюкзак + 4 слота экипировки (бур с can_drop=false остаётся).
 func _collect_droppable_gear(inv: InventoryComponent) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	if inv == null:
 		return out
-	for i in range(inv.BACKPACK_SIZE):
-		var sd: Dictionary = inv.backpack_slots[i]
-		var it: ItemData = sd.get("item") as ItemData
-		if it != null and it.can_drop:
-			out.append({"item": it, "count": int(sd.get("count", 1)), "meta": (sd.get("meta", {}) as Dictionary).duplicate(true)})
-	for cid in ["ore_canister", "slag_canister", "o2_tank", "battery"]:
+
+	# 1. Предметы из рюкзака, пояса и нагрудных карманов
+	for c_id in ["backpack", "belt", "chest"]:
+		var arr: Array[Dictionary] = inv.backpack_slots if c_id == "backpack" \
+			else (inv.belt_slots if c_id == "belt" else inv.chest_slots)
+		for sd in arr:
+			var it: ItemData = sd.get("item") as ItemData
+			if it != null and it.can_drop:
+				out.append({
+					"item": it,
+					"count": int(sd.get("count", 1)),
+					"meta": (sd.get("meta", {}) as Dictionary).duplicate(true),
+				})
+
+	# 2. Экипировка вокруг персонажа, руки и сам рюкзак
+	for cid in InventoryComponent.SINGLE_EQUIP_CONTAINERS:
 		var es: Dictionary = inv.get_slot(cid, 0)
 		var eit: ItemData = es.get("item") as ItemData
 		if eit != null and eit.can_drop:
-			out.append({"item": eit, "count": int(es.get("count", 1)), "meta": (es.get("meta", {}) as Dictionary).duplicate(true)})
+			var meta_copy: Dictionary = (es.get("meta", {}) as Dictionary).duplicate(true)
+			# Вещи из рюкзака уже собраны выше — очищаем внутренние слоты, чтобы не было дюпа
+			if cid == "backpack_equip":
+				meta_copy["slots"] = []
+			out.append({
+				"item": eit,
+				"count": int(es.get("count", 1)),
+				"meta": meta_copy,
+			})
+
 	return out
 
 
 func _clear_droppable_gear(inv: InventoryComponent) -> void:
 	if inv == null:
 		return
-	for i in range(inv.BACKPACK_SIZE):
-		var it: ItemData = inv.backpack_slots[i].get("item") as ItemData
-		if it != null and it.can_drop:
-			var old_id: String = it.id
+
+	# Сохраняем несбрасываемые предметы (например, Дезинтегратор), если они лежали внутри рюкзака
+	var saved_undroppable: Array[Dictionary] = []
+	for i in range(inv.backpack_slots.size()):
+		var sd: Dictionary = inv.backpack_slots[i]
+		var it: ItemData = sd.get("item") as ItemData
+		if it == null:
+			continue
+		if it.can_drop:
 			inv.backpack_slots[i] = inv._empty_slot()
-			inv._relink_or_clear_empty_slot(i, old_id)
-	for cid in ["ore_canister", "slag_canister", "o2_tank", "battery"]:
+			inv._relink_or_clear_empty_ref("backpack", i, it.id)
+		else:
+			saved_undroppable.append({
+				"item": it,
+				"count": int(sd.get("count", 1)),
+				"meta": (sd.get("meta", {}) as Dictionary).duplicate(true),
+			})
+
+	# Очищаем пояс и нагрудные карманы
+	for c_id in ["belt", "chest"]:
+		var arr: Array[Dictionary] = inv.belt_slots if c_id == "belt" else inv.chest_slots
+		for i in range(arr.size()):
+			var it: ItemData = arr[i].get("item") as ItemData
+			if it != null and it.can_drop:
+				arr[i] = inv._empty_slot()
+				inv._relink_or_clear_empty_ref(c_id, i, it.id)
+
+	# Очищаем экипировку, руки и слот рюкзака
+	for cid in InventoryComponent.SINGLE_EQUIP_CONTAINERS:
 		var eit: ItemData = inv.get_slot(cid, 0).get("item") as ItemData
 		if eit == null or not eit.can_drop:
 			continue
-		match cid:
-			"ore_canister": inv.ore_canister_slot = inv._empty_slot()
-			"slag_canister": inv.slag_canister_slot = inv._empty_slot()
-			"o2_tank": inv.o2_tank_slot = inv._empty_slot()
-			"battery": inv.battery_slot = inv._empty_slot()
+		inv.set_slot_direct(cid, 0, inv._empty_slot())
+		inv._relink_or_clear_empty_ref(cid, 0, eit.id)
+
+	# Возвращаем спасённые несбрасываемые предметы (в пустую руку или на пояс)
+	for sd in saved_undroppable:
+		var it: ItemData = sd["item"] as ItemData
+		if InventoryComponent.is_hand_weapon_type(it.item_type) and inv.hand_right_slot.get("item") == null:
+			inv.set_slot_direct("hand_right", 0, sd)
+		else:
+			inv.add_item(it, int(sd["count"]), sd["meta"])
+
 	inv.inventory_changed.emit()
 	inv.canisters_changed.emit(inv.get_ore_fill(), inv.get_slag_fill())
 
 
-# Минимальный аварийный комплект, чтобы не было софтлока без канистр.
 func _give_emergency_kit(inv: InventoryComponent) -> void:
 	if inv == null:
 		return
@@ -900,8 +952,6 @@ func _on_world_hover_changed(target: Node, in_range: bool) -> void:
 
 # ── Окна осмотра: своё окно на каждый предмет, открытые не закрываются ──
 
-# Осмотр предмета. Если такой предмет уже осматривается — поднимаем его окно,
-# иначе открываем новое. Самое старое окно закрывается только при переполнении.
 func _open_inspect(slot_data: Dictionary) -> void:
 	var item: ItemData = slot_data.get("item") as ItemData
 	if item == null or ui_layer == null:
@@ -919,8 +969,6 @@ func _open_inspect(slot_data: Dictionary) -> void:
 	_create_inspect_window().inspect_slot(slot_data)
 
 
-# Свободный слот окон осмотра: свой window_id (своя запись позиции) и свой сдвиг,
-# чтобы окна не ложились друг на друга и не делили сохранённую позицию.
 func _create_inspect_window() -> ItemInspectWindowUI:
 	var slot: int = 0
 	while slot < MAX_INSPECT_WINDOWS:
@@ -986,13 +1034,16 @@ func _on_context_menu_action(action_id: int, ctx: Dictionary) -> void:
 			elif loot_window:
 				loot_window.take_single_slot(slot_idx)
 		ItemContextMenuUI.ActionId.EAT_DRINK, ItemContextMenuUI.ActionId.USE:
-			var bp_idx: int = slot_idx if container_id == "backpack" else player.inventory.get_hotbar_backpack_index(slot_idx)
-			if bp_idx != -1 and player.has_method("use_backpack_item"):
-				player.use_backpack_item(bp_idx)
+			if player.has_method("use_slot_item"):
+				player.use_slot_item(container_id, slot_idx)
 		ItemContextMenuUI.ActionId.EQUIP:
-			var bp_idx: int = slot_idx if container_id == "backpack" else player.inventory.get_hotbar_backpack_index(slot_idx)
-			if bp_idx != -1 and player.inventory.has_method("quick_swap_equipment"):
-				player.inventory.quick_swap_equipment(bp_idx)
+			var tc: String = container_id
+			var ti: int = slot_idx
+			if tc == "hotbar":
+				var t: Dictionary = player.inventory.get_hotbar_target(slot_idx)
+				tc = str(t["container"]); ti = int(t["index"])
+			if not tc.is_empty():
+				player.inventory.quick_swap_equipment_from(tc, ti)
 		ItemContextMenuUI.ActionId.UNEQUIP:
 			if player.inventory.has_method("unequip_to_backpack"):
 				player.inventory.unequip_to_backpack(container_id)
@@ -1002,7 +1053,11 @@ func _on_context_menu_action(action_id: int, ctx: Dictionary) -> void:
 		ItemContextMenuUI.ActionId.CLEAR_HOTBAR:
 			player.inventory.clear_hotbar_link(slot_idx)
 		ItemContextMenuUI.ActionId.UNLOAD:
-			var bp_idx: int = slot_idx if container_id == "backpack" else player.inventory.get_hotbar_backpack_index(slot_idx)
-			if bp_idx != -1 and player.inventory.has_method("unload_weapon"):
-				var res: Dictionary = player.inventory.unload_weapon(bp_idx)
+			var uc: String = container_id
+			var ui: int = slot_idx
+			if uc == "hotbar":
+				var tu: Dictionary = player.inventory.get_hotbar_target(slot_idx)
+				uc = str(tu["container"]); ui = int(tu["index"])
+			if not uc.is_empty():
+				var res: Dictionary = player.inventory.unload_weapon_ref(uc, ui)
 				player.status_message.emit(str(res.get("msg", "")), 1.6)

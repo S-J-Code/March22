@@ -19,6 +19,7 @@ enum ItemType {
 	MONSTER_LOOT,
 	DYNAMITE,
 	FLAMETHROWER,
+	BACKPACK,
 }
 
 @export var id: String = ""
@@ -32,7 +33,6 @@ enum ItemType {
 @export var max_charge: float = 100.0
 @export var weight: float = 0.5
 
-# Новые поля для тултипа и окна осмотра
 @export_multiline var short_description: String = ""
 @export_multiline var detailed_description: String = ""
 @export_multiline var usage_hint: String = ""
@@ -46,10 +46,11 @@ func get_type_display_name() -> String:
 		ItemType.DYNAMITE: return "Взрывчатка"
 		ItemType.FLARE: return "Освещение / Расходник"
 		ItemType.PATCH_KIT: return "Ремонт костюма"
-		ItemType.BATTERY: return "Энергия (экипировка)"
+		ItemType.BATTERY: return "Энергия (пояс)"
 		ItemType.O2_TANK: return "Кислород (экипировка)"
 		ItemType.ORE_CANISTER: return "Канистра руды (экипировка)"
 		ItemType.SLAG_CANISTER: return "Бак шлака (экипировка)"
+		ItemType.BACKPACK: return "Рюкзак (контейнер)"
 		ItemType.RATION: return "Провизия (еда)"
 		ItemType.WATER_PACK: return "Провизия (вода)"
 		ItemType.INJECTOR_ADRENALINE, ItemType.INJECTOR_COAGULANT: return "Био-инъектор"

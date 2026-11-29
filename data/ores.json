@@ -1,0 +1,129 @@
+{
+	"ores": {
+		"ore_aurit": {
+			"archetype": 1.0,
+			"color": "#ffbd1a",
+			"description": "Редкие золотистые жилы. Нужен для дорогих апгрейдов и лазерного оружия.",
+			"display_name": "Аурит",
+			"emission_alpha": 0.36,
+			"hardness": 5.0,
+			"material_id": 8.0,
+			"short_label": "AUR",
+			"weight": 0.45,
+			"xp_max": 1.0,
+			"xp_min": 0.5
+		},
+		"ore_korit": {
+			"archetype": 1.0,
+			"color": "#db6b29",
+			"description": "Медно-бронзовый металл уровня -1. База для контейнеров, ремонта и пробития на -2.",
+			"display_name": "Корит",
+			"emission_alpha": 0.18,
+			"hardness": 3.2,
+			"material_id": 9.0,
+			"short_label": "KOR",
+			"weight": 0.35,
+			"xp_max": 1.0,
+			"xp_min": 0.5
+		},
+		"ore_kriolit": {
+			"archetype": 0.0,
+			"color": "#a35cff",
+			"description": "Аметистовые кристаллы уровня -4. Нужны для термозащиты и спуска на -5.",
+			"display_name": "Криолит",
+			"emission_alpha": 0.8,
+			"hardness": 5.2,
+			"material_id": 12.0,
+			"short_label": "KRI",
+			"weight": 0.32,
+			"xp_max": 2.0,
+			"xp_min": 1.0
+		},
+		"ore_lumit": {
+			"archetype": 0.0,
+			"color": "#1ab8ff",
+			"description": "Голубые энергокристаллы. Встречаются на всех уровнях, питают зарядник батарей и крафт.",
+			"display_name": "Люмит",
+			"emission_alpha": 0.9,
+			"hardness": 3.5,
+			"material_id": 3.0,
+			"short_label": "LUM",
+			"weight": 0.25,
+			"xp_max": 2.0,
+			"xp_min": 1.0
+		},
+		"ore_nekrit": {
+			"archetype": 2.0,
+			"color": "#eb1a61",
+			"description": "Рубиново-багровая живая руда уровня -5.",
+			"display_name": "Некрит",
+			"emission_alpha": 0.65,
+			"hardness": 6.0,
+			"material_id": 13.0,
+			"short_label": "NEK",
+			"weight": 0.38,
+			"xp_max": 2.0,
+			"xp_min": 1.0
+		},
+		"ore_piroklast": {
+			"archetype": 1.0,
+			"color": "#ff470f",
+			"description": "Огненно-оранжевая магматическая руда уровня -3. Основа III тира и спуска на -4.",
+			"display_name": "Пирокласт",
+			"emission_alpha": 0.72,
+			"hardness": 4.6,
+			"material_id": 11.0,
+			"short_label": "PIR",
+			"weight": 0.45,
+			"xp_max": 2.0,
+			"xp_min": 1.0
+		},
+		"ore_singulit": {
+			"archetype": 0.0,
+			"color": "#8cf5eb",
+			"description": "Редчайшие бирюзовые кристаллы дальних колец -4/-5. Ресурс для эндгейма.",
+			"display_name": "Сингулит",
+			"emission_alpha": 1.0,
+			"hardness": 8.0,
+			"material_id": 14.0,
+			"short_label": "SNG",
+			"weight": 0.3,
+			"xp_max": 2.0,
+			"xp_min": 1.0
+		},
+		"ore_valf": {
+			"archetype": 1.0,
+			"color": "#7aa3d6",
+			"description": "Холодный стальной сплав уровня -2. Нужен для апгрейдов II тира и пробития на -3.",
+			"display_name": "Вальф",
+			"emission_alpha": 0.18,
+			"hardness": 3.8,
+			"material_id": 10.0,
+			"short_label": "VLF",
+			"weight": 0.4,
+			"xp_max": 2.0,
+			"xp_min": 1.0
+		},
+		"ore_vyaznik": {
+			"archetype": 2.0,
+			"color": "#61d124",
+			"description": "Лаймовые химические натёки. Идут на заплатки, файеры, динамит и топливо огнемёта.",
+			"display_name": "Вязник",
+			"emission_alpha": 0.58,
+			"hardness": 2.6,
+			"material_id": 7.0,
+			"short_label": "VYZ",
+			"weight": 0.22,
+			"xp_max": 0.5,
+			"xp_min": 0.1
+		}
+	},
+	"rock_hardness": {
+		"basalt": 1.8,
+		"bedrock": 999.0,
+		"hard_rock": 2.4,
+		"plain_rock_hardness_mult": 2.0,
+		"rock": 1.0,
+		"slag": 0.7
+	}
+}

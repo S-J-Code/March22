@@ -2,37 +2,23 @@ class_name SuitSurvivalComponent
 extends Node
 ## Компонент выживания костюма. Композиция — не синглтон, под кооператив.
 
-# ═══════════════════════════════════════
-# Сигналы
-# ═══════════════════════════════════════
 signal stats_changed()
 signal breaches_changed(count: int)
 signal buffs_changed(buffs: Dictionary)
 signal player_died()
 
-# ═══════════════════════════════════════
-# Экспортируемые максимумы
-# ═══════════════════════════════════════
 @export var max_oxygen: float = 100.0
 @export var max_integrity: float = 100.0
 @export var max_battery: float = 100.0
 @export var max_stamina_food: float = 100.0
 
-# ═══════════════════════════════════════
-# Текущие значения
-# ═══════════════════════════════════════
 var oxygen: float = 100.0
 var integrity: float = 100.0
 var battery: float = 100.0
 var food: float = 100.0
 var water: float = 100.0
 
-# ═══════════════════════════════════════
-# Ссылка на инвентарь
-# ═══════════════════════════════════════
 var inventory: InventoryComponent = null
-
-# ── Прокачка характеристик (XP) и бег ──────────────────────
 var player_stats: PlayerStatsComponent = null
 var progression: ProgressionManager = null
 var breach_chance_mult: float = 1.0
@@ -47,8 +33,67 @@ var _cached_enc: Dictionary = {}
 var _survival_o2_mult: float = 1.0
 var _survival_food_mult: float = 1.0
 
+# Константы-фолбэки (переопределяются из GameDB player_rpg.json)
+const BASE_O2_DRAIN: float = 0.14
+const BREACH_O2_LEAK: float = 0.55
+const MAX_BREACHES: int = 5
+const SUFFOCATION_GRACE: float = 5.0
+const DEPRESSURIZATION_DRAIN: float = 20.0
+const FOOD_DRAIN: float = 0.03
+const WATER_DRAIN: float = 0.045
+const FOOD_WATER_PENALTY_THRESHOLD: float = 20.0
+
+const SPRINT_STAMINA_DRAIN: float = 18.0
+const STAMINA_REGEN: float = 14.0
+const SPRINT_FOOD_WATER_MULT: float = 2.5
+const SPRINT_O2_MULT: float = 1.6
+const EXHAUST_RECOVER_RATIO: float = 0.20
+const SPRINT_SPEED_BONUS: float = 0.55
+
+const ADRENALINE_DUR: float = 45.0
+const COAGULANT_DUR: float = 60.0
+const ADRENALINE_SPEED_BONUS: float = 0.30
+const ADRENALINE_DIG_BONUS: float = 0.35
+const ADRENALINE_O2_MALUS: float = 0.25
+const COAGULANT_BREACH_REDUCTION: float = 0.60
+
+var breaches: int = 0
+var is_dead: bool = false
+var suffocation_timer: float = 0.0
+
+var active_buffs: Dictionary = {}
+var _external_weight_ratio: float = 0.0
+var _external_is_moving: bool = false
+
+var _emit_cooldown: float = 0.0
+const EMIT_INTERVAL: float = 0.1
+
+
+static func _db() -> Variant:
+	var loop := Engine.get_main_loop()
+	if loop is SceneTree and (loop as SceneTree).root != null:
+		return (loop as SceneTree).root.get_node_or_null("GameDB")
+	return null
+
+
+func _surv_cfg() -> Dictionary:
+	var db: Variant = _db()
+	return db.get_rpg_section("survival") if db != null else {}
+
+
+func _sprint_cfg() -> Dictionary:
+	var db: Variant = _db()
+	return db.get_rpg_section("sprint_and_dodge") if db != null else {}
+
+
+func _buff_cfg() -> Dictionary:
+	var db: Variant = _db()
+	return db.get_rpg_section("buffs") if db != null else {}
+
+
 func bind_inventory(inv: InventoryComponent) -> void:
 	inventory = inv
+
 
 func bind_stats(st: PlayerStatsComponent) -> void:
 	player_stats = st
@@ -57,7 +102,6 @@ func bind_stats(st: PlayerStatsComponent) -> void:
 	stats_changed.emit()
 
 
-# Тир костюма из ProgressionManager: целостность, шанс пробоины, термозащита.
 func bind_progression(p: ProgressionManager) -> void:
 	progression = p
 	if progression == null:
@@ -72,72 +116,22 @@ func bind_progression(p: ProgressionManager) -> void:
 	stats_changed.emit()
 
 
-# Бросок пробоины с учётом тира костюма (вместо randf() < chance на местах).
 func roll_breach(base_chance: float) -> bool:
 	return randf() < clampf(base_chance * breach_chance_mult, 0.0, 1.0)
 
-# ═══════════════════════════════════════
-# Константы
-# ═══════════════════════════════════════
-const BASE_O2_DRAIN: float = 0.14          # ед/сек (было 0.65)
-const BREACH_O2_LEAK: float = 0.55          # ед/сек за каждую пробоину (было 1.8)
-const MAX_BREACHES: int = 5
-const SUFFOCATION_GRACE: float = 5.0       # секунд до смерти при oxygen=0
-const DEPRESSURIZATION_DRAIN: float = 20.0 # ед/сек при integrity=0
-const FOOD_DRAIN: float = 0.03
-const WATER_DRAIN: float = 0.045
-const FOOD_WATER_PENALTY_THRESHOLD: float = 20.0
 
-# Бег и стамина
-const SPRINT_STAMINA_DRAIN: float = 18.0      # ед/сек базовый расход стамины
-const STAMINA_REGEN: float = 14.0             # ед/сек восстановление
-const SPRINT_FOOD_WATER_MULT: float = 2.5     # доп. расход еды/воды при беге
-const SPRINT_O2_MULT: float = 1.6             # доп. расход O2 при беге
-const EXHAUST_RECOVER_RATIO: float = 0.20     # доля максимума для снятия истощения
-const SPRINT_SPEED_BONUS: float = 0.55        # +55% к скорости при беге
-
-# Буффы
-const ADRENALINE_DUR: float = 45.0
-const COAGULANT_DUR: float = 60.0
-const ADRENALINE_SPEED_BONUS: float = 0.30
-const ADRENALINE_DIG_BONUS: float = 0.35
-const ADRENALINE_O2_MALUS: float = 0.25
-const COAGULANT_BREACH_REDUCTION: float = 0.60
-
-# ═══════════════════════════════════════
-# Состояние
-# ═══════════════════════════════════════
-var breaches: int = 0
-var is_dead: bool = false
-var suffocation_timer: float = 0.0
-
-var active_buffs: Dictionary = {}  # {"adrenaline": 45.0, "coagulant": 60.0}
-var _external_weight_ratio: float = 0.0  # 0.0 = пусто, 1.0 = полный перегруз
-var _external_is_moving: bool = false
-
-var _emit_cooldown: float = 0.0
-const EMIT_INTERVAL: float = 0.1  # 10 раз/сек
-
-# ═══════════════════════════════════════
-# _ready
-# ═══════════════════════════════════════
 func _ready() -> void:
 	reset_suit()
 
-# ═══════════════════════════════════════
-# _process
-# ═══════════════════════════════════════
+
 func _process(delta: float) -> void:
 	if is_dead:
 		return
 
-	# 1. Тикаем баффы
+	var scfg: Dictionary = _surv_cfg()
 	var buffs_updated: bool = _tick_buffs(delta)
-
-	# 1b. Стамина, бег и множители расхода от характеристик/перегруза
 	_update_stamina(delta)
 
-	# 2. Расход O2 через инвентарь
 	if inventory:
 		var o2_drain: float = _compute_o2_drain(delta)
 		inventory.drain_equipped_o2(o2_drain)
@@ -148,9 +142,9 @@ func _process(delta: float) -> void:
 		var o2_drain: float = _compute_o2_drain(delta)
 		oxygen = maxf(oxygen - o2_drain, 0.0)
 
-	# 3. Проверка разгерметизации (integrity=0)
 	if integrity <= 0.0 and oxygen > 0.0:
-		var leak: float = DEPRESSURIZATION_DRAIN * delta
+		var dep_drain: float = float(scfg.get("depressurization_drain", DEPRESSURIZATION_DRAIN))
+		var leak: float = dep_drain * delta
 		if inventory:
 			inventory.drain_equipped_o2(leak)
 			var of2: Vector2 = inventory.get_o2_fill()
@@ -158,25 +152,24 @@ func _process(delta: float) -> void:
 		else:
 			oxygen = maxf(oxygen - leak, 0.0)
 
-	# 4. Синхронизация батареи из инвентаря + расход
 	if inventory:
 		var bf: Vector2 = inventory.get_battery_fill()
 		battery = bf.x
 		max_battery = maxf(bf.y, 1.0)
 
-	# 5. Счётчик удушья
+	var grace: float = float(scfg.get("suffocation_grace_sec", SUFFOCATION_GRACE))
 	if oxygen <= 0.0:
 		suffocation_timer += delta
-		if suffocation_timer >= SUFFOCATION_GRACE:
+		if suffocation_timer >= grace:
 			_die()
 	else:
 		suffocation_timer = 0.0
 
-	# 6. Расход еды/воды
-	food = maxf(food - FOOD_DRAIN * _survival_food_mult * delta, 0.0)
-	water = maxf(water - WATER_DRAIN * _survival_food_mult * delta, 0.0)
+	var f_drain: float = float(scfg.get("food_drain", FOOD_DRAIN))
+	var w_drain: float = float(scfg.get("water_drain", WATER_DRAIN))
+	food = maxf(food - f_drain * _survival_food_mult * delta, 0.0)
+	water = maxf(water - w_drain * _survival_food_mult * delta, 0.0)
 
-	# 7. Throttled сигнал
 	_emit_cooldown += delta
 	if _emit_cooldown >= EMIT_INTERVAL:
 		_emit_cooldown = 0.0
@@ -185,15 +178,12 @@ func _process(delta: float) -> void:
 	if buffs_updated:
 		buffs_changed.emit(active_buffs.duplicate())
 
-	# 8. Лупы костюма: шипение пробоин и тяжёлое дыхание при нехватке O2
 	if SoundManager.instance != null:
 		var sm: SoundManager = SoundManager.instance
 		sm.set_loop_active("hiss", breaches > 0, clampf(0.6 + 0.15 * float(breaches), 0.15, 1.5))
 		sm.set_loop_active("breath", oxygen < 28.0, clampf(1.0 + (28.0 - oxygen) / 28.0, 0.15, 1.5))
 
-# ═══════════════════════════════════════
-# Внешние факторы (вызывается контроллером)
-# ═══════════════════════════════════════
+
 func set_external_factors(weight_ratio: float, is_moving: bool, sprinting: bool = false) -> void:
 	_external_weight_ratio = weight_ratio
 	_external_is_moving = is_moving
@@ -201,99 +191,92 @@ func set_external_factors(weight_ratio: float, is_moving: bool, sprinting: bool 
 	if inventory:
 		current_weight_kg = inventory.get_total_weight()
 
-# ═══════════════════════════════════════
-# Множители для контроллера
-# ═══════════════════════════════════════
+
 func get_speed_multiplier(carry_weight_ratio: float) -> float:
+	var scfg: Dictionary = _surv_cfg()
+	var bcfg: Dictionary = _buff_cfg()
+	var spcfg: Dictionary = _sprint_cfg()
 	var mult: float = 1.0
 
-	# Перегруз: со привязанными характеристиками штраф считается ступенчато
-	# (см. _cached_enc, со смягчением от Силы). Линейный фолбэк остаётся только
-	# без статов — иначе один и тот же вес штрафовал бы скорость дважды.
 	if player_stats == null and carry_weight_ratio > 0.0:
 		mult -= carry_weight_ratio * 0.5
 
-	# Голод/жажда
-	if food < FOOD_WATER_PENALTY_THRESHOLD or water < FOOD_WATER_PENALTY_THRESHOLD:
-		mult *= 0.8
+	var thr: float = float(scfg.get("food_water_penalty_threshold", FOOD_WATER_PENALTY_THRESHOLD))
+	if food < thr or water < thr:
+		mult *= float(scfg.get("hungry_speed_mult", 0.80))
 
-	# Адреналин
 	if active_buffs.has("adrenaline"):
-		mult *= (1.0 + ADRENALINE_SPEED_BONUS)
+		mult *= (1.0 + float(bcfg.get("adrenaline_speed_bonus", ADRENALINE_SPEED_BONUS)))
 
-	# Перегруз и ловкость
 	if player_stats:
 		mult *= float(_cached_enc.get("speed_mult", 1.0)) * player_stats.get_agility_speed_mult()
 		if is_sprinting:
-			mult *= (1.0 + SPRINT_SPEED_BONUS)
+			mult *= (1.0 + float(spcfg.get("sprint_speed_bonus", SPRINT_SPEED_BONUS)))
 
 	return maxf(mult, 0.2)
 
+
 func get_dig_multiplier() -> float:
+	var bcfg: Dictionary = _buff_cfg()
 	var mult: float = 1.0
 	if active_buffs.has("adrenaline"):
-		mult *= (1.0 + ADRENALINE_DIG_BONUS)
+		mult *= (1.0 + float(bcfg.get("adrenaline_dig_bonus", ADRENALINE_DIG_BONUS)))
 	if player_stats:
 		mult *= player_stats.get_dig_speed_mult()
 	return mult
 
-# ═══════════════════════════════════════
-# Баффы
-# ═══════════════════════════════════════
+
 func apply_buff(buff_id: String, duration: float) -> void:
-	# Обновляем или устанавливаем время
 	active_buffs[buff_id] = duration
 	buffs_changed.emit(active_buffs.duplicate())
 	stats_changed.emit()
+
 
 func remove_buff(buff_id: String) -> void:
 	active_buffs.erase(buff_id)
 	buffs_changed.emit(active_buffs.duplicate())
 	stats_changed.emit()
 
+
 func has_buff(buff_id: String) -> bool:
 	return active_buffs.has(buff_id)
+
 
 func get_buff_time_remaining(buff_id: String) -> float:
 	return active_buffs.get(buff_id, 0.0)
 
-# ═══════════════════════════════════════
-# Получение урона
-# ═══════════════════════════════════════
+
 func take_suit_hit(integrity_damage: float, add_breach: bool = true) -> void:
 	if is_dead:
 		return
 
 	integrity = maxf(integrity - integrity_damage, 0.0)
 
+	var max_b: int = int(_surv_cfg().get("max_breaches", MAX_BREACHES))
 	var new_breach: bool = false
-	if add_breach and breaches < MAX_BREACHES:
+	if add_breach and breaches < max_b:
 		breaches += 1
 		new_breach = true
 		breaches_changed.emit(breaches)
 
-	# Хруст металла при новой пробоине, глухой удар — при обычном уроне
 	if SoundManager.instance != null:
 		SoundManager.instance.play_2d("suit_breach" if new_breach else "suit_hit", -6.0, 0.06, 120)
 
 	stats_changed.emit()
 
-# ═══════════════════════════════════════
-# Ремонт пробоин
-# ═══════════════════════════════════════
+
 func patch_breach() -> bool:
 	if breaches <= 0:
 		return false
 
 	breaches -= 1
-	integrity = minf(integrity + 5.0, max_integrity)
+	var heal: float = float(_surv_cfg().get("patch_integrity_heal", 5.0))
+	integrity = minf(integrity + heal, max_integrity)
 	breaches_changed.emit(breaches)
 	stats_changed.emit()
 	return true
 
-# ═══════════════════════════════════════
-# Кислород
-# ═══════════════════════════════════════
+
 func refill_oxygen(amount: float) -> float:
 	if inventory:
 		var of: Vector2 = inventory.get_o2_fill()
@@ -312,15 +295,12 @@ func refill_oxygen(amount: float) -> float:
 	stats_changed.emit()
 	return used
 
-# ═══════════════════════════════════════
-# Батарея
-# ═══════════════════════════════════════
+
 func recharge_battery(amount: float) -> float:
 	if inventory:
 		var bf: Vector2 = inventory.get_battery_fill()
 		var needed: float = bf.y - bf.x
 		var used: float = minf(amount, needed)
-		# Заряжаем напрямую в инвентарь
 		if inventory.battery_slot.item:
 			var ch: float = inventory.battery_slot.meta.get("charge", 0.0)
 			inventory.battery_slot.meta["charge"] = minf(ch + used, inventory.battery_slot.meta.get("max_charge", 100.0))
@@ -334,6 +314,7 @@ func recharge_battery(amount: float) -> float:
 	stats_changed.emit()
 	return used
 
+
 func consume_battery(amount: float) -> bool:
 	if inventory:
 		return inventory.drain_equipped_battery(amount)
@@ -343,17 +324,13 @@ func consume_battery(amount: float) -> bool:
 	stats_changed.emit()
 	return battery >= 0.0
 
-# ═══════════════════════════════════════
-# Еда/Вода
-# ═══════════════════════════════════════
+
 func restore_food_water(add_food: float, add_water: float) -> void:
 	food = minf(food + add_food, max_stamina_food)
 	water = minf(water + add_water, max_stamina_food)
 	stats_changed.emit()
 
-# ═══════════════════════════════════════
-# Сброс (респаун)
-# ═══════════════════════════════════════
+
 func reset_suit() -> void:
 	integrity = max_integrity
 	if inventory:
@@ -383,9 +360,6 @@ func reset_suit() -> void:
 	buffs_changed.emit({})
 	stats_changed.emit()
 
-# ═══════════════════════════════════════
-# Приватное
-# ═══════════════════════════════════════
 
 func _tick_buffs(delta: float) -> bool:
 	var changed: bool = false
@@ -405,30 +379,29 @@ func _tick_buffs(delta: float) -> bool:
 
 	return changed
 
+
 func _compute_o2_drain(delta: float) -> float:
-	var drain: float = BASE_O2_DRAIN
+	var scfg: Dictionary = _surv_cfg()
+	var bcfg: Dictionary = _buff_cfg()
+	var drain: float = float(scfg.get("base_o2_drain", BASE_O2_DRAIN))
+	var breach_leak: float = float(scfg.get("breach_o2_leak", BREACH_O2_LEAK))
 
-	# Пробоины (с учётом коагулянта)
-	var effective_breaches: int = breaches
 	if active_buffs.has("coagulant"):
-		# Коагулянт снижает утечку на 60%
-		var reduced_breach_leak: float = breaches * BREACH_O2_LEAK * (1.0 - COAGULANT_BREACH_REDUCTION)
-		drain += reduced_breach_leak
+		var red: float = float(bcfg.get("coagulant_breach_reduction", COAGULANT_BREACH_REDUCTION))
+		drain += breaches * breach_leak * (1.0 - red)
 	else:
-		drain += breaches * BREACH_O2_LEAK
+		drain += breaches * breach_leak
 
-	# Побочка адреналина
 	if active_buffs.has("adrenaline"):
-		drain *= (1.0 + ADRENALINE_O2_MALUS)
+		drain *= (1.0 + float(bcfg.get("adrenaline_o2_malus", ADRENALINE_O2_MALUS)))
 
-	# Штраф голода/жажды
-	if food < FOOD_WATER_PENALTY_THRESHOLD or water < FOOD_WATER_PENALTY_THRESHOLD:
-		drain *= 1.15
+	var thr: float = float(scfg.get("food_water_penalty_threshold", FOOD_WATER_PENALTY_THRESHOLD))
+	if food < thr or water < thr:
+		drain *= float(scfg.get("hungry_o2_mult", 1.15))
 
 	return drain * delta * _survival_o2_mult
 
 
-# ── Стамина бега и множители расхода (характеристики + перегруз) ──
 func _update_stamina(delta: float) -> void:
 	_survival_o2_mult = 1.0
 	_survival_food_mult = 1.0
@@ -437,6 +410,7 @@ func _update_stamina(delta: float) -> void:
 		is_sprinting = false
 		return
 
+	var spcfg: Dictionary = _sprint_cfg()
 	max_stamina = player_stats.get_max_stamina()
 	_cached_enc = player_stats.get_encumbrance_info(current_weight_kg)
 
@@ -450,18 +424,21 @@ func _update_stamina(delta: float) -> void:
 
 	if is_sprinting:
 		var sprint_cost: float = player_stats.get_sprint_cost_mult()
-		var drain: float = SPRINT_STAMINA_DRAIN * float(_cached_enc.get("stamina_drain_mult", 1.0)) * sprint_cost * delta
+		var st_drain: float = float(spcfg.get("sprint_stamina_drain", SPRINT_STAMINA_DRAIN))
+		var drain: float = st_drain * float(_cached_enc.get("stamina_drain_mult", 1.0)) * sprint_cost * delta
 		stamina = maxf(stamina - drain, 0.0)
 		if stamina <= 0.0:
 			stamina = 0.0
 			is_exhausted = true
 			is_sprinting = false
 		else:
-			_survival_food_mult *= SPRINT_FOOD_WATER_MULT * sprint_cost
-			_survival_o2_mult *= SPRINT_O2_MULT * sprint_cost
+			_survival_food_mult *= float(spcfg.get("sprint_food_water_mult", SPRINT_FOOD_WATER_MULT)) * sprint_cost
+			_survival_o2_mult *= float(spcfg.get("sprint_o2_mult", SPRINT_O2_MULT)) * sprint_cost
 	else:
-		stamina = minf(stamina + STAMINA_REGEN * player_stats.get_stamina_regen_mult() * delta, max_stamina)
-		if is_exhausted and stamina >= max_stamina * EXHAUST_RECOVER_RATIO:
+		var st_regen: float = float(spcfg.get("stamina_regen", STAMINA_REGEN))
+		var rec_ratio: float = float(spcfg.get("exhaust_recover_ratio", EXHAUST_RECOVER_RATIO))
+		stamina = minf(stamina + st_regen * player_stats.get_stamina_regen_mult() * delta, max_stamina)
+		if is_exhausted and stamina >= max_stamina * rec_ratio:
 			is_exhausted = false
 
 

@@ -1,0 +1,163 @@
+{
+	"global": {
+		"base_rock_density": 0.64,
+		"chamber_threshold": 0.34,
+		"enemy_chunk_chance": 0.52,
+		"enemy_max_per_chunk": 3.0,
+		"enemy_safe_radius": 20.0,
+		"enemy_spawn_tries": 36.0,
+		"lift_safe_radius": 5.8,
+		"max_floor_details_per_chunk": 6.0,
+		"max_floor_dust_per_chunk": 10.0,
+		"max_floor_rocks_per_chunk": 16.0,
+		"ore_emission_blobs": 0.34,
+		"ore_emission_crystals": 0.46,
+		"ore_emission_metals": 0.22,
+		"ore_light_energy_mult": 1.15,
+		"ore_light_range": 5.0,
+		"ore_noise_frequency": 0.15,
+		"ore_sector_chance_far": 0.54,
+		"ore_sector_chance_mid": 0.38,
+		"ore_sector_chance_near": 0.24,
+		"ore_sector_size": 17.0,
+		"ore_threshold_far": 0.48,
+		"ore_threshold_mid": 0.54,
+		"ore_threshold_near": 0.6,
+		"ravine_width": 0.068,
+		"ring_mid_radius": 300.0,
+		"ring_near_radius": 150.0,
+		"tunnel_width": 0.115
+	},
+	"levels": {
+		"1": {
+			"allow_singulit": false,
+			"bedrock_color": "#14141a",
+			"biome_name": "Сырые катакомбы",
+			"cave_openness": 0.08,
+			"floor_accent": "#1a2e33",
+			"floor_primary": "#383029",
+			"floor_secondary": "#212426",
+			"hard_rock_bias": -0.05,
+			"hard_rock_color": "#4a4f5c",
+			"lava_threshold": 2.0,
+			"next_tier_ore": "ore_valf",
+			"rock_color": "#705c47",
+			"spawn_table": [
+				{
+					"enemy_id": "cave_mite",
+					"weight": 3.0
+				},
+				{
+					"enemy_id": "cave_bat",
+					"weight": 1.0
+				}
+			],
+			"tier_ore": "ore_korit",
+			"water_threshold": 0.48
+		},
+		"2": {
+			"allow_singulit": false,
+			"bedrock_color": "#14141a",
+			"biome_name": "Грибной разлом",
+			"cave_openness": 0.04,
+			"floor_accent": "#295738",
+			"floor_primary": "#263029",
+			"floor_secondary": "#1a2129",
+			"hard_rock_bias": 0.02,
+			"hard_rock_color": "#334552",
+			"lava_threshold": 2.0,
+			"next_tier_ore": "ore_piroklast",
+			"rock_color": "#47574d",
+			"spawn_table": [
+				{
+					"enemy_id": "cave_mite",
+					"weight": 2.5
+				},
+				{
+					"enemy_id": "cave_bat",
+					"weight": 1.5
+				}
+			],
+			"tier_ore": "ore_valf",
+			"water_threshold": 0.42
+		},
+		"3": {
+			"allow_singulit": false,
+			"bedrock_color": "#14141a",
+			"biome_name": "Магматическая кора",
+			"cave_openness": 0.02,
+			"floor_accent": "#61240f",
+			"floor_primary": "#30241f",
+			"floor_secondary": "#1f1a1c",
+			"hard_rock_bias": 0.08,
+			"hard_rock_color": "#382e33",
+			"lava_threshold": 0.56,
+			"next_tier_ore": "ore_kriolit",
+			"rock_color": "#5c3d33",
+			"spawn_table": [
+				{
+					"enemy_id": "cave_mite",
+					"weight": 2.0
+				},
+				{
+					"enemy_id": "cave_bat",
+					"weight": 1.5
+				}
+			],
+			"tier_ore": "ore_piroklast",
+			"water_threshold": 0.4
+		},
+		"4": {
+			"allow_singulit": true,
+			"bedrock_color": "#14141a",
+			"biome_name": "Кристальная бездна",
+			"cave_openness": 0.03,
+			"floor_accent": "#3d386b",
+			"floor_primary": "#242436",
+			"floor_secondary": "#171c2e",
+			"hard_rock_bias": 0.14,
+			"hard_rock_color": "#2b304f",
+			"lava_threshold": 0.5,
+			"next_tier_ore": "ore_nekrit",
+			"rock_color": "#454061",
+			"spawn_table": [
+				{
+					"enemy_id": "cave_mite",
+					"weight": 1.8
+				},
+				{
+					"enemy_id": "cave_bat",
+					"weight": 1.8
+				}
+			],
+			"tier_ore": "ore_kriolit",
+			"water_threshold": 0.46
+		},
+		"5": {
+			"allow_singulit": true,
+			"bedrock_color": "#14141a",
+			"biome_name": "Ядро Сущности",
+			"cave_openness": -0.02,
+			"floor_accent": "#6b142e",
+			"floor_primary": "#29171f",
+			"floor_secondary": "#1a0f17",
+			"hard_rock_bias": 0.2,
+			"hard_rock_color": "#2e1a29",
+			"lava_threshold": 0.44,
+			"next_tier_ore": "ore_singulit",
+			"rock_color": "#4d2938",
+			"spawn_table": [
+				{
+					"enemy_id": "cave_mite",
+					"weight": 1.5
+				},
+				{
+					"enemy_id": "cave_bat",
+					"weight": 2.0
+				}
+			],
+			"tier_ore": "ore_nekrit",
+			"water_threshold": 0.54
+		}
+	}
+}

@@ -1,6 +1,6 @@
 class_name WorldManager extends Node3D
 # Управление бесконечным миром: загрузка/выгрузка чанков,
-# процедурная генерация, кисть копания/шлака, симуляция воды и лавы.
+# процедурная генерация (массивы, тоннели, расщелины, комнаты и залы), кисть копания/шлака, симуляция воды и лавы.
 
 @export var world_seed: int = 12345
 @export var current_level: int = 1
@@ -8,64 +8,73 @@ class_name WorldManager extends Node3D
 @export var wall_material: ShaderMaterial
 @export var liquid_material: ShaderMaterial
 
-var biome: BiomeConfig = null        # профиль текущего уровня (см. set_level_and_seed)
+var biome: BiomeConfig = null
 
 var chunk_data_map: Dictionary = {}
 var active_chunks: Dictionary = {}
 
 var _cave_noise: FastNoiseLite
+var _region_noise: FastNoiseLite
+var _tunnel_noise: FastNoiseLite
+var _ravine_noise: FastNoiseLite
+var _chamber_noise: FastNoiseLite
 var _ore_noise: FastNoiseLite
 var _hard_noise: FastNoiseLite
 var _bedrock_noise: FastNoiseLite
 var _water_noise: FastNoiseLite
 var _lava_noise: FastNoiseLite
 
-var _floor_mat: ShaderMaterial = null  # материал пола для биомной покраски
-var _floor_mesh_node: MeshInstance3D = null  # визуал пола: едет за игроком (шлейф в шейдере привязан к world_pos)
+var _floor_mat: ShaderMaterial = null
+var _floor_mesh_node: MeshInstance3D = null
 
-# Дельты уровня из сейва: применяются лениво, в момент генерации чанка
 var _level_deltas: Array = []
-var _deltas_by_chunk: Dictionary = {}   # Vector2i -> Array[Dictionary]
+var _deltas_by_chunk: Dictionary = {}
 
 var _rebuild_list: Array[Vector2i] = []
 const _MAX_REBUILD_PER_FRAME: int = 3
 
-# ─── Порода и руда ────────────────────────────────────────────
-# Порог появления руды по кольцам (ближнее / среднее / дальнее).
-const ORE_THRESHOLD_BY_RING: Array[float] = [0.64, 0.56, 0.49]
-# На первом уровне руды меньше, а породы больше (порог руды выше).
-const ORE_THRESHOLD_L1_BONUS: float = 0.04
-# «Простая порода» (не руда) разрабатывается дезинтегратором в 2 раза медленнее.
+# ─── Фолбэк-константы (переопределяются из GameDB) ────────────
+const ORE_SECTOR_SIZE: float = 14.0
+const ORE_SECTOR_CHANCE_BY_RING: Array[float] = [0.24, 0.38, 0.54]
+const ORE_THRESHOLD_BY_RING: Array[float] = [0.60, 0.54, 0.48]
+const ORE_THRESHOLD_L1_BONUS: float = 0.03
 const PLAIN_ROCK_HARDNESS_MULT: float = 2.0
 
-# ─── Симуляция жидкостей ──────────────────────────────────────
-var _active_liquids: Dictionary = {} # Vector2i(gx, gz) -> true
+var _active_liquids: Dictionary = {}
 var _liquid_tick_accum: float = 0.0
 var _liquid_tick_count: int = 0
 const LIQUID_TICK_INTERVAL: float = 0.12
 const MAX_LIQUID_CELLS_PER_TICK: int = 420
 
-# ─── Враги ────────────────────────────────────────────────────
-const ENEMY_CHUNK_CHANCE: float = 0.35   # шанс, что в чанке вообще есть враги
+const ENEMY_CHUNK_CHANCE: float = 0.52
 const ENEMY_MAX_PER_CHUNK: int = 3
-const ENEMY_SAFE_RADIUS: float = 24.0    # вокруг лифта/старта врагов нет
-var _chunk_enemies: Dictionary = {}      # Vector2i -> Array[EnemyBase]
-var _dead_spawns: Dictionary = {}        # "cx_cz_i" -> true (убитые не респавнятся)
-var _corpse_records: Dictionary = {}     # spawn_key -> запись трупа (для чанков, которые выгрузили)
-# Vector2i(чанк) -> Dictionary(индекс клетки -> true): где игрок копал/ставил шлак.
-# В такие клетки монстры не спавнятся: иначе после перезахода враги "оживали"
-# в только что прорытых тоннелях (клетка была камнем -> стала пустой).
+const ENEMY_SAFE_RADIUS: float = 20.0
+const ENEMY_SPAWN_TRIES: int = 36
+var _chunk_enemies: Dictionary = {}
+var _active_spawn_keys: Dictionary = {}
+var _dead_spawns: Dictionary = {}
+var _corpse_records: Dictionary = {}
 var _delta_cells: Dictionary = {}
 
 const MAX_ACTIVE_FLARES: int = 6
 const MAX_SPENT_FLARES: int = 100
-# Копание/шлак реально изменили породу (для записи дельт в сейв).
-# record_delta=false у внутренних вызовов (воспроизведение сейва) сигнал не даёт.
 signal terrain_modified(pos: Vector3, radius: float, strength: float, mat_id: int)
 signal enemy_killed(enemy_id: String, xp_reward: int)
 
-var active_flares: Array = []      # горящие (бюджет источников света)
-var _spent_flares: Array = []      # погасшие гильзы-маркеры на полу
+var active_flares: Array = []
+var _spent_flares: Array = []
+
+
+static func _db() -> Variant:
+	var loop := Engine.get_main_loop()
+	if loop is SceneTree and (loop as SceneTree).root != null:
+		return (loop as SceneTree).root.get_node_or_null("GameDB")
+	return null
+
+
+func _world_cfg() -> Dictionary:
+	var db: Variant = _db()
+	return db.get_world_global() if db != null else {}
 
 
 func _ready() -> void:
@@ -96,9 +105,6 @@ func set_floor_material(mat: ShaderMaterial) -> void:
 	_apply_floor_biome_colors()
 
 
-# Пол подземного уровня бесконечен (WorldBoundaryShape3D), а его визуал — плоскость
-# 120x120 м, которая следует за игроком. Узор в шейдере считается от world_pos.xz,
-# поэтому при сдвиге меша он не «плывёт».
 func set_floor_node(node: MeshInstance3D) -> void:
 	_floor_mesh_node = node
 
@@ -118,11 +124,7 @@ func _apply_floor_biome_colors() -> void:
 	_floor_mat.set_shader_parameter("color_primary", biome.floor_primary)
 	_floor_mat.set_shader_parameter("color_secondary", biome.floor_secondary)
 	_floor_mat.set_shader_parameter("color_accent", biome.floor_accent)
-	# Уровень нужен шейдеру пола для биомных микро-вкраплений
-	# (2 — био-споры, 3/5 — тлеющие трещины, 4 — кристальная пыль).
 	_floor_mat.set_shader_parameter("biome_level", current_level)
-	# Маска покрытия: шейдер читает ТУ ЖЕ текстуру и ТЕ ЖЕ пороги, что и GroundSurface,
-	# поэтому пятна грязи/слизи на полу совпадают со звуком шагов и падения предметов.
 	_floor_mat.set_shader_parameter("ground_mask_tex", GroundSurface.ensure_mask_texture())
 	_floor_mat.set_shader_parameter("ground_mask_tile", GroundSurface.TILE_SIZE)
 	_floor_mat.set_shader_parameter("ground_mask_offset", GroundSurface.mask_offset(current_level, world_seed))
@@ -137,9 +139,34 @@ func _configure_noise() -> void:
 	_cave_noise = FastNoiseLite.new()
 	_cave_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	_cave_noise.seed = world_seed
-	_cave_noise.frequency = 0.055
+	_cave_noise.frequency = 0.064
 	_cave_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
 	_cave_noise.fractal_octaves = 3
+
+	_region_noise = FastNoiseLite.new()
+	_region_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_region_noise.seed = world_seed + 313
+	_region_noise.frequency = 0.018
+	_region_noise.fractal_type = FastNoiseLite.FRACTAL_NONE
+
+	_tunnel_noise = FastNoiseLite.new()
+	_tunnel_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_tunnel_noise.seed = world_seed + 547
+	_tunnel_noise.frequency = 0.044
+	_tunnel_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
+	_tunnel_noise.fractal_octaves = 2
+
+	_ravine_noise = FastNoiseLite.new()
+	_ravine_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_ravine_noise.seed = world_seed + 619
+	_ravine_noise.frequency = 0.025
+	_ravine_noise.fractal_type = FastNoiseLite.FRACTAL_NONE
+
+	_chamber_noise = FastNoiseLite.new()
+	_chamber_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_chamber_noise.seed = world_seed + 709
+	_chamber_noise.frequency = 0.032
+	_chamber_noise.fractal_type = FastNoiseLite.FRACTAL_NONE
 
 	_hard_noise = FastNoiseLite.new()
 	_hard_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
@@ -152,34 +179,32 @@ func _configure_noise() -> void:
 	_bedrock_noise.seed = world_seed + 1523
 	_bedrock_noise.frequency = 0.015
 
+	var g: Dictionary = _world_cfg()
 	_ore_noise = FastNoiseLite.new()
 	_ore_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	_ore_noise.seed = world_seed + 2027
-	_ore_noise.frequency = 0.13
+	_ore_noise.frequency = clampf(float(g.get("ore_noise_frequency", 0.15)), 0.03, 0.40)
 	_ore_noise.fractal_type = FastNoiseLite.FRACTAL_NONE
-	_ore_noise.fractal_octaves = 2
 
 	_water_noise = FastNoiseLite.new()
 	_water_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	_water_noise.seed = world_seed + 4049
-	_water_noise.frequency = 0.048
+	_water_noise.frequency = 0.056
 	_water_noise.fractal_octaves = 2
 
 	_lava_noise = FastNoiseLite.new()
 	_lava_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	_lava_noise.seed = world_seed + 5059
-	_lava_noise.frequency = 0.044
+	_lava_noise.frequency = 0.048
 	_lava_noise.fractal_octaves = 2
 
 
 func _process(delta: float) -> void:
-	# 1. Тик симуляции жидкостей
 	_liquid_tick_accum += delta
 	if _liquid_tick_accum >= LIQUID_TICK_INTERVAL:
 		_liquid_tick_accum = 0.0
 		_step_liquids()
 
-	# 2. Пересборка грязных чанков (стены и отдельно жидкости)
 	_rebuild_list.clear()
 	for coord: Vector2i in active_chunks:
 		var data: ChunkData = chunk_data_map.get(coord) as ChunkData
@@ -223,13 +248,13 @@ func update_chunks_around(positions) -> void:
 			for dx in range(-active_radius, active_radius + 1):
 				needed[Vector2i(cx + dx, cz + dz)] = true
 
-	for key: Vector2i in active_chunks.keys():
-		if not needed.has(key):
-			_unload_chunk(key)
-
 	for key: Vector2i in needed:
 		if not active_chunks.has(key):
 			_load_chunk(key)
+
+	for key: Vector2i in active_chunks.keys():
+		if not needed.has(key):
+			_unload_chunk(key)
 
 
 func _load_chunk(coord: Vector2i) -> void:
@@ -247,7 +272,7 @@ func _load_chunk(coord: Vector2i) -> void:
 	data.is_liquid_dirty = false
 	add_child(node)
 	active_chunks[coord] = node
-	_spawn_chunk_enemies(coord)   # <-- новое
+	_spawn_chunk_enemies(coord)
 
 
 func _unload_chunk(coord: Vector2i) -> void:
@@ -258,10 +283,25 @@ func _unload_chunk(coord: Vector2i) -> void:
 		active_chunks.erase(coord)
 
 
+func _world_to_chunk(pos: Vector3) -> Vector2i:
+	return Vector2i(
+		floori(pos.x / float(ChunkData.CHUNK_SIZE)),
+		floori(pos.z / float(ChunkData.CHUNK_SIZE))
+	)
+
+
 func _generate_chunk_data(coord: Vector2i) -> ChunkData:
 	var data := ChunkData.new(coord)
 	var ox: int = coord.x * ChunkData.CHUNK_SIZE
 	var oz: int = coord.y * ChunkData.CHUNK_SIZE
+	var openness: float = biome.cave_openness if biome else 0.0
+
+	var g: Dictionary = _world_cfg()
+	var lift_safe: float = float(g.get("lift_safe_radius", 5.8))
+	var base_rock: float = float(g.get("base_rock_density", 0.64))
+	var tunnel_w: float = maxf(0.01, float(g.get("tunnel_width", 0.115)))
+	var ravine_w: float = maxf(0.01, float(g.get("ravine_width", 0.068)))
+	var chamber_thr: float = float(g.get("chamber_threshold", 0.34))
 
 	for gz in range(ChunkData.GRID_SIZE):
 		for gx in range(ChunkData.GRID_SIZE):
@@ -269,33 +309,51 @@ func _generate_chunk_data(coord: Vector2i) -> ChunkData:
 			var wz: float = float(oz + gz)
 			var dist_from_lift: float = Vector2(wx, wz).length()
 
-			# 1. Безопасная площадка вокруг бур-лифта (радиус 5.5 м)
-			if dist_from_lift < 5.5:
+			if dist_from_lift < lift_safe:
 				data.set_density(gx, gz, 0)
 				data.set_material(gx, gz, ChunkData.MaterialType.EMPTY)
 				continue
 
 			var ring: int = BiomeConfig.get_ring_index(wx, wz)
 
-			# 2. Плотность породы (в дальних кольцах пещеры чуть теснее)
 			var n_cave: float = _cave_noise.get_noise_2d(wx, wz)
-			var ring_density_shift: float = [0.0, 0.04, 0.08][ring]
-			var raw_dens: float = clampf((n_cave + 0.18 + ring_density_shift) * 255.0, 0.0, 255.0)
-			# Плавный переход от стартовой комнаты к породе
-			if dist_from_lift < 8.5:
-				var t: float = clampf((dist_from_lift - 5.5) / 3.0, 0.0, 1.0)
+			var n_region: float = _region_noise.get_noise_2d(wx, wz)
+			var ring_density_shift: float = [0.0, 0.03, 0.06][ring]
+
+			var norm_dens: float = base_rock + n_cave * 0.38 + ring_density_shift - openness
+
+			if n_region > -0.45:
+				var t_band: float = absf(_tunnel_noise.get_noise_2d(wx, wz))
+				if t_band < tunnel_w:
+					var t_strength: float = 1.0 - (t_band / tunnel_w)
+					var fade_in: float = clampf((n_region + 0.45) / 0.20, 0.0, 1.0)
+					norm_dens -= t_strength * 0.58 * fade_in
+
+			if n_region > -0.15 and n_region < 0.55:
+				var r_band: float = absf(_ravine_noise.get_noise_2d(wx * 0.72, wz * 1.28))
+				if r_band < ravine_w:
+					var r_strength: float = 1.0 - (r_band / ravine_w)
+					norm_dens -= r_strength * 0.64
+
+			var n_chamber: float = _chamber_noise.get_noise_2d(wx, wz)
+			if n_chamber > chamber_thr:
+				var c_cut: float = clampf((n_chamber - chamber_thr) / 0.24, 0.0, 1.0)
+				var pillar_keep: float = clampf((n_cave - 0.44) / 0.24, 0.0, 1.0)
+				norm_dens -= c_cut * 0.62 * (1.0 - pillar_keep * 0.85)
+
+			var raw_dens: float = clampf(norm_dens * 255.0, 0.0, 255.0)
+			if dist_from_lift < lift_safe + 2.8:
+				var t: float = clampf((dist_from_lift - lift_safe) / 2.8, 0.0, 1.0)
 				raw_dens *= t
 			var dens: int = int(raw_dens)
 			data.set_density(gx, gz, dens)
 
-			# 3. Материал породы и руды (только если клетка твёрдая)
 			if dens >= ChunkData.ISO_LEVEL:
-				data.set_material(gx, gz, _pick_rock_or_ore(wx, wz, ring))
+				data.set_material(gx, gz, _pick_rock_or_ore(wx, wz, ring, g))
 			else:
 				data.set_material(gx, gz, ChunkData.MaterialType.EMPTY)
 
-			# 4. Жидкости: карманы могут быть как в пустотах, так и заперты в породе
-			if dist_from_lift > 12.0:
+			if dist_from_lift > 10.5:
 				_apply_liquid_generation(data, gx, gz, wx, wz, ring, dens)
 
 	data.is_dirty = true
@@ -303,90 +361,97 @@ func _generate_chunk_data(coord: Vector2i) -> ChunkData:
 	return data
 
 
-# Детерминированный равномерный ролл типа руды: блок 4x4 м -> [0.0 .. 1.0).
-# Один блок = одна жила одного типа (патч), распределение равномерное, поэтому
-# достижимы все полосы, включая редкие (Аурит, следующий тир, Сингулит).
-static func _ore_roll(wx: float, wz: float) -> float:
-	var bx: int = floori(wx / 4.0)
-	var bz: int = floori(wz / 4.0)
-	var h: int = bx * 73856093 ^ bz * 19349663
-	h = (h ^ (h >> 13)) * 1274126177
-	h = absi(h ^ (h >> 16))
+func _ore_sector_hash(wx: float, wz: float, salt: int, sector_size: float) -> float:
+	var bx: int = floori(wx / maxf(sector_size, 2.0))
+	var bz: int = floori(wz / maxf(sector_size, 2.0))
+	var h: int = (bx * 73856093 ^ bz * 19349663 ^ (world_seed + salt) * 83492791) & 0x7fffffff
+	h = ((h ^ (h >> 13)) * 1274126177) & 0x7fffffff
+	h = (h ^ (h >> 16)) & 0x7fffffff
 	return float(h % 1000000) / 1000000.0
 
 
-# Выбор материала твёрдой клетки: тировая руда уровня по кольцам + обычная/твёрдая порода.
-func _pick_rock_or_ore(wx: float, wz: float, ring: int) -> int:
-	# Глухая порода — не копается ничем
+func _pick_rock_or_ore(wx: float, wz: float, ring: int, g: Dictionary = {}) -> int:
 	if _bedrock_noise.get_noise_2d(wx, wz) > 0.78:
 		return ChunkData.MaterialType.BEDROCK
 
-	# Порог появления руды снижается в дальних кольцах (жилы крупнее и богаче).
-	# На первом уровне порог выше: породы больше, руды меньше.
-	var ore_threshold: float = ORE_THRESHOLD_BY_RING[ring]
-	if current_level == 1:
-		ore_threshold += ORE_THRESHOLD_L1_BONUS
-	var n_ore: float = _ore_noise.get_noise_2d(wx, wz)
+	var sector_size: float = float(g.get("ore_sector_size", ORE_SECTOR_SIZE))
+	var sector_chances: Array[float] = [
+		float(g.get("ore_sector_chance_near", ORE_SECTOR_CHANCE_BY_RING[0])),
+		float(g.get("ore_sector_chance_mid", ORE_SECTOR_CHANCE_BY_RING[1])),
+		float(g.get("ore_sector_chance_far", ORE_SECTOR_CHANCE_BY_RING[2])),
+	]
+	var ore_thresholds: Array[float] = [
+		float(g.get("ore_threshold_near", ORE_THRESHOLD_BY_RING[0])),
+		float(g.get("ore_threshold_mid", ORE_THRESHOLD_BY_RING[1])),
+		float(g.get("ore_threshold_far", ORE_THRESHOLD_BY_RING[2])),
+	]
 
-	if n_ore > ore_threshold:
-		# Тип жилы: детерминированный равномерный ролл по блокам 4 м.
-		# (Симплекс-шум не добивает до краёв диапазона, поэтому редкие полосы —
-		#  Аурит / руда следующего тира / Сингулит — по нему не появлялись вовсе.)
-		var kind_val: float = _ore_roll(wx, wz)
+	var sector_chance: float = sector_chances[ring]
+	if _ore_sector_hash(wx, wz, 17, sector_size) < sector_chance:
+		var ore_threshold: float = ore_thresholds[ring]
+		if current_level == 1:
+			ore_threshold += ORE_THRESHOLD_L1_BONUS
+		var n_ore: float = _ore_noise.get_noise_2d(wx, wz)
 
-		# Дальнее кольцо: вкрапления руды СЛЕДУЮЩЕГО тира и Сингулита
-		if ring == 2:
-			if biome.allow_singulit and kind_val > 0.955:
-				return ChunkData.MaterialType.ORE_SINGULIT
-			if kind_val > 0.78:
-				return biome.next_tier_ore
+		if n_ore > ore_threshold:
+			var kind_val: float = _ore_sector_hash(wx, wz, 91, sector_size)
 
-		if ring == 0:
-			# Ближнее кольцо: в основном Люмит, Вязник и немного тировой руды
-			if kind_val < 0.42:
-				return ChunkData.MaterialType.ORE_LUMIT
-			elif kind_val < 0.74:
-				return ChunkData.MaterialType.ORE_VYAZNIK
-			elif kind_val < 0.92:
-				return biome.tier_ore
+			if ring == 2:
+				if biome.allow_singulit and kind_val > 0.95:
+					return ChunkData.MaterialType.ORE_SINGULIT
+				if kind_val > 0.80:
+					return biome.next_tier_ore
+
+			if ring == 0:
+				if kind_val < 0.36:
+					return ChunkData.MaterialType.ORE_LUMIT
+				elif kind_val < 0.68:
+					return ChunkData.MaterialType.ORE_VYAZNIK
+				elif kind_val < 0.92:
+					return biome.tier_ore
+				else:
+					return ChunkData.MaterialType.ORE_AURIT
 			else:
-				return ChunkData.MaterialType.ORE_AURIT
-		else:
-			# Среднее и дальнее кольцо: больше тировой руды и Аурита
-			if kind_val < 0.24:
-				return ChunkData.MaterialType.ORE_LUMIT
-			elif kind_val < 0.44:
-				return ChunkData.MaterialType.ORE_VYAZNIK
-			elif kind_val < 0.62:
-				return ChunkData.MaterialType.ORE_AURIT
-			else:
-				return biome.tier_ore
+				if kind_val < 0.24:
+					return ChunkData.MaterialType.ORE_LUMIT
+				elif kind_val < 0.46:
+					return ChunkData.MaterialType.ORE_VYAZNIK
+				elif kind_val < 0.64:
+					return ChunkData.MaterialType.ORE_AURIT
+				else:
+					return biome.tier_ore
 
-	# Обычная или твёрдая порода (твёрдой больше с глубиной и в дальних кольцах)
 	var hard_thresh: float = 0.32 - biome.hard_rock_bias - float(ring) * 0.12
 	if _hard_noise.get_noise_2d(wx, wz) > hard_thresh:
 		return ChunkData.MaterialType.HARD_ROCK
 	return ChunkData.MaterialType.ROCK
 
 
-# Вода/лава: порог из профиля биома, сдвигается кольцом (в дальнем кольце карманов больше).
 func _apply_liquid_generation(data: ChunkData, gx: int, gz: int, wx: float, wz: float, ring: int, dens: int) -> void:
-	var ring_bonus: float = [-0.07, 0.0, 0.06][ring]
+	var ring_bonus: float = [-0.05, 0.0, 0.06][ring]
 
-	# Лава — только начиная с 3-го уровня (biome.lava_threshold < 1.0)
 	if current_level >= 3 and biome.lava_threshold < 1.0:
+		var lava_thr: float = biome.lava_threshold - ring_bonus
 		var n_lava: float = _lava_noise.get_noise_2d(wx, wz)
-		if n_lava > (biome.lava_threshold - ring_bonus):
-			if dens < ChunkData.ISO_LEVEL:
-				var lvl: int = int(clampf((n_lava - (biome.lava_threshold - ring_bonus)) * 900.0, 90.0, 235.0))
+		if n_lava > lava_thr:
+			var is_pocket: bool = n_lava > (lava_thr + 0.07)
+			if dens < ChunkData.ISO_LEVEL or (is_pocket and data.get_material(gx, gz) != ChunkData.MaterialType.BEDROCK):
+				if dens >= ChunkData.ISO_LEVEL:
+					data.set_density(gx, gz, 0)
+					data.set_material(gx, gz, ChunkData.MaterialType.EMPTY)
+				var lvl: int = int(clampf((n_lava - lava_thr) * 950.0, 110.0, 240.0))
 				data.set_liquid(gx, gz, ChunkData.LiquidType.LAVA, lvl)
 			return
 
-	# Вода — на -1 очень редко, на -2 чаще, на -3 ещё чаще
+	var water_thr: float = biome.water_threshold - ring_bonus
 	var n_water: float = _water_noise.get_noise_2d(wx, wz)
-	if n_water > (biome.water_threshold - ring_bonus):
-		if dens < ChunkData.ISO_LEVEL:
-			var lvl: int = int(clampf((n_water - (biome.water_threshold - ring_bonus)) * 850.0, 85.0, 230.0))
+	if n_water > water_thr:
+		var is_pocket: bool = n_water > (water_thr + 0.07)
+		if dens < ChunkData.ISO_LEVEL or (is_pocket and data.get_material(gx, gz) != ChunkData.MaterialType.BEDROCK):
+			if dens >= ChunkData.ISO_LEVEL:
+				data.set_density(gx, gz, 0)
+				data.set_material(gx, gz, ChunkData.MaterialType.EMPTY)
+			var lvl: int = int(clampf((n_water - water_thr) * 950.0, 105.0, 235.0))
 			data.set_liquid(gx, gz, ChunkData.LiquidType.WATER, lvl)
 
 
@@ -453,8 +518,6 @@ func _set_global_liquid(gx: int, gz: int, l_type: int, level: int) -> void:
 	_sync_liquid_to_neighbors(coord, lx, lz, final_type, clamped_lvl)
 
 
-# Жидкость только из УЖЕ сгенерированных чанков: шаг игрока/падение предмета
-# не должны тянуть генерацию чанков на краю загруженного окна.
 func peek_liquid_at(world_pos: Vector3) -> Dictionary:
 	var gx: int = roundi(world_pos.x)
 	var gz: int = roundi(world_pos.z)
@@ -514,7 +577,6 @@ func _step_liquids() -> void:
 			break
 		processed += 1
 
-		# Не симулируем далеко за пределами активных чанков
 		var cc := Vector2i(
 			int(floor(float(cell.x) / float(ChunkData.CHUNK_SIZE))),
 			int(floor(float(cell.y) / float(ChunkData.CHUNK_SIZE)))
@@ -536,7 +598,6 @@ func _step_liquids() -> void:
 			to_remove.append(cell)
 			continue
 
-		# Лава вязкая — течёт в 2 раза реже воды
 		if l_type == ChunkData.LiquidType.LAVA and (_liquid_tick_count % 2) != 0:
 			continue
 
@@ -559,7 +620,6 @@ func _step_liquids() -> void:
 			var n_type: int = n_liq.x
 			var n_lvl: int = n_liq.y
 
-			# Реакция: Вода + Лава -> Базальт
 			if n_type != ChunkData.LiquidType.NONE and n_type != l_type and n_lvl >= 12:
 				_set_global_liquid(cell.x, cell.y, ChunkData.LiquidType.NONE, 0)
 				_set_global_liquid(nx, nz, ChunkData.LiquidType.NONE, 0)
@@ -646,8 +706,16 @@ func apply_brush(
 	can_dig_rock: bool = true,
 	can_dig_ore: bool = true,
 	record_delta: bool = true,
-	rock_hardness_mult: float = PLAIN_ROCK_HARDNESS_MULT
+	rock_hardness_mult: float = -1.0
 ) -> Dictionary:
+	var eff_rock_mult: float = rock_hardness_mult
+	if eff_rock_mult < 0.0:
+		eff_rock_mult = PLAIN_ROCK_HARDNESS_MULT
+		var db: Variant = _db()
+		if db != null:
+			var rh: Dictionary = db.ores_db.get("rock_hardness", {})
+			eff_rock_mult = float(rh.get("plain_rock_hardness_mult", eff_rock_mult))
+
 	var r: int = ceili(radius)
 	var cx: float = world_pos.x
 	var cz: float = world_pos.z
@@ -705,8 +773,8 @@ func apply_brush(
 
 				var hardness: float = _hardness(current_mat)
 				if not is_ore:
-					hardness *= rock_hardness_mult   # простая порода копается медленнее руды
-				var change: float = absf(delta_strength) * falloff / hardness
+					hardness *= eff_rock_mult
+				var change: float = absf(delta_strength) * falloff / maxf(hardness, 0.05)
 				var whole: int = int(floorf(change))
 				var step: int = whole + (1 if randf() < (change - float(whole)) else 0)
 				if step <= 0:
@@ -737,11 +805,9 @@ func apply_brush(
 
 			if delta_strength > 0.0:
 				data.material_id[idx] = ChunkData.MaterialType.SLAG if mode_material == -1 else mode_material
-				# Шлак вытесняет жидкость и строит плотину
 				if new_density >= ChunkData.ISO_LEVEL:
 					_set_global_liquid(gx, gz, ChunkData.LiquidType.NONE, 0)
 			elif current_density >= ChunkData.ISO_LEVEL and new_density < ChunkData.ISO_LEVEL:
-				# Пробили стену — будим возможный карман с водой/лавой рядом
 				_wake_liquid_area(gx, gz, 2)
 
 			_sync_node_to_neighbors(coord, local_x, local_z, new_density, data)
@@ -770,6 +836,21 @@ func apply_brush(
 
 
 static func _hardness(mat: int) -> float:
+	var db: Variant = _db()
+	if db != null:
+		if ChunkData.is_ore(mat):
+			var od: Dictionary = db.get_ore_by_material(mat)
+			if od.has("hardness"):
+				return float(od["hardness"])
+		else:
+			var rh: Dictionary = db.ores_db.get("rock_hardness", {})
+			match mat:
+				ChunkData.MaterialType.SLAG:      if rh.has("slag"): return float(rh["slag"])
+				ChunkData.MaterialType.ROCK:      if rh.has("rock"): return float(rh["rock"])
+				ChunkData.MaterialType.BASALT:    if rh.has("basalt"): return float(rh["basalt"])
+				ChunkData.MaterialType.HARD_ROCK: if rh.has("hard_rock"): return float(rh["hard_rock"])
+				ChunkData.MaterialType.BEDROCK:   if rh.has("bedrock"): return float(rh["bedrock"])
+
 	match mat:
 		ChunkData.MaterialType.SLAG:       return 0.7
 		ChunkData.MaterialType.ROCK:       return 1.0
@@ -852,8 +933,6 @@ func _get_or_create_data(coord: Vector2i) -> ChunkData:
 	if chunk_data_map.has(coord):
 		return chunk_data_map[coord] as ChunkData
 	var data: ChunkData = _generate_chunk_data(coord)
-	# Сначала кладём в карту, потом восстанавливаем дельты: иначе рекурсия
-	# (apply_brush -> _get_or_create_data того же чанка) уйдёт в бесконечность.
 	chunk_data_map[coord] = data
 	_apply_pending_deltas_for_chunk(coord)
 	return data
@@ -863,7 +942,7 @@ func _get_or_create_data(coord: Vector2i) -> ChunkData:
 func set_level_deltas(deltas: Array) -> void:
 	_level_deltas = deltas
 	_deltas_by_chunk.clear()
-	var pad: float = 3.0   # запас: кисть + чистка «игл» захватывают соседние чанки
+	var pad: float = 3.0
 	for raw in _level_deltas:
 		if typeof(raw) != TYPE_DICTIONARY:
 			continue
@@ -880,7 +959,6 @@ func set_level_deltas(deltas: Array) -> void:
 				if not _deltas_by_chunk.has(key):
 					_deltas_by_chunk[key] = []
 				(_deltas_by_chunk[key] as Array).append(d)
-		# Выкопанные ранее клетки тоже закрыты для спавна монстров
 		_mark_delta_cells(pos, rad)
 
 
@@ -901,11 +979,24 @@ func _apply_pending_deltas_for_chunk(coord: Vector2i) -> void:
 		apply_brush(pos, rad, strength, mat, true, true, false)
 
 
+func _max_active_flares() -> int:
+	var db: Variant = _db()
+	if db != null:
+		return int(db.get_weapon("flare").get("max_active_flares", MAX_ACTIVE_FLARES))
+	return MAX_ACTIVE_FLARES
+
+
+func _max_spent_flares() -> int:
+	var db: Variant = _db()
+	if db != null:
+		return int(db.get_weapon("flare").get("max_spent_flares", MAX_SPENT_FLARES))
+	return MAX_SPENT_FLARES
+
+
 func spawn_flare(spawn_pos: Vector3, throw_velocity: Vector3) -> void:
 	var FlareEntity = load("res://scripts/items/flare_entity.gd")
 	active_flares = active_flares.filter(func(f): return is_instance_valid(f))
-	# Держим бюджет горящих источников света: самый старый гаснет, но остаётся маркером
-	if active_flares.size() >= MAX_ACTIVE_FLARES:
+	if active_flares.size() >= _max_active_flares():
 		var oldest = active_flares.pop_front()
 		if oldest and is_instance_valid(oldest):
 			oldest.extinguish_fast()
@@ -918,8 +1009,6 @@ func spawn_flare(spawn_pos: Vector3, throw_velocity: Vector3) -> void:
 	active_flares.append(flare)
 
 
-# Экспорт маркеров уровня: погасшие гильзы + ещё горящие файеры
-# (при следующем спуске они всё равно будут лежать как погасшие маркеры).
 func export_flare_markers() -> Array:
 	var out: Array = []
 	for f in _spent_flares:
@@ -929,8 +1018,9 @@ func export_flare_markers() -> Array:
 		if is_instance_valid(f):
 			out.append(f.get_marker_save_data())
 
-	if out.size() > MAX_SPENT_FLARES:
-		out = out.slice(out.size() - MAX_SPENT_FLARES)
+	var lim: int = _max_spent_flares()
+	if out.size() > lim:
+		out = out.slice(out.size() - lim)
 	return out
 
 
@@ -973,7 +1063,8 @@ func _on_flare_extinguished(flare) -> void:
 	active_flares.erase(flare)
 	if is_instance_valid(flare) and not _spent_flares.has(flare):
 		_spent_flares.append(flare)
-	while _spent_flares.size() > MAX_SPENT_FLARES:
+	var lim: int = _max_spent_flares()
+	while _spent_flares.size() > lim:
 		var old_marker = _spent_flares.pop_front()
 		if is_instance_valid(old_marker):
 			old_marker.queue_free()
@@ -990,9 +1081,10 @@ func spawn_pickup(item, count: int, spawn_pos: Vector3, throw_velocity: Vector3,
 	pickup.angular_velocity = Vector3(randf_range(-6, 6), randf_range(-6, 6), randf_range(-6, 6))
 	add_child(pickup)
 
+
 # ─── Клетки, затронутые копанием/шлаком ───────────────────────
 func _mark_delta_cells(world_pos: Vector3, radius: float) -> void:
-	var r: float = radius + 2.0   # запас: чистка «игл» захватывает соседние клетки
+	var r: float = radius + 2.0
 	var min_gx: int = floori(world_pos.x - r)
 	var max_gx: int = ceili(world_pos.x + r)
 	var min_gz: int = floori(world_pos.z - r)
@@ -1027,8 +1119,7 @@ func get_delta_cell_count() -> int:
 	return n
 
 
-# ─── Видимость по сетке плотностей (без физики и без генерации чанков) ───
-# Если чанка нет в chunk_data_map — клетка считается глухой (НЕ создаём чанк!).
+# ─── Видимость по сетке плотностей (без генерации чанков) ─────
 func _get_cached_density(gx: int, gz: int) -> int:
 	var cx: int = floori(float(gx) / float(ChunkData.CHUNK_SIZE))
 	var cz: int = floori(float(gz) / float(ChunkData.CHUNK_SIZE))
@@ -1042,13 +1133,27 @@ func _get_cached_density(gx: int, gz: int) -> int:
 	return int(data.density[data.get_index(lx, lz)])
 
 
+func _get_cached_liquid(gx: int, gz: int) -> Vector2i:
+	var cx: int = floori(float(gx) / float(ChunkData.CHUNK_SIZE))
+	var cz: int = floori(float(gz) / float(ChunkData.CHUNK_SIZE))
+	var data: ChunkData = chunk_data_map.get(Vector2i(cx, cz)) as ChunkData
+	if data == null:
+		return Vector2i.ZERO
+	var lx: int = gx - cx * ChunkData.CHUNK_SIZE
+	var lz: int = gz - cz * ChunkData.CHUNK_SIZE
+	if lx < 0 or lx >= ChunkData.GRID_SIZE or lz < 0 or lz >= ChunkData.GRID_SIZE:
+		return Vector2i.ZERO
+	var idx: int = data.get_index(lx, lz)
+	return Vector2i(data.liquid_type[idx], data.liquid_level[idx])
+
+
 func has_grid_los(from_pos: Vector3, to_pos: Vector3) -> bool:
 	var delta := to_pos - from_pos
 	var dist: float = Vector2(delta.x, delta.z).length()
 	if dist < 0.05:
 		return true
 	var steps: int = maxi(1, int(ceil(dist / 0.5)))
-	const EDGE_SKIP: float = 0.6   # у самых концов не считаем: объект у стены не должен мигать
+	const EDGE_SKIP: float = 0.6
 	for i in range(steps + 1):
 		var tt: float = float(i) / float(steps)
 		var d: float = tt * dist
@@ -1061,6 +1166,16 @@ func has_grid_los(from_pos: Vector3, to_pos: Vector3) -> bool:
 
 
 # ─── Спавн врагов (детерминированный по сиду) ─────────────────
+func _is_spawn_key_alive(key: String) -> bool:
+	if key.is_empty() or not _active_spawn_keys.has(key):
+		return false
+	var e = _active_spawn_keys[key]
+	if is_instance_valid(e) and not e.is_dead():
+		return true
+	_active_spawn_keys.erase(key)
+	return false
+
+
 func _spawn_chunk_enemies(coord: Vector2i) -> void:
 	if _chunk_enemies.has(coord):
 		return
@@ -1068,30 +1183,35 @@ func _spawn_chunk_enemies(coord: Vector2i) -> void:
 	if data == null:
 		return
 
+	var g: Dictionary = _world_cfg()
+	var chunk_chance: float = float(g.get("enemy_chunk_chance", ENEMY_CHUNK_CHANCE))
+	var max_per_chunk: int = maxi(1, int(g.get("enemy_max_per_chunk", ENEMY_MAX_PER_CHUNK)))
+	var spawn_tries: int = maxi(4, int(g.get("enemy_spawn_tries", ENEMY_SPAWN_TRIES)))
+	var safe_r: float = float(g.get("enemy_safe_radius", ENEMY_SAFE_RADIUS))
+
 	var rng := RandomNumberGenerator.new()
 	rng.seed = _spawn_seed(coord)
 
 	var count: int = 0
-	if rng.randf() < ENEMY_CHUNK_CHANCE:
-		count = rng.randi_range(1, ENEMY_MAX_PER_CHUNK)
+	if rng.randf() < chunk_chance:
+		count = rng.randi_range(1, max_per_chunk)
 
 	var list: Array = []
 	var ox: int = coord.x * ChunkData.CHUNK_SIZE
 	var oz: int = coord.y * ChunkData.CHUNK_SIZE
 
 	for i in range(count):
-		# Все вызовы rng — до проверки _dead_spawns, чтобы последовательность не зависела от убитых
-		var enemy_id: String = EnemyRegistry.roll_id(rng)
+		var enemy_id: String = EnemyRegistry.roll_id_for_level(rng, current_level)
 		var cands: Array[Vector2i] = []
-		for a in range(16):
+		for a in range(spawn_tries):
 			cands.append(Vector2i(rng.randi_range(2, 14), rng.randi_range(2, 14)))
 
 		var key: String = "%d_%d_%d" % [coord.x, coord.y, i]
-		if _dead_spawns.has(key):
+		if _dead_spawns.has(key) or _is_spawn_key_alive(key):
 			continue
 
 		for c: Vector2i in cands:
-			if _is_spawn_cell_ok(data, c.x, c.y, ox, oz):
+			if _is_spawn_cell_ok(data, c.x, c.y, ox, oz, safe_r):
 				var e: EnemyBase = spawn_enemy_at(Vector3(ox + c.x, 0.0, oz + c.y), key, enemy_id)
 				if e:
 					list.append(e)
@@ -1100,17 +1220,14 @@ func _spawn_chunk_enemies(coord: Vector2i) -> void:
 	_chunk_enemies[coord] = list
 
 
-# Детерминированное целочисленное смешивание (без Array.hash(), который зависит от платформы).
 func _spawn_seed(coord: Vector2i) -> int:
 	var h: int = int((world_seed * 1664525 + coord.x * 1013904223 + coord.y * 22695477 + 9001 * 69069) & 0x7fffffff)
 	return h if h != 0 else 987654321
 
 
-func _is_spawn_cell_ok(data: ChunkData, lx: int, lz: int, ox: int, oz: int) -> bool:
-	if Vector2(ox + lx, oz + lz).length() < ENEMY_SAFE_RADIUS:
+func _is_spawn_cell_ok(data: ChunkData, lx: int, lz: int, ox: int, oz: int, safe_r: float = ENEMY_SAFE_RADIUS) -> bool:
+	if Vector2(ox + lx, oz + lz).length() < safe_r:
 		return false
-	# Клетки, которые игрок прокопал или залил шлаком, для спавна закрыты навсегда:
-	# иначе выкопанный тоннель открывает "спящие" точки спавна при перезаходе.
 	var cx: int = floori(float(ox) / float(ChunkData.CHUNK_SIZE))
 	var cz: int = floori(float(oz) / float(ChunkData.CHUNK_SIZE))
 	if _is_delta_cell(cx, cz, lx, lz):
@@ -1123,21 +1240,26 @@ func _is_spawn_cell_ok(data: ChunkData, lx: int, lz: int, ox: int, oz: int) -> b
 	return true
 
 
-# Высоту (Y) задаёт сам враг (spawn_height): у наземных ~0, у летунов — высота полёта.
 func spawn_enemy_at(pos: Vector3, key: String = "", enemy_id: String = "cave_mite") -> EnemyBase:
 	var e: EnemyBase = EnemyRegistry.create(enemy_id)
 	if e == null:
 		return null
 	e.world_manager = self
 	e.spawn_key = key
-	e.position = Vector3(pos.x, e.spawn_height, pos.z)
+	var spawn_pos := Vector3(pos.x, e.spawn_height, pos.z)
+	e.position = spawn_pos
+	e.set_home_position(spawn_pos)
 	e.died.connect(_on_enemy_died.bind(e))
+	if not key.is_empty():
+		_active_spawn_keys[key] = e
 	add_child(e)
 	return e
 
 
 func _on_enemy_died(key: String, enemy: Node = null) -> void:
 	register_enemy_killed(key)
+	if not key.is_empty():
+		_active_spawn_keys.erase(key)
 	if enemy != null and is_instance_valid(enemy):
 		enemy_killed.emit(str(enemy.get("enemy_id")), int(enemy.get("xp_reward")))
 
@@ -1169,7 +1291,6 @@ func _make_corpse_record(node: Node) -> Dictionary:
 	}
 
 
-# Труп в выгружаемом чанке исчезнет вместе с узлом — сохраняем его запись заранее.
 func _capture_corpse_records(coord: Vector2i) -> void:
 	if not _chunk_enemies.has(coord):
 		return
@@ -1189,7 +1310,6 @@ func export_level_entities() -> Dictionary:
 	var corpses_by_key: Dictionary = {}
 	for k in _corpse_records.keys():
 		corpses_by_key[k] = _corpse_records[k]
-	# Живые (загруженные) трупы имеют приоритет над записями выгруженных чанков
 	for node in get_tree().get_nodes_in_group("lootable_corpses"):
 		if not is_instance_valid(node) or not is_ancestor_of(node):
 			continue
@@ -1241,6 +1361,8 @@ func restore_level_entities(ent_data: Dictionary) -> void:
 			continue
 		var slots: Array[Dictionary] = SaveManager.deserialize_slot_array(cd.get("slots", []), EnemyBase.LOOT_SLOT_COUNT)
 		enemy.restore_as_corpse(cpos, float(cd.get("ry", 0.0)), slots)
+		if not key.is_empty():
+			_active_spawn_keys.erase(key)
 
 	for p_raw in ent_data.get("pickups", []):
 		if typeof(p_raw) != TYPE_DICTIONARY:
@@ -1258,20 +1380,40 @@ func _despawn_chunk_enemies(coord: Vector2i) -> void:
 		return
 	_capture_corpse_records(coord)
 	for e in _chunk_enemies[coord]:
-		if is_instance_valid(e):
-			e.queue_free()
+		if not is_instance_valid(e):
+			continue
+		var enemy := e as EnemyBase
+		if enemy != null and not enemy.is_dead():
+			var cur_coord: Vector2i = _world_to_chunk(enemy.global_position)
+			if cur_coord != coord and active_chunks.has(cur_coord):
+				if not _chunk_enemies.has(cur_coord):
+					_chunk_enemies[cur_coord] = []
+				(_chunk_enemies[cur_coord] as Array).append(enemy)
+				continue
+			if not enemy.spawn_key.is_empty() and _active_spawn_keys.get(enemy.spawn_key) == enemy:
+				_active_spawn_keys.erase(enemy.spawn_key)
+		e.queue_free()
 	_chunk_enemies.erase(coord)
 
 
 # ─── Навигация (AStarGrid2D поверх сетки плотностей) ──────────
-# flying = true: лава не препятствие (для летающих).
 func is_cell_walkable(gx: int, gz: int, flying: bool = false) -> bool:
 	if _get_global_density(gx, gz) >= ChunkData.ISO_LEVEL:
 		return false
 	if not flying:
 		var liq: Vector2i = _get_global_liquid(gx, gz)
 		if liq.x == ChunkData.LiquidType.LAVA and liq.y >= 60:
-			return false   # лаву наземные враги обходят
+			return false
+	return true
+
+
+func is_cell_walkable_cached(gx: int, gz: int, flying: bool = false) -> bool:
+	if _get_cached_density(gx, gz) >= ChunkData.ISO_LEVEL:
+		return false
+	if not flying:
+		var liq: Vector2i = _get_cached_liquid(gx, gz)
+		if liq.x == ChunkData.LiquidType.LAVA and liq.y >= 60:
+			return false
 	return true
 
 
@@ -1280,7 +1422,7 @@ func find_path(from_pos: Vector3, to_pos: Vector3, flying: bool = false) -> Pack
 	var s := Vector2i(roundi(from_pos.x), roundi(from_pos.z))
 	var t := Vector2i(roundi(to_pos.x), roundi(to_pos.z))
 	const MARGIN: int = 6
-	const MAX_SPAN: int = 52
+	const MAX_SPAN: int = 72
 	var min_p := Vector2i(mini(s.x, t.x) - MARGIN, mini(s.y, t.y) - MARGIN)
 	var max_p := Vector2i(maxi(s.x, t.x) + MARGIN, maxi(s.y, t.y) + MARGIN)
 	var size: Vector2i = max_p - min_p + Vector2i.ONE

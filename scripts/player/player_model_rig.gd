@@ -5,6 +5,10 @@ class_name PlayerModelRig extends Node3D
 # Ориентация корня: лицо/прицел смотрит в -Z. Точка опоры (0, 0, 0) — под подошвами.
 
 enum EquippedTool { NONE, DRILL, PISTOL, FLAMETHROWER }
+enum ActionAnim { NONE, CLAP_TINKER, FIST_BUMP, DRINK_EAT, INJECT }
+
+var _action_anim: ActionAnim = ActionAnim.NONE
+var _action_anim_t: float = 0.0
 
 var _hips: Node3D
 var _torso: Node3D
@@ -493,12 +497,27 @@ func _build_leg(is_right: bool) -> Node3D:
 func set_equipped_tool(tool: EquippedTool) -> void:
 	_equipped_tool = tool
 	_pistol_equipped = (tool == EquippedTool.PISTOL)
+	var show_tool: bool = (_action_anim == ActionAnim.NONE)
 	if _pistol_node:
-		_pistol_node.visible = (tool == EquippedTool.PISTOL)
+		_pistol_node.visible = show_tool and (tool == EquippedTool.PISTOL)
 	if _drill_node:
-		_drill_node.visible = (tool == EquippedTool.DRILL)
+		_drill_node.visible = show_tool and (tool == EquippedTool.DRILL)
 	if _flamer_node:
-		_flamer_node.visible = (tool == EquippedTool.FLAMETHROWER)
+		_flamer_node.visible = show_tool and (tool == EquippedTool.FLAMETHROWER)
+
+
+func set_action_anim(anim: ActionAnim) -> void:
+	if _action_anim != anim:
+		_action_anim = anim
+		_action_anim_t = 0.0
+	# На время возни руками временно прячем инструмент, чтобы не торчал сквозь ладони
+	var hide_tool: bool = (_action_anim != ActionAnim.NONE)
+	if _pistol_node:
+		_pistol_node.visible = (not hide_tool) and (_equipped_tool == EquippedTool.PISTOL)
+	if _drill_node:
+		_drill_node.visible = (not hide_tool) and (_equipped_tool == EquippedTool.DRILL)
+	if _flamer_node:
+		_flamer_node.visible = (not hide_tool) and (_equipped_tool == EquippedTool.FLAMETHROWER)
 
 
 func set_pistol_equipped(equipped: bool) -> void:
@@ -668,9 +687,14 @@ func update_animation_v2(
 	# Голова мягко докручивает остаток угла на курсор
 	_head.rotation.y = lerpf(_head.rotation.y, -(_hips.rotation.y + _torso.rotation.y), clampf(16.0 * delta, 0.0, 1.0))
 
-	# ── 3. Стойки рук под выбранный инструмент ──
+	# ── 3. Стойки рук: приоритет у анимации применения предмета ──
 	var arm_blend: float = clampf(20.0 * delta, 0.0, 1.0)
 	var sway: float = sin(_walk_phase) * 0.04 if horiz_speed > 0.25 else sin(_idle_phase) * 0.015
+
+	if _action_anim != ActionAnim.NONE:
+		_action_anim_t += delta
+		_animate_action_hands(delta, arm_blend)
+		return
 
 	match _equipped_tool:
 		EquippedTool.PISTOL:
@@ -728,3 +752,59 @@ func _animate_free_right_arm(horiz_speed: float, is_sprinting: bool, blend: floa
 		_arm_r.rotation.x = lerpf(_arm_r.rotation.x, 0.0, blend)
 		_arm_r.rotation.z = lerpf(_arm_r.rotation.z, 0.08, blend)
 		_forearm_r.rotation.x = lerpf(_forearm_r.rotation.x, 0.14, blend)
+
+
+# ═══════════════════════════════════════════════════════════════
+#  Весёлые процедурные анимации применения предметов
+# ═══════════════════════════════════════════════════════════════
+func _animate_action_hands(_delta: float, blend: float) -> void:
+	var t: float = _action_anim_t
+	match _action_anim:
+		ActionAnim.CLAP_TINKER:
+			# Хлопки в ладоши перед грудью (4–5 хлопков в секунду)
+			var clap: float = absf(sin(t * 13.0))
+			var spread: float = lerpf(0.55, -0.18, clap)
+			_arm_r.rotation.x = lerpf(_arm_r.rotation.x, 1.15 + clap * 0.12, blend)
+			_arm_l.rotation.x = lerpf(_arm_l.rotation.x, 1.15 + clap * 0.12, blend)
+			_arm_r.rotation.z = lerpf(_arm_r.rotation.z, -spread, blend)
+			_arm_l.rotation.z = lerpf(_arm_l.rotation.z, spread, blend)
+			_forearm_r.rotation.x = lerpf(_forearm_r.rotation.x, 0.85, blend)
+			_forearm_l.rotation.x = lerpf(_forearm_l.rotation.x, 0.85, blend)
+			_head.rotation.x = lerpf(_head.rotation.x, -0.12 + sin(t * 13.0) * 0.08, blend)
+
+		ActionAnim.FIST_BUMP:
+			# Весёлый стук кулак об кулак (левая держит, правая бодро постукивает сверху)
+			var knock: float = sin(t * 16.0)
+			var hit_up: float = maxf(0.0, knock)
+			_arm_l.rotation.x = lerpf(_arm_l.rotation.x, 1.05 - hit_up * 0.08, blend)
+			_arm_l.rotation.z = lerpf(_arm_l.rotation.z, 0.34, blend)
+			_forearm_l.rotation.x = lerpf(_forearm_l.rotation.x, 0.95, blend)
+
+			_arm_r.rotation.x = lerpf(_arm_r.rotation.x, 1.25 + hit_up * 0.38, blend)
+			_arm_r.rotation.z = lerpf(_arm_r.rotation.z, -0.34, blend)
+			_forearm_r.rotation.x = lerpf(_forearm_r.rotation.x, 0.75 + hit_up * 0.30, blend)
+			_head.rotation.x = lerpf(_head.rotation.x, -0.16, blend)
+
+		ActionAnim.DRINK_EAT:
+			# Правая рука подносит еду/воду к шлему, левая на поясе
+			var sip: float = 0.5 + 0.5 * sin(t * 8.0)
+			_arm_r.rotation.x = lerpf(_arm_r.rotation.x, 1.55 + sip * 0.32, blend)
+			_arm_r.rotation.z = lerpf(_arm_r.rotation.z, -0.32, blend)
+			_forearm_r.rotation.x = lerpf(_forearm_r.rotation.x, 1.25 + sip * 0.18, blend)
+
+			_arm_l.rotation.x = lerpf(_arm_l.rotation.x, 0.25, blend)
+			_arm_l.rotation.z = lerpf(_arm_l.rotation.z, -0.30, blend)
+			_forearm_l.rotation.x = lerpf(_forearm_l.rotation.x, 0.75, blend)
+			_head.rotation.x = lerpf(_head.rotation.x, 0.12 + sip * 0.14, blend)
+
+		ActionAnim.INJECT:
+			# Левая рука выставлена вперёд, правая делает резкий укол в предплечье
+			var jab: float = clampf(sin(t * 9.0), 0.0, 1.0)
+			_arm_l.rotation.x = lerpf(_arm_l.rotation.x, 1.10, blend)
+			_arm_l.rotation.z = lerpf(_arm_l.rotation.z, 0.26, blend)
+			_forearm_l.rotation.x = lerpf(_forearm_l.rotation.x, 0.70, blend)
+
+			_arm_r.rotation.x = lerpf(_arm_r.rotation.x, 1.15 + jab * 0.22, blend)
+			_arm_r.rotation.z = lerpf(_arm_r.rotation.z, -0.10 - jab * 0.38, blend)
+			_forearm_r.rotation.x = lerpf(_forearm_r.rotation.x, 0.65 + jab * 0.45, blend)
+			_head.rotation.x = lerpf(_head.rotation.x, -0.20, blend)
