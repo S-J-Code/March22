@@ -317,6 +317,8 @@ var _status_lbl: Label
 var _tabs: TabContainer
 var _db_cache: Dictionary = {}
 var _tab_uis: Dictionary = {}
+var _dirty_files: Dictionary = {}   # path -> bool (файл правился в плагине, но ещё не сохранён)
+var _file_mtimes: Dictionary = {}   # path -> int (FileAccess.get_modified_time на момент загрузки)
 
 
 func _enter_tree() -> void:
@@ -350,6 +352,80 @@ func _make_visible(visible: bool) -> void:
 
 func _section_title(sec_key: String) -> String:
 	return str(SECTION_TITLES.get(sec_key, sec_key))
+
+
+# ── Трекинг изменённых файлов (не перезаписываем чужие правки) ──
+
+static func _path_for_key(tab_key: String) -> String:
+	for td in TAB_DEFS:
+		if str(td["key"]) == tab_key:
+			return str(td["path"])
+	return ""
+
+
+static func _tab_index_for_key(tab_key: String) -> int:
+	for i in range(TAB_DEFS.size()):
+		if str(TAB_DEFS[i]["key"]) == tab_key:
+			return i
+	return -1
+
+
+func _dirty_count() -> int:
+	var n: int = 0
+	for p in _dirty_files.keys():
+		if _dirty_files[p]:
+			n += 1
+	return n
+
+
+# Помечаем ТОЛЬКО файл той вкладки, в которой пользователь реально правил поле
+func _mark_dirty_key(tab_key: String) -> void:
+	var path: String = _path_for_key(tab_key)
+	if path.is_empty():
+		return
+	if not _dirty_files.get(path, false):
+		_dirty_files[path] = true
+		_set_status("Изменено файлов: %d — нажми «Сохранить всё (JSON)»" % _dirty_count(), Color(1.0, 0.88, 0.45))
+
+
+# Подхватываем внешние правки (агент / другой редактор) для файлов, которые
+# в плагине НЕ правились. Файлы с несохранёнными правками не трогаем.
+func _sync_external_changes() -> void:
+	if _tab_uis.is_empty():
+		return
+	var reloaded: PackedStringArray = []
+	for td in TAB_DEFS:
+		var path: String = str(td["path"])
+		var key: String = str(td["key"])
+		if _dirty_files.get(path, false):
+			continue
+		if not FileAccess.file_exists(path):
+			continue
+		var mtime: int = FileAccess.get_modified_time(path)
+		if mtime == int(_file_mtimes.get(path, 0)):
+			continue
+		var f := FileAccess.open(path, FileAccess.READ)
+		if f == null:
+			continue
+		var res: Variant = JSON.parse_string(f.get_as_text())
+		f.close()
+		if typeof(res) != TYPE_DICTIONARY:
+			continue
+		_db_cache[key] = res as Dictionary
+		_file_mtimes[path] = mtime
+		reloaded.append(path.get_file())
+		# Если открыта именно эта вкладка — обновляем её список и форму
+		var tab_idx: int = _tab_index_for_key(key)
+		if tab_idx >= 0 and _tabs != null and tab_idx == _tabs.current_tab:
+			_refresh_list(key)
+	if not reloaded.is_empty():
+		_set_status("Подхвачены внешние правки: %s" % ", ".join(reloaded), Color(0.55, 0.90, 1.0))
+
+
+func _notification(what: int) -> void:
+	# Возврат в окно Godot — самый частый момент после правок агента
+	if what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		_sync_external_changes()
 
 
 func _build_ui() -> void:
@@ -395,6 +471,8 @@ func _build_ui() -> void:
 	_tabs = TabContainer.new()
 	_tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	# Переключение вкладки — удобный момент подхватить внешние правки
+	_tabs.tab_changed.connect(func(_idx: int): _sync_external_changes())
 	outer.add_child(_tabs)
 
 	for td in TAB_DEFS:
@@ -468,6 +546,8 @@ func _reload_all_data() -> void:
 				if typeof(res) == TYPE_DICTIONARY:
 					parsed = res as Dictionary
 		_db_cache[key] = parsed
+		_file_mtimes[path] = FileAccess.get_modified_time(path)
+		_dirty_files.erase(path)
 		_refresh_list(key)
 	_set_status("Данные загружены из res://data/", Color(0.65, 0.92, 0.72))
 
@@ -475,16 +555,34 @@ func _reload_all_data() -> void:
 func _save_all_data() -> void:
 	DirAccess.make_dir_recursive_absolute("res://data")
 	var saved: int = 0
+	var skipped: int = 0
+	var conflicted: PackedStringArray = []
 	for td in TAB_DEFS:
 		var key: String = str(td["key"])
 		var path: String = str(td["path"])
+		# Пишем ТОЛЬКО те файлы, что реально правились в плагине
+		if not _dirty_files.get(path, false):
+			skipped += 1
+			continue
+		# Файл изменился на диске уже после загрузки в плагин — молча не затираем
+		var disk_mtime: int = FileAccess.get_modified_time(path)
+		if disk_mtime != int(_file_mtimes.get(path, 0)):
+			conflicted.append(path.get_file())
+			push_warning("Game DB Editor: %s изменён извне после загрузки — сохранение пропущено. Нажми «Перезагрузить с диска»." % path)
+			continue
 		var f := FileAccess.open(path, FileAccess.WRITE)
 		if f:
-			f.store_string(JSON.stringify(_db_cache.get(key, {}), "\t"))
+			f.store_string(JSON.stringify(_db_cache.get(key, {}), "	"))
 			f.close()
+			_file_mtimes[path] = FileAccess.get_modified_time(path)
+			_dirty_files.erase(path)
 			saved += 1
 	EditorInterface.get_resource_filesystem().scan()
-	_set_status("Сохранено файлов: %d (res://data/*.json)" % saved, Color(0.55, 0.95, 0.65))
+	if not conflicted.is_empty():
+		_set_status("Сохранено: %d. Пропущено (изменено извне): %s — нажми «Перезагрузить с диска»"
+			% [saved, ", ".join(conflicted)], Color(1.0, 0.50, 0.40))
+	else:
+		_set_status("Сохранено файлов: %d (+ %d неизменённых не тронуто)" % [saved, skipped], Color(0.55, 0.95, 0.65))
 
 
 func _sync_loc_keys_from_db() -> void:
@@ -532,6 +630,7 @@ func _sync_loc_keys_from_db() -> void:
 			ensure.call("RECIPE_%s_TITLE" % rid, str(rec.get("title", "")))
 
 	_db_cache["loc"] = loc
+	_mark_dirty_key("loc")
 	_refresh_list("loc")
 	_set_status("Синхронизация завершена: добавлено %d ключей (нажми «Сохранить всё»)" % added, Color(0.55, 0.90, 1.0))
 
@@ -711,7 +810,7 @@ func _on_item_selected(tab_key: String, idx: int) -> void:
 	form.add_child(hdr)
 
 	if target is Dictionary:
-		_build_dict_form(form, target as Dictionary, str(meta.get("kind", "")) == "loc")
+		_build_dict_form(form, target as Dictionary, str(meta.get("kind", "")) == "loc", tab_key)
 	elif target is Array:
 		var aid: String = str(meta.get("id", "list"))
 		if FIELD_HINTS.has(aid):
@@ -723,7 +822,7 @@ func _on_item_selected(tab_key: String, idx: int) -> void:
 			form.add_child(ahint)
 		_add_json_field(form, aid, target, func(new_val: Variant):
 			data[aid] = new_val
-		)
+		, tab_key)
 
 
 func _on_add_entry(tab_key: String) -> void:
@@ -770,6 +869,7 @@ func _on_add_entry(tab_key: String) -> void:
 		})
 		data["workbench"] = arr
 
+	_mark_dirty_key(tab_key)
 	_refresh_list(tab_key)
 	_set_status("Добавлена новая запись (не забудь нажать «Сохранить всё»)", Color(1.0, 0.88, 0.45))
 
@@ -790,6 +890,7 @@ func _on_delete_entry(tab_key: String) -> void:
 		var i: int = int(meta["index"])
 		if i >= 0 and i < arr.size():
 			arr.remove_at(i)
+	_mark_dirty_key(tab_key)
 	_refresh_list(tab_key)
 	_set_status("Запись удалена (не забудь нажать «Сохранить всё»)", Color(1.0, 0.72, 0.45))
 
@@ -801,7 +902,8 @@ func _clear_form(box: VBoxContainer) -> void:
 		ch.queue_free()
 
 
-func _build_dict_form(parent: VBoxContainer, dict: Dictionary, multiline_strings: bool = false) -> void:
+func _build_dict_form(parent: VBoxContainer, dict: Dictionary, multiline_strings: bool = false, owner_key: String = "") -> void:
+	var touch := func(): _mark_dirty_key(owner_key)
 	for k in dict.keys():
 		var key_str: String = str(k)
 		var val: Variant = dict[k]
@@ -822,7 +924,10 @@ func _build_dict_form(parent: VBoxContainer, dict: Dictionary, multiline_strings
 		if typeof(val) == TYPE_BOOL:
 			var cb := CheckBox.new()
 			cb.button_pressed = bool(val)
-			cb.toggled.connect(func(v: bool): dict[k] = v)
+			cb.toggled.connect(func(v: bool):
+				dict[k] = v
+				touch.call()
+			)
 			row.add_child(cb)
 		elif typeof(val) == TYPE_INT or typeof(val) == TYPE_FLOAT:
 			var sp := SpinBox.new()
@@ -835,13 +940,17 @@ func _build_dict_form(parent: VBoxContainer, dict: Dictionary, multiline_strings
 			sp.custom_minimum_size = Vector2(160, 0)
 			sp.value_changed.connect(func(v: float):
 				dict[k] = int(round(v)) if typeof(val) == TYPE_INT else snappedf(v, 0.001)
+				touch.call()
 			)
 			row.add_child(sp)
 		elif typeof(val) == TYPE_STRING and (val as String).begins_with("#") and (val as String).length() in [7, 9]:
 			var cp := ColorPickerButton.new()
 			cp.color = Color(val as String)
 			cp.custom_minimum_size = Vector2(120, 26)
-			cp.color_changed.connect(func(c: Color): dict[k] = "#" + c.to_html(false))
+			cp.color_changed.connect(func(c: Color):
+				dict[k] = "#" + c.to_html(false)
+				touch.call()
+			)
 			row.add_child(cp)
 		elif typeof(val) == TYPE_STRING:
 			if multiline_strings or key_str.contains("description") or key_str.contains("hint"):
@@ -849,16 +958,22 @@ func _build_dict_form(parent: VBoxContainer, dict: Dictionary, multiline_strings
 				te.text = str(val)
 				te.custom_minimum_size = Vector2(420, 68)
 				te.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				te.text_changed.connect(func(): dict[k] = te.text)
+				te.text_changed.connect(func():
+					dict[k] = te.text
+					touch.call()
+				)
 				row.add_child(te)
 			else:
 				var le := LineEdit.new()
 				le.text = str(val)
 				le.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				le.text_changed.connect(func(t: String): dict[k] = t)
+				le.text_changed.connect(func(t: String):
+					dict[k] = t
+					touch.call()
+				)
 				row.add_child(le)
 		else:
-			_add_json_field(card, key_str, val, func(new_val: Variant): dict[k] = new_val)
+			_add_json_field(card, key_str, val, func(new_val: Variant): dict[k] = new_val, owner_key)
 
 		if FIELD_HINTS.has(key_str):
 			var hint := Label.new()
@@ -869,7 +984,7 @@ func _build_dict_form(parent: VBoxContainer, dict: Dictionary, multiline_strings
 			card.add_child(hint)
 
 
-func _add_json_field(parent: VBoxContainer, key_str: String, val: Variant, on_commit: Callable) -> void:
+func _add_json_field(parent: VBoxContainer, key_str: String, val: Variant, on_commit: Callable, owner_key: String = "") -> void:
 	var te := TextEdit.new()
 	te.text = JSON.stringify(val, "\t")
 	te.custom_minimum_size = Vector2(480, 120)
@@ -885,6 +1000,7 @@ func _add_json_field(parent: VBoxContainer, key_str: String, val: Variant, on_co
 			_set_status("Ошибка JSON в поле «%s»!" % key_str, Color(1.0, 0.4, 0.4))
 			return
 		on_commit.call(parsed)
+		_mark_dirty_key(owner_key)
 		_set_status("Поле «%s» обновлено (нажми «Сохранить всё»)" % key_str, Color(0.65, 0.92, 0.72))
 	)
 	parent.add_child(apply_btn)

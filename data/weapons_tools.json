@@ -61,20 +61,23 @@
 		"muzzle_forward": 0.7
 	},
 	"pickaxe_hatchet": {
-		"allowed_materials": [1, 5],
+		"allowed_materials": [
+			1.0,
+			5.0
+		],
 		"arc_half_angle_deg": 50.0,
 		"cooldown": 0.55,
-		"damage": 8.0,
+		"damage": 7.0,
 		"damage_per_upgrade": 1.5,
 		"dig_radius": 0.95,
 		"dig_range": 1.55,
-		"dig_strength": 42.0,
+		"dig_strength": 50.0,
 		"exhausted_cooldown_mult": 1.35,
 		"exhausted_damage_mult": 0.65,
 		"knockback": 4.2,
-		"max_upgrade_tier": 3,
+		"max_upgrade_tier": 3.0,
 		"range": 1.85,
-		"stamina_cost": 10.0,
+		"stamina_cost": 5.0,
 		"weight_reduction_per_upgrade": 0.25
 	}
 }
