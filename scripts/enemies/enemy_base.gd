@@ -2,9 +2,6 @@ class_name EnemyBase extends CharacterBody3D
 # Хост врага: владеет компонентами и общей state-машиной
 #   IDLE -> CHASE -> ATTACK -> CHASE ... ; CHASE -> FLEE -> CHASE ; любое -> DEAD.
 # Конкретный враг (наследник) только строит модель и собирает набор компонентов.
-#
-# Обязательные компоненты: health, movement, perception.
-# Необязательные: attack (нет — враг не атакует), light_fear (нет — света не боится).
 
 signal died(spawn_key: String)
 signal state_changed(old_state: int, new_state: int)
@@ -16,20 +13,20 @@ const LOOT_SLOT_COUNT: int = 8
 
 @export var enemy_id: String = ""
 @export var corpse_display_name: String = "Труп существа"
-@export var match_player_speed: bool = true   # скорость как у игрока
+@export var match_player_speed: bool = true
 @export var move_speed_factor: float = 1.0
-@export var base_move_speed: float = 5.0      # если match_player_speed = false
-@export var direct_chase_range: float = 7.0   # ближе и с LOS — идёт напрямую, без A*
-@export var hit_knockback: float = 3.0        # отбрасывание от попадания (лазер и т.п.)
-@export var center_offset: float = 0.35       # высота «центра тела» над origin (LOS, свет)
-@export var spawn_height: float = 0.1         # высота origin при спавне
-@export var xp_reward: int = 25               # опыт диггеру за убийство
-@export var death_sound_id: String = ""      # звук смерти (mite_die / bat_die / ...)
+@export var base_move_speed: float = 5.0
+@export var direct_chase_range: float = 7.0
+@export var hit_knockback: float = 3.0
+@export var center_offset: float = 0.35
+@export var spawn_height: float = 0.1
+@export var xp_reward: int = 25
+@export var death_sound_id: String = ""
 
 var world_manager: WorldManager
 var spawn_key: String = ""
 var state: State = State.IDLE
-var visual: Node3D        # поворачивается по Y в сторону движения
+var visual: Node3D
 var loot_slots: Array[Dictionary] = []
 
 var health: HealthComponent
@@ -38,11 +35,11 @@ var perception: PerceptionComponent
 var attack: AttackComponent
 var light_fear: LightFearComponent
 
-var _model: Node3D        # сюда строится меш; на нём играют твины (замах/удар/попадание)
+var _model: Node3D
 var _fx_tween: Tween
 var _hit_tween: Tween
 var _flee_left: float = 0.0
-var _burn_left: float = 0.0      # остаток горения от огнемёта
+var _burn_left: float = 0.0
 var _burn_dps: float = 0.0
 var _burn_tick: float = 0.0
 const BURN_TICK_INTERVAL: float = 0.5
@@ -71,16 +68,15 @@ func _drop_loot() -> void:
 	_generate_corpse_loot()
 
 
-# Эффекты (по умолчанию — наклон/выпад модели). Можно переопределять и звать super().
 func _play_windup_fx(duration: float) -> Tween:
 	var tw := _new_fx_tween().set_parallel(true)
-	tw.tween_property(_model, "position:z", 0.18, duration)   # отклоняется назад
+	tw.tween_property(_model, "position:z", 0.18, duration)
 	return tw
 
 
 func _play_strike_fx(_hit: bool) -> void:
 	var tw := _new_fx_tween()
-	tw.tween_property(_model, "position:z", -0.35, 0.06)   # выпад
+	tw.tween_property(_model, "position:z", -0.35, 0.06)
 	tw.tween_property(_model, "position:z", 0.0, 0.2)
 
 
@@ -168,14 +164,13 @@ func _new_fx_tween() -> Tween:
 
 
 # ═══════════════════════════════════════════════════════════════
-#  Публичный API (его зовут оружие, взрывы, вода и т.д.)
+#  Публичный API
 # ═══════════════════════════════════════════════════════════════
 func take_damage(amount: float, dir: Vector3 = Vector3.ZERO, hit_pos: Vector3 = Vector3.ZERO,
 		type: int = HealthComponent.DamageType.GENERIC, crit: bool = false) -> float:
 	return health.take_damage(amount, dir, hit_pos, type, crit)
 
 
-# LaserBolt вызывает именно этот метод.
 func take_laser_hit(amount: float, dir: Vector3, hit_pos: Vector3, crit: bool = false) -> void:
 	health.take_damage(amount, dir, hit_pos, HealthComponent.DamageType.LASER, crit)
 
@@ -272,7 +267,6 @@ func _physics_process(delta: float) -> void:
 			_state_flee(delta)
 
 
-# Поджог от огнемёта: DoT тикает порциями, обновление продлевает горение.
 func apply_burn(duration: float, dps: float) -> void:
 	if state == State.DEAD:
 		return
@@ -311,7 +305,6 @@ func _set_state(new_state: State) -> void:
 	_on_state_changed_fx(old, new_state)
 
 
-# Переопределяется наследниками: звук/эффект на смену состояния (агро, атака).
 func _on_state_changed_fx(_old_state: State, _new_state: State) -> void:
 	pass
 
@@ -370,7 +363,7 @@ func _enter_flee(duration: float) -> void:
 
 func _on_flee_ended() -> void:
 	if light_fear:
-		light_fear.make_brave()   # вернулся — теперь нападает, не пугаясь
+		light_fear.make_brave()
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -392,14 +385,11 @@ func _on_damaged(amount: float, dir: Vector3, hit_pos: Vector3, type: int, crit:
 	if hit_knockback > 0.0 and dir.length_squared() > 0.001:
 		movement.add_knockback(dir.normalized() * hit_knockback)
 	if state == State.IDLE:
-		_set_state(State.CHASE)   # получил урон из темноты — заметил обидчика
+		_set_state(State.CHASE)
 	_play_hit_fx()
 	_spawn_damage_number(amount, hit_pos, type, crit)
 
 
-# Летящая цифра урона: огнемёт — оранжевая (BURN), взрыв — красная (EXPLOSION),
-# крит — жёлтая с «!», прочее — белая.
-# (Kind передаётся как int: enum-параметр принимает его без приведения.)
 func _spawn_damage_number(amount: float, hit_pos: Vector3, type: int, crit: bool = false) -> void:
 	var kind: int = DamageNumber.Kind.NORMAL
 	match type:
@@ -416,7 +406,6 @@ func _spawn_damage_number(amount: float, hit_pos: Vector3, type: int, crit: bool
 	DamageNumber.spawn(host, pos, amount, kind)
 
 
-# Гасит эмиссию (глаза/свечение) у модели и всех её потомков — труп больше не светится.
 func _extinguish_corpse_glow(node: Node = null) -> void:
 	var start: Node = node if node != null else _model
 	if start == null:
@@ -435,11 +424,11 @@ func _extinguish_corpse_glow(node: Node = null) -> void:
 		_extinguish_corpse_glow(ch)
 
 
-# Восстановление трупа из сейва: без ИИ и физики, с сохранённым лутом.
 func restore_as_corpse(pos: Vector3, yaw: float, saved_slots: Array[Dictionary]) -> void:
 	if state == State.DEAD:
 		return
 	state = State.DEAD
+	_burn_left = 0.0
 	if health:
 		health.health = 0.0
 		health.is_dead = true
@@ -466,9 +455,11 @@ func _on_died() -> void:
 	if state == State.DEAD:
 		return
 	_set_state(State.DEAD)
+	_burn_left = 0.0
 
-	# Останавливаем ИИ и компоненты
+	# Останавливаем ИИ, анимацию и компоненты
 	set_physics_process(false)
+	set_process(false)
 	for ch in get_children():
 		if ch is EnemyComponent:
 			ch.set_process(false)
@@ -482,7 +473,7 @@ func _on_died() -> void:
 
 	if death_sound_id != "" and SoundManager.instance != null:
 		SoundManager.instance.play_3d(death_sound_id, global_position, -3.0)
-	died.emit(spawn_key)
 	_drop_loot()
+	died.emit(spawn_key)
 	_play_death_fx()
 	_extinguish_corpse_glow(_model)

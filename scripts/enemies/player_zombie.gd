@@ -1,4 +1,3 @@
-
 class_name PlayerZombie extends EnemyBase
 # Оживший труп погибшего диггера: носит вещи игрока, мигает фонариком,
 # окружён заражённой зоной (радиус 6 м). Убийство снимает заражение и снижает Резонанс.
@@ -34,10 +33,8 @@ func _build_model(root: Node3D) -> void:
 	_rig = PlayerModelRig.new()
 	root.add_child(_rig)
 
-	# Мрачный заражённый оттенок модели (перекрашиваем материалы после _ready)
 	call_deferred("_apply_zombie_tint")
 
-	# Мигающий налобный фонарик — хорошо виден в темноте
 	_flash = SpotLight3D.new()
 	_flash.position = Vector3(0.0, 1.45, -0.20)
 	_flash.light_color = Color(0.75, 0.98, 0.62)
@@ -47,7 +44,6 @@ func _build_model(root: Node3D) -> void:
 	_flash.shadow_enabled = false
 	root.add_child(_flash)
 
-	# Светящаяся канистра руды за спиной
 	var can := MeshInstance3D.new()
 	var cyl := CylinderMesh.new()
 	cyl.top_radius = 0.12
@@ -63,7 +59,6 @@ func _build_model(root: Node3D) -> void:
 	can.material_override = cmat
 	root.add_child(can)
 
-	# Плоский маркер поражённой зоны на полу вокруг двойника
 	_zone_decal = MeshInstance3D.new()
 	var disc := CylinderMesh.new()
 	disc.top_radius = INFECTED_RADIUS
@@ -132,7 +127,6 @@ func set_carried_loot(items: Array[Dictionary]) -> void:
 
 
 func _generate_corpse_loot() -> void:
-	# Не перезатираем собранные вещи игрока таблицей обычного моба
 	if loot_slots.is_empty():
 		set_carried_loot([])
 
@@ -142,7 +136,6 @@ func _process(delta: float) -> void:
 		return
 	_blink_t += delta
 	if _flash:
-		# Тревожное прерывистое мигание повреждённого фонаря
 		var flick: float = sin(_blink_t * 17.0) * sin(_blink_t * 3.7)
 		_flash.visible = flick > -0.25
 		_flash.light_energy = 4.5 if flick > 0.2 else 1.4
@@ -151,7 +144,7 @@ func _process(delta: float) -> void:
 		var spd: float = Vector2(velocity.x, velocity.z).length()
 		_rig.update_animation(delta, spd, false, true, 0.0)
 
-	# Эффект поражённой зоны на игрока (утечка / токсины при пробоинах)
+	# Эффект поражённой зоны на игрока (списываем напрямую из баллона O2, чтобы SuitSurvivalComponent не откатил значение)
 	if _zone_active:
 		var players := get_tree().get_nodes_in_group("player")
 		if not players.is_empty():
@@ -159,7 +152,10 @@ func _process(delta: float) -> void:
 			if p and global_position.distance_to(p.global_position) <= INFECTED_RADIUS:
 				if "survival" in p and p.survival and p.survival.breaches > 0:
 					if not p.survival.active_buffs.has("coagulant"):
-						p.survival.oxygen = maxf(0.0, p.survival.oxygen - 3.5 * delta)
+						var drain: float = 3.5 * delta
+						if "inventory" in p and p.inventory:
+							p.inventory.drain_equipped_o2(drain)
+						p.survival.oxygen = maxf(0.0, p.survival.oxygen - drain)
 						p.survival.stats_changed.emit()
 
 

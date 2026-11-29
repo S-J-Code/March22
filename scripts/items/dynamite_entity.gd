@@ -4,7 +4,7 @@ class_name DynamiteEntity extends RigidBody3D
 
 @export var fuse_time: float = 2.2
 @export var blast_radius: float = 3.2
-@export var blast_strength: float = 340.0     # сила вырезания породы (в сейв пишется дельта)
+@export var blast_strength: float = 340.0
 @export var damage: float = 45.0
 @export var damage_radius: float = 4.5
 @export var knockback: float = 7.0
@@ -77,7 +77,6 @@ func _process(delta: float) -> void:
 	if not _landing_done and absf(linear_velocity.y) > 1.2:
 		_was_airborne = true
 	_fuse_left -= delta
-	# Мигание фитиля ускоряется к концу
 	var t: float = clampf(_fuse_left / maxf(fuse_time, 0.01), 0.0, 1.0)
 	var freq: float = 8.0 + (1.0 - t) * 40.0
 	var flicker: float = 0.6 + 0.4 * sin(Time.get_ticks_msec() * 0.001 * freq)
@@ -99,12 +98,9 @@ func explode() -> void:
 
 	var blast_pos: Vector3 = global_position
 
-	# 1. Порода: apply_brush сам запишет дельту в сейв и разбудит карманы воды/лавы.
-	# Взрыв не подчиняется «медленной простой породе» — он рвёт её как раньше.
 	if world_manager != null and is_instance_valid(world_manager):
 		world_manager.apply_brush(blast_pos, blast_radius, -blast_strength, -1, true, true, true, 1.0)
 
-	# 2. Враги в радиусе
 	for n in get_tree().get_nodes_in_group("enemies"):
 		var e := n as Node3D
 		if e == null or not is_instance_valid(e):
@@ -122,31 +118,30 @@ func explode() -> void:
 		if e.has_method("apply_knockback"):
 			e.call("apply_knockback", dir * knockback)
 
-	# 3. Игрок рядом — по костюму
 	var player := get_tree().get_first_node_in_group("player") as Node3D
 	if player != null and is_instance_valid(player):
 		var to_p: Vector3 = player.global_position - blast_pos
 		if to_p.length() <= self_radius:
 			var surv = player.get("survival")
 			if surv != null:
-				var breach: bool = randf() < self_breach_chance
+				var breach: bool = bool(surv.call("roll_breach", self_breach_chance)) if surv.has_method("roll_breach") else (randf() < self_breach_chance)
 				surv.call("take_suit_hit", self_damage, breach)
 
 	if SoundManager.instance != null:
 		SoundManager.instance.play_3d("dynamite_boom", blast_pos, 2.0)
-	_spawn_blast_fx()
+	_spawn_blast_fx(blast_pos)
 	exploded.emit(blast_pos)
 	queue_free()
 
 
-func _spawn_blast_fx() -> void:
+func _spawn_blast_fx(blast_pos: Vector3) -> void:
 	var parent: Node = get_parent()
 	if parent == null:
 		return
 	var fx := Node3D.new()
 	fx.name = "BlastFX"
-	fx.position = global_position
 	parent.add_child(fx)
+	fx.global_position = blast_pos
 
 	var mi := MeshInstance3D.new()
 	var sph := SphereMesh.new()

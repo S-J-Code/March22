@@ -41,10 +41,13 @@ class BaseChest extends BaseStation:
 			if taken > 0:
 				moved_total += taken
 				if rem <= 0:
+					var old_id: String = item.id
 					inv.backpack_slots[i] = inv._empty_slot()
+					inv._relink_or_clear_empty_slot(i, old_id)
 				else:
 					sd["count"] = rem
 		if moved_total > 0:
+			_update_label()
 			inv.inventory_changed.emit()
 			loot_changed.emit()
 		return moved_total
@@ -69,7 +72,9 @@ class BaseChest extends BaseStation:
 				else:
 					sd["count"] = rem
 		if moved_total > 0:
+			_update_label()
 			inv.inventory_changed.emit()
+			loot_changed.emit()
 		return moved_total
 
 	func _add_to_chest(item: ItemData, count: int, meta: Dictionary) -> int:
@@ -162,12 +167,15 @@ class RationFabricatorStation extends BaseStation:
 			return
 		var ration := ItemData.new()
 		ration.id = "ration"
-		ration.display_name = "Ration Pack"
+		ration.display_name = "Сухпаёк"
 		ration.item_type = ItemData.ItemType.RATION
 		ration.max_stack = 8
 		ration.icon_color = Color(0.7, 0.5, 0.2)
 		ration.short_label = "FD"
-		ration.weight = 0.4
+		ration.weight = 0.25
+		ration.short_description = "Концентрированный питательный брикет."
+		ration.detailed_description = "Восстанавливает +45 сытости и +5 гидратации. Голод замедляет бег и ускоряет расход O2."
+		ration.usage_hint = "ПКМ → «Съесть» или ЛКМ из хотбара."
 		var rem: int = inv.add_item(ration, 2, {})
 		if player.has_signal("status_message"):
 			if rem < 2:
@@ -192,15 +200,21 @@ class WaterPurifierStation extends BaseStation:
 			return
 		var water := ItemData.new()
 		water.id = "water_pack"
-		water.display_name = "Water Pack"
+		water.display_name = "Фляга воды"
 		water.item_type = ItemData.ItemType.WATER_PACK
 		water.max_stack = 8
 		water.icon_color = Color(0.3, 0.6, 0.9)
 		water.short_label = "H2O"
-		water.weight = 0.5
+		water.weight = 0.35
+		water.short_description = "Герметичный пакет очищенной воды."
+		water.detailed_description = "Восстанавливает +50 гидратации, предотвращая обезвоживание в глубоких шахтах."
+		water.usage_hint = "ПКМ → «Выпить» или ЛКМ из хотбара."
 		var rem: int = inv.add_item(water, 2, {})
 		if player.has_signal("status_message"):
-			player.status_message.emit("Вода очищена и добавлена в рюкзак!", 1.8)
+			if rem < 2:
+				player.status_message.emit("Вода очищена и добавлена в рюкзак (%d шт.)!" % (2 - rem), 1.8)
+			else:
+				player.status_message.emit("Жажда утолена, но в рюкзаке нет места под фляги!", 1.8)
 
 
 class DrillElevatorPad extends BaseStation:
@@ -246,13 +260,12 @@ class DrillElevatorPad extends BaseStation:
 		_label_3d.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		add_child(_label_3d)
 
-
 	func _ready() -> void:
 		super._ready()
 		_pad_area = Area3D.new()
 		_pad_area.name = "PadZone"
 		_pad_area.collision_layer = 0
-		_pad_area.collision_mask = 2  # слой игрока
+		_pad_area.collision_mask = 4  # Layer 3: Player (в player.tscn collision_layer = 4)
 		var col := CollisionShape3D.new()
 		var box := BoxShape3D.new()
 		box.size = Vector3(2.3, 1.6, 2.3)
@@ -388,7 +401,11 @@ class OreSorterStation extends BaseStation:
 				var whole: int = int(floor(_accum[mat_id]))
 				if whole > 0:
 					_accum[mat_id] = float(_accum[mat_id]) - float(whole)
-					_add_to_output(mat_id, whole)
+					var unplaced: int = _add_to_output(mat_id, whole)
+					if unplaced > 0:
+						# Возвращаем не поместившуюся руду обратно в канистру
+						ores[raw_k] = float(ores.get(raw_k, 0.0)) + float(unplaced)
+						meta["total"] = float(meta.get("total", 0.0)) + float(unplaced)
 
 				if budget <= 0.001:
 					break
@@ -426,7 +443,7 @@ class OreSorterStation extends BaseStation:
 				return true
 		return false
 
-	func _add_to_output(mat_id: int, count: int) -> void:
+	func _add_to_output(mat_id: int, count: int) -> int:
 		var ore_item: ItemData = OreCatalog.make_ore_item(mat_id)
 		var left: int = count
 		for i in range(INPUT_SLOTS, TOTAL_SLOTS):
@@ -439,14 +456,15 @@ class OreSorterStation extends BaseStation:
 					s["count"] = cur + add_n
 					left -= add_n
 					if left <= 0:
-						return
+						return 0
 		for i in range(INPUT_SLOTS, TOTAL_SLOTS):
 			if slots[i].get("item") == null:
 				var put_n: int = mini(ore_item.max_stack, left)
 				slots[i] = {"item": ore_item, "count": put_n, "meta": {}}
 				left -= put_n
 				if left <= 0:
-					return
+					return 0
+		return left
 
 	func get_save_data() -> Dictionary:
 		var acc_str: Dictionary = {}
@@ -581,6 +599,7 @@ class BatteryChargerStation extends BaseStation:
 		slots = SaveManager.deserialize_slot_array(d.get("slots", []), TOTAL_SLOTS)
 		_update_label()
 		loot_changed.emit()
+
 
 class WorkbenchStation extends BaseStation:
 	# Верстак и Био-лаборатория: крафт из трофеев/руд и полный ремонт костюма.

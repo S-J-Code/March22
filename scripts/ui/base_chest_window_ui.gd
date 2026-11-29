@@ -113,21 +113,27 @@ func _on_slot_double_clicked(idx: int) -> void:
 func _on_deposit_ores() -> void:
 	if current_chest == null or _player_inventory == null:
 		return
+	var moved_any: bool = false
 	for i in range(_player_inventory.BACKPACK_SIZE):
 		var sd: Dictionary = _player_inventory.backpack_slots[i]
 		var it: ItemData = sd.get("item") as ItemData
 		if it != null and it.item_type == ItemData.ItemType.ORE_CHUNK:
 			var cnt: int = int(sd.get("count", 1))
 			var rem: int = current_chest._add_to_chest(it, cnt, {})
-			if rem <= 0:
-				_player_inventory.backpack_slots[i] = _player_inventory._empty_slot()
-			elif rem < cnt:
-				sd["count"] = rem
-	_player_inventory.inventory_changed.emit()
-	current_chest.loot_changed.emit()
+			if rem < cnt:
+				moved_any = true
+				if rem <= 0:
+					var old_id: String = it.id
+					_player_inventory.backpack_slots[i] = _player_inventory._empty_slot()
+					_player_inventory._relink_or_clear_empty_slot(i, old_id)
+				else:
+					sd["count"] = rem
+	if moved_any:
+		current_chest._update_label()
+		_player_inventory.inventory_changed.emit()
+		current_chest.loot_changed.emit()
 
 
 func _on_take_all() -> void:
 	if current_chest and _player_inventory:
 		current_chest.withdraw_all_to_inventory(_player_inventory)
-		current_chest.loot_changed.emit()

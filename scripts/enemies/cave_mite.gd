@@ -8,10 +8,11 @@ var _body_mat: StandardMaterial3D
 func _init() -> void:
 	death_sound_id = "mite_die"
 	enemy_id = "cave_mite"
+	corpse_display_name = "Пещерный клещ"
 	xp_reward = 25
 	center_offset = 0.35
 	spawn_height = 0.1
-	
+
 
 func _build_collision() -> void:
 	_add_capsule_collision(0.3, 0.7, 0.35)
@@ -177,10 +178,8 @@ func _physics_process(delta: float) -> void:
 		_tick_leap(delta)
 		return
 
-	# Стандартный _physics_process базового класса
 	super._physics_process(delta)
 
-	# Проверка запуска прыжка во время преследования
 	if state == State.CHASE and _leap_cd <= 0.0:
 		var target: Node3D = _get_target_player()
 		if target:
@@ -213,7 +212,6 @@ func _tick_leap(delta: float) -> void:
 					_model.scale = Vector3(0.9, 1.15, 1.25)
 		LeapPhase.AIR:
 			var next_pos: Vector3 = global_position + _leap_dir * LEAP_SPEED * delta
-			# Не даём клещу пролететь сквозь стену
 			if world_manager and not world_manager.is_cell_walkable(roundi(next_pos.x), roundi(next_pos.z), false):
 				_finish_leap_to_recovery()
 				return
@@ -230,7 +228,13 @@ func _tick_leap(delta: float) -> void:
 					if target.has_method("apply_knockback"):
 						target.call("apply_knockback", _leap_dir * 4.5)
 					if "survival" in target and target.survival:
+						var before: int = target.survival.breaches
 						target.survival.take_suit_hit(10.0, target.survival.roll_breach(0.45))
+						if target.has_signal("status_message"):
+							if target.survival.breaches > before:
+								target.status_message.emit("Клещ в прыжке пробил скафандр: ПРОБОИНА!", 2.0)
+							else:
+								target.status_message.emit("Клещ сбил вас с ног в прыжке!", 1.5)
 					_finish_leap_to_recovery()
 					return
 
@@ -249,6 +253,17 @@ func _finish_leap_to_recovery() -> void:
 	if _model:
 		_model.scale = Vector3.ONE
 		_model.position.y = 0.0
+
+
+func _on_died() -> void:
+	# Сбрасываем позу прыжка, чтобы убитый в воздухе клещ не застыл над полом
+	_leap_phase = LeapPhase.NONE
+	if _model:
+		_model.scale = Vector3.ONE
+		_model.position.y = 0.0
+	if _body_mat:
+		_body_mat.emission_enabled = false
+	super._on_died()
 
 
 func _get_target_player() -> Node3D:

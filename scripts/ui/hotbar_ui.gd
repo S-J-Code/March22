@@ -564,7 +564,7 @@ func _refresh() -> void:
 			var sub: String = str(slot.get("count", 0))
 			var t: int = item.item_type
 			if t == ItemData.ItemType.O2_TANK or t == ItemData.ItemType.BATTERY \
-				or t == ItemData.ItemType.LASER_PISTOL:
+				or t == ItemData.ItemType.LASER_PISTOL or t == ItemData.ItemType.FLAMETHROWER:
 				var meta: Dictionary = slot.get("meta", {})
 				var ch: float = meta.get("charge", 0.0)
 				var pct: float = ch / maxf(meta.get("max_charge", 100.0), 1.0) * 100.0

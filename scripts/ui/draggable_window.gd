@@ -24,12 +24,6 @@ signal window_opened()
 
 
 func _init() -> void:
-	_close_btn = Button.new()
-	_close_btn.text = "✕"
-	_close_btn.flat = true
-	_close_btn.focus_mode = Control.FOCUS_NONE
-	_close_btn.custom_minimum_size = Vector2(26, 24)
-	_close_btn.pressed.connect(close_window)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.08, 0.09, 0.12, 0.94)
@@ -72,6 +66,7 @@ func _init() -> void:
 	_close_btn = Button.new()
 	_close_btn.text = "✕"
 	_close_btn.flat = true
+	_close_btn.focus_mode = Control.FOCUS_NONE
 	_close_btn.custom_minimum_size = Vector2(26, 24)
 	_close_btn.pressed.connect(close_window)
 	bar_hbox.add_child(_close_btn)
@@ -109,11 +104,6 @@ func open_window() -> void:
 		call_deferred("_fit_and_clamp")
 
 
-# Окно по размеру содержимого. Первый расчёт делаем сразу, второй — на следующем
-# кадре: в кадре открытия дочерние Label/RichTextLabel ещё не знают ширину и
-# считают перенос строк при нулевой ширине, из-за чего минимум раздувался и окно
-# «растягивалось» пустым объёмом (высота не возвращалась назад сама).
-# Кадр первичной укладки прячем: пользователь не видит раздутый прямоугольник.
 func _fit_and_clamp() -> void:
 	fit_to_content()
 	_clamp_to_viewport()
@@ -138,7 +128,6 @@ func fit_to_content() -> void:
 	reset_size()
 
 
-# Окно, вставшее по центру само, после пересчёта размера центрируется заново.
 func _recenter_if_auto() -> void:
 	if not _auto_centered:
 		return
@@ -170,7 +159,7 @@ func _on_title_bar_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
 			_dragging = true
-			_auto_centered = false   # окно тащат вручную — автцентрирование больше не применяется
+			_auto_centered = false
 			_drag_offset = get_global_mouse_position() - global_position
 			move_to_front()
 			accept_event()

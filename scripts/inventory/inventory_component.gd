@@ -118,17 +118,19 @@ func _relink_or_clear_empty_slot(bp_idx: int, old_item_id: String) -> void:
 func add_item(item, amount: int, meta_data: Dictionary = {}) -> int:
 	if amount <= 0: return 0
 	var rem := amount
-	var stackable: bool = item.max_stack > 1
-	for i in BACKPACK_SIZE:
-		var s = backpack_slots[i]
-		if stackable and s.item != null and s.item.id == item.id and s.count < item.max_stack:
-			var space = item.max_stack - s.count
-			var add = mini(rem, space)
-			s.count += add
-			rem -= add
-			if rem <= 0:
-				inventory_changed.emit()
-				return 0
+	var stackable: bool = item.max_stack > 1 and meta_data.is_empty()
+	if stackable:
+		for i in BACKPACK_SIZE:
+			var s = backpack_slots[i]
+			if s.item != null and s.item.id == item.id and s.count < item.max_stack \
+					and (s.get("meta", {}) as Dictionary).is_empty():
+				var space = item.max_stack - s.count
+				var add = mini(rem, space)
+				s.count += add
+				rem -= add
+				if rem <= 0:
+					inventory_changed.emit()
+					return 0
 	for i in BACKPACK_SIZE:
 		var s = backpack_slots[i]
 		if s.item == null:
@@ -182,7 +184,7 @@ func drain_slot_charge(container_id: String, idx: int, amount: float) -> float:
 	var it_type: int = s.item.item_type
 	if it_type != ItemDataGd.ItemType.O2_TANK and it_type != ItemDataGd.ItemType.BATTERY:
 		return 0.0
-	var charge: float = s.meta.get("charge", 0.0)
+	var charge: float = float(s.meta.get("charge", 0.0))
 	if charge <= 0.0: return 0.0
 	var drained: float = minf(amount, charge)
 	s.meta["charge"] = charge - drained
@@ -204,9 +206,6 @@ static func compute_item_weight(item, count: int = 1, meta: Dictionary = {}) -> 
 
 
 func get_total_weight() -> float:
-	# Одна и та же формула для рюкзака и для слотов снаряжения (тара + содержимое):
-	# раньше экипированная канистра считалась только по наполнению, а такая же в
-	# рюкзаке — только по таре, из-за чего вес одной и той же канистры отличался.
 	var total: float = 0.0
 	for s in backpack_slots:
 		if s.item:
@@ -231,65 +230,106 @@ func get_weight_ratio(limit_kg: float = MAX_COMFORTABLE_WEIGHT) -> float:
 
 
 func can_mine_rock() -> bool:
-	return slag_canister_slot.item != null and slag_canister_slot.meta.slag < slag_canister_slot.meta.capacity
+	if slag_canister_slot.get("item") == null:
+		return false
+	var m: Dictionary = slag_canister_slot.get("meta", {}) as Dictionary
+	return float(m.get("slag", 0.0)) < float(m.get("capacity", 100.0))
 
 
 func can_mine_ore() -> bool:
-	return ore_canister_slot.item != null and ore_canister_slot.meta.total < ore_canister_slot.meta.capacity
+	if ore_canister_slot.get("item") == null:
+		return false
+	var m: Dictionary = ore_canister_slot.get("meta", {}) as Dictionary
+	return float(m.get("total", 0.0)) < float(m.get("capacity", 100.0))
 
 
 func add_ore(mat_type: int, amount: float) -> float:
-	var m = ore_canister_slot.meta
-	if m.total >= m.capacity: return 0.0
-	var add = minf(amount, m.capacity - m.total)
-	if not m.ores.has(mat_type): m.ores[mat_type] = 0.0
-	m.ores[mat_type] += add
-	m.total += add
+	if ore_canister_slot.get("item") == null or amount <= 0.0:
+		return 0.0
+	var m: Dictionary = ore_canister_slot.get("meta", {}) as Dictionary
+	var cap: float = float(m.get("capacity", 100.0))
+	var tot: float = float(m.get("total", 0.0))
+	if tot >= cap:
+		return 0.0
+	var add: float = minf(amount, cap - tot)
+	if not m.has("ores") or not (m["ores"] is Dictionary):
+		m["ores"] = {}
+	var ores: Dictionary = m["ores"]
+	ores[mat_type] = float(ores.get(mat_type, 0.0)) + add
+	m["total"] = tot + add
+	m["capacity"] = cap
+	ore_canister_slot["meta"] = m
 	inventory_changed.emit()
 	canisters_changed.emit(get_ore_fill(), get_slag_fill())
 	return add
 
 
 func add_slag(amount: float) -> float:
-	var m = slag_canister_slot.meta
-	if m.slag >= m.capacity: return 0.0
-	var add = minf(amount, m.capacity - m.slag)
-	m.slag += add
+	if slag_canister_slot.get("item") == null or amount <= 0.0:
+		return 0.0
+	var m: Dictionary = slag_canister_slot.get("meta", {}) as Dictionary
+	var cap: float = float(m.get("capacity", 100.0))
+	var cur: float = float(m.get("slag", 0.0))
+	if cur >= cap:
+		return 0.0
+	var add: float = minf(amount, cap - cur)
+	m["slag"] = cur + add
+	m["capacity"] = cap
+	slag_canister_slot["meta"] = m
 	inventory_changed.emit()
 	canisters_changed.emit(get_ore_fill(), get_slag_fill())
 	return add
 
 
 func consume_slag(amount: float) -> bool:
-	if slag_canister_slot.meta.slag < amount: return false
-	slag_canister_slot.meta.slag -= amount
+	if slag_canister_slot.get("item") == null:
+		return false
+	var m: Dictionary = slag_canister_slot.get("meta", {}) as Dictionary
+	var cur: float = float(m.get("slag", 0.0))
+	if cur < amount:
+		return false
+	m["slag"] = cur - amount
+	slag_canister_slot["meta"] = m
 	inventory_changed.emit()
 	canisters_changed.emit(get_ore_fill(), get_slag_fill())
 	return true
 
 
 func get_ore_fill() -> Vector2:
-	if not ore_canister_slot.item: return Vector2.ZERO
-	return Vector2(ore_canister_slot.meta.total, ore_canister_slot.meta.capacity)
+	if ore_canister_slot.get("item") == null:
+		return Vector2.ZERO
+	var m: Dictionary = ore_canister_slot.get("meta", {}) as Dictionary
+	return Vector2(float(m.get("total", 0.0)), float(m.get("capacity", 100.0)))
 
 
 func get_slag_fill() -> Vector2:
-	if not slag_canister_slot.item: return Vector2.ZERO
-	return Vector2(slag_canister_slot.meta.slag, slag_canister_slot.meta.capacity)
+	if slag_canister_slot.get("item") == null:
+		return Vector2.ZERO
+	var m: Dictionary = slag_canister_slot.get("meta", {}) as Dictionary
+	return Vector2(float(m.get("slag", 0.0)), float(m.get("capacity", 100.0)))
 
 
 func get_ore_breakdown() -> Dictionary:
-	if not ore_canister_slot.item: return {}
-	return ore_canister_slot.meta.ores.duplicate()
+	if ore_canister_slot.get("item") == null:
+		return {}
+	var m: Dictionary = ore_canister_slot.get("meta", {}) as Dictionary
+	var ores = m.get("ores", {})
+	return (ores as Dictionary).duplicate() if ores is Dictionary else {}
 
 
 func _init_reusable_meta(s: Dictionary) -> void:
 	if not s.item: return
 	var it_type: int = s.item.item_type
 	if it_type == ItemDataGd.ItemType.O2_TANK or it_type == ItemDataGd.ItemType.BATTERY \
-		or it_type == ItemDataGd.ItemType.LASER_PISTOL:
+		or it_type == ItemDataGd.ItemType.LASER_PISTOL or it_type == ItemDataGd.ItemType.FLAMETHROWER:
 		if s.meta.is_empty():
 			s.meta = {"charge": s.item.max_charge, "max_charge": s.item.max_charge}
+	elif it_type == ItemDataGd.ItemType.ORE_CANISTER:
+		if s.meta.is_empty():
+			s.meta = {"capacity": s.item.max_capacity, "total": 0.0, "ores": {}}
+	elif it_type == ItemDataGd.ItemType.SLAG_CANISTER:
+		if s.meta.is_empty():
+			s.meta = {"capacity": s.item.max_capacity, "slag": 0.0}
 
 
 func can_accept_in_container(container_id: String, item) -> bool:
@@ -343,10 +383,13 @@ func _get_equip_slot(container_id: String) -> Dictionary:
 func _swap_backpack_slots(from_idx: int, to_idx: int) -> bool:
 	if from_idx < 0 or from_idx >= BACKPACK_SIZE: return false
 	if to_idx < 0 or to_idx >= BACKPACK_SIZE: return false
+	if from_idx == to_idx: return false
 	var src = backpack_slots[from_idx]
 	var dst = backpack_slots[to_idx]
 	if src.item != null and dst.item != null and src.item.id == dst.item.id \
-		and dst.item.max_stack > 1:
+		and dst.item.max_stack > 1 \
+		and (src.get("meta", {}) as Dictionary).is_empty() \
+		and (dst.get("meta", {}) as Dictionary).is_empty():
 		var space = dst.item.max_stack - dst.count
 		var move = mini(src.count, space)
 		if move > 0:
@@ -439,19 +482,19 @@ func _is_equip_type_item(it_type: int) -> bool:
 func get_o2_fill() -> Vector2:
 	if not o2_tank_slot.item:
 		return Vector2(0.0, 100.0)
-	return Vector2(o2_tank_slot.meta.get("charge", 0.0), o2_tank_slot.meta.get("max_charge", 100.0))
+	return Vector2(float(o2_tank_slot.meta.get("charge", 0.0)), float(o2_tank_slot.meta.get("max_charge", 100.0)))
 
 
 func get_battery_fill() -> Vector2:
 	if not battery_slot.item:
 		return Vector2(0.0, 100.0)
-	return Vector2(battery_slot.meta.get("charge", 0.0), battery_slot.meta.get("max_charge", 100.0))
+	return Vector2(float(battery_slot.meta.get("charge", 0.0)), float(battery_slot.meta.get("max_charge", 100.0)))
 
 
 func drain_equipped_o2(amount: float) -> float:
 	if not o2_tank_slot.item:
 		return amount
-	var charge: float = o2_tank_slot.meta.get("charge", 0.0)
+	var charge: float = float(o2_tank_slot.meta.get("charge", 0.0))
 	if charge <= 0.0:
 		return amount
 	var drained: float = minf(amount, charge)
@@ -463,7 +506,7 @@ func drain_equipped_o2(amount: float) -> float:
 func drain_equipped_battery(amount: float) -> bool:
 	if not battery_slot.item:
 		return false
-	var charge: float = battery_slot.meta.get("charge", 0.0)
+	var charge: float = float(battery_slot.meta.get("charge", 0.0))
 	if charge <= 0.0:
 		return false
 	battery_slot.meta["charge"] = maxf(charge - amount, 0.0)
@@ -474,7 +517,7 @@ func drain_equipped_battery(amount: float) -> bool:
 func refill_equipped_o2_full() -> void:
 	if not o2_tank_slot.item:
 		return
-	var max_ch: float = o2_tank_slot.meta.get("max_charge", 100.0)
+	var max_ch: float = float(o2_tank_slot.meta.get("max_charge", 100.0))
 	o2_tank_slot.meta["charge"] = max_ch
 	inventory_changed.emit()
 
@@ -482,7 +525,7 @@ func refill_equipped_o2_full() -> void:
 func refill_equipped_battery_full() -> void:
 	if not battery_slot.item:
 		return
-	var max_ch: float = battery_slot.meta.get("max_charge", 100.0)
+	var max_ch: float = float(battery_slot.meta.get("max_charge", 100.0))
 	battery_slot.meta["charge"] = max_ch
 	inventory_changed.emit()
 
@@ -497,9 +540,9 @@ func _is_pistol_slot(bp_idx: int) -> bool:
 func drain_pistol_shot(bp_idx: int, percent: float = 1.0) -> bool:
 	if not _is_pistol_slot(bp_idx): return false
 	var m: Dictionary = backpack_slots[bp_idx].meta
-	var max_ch: float = m.get("max_charge", 100.0)
+	var max_ch: float = float(m.get("max_charge", 100.0))
 	var cost: float = max_ch * percent * 0.01
-	var charge: float = m.get("charge", 0.0)
+	var charge: float = float(m.get("charge", 0.0))
 	if charge < cost - 0.0001: return false
 	m["charge"] = maxf(charge - cost, 0.0)
 	inventory_changed.emit()
@@ -509,26 +552,26 @@ func drain_pistol_shot(bp_idx: int, percent: float = 1.0) -> bool:
 func get_slot_charge_fill(slot: Dictionary) -> Vector2:
 	if slot.get("item") == null: return Vector2.ZERO
 	var m: Dictionary = slot.get("meta", {})
-	return Vector2(m.get("charge", 0.0), m.get("max_charge", 100.0))
+	return Vector2(float(m.get("charge", 0.0)), float(m.get("max_charge", 100.0)))
 
 
 func reload_pistol(bp_idx: int) -> bool:
 	if not _is_pistol_slot(bp_idx): return false
 	var pm: Dictionary = backpack_slots[bp_idx].meta
-	var cur: float = pm.get("charge", 0.0)
+	var cur: float = float(pm.get("charge", 0.0))
 	var best: int = -1
 	var best_ch: float = cur + 1.0
 	for i in range(BACKPACK_SIZE):
 		var s: Dictionary = backpack_slots[i]
 		if s.item == null or s.item.item_type != ItemDataGd.ItemType.BATTERY:
 			continue
-		var ch: float = s.meta.get("charge", 0.0)
+		var ch: float = float(s.meta.get("charge", 0.0))
 		if ch > best_ch:
 			best_ch = ch
 			best = i
 	if best == -1: return false
 	var bm: Dictionary = backpack_slots[best].meta
-	pm["charge"] = minf(best_ch, pm.get("max_charge", 100.0))
+	pm["charge"] = minf(best_ch, float(pm.get("max_charge", 100.0)))
 	bm["charge"] = cur
 	inventory_changed.emit()
 	return true
@@ -587,7 +630,7 @@ func is_charge_weapon(bp_idx: int) -> bool:
 		or it.item_type == ItemDataGd.ItemType.FLAMETHROWER
 
 
-func make_battery_item(charge: float, max_charge: float = 100.0) -> ItemData:
+func make_battery_item(_charge: float, max_charge: float = 100.0) -> ItemData:
 	var it := ItemDataGd.new()
 	it.id = "battery"
 	it.display_name = "Аккумулятор"
@@ -669,8 +712,6 @@ func unequip_to_backpack(container_id: String) -> bool:
 
 
 # ─── Быстрый перенос рюкзак <-> внешний контейнер (Shift+ЛКМ, двойной клик) ───
-# Внешний контейнер — любой узел с duck-typed интерфейсом
-# get_loot_slot_count() / get_loot_slot(idx) / set_loot_slot(idx, sd) [/ can_accept_loot_slot(idx, item)].
 func move_backpack_slot_to_loot(owner: Node, bp_idx: int) -> bool:
 	if owner == null or not is_instance_valid(owner) or not owner.has_method("get_loot_slot_count"):
 		return false
@@ -699,9 +740,6 @@ func move_backpack_slot_to_loot(owner: Node, bp_idx: int) -> bool:
 	return true
 
 
-# Кладёт «src» во внешний контейнер: сначала доливает в существующие стаки
-# (только предметы max_stack>1 с пустым meta), затем в первый принимающий пустой слот.
-# Мутирует src["count"] до остатка. Возвращает true, если хоть что-то перенесено.
 func _deposit_into_loot(owner: Node, src: Dictionary) -> bool:
 	var item: ItemData = src.get("item") as ItemData
 	if item == null:
@@ -837,7 +875,7 @@ func _ready() -> void:
 		1, 0.9,
 		"Ёмкость для спрессованной пустой породы.",
 		"Наполняется при бурении камня. Содержимое используется для мгновенного возведения заграждений и плотин.",
-		"Зажмите Shift, чтобы выплевывать раскалённый шлак."
+		"Зажмите V / СКМ, чтобы выплевывать раскалённый шлак."
 	)
 	slag_canister_slot.item = slag_can
 	slag_canister_slot.count = 1
@@ -871,7 +909,7 @@ func _ready() -> void:
 		1, 1.4,
 		"Шахтёрский пылесос-дезинтегратор.",
 		"Разрушает породу и распределяет её по бакам шлака и руды. Работает от аккумулятора костюма.",
-		"Удерживайте ЛКМ для бурения, Shift — для сброса шлака.",
+		"Удерживайте ЛКМ для бурения, V / СКМ — для сброса шлака.",
 		false
 	)
 	backpack_slots[0] = {"item": drill, "count": 1, "meta": {}}
@@ -881,7 +919,7 @@ func _ready() -> void:
 		"flare", "Файер", ItemDataGd.ItemType.FLARE, "FLR", Color(1.0, 0.6, 0.1),
 		16, 0.06,
 		"Химическая сигнальная шашка.",
-		"Ярко освещает тоннель в течение 45 секунд и отпугивает светобоязливых тварей.",
+		"Ярко освещает тоннель в течение 2–3 минут и отпугивает светобоязливых тварей.",
 		"Бросайте вперёд клавишей Q или через меню ПКМ."
 	)
 	backpack_slots[1] = {"item": flare, "count": 6, "meta": {}}

@@ -1,6 +1,6 @@
 class_name CaveBat extends EnemyBase
 # Пещерный нетопырь (уровень -1): летающий, быстрее клеща, света не боится,
-# удар сильно отталкивает игрока. Нужен как пример «воздушной» сборки компонентов.
+# удар сильно отталкивает игрока.
 
 var _wing_l: Node3D
 var _wing_r: Node3D
@@ -10,16 +10,16 @@ var _flap_t: float = 0.0
 func _init() -> void:
 	death_sound_id = "bat_die"
 	enemy_id = "cave_bat"
+	corpse_display_name = "Пещерный нетопырь"
 	xp_reward = 35
 	center_offset = 0.0
 	spawn_height = 0.7
-	move_speed_factor = 1.40  # было 1.15 (+22%)
+	move_speed_factor = 1.40
 	direct_chase_range = 9.0
 	hit_knockback = 4.0
 
 
 func _build_collision() -> void:
-	# Центр на высоте полёта (origin = центр тела): лазер игрока идёт на высоте 0.5
 	_add_capsule_collision(0.35, 0.9, 0.0)
 
 
@@ -89,7 +89,7 @@ func _create_components() -> void:
 	perception = PerceptionComponent.new()
 	perception.aggro_range = 14.0
 	perception.lose_range = 28.0
-	perception.close_sense_range = 8.0   # эхолокация: чует и без прямой видимости
+	perception.close_sense_range = 8.0
 	_add_component(perception, "Perception")
 
 	var melee := MeleeAttackComponent.new()
@@ -103,10 +103,8 @@ func _create_components() -> void:
 	melee.breach_text = "Нетопырь пробил скафандр: ПРОБОИНА!"
 	attack = melee
 	_add_component(attack, "Attack")
-	# light_fear не создаём — нетопырь света не боится
 
 
-# Эхолокационный чирп при агро и атаке
 func _on_state_changed_fx(_old_state: State, new_state: State) -> void:
 	if new_state == State.CHASE or new_state == State.ATTACK:
 		if SoundManager.instance != null:
@@ -116,11 +114,14 @@ func _on_state_changed_fx(_old_state: State, new_state: State) -> void:
 func _process(delta: float) -> void:
 	if state == State.DEAD or _wing_l == null:
 		return
+	if not visible and state == State.IDLE:
+		return
 	_flap_t += delta * (20.0 if state == State.IDLE else 28.0)
 	var a: float = sin(_flap_t) * 0.7
 	_wing_l.rotation.z = -a
 	_wing_r.rotation.z = a
-	
+
+
 func get_loot_table() -> Array[Dictionary]:
 	var wing := InventoryComponent.make_loot_item(
 		"bat_wing", "Перепонка крыла", "WNG", Color(0.38, 0.30, 0.45), 0.06,

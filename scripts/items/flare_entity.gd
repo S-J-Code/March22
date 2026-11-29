@@ -1,16 +1,15 @@
 class_name FlareEntity extends RigidBody3D
 # Бросаемый файер: после затухания гасит OmniLight3D (бюджет источников света),
 # замораживает физику и остаётся лежать на полу как маркер пройденного тоннеля.
-# Слой 4 (Pickups), коллизия только с WorldWalls + Floor.
 
-@export var min_lifetime: float = 120.0  # 2 минуты
-@export var max_lifetime: float = 180.0  # 3 минуты
+@export var min_lifetime: float = 120.0
+@export var max_lifetime: float = 180.0
 @export var fade_duration: float = 10.0
 
 var is_burning: bool = true
 var _time_left: float = 45.0
-var _base_energy: float = 3.5   # совпадает с нормализацией в FogVisibility
-var start_extinguished: bool = false   # маркер, восстановленный из сохранения: сразу погасший и замороженный
+var _base_energy: float = 3.5
+var start_extinguished: bool = false
 
 var _light: OmniLight3D
 var _body_mesh: MeshInstance3D
@@ -18,14 +17,11 @@ var _body_mat: StandardMaterial3D
 var _marker_ring: MeshInstance3D
 var _marker_mat: StandardMaterial3D
 
-# Звук падения на поверхность (один раз, по покрытию под точкой падения)
 var _was_airborne: bool = false
 var _landing_done: bool = false
 
 signal flare_extinguished(flare)
 
-
-# ─── Инициализация ────────────────────────────────────────────
 
 func _on_body_entered(_body: Node) -> void:
 	if not _was_airborne or _landing_done:
@@ -51,7 +47,6 @@ func _ready() -> void:
 	max_contacts_reported = 2
 	body_entered.connect(_on_body_entered)
 
-	# Коллизия
 	var shape := CylinderShape3D.new()
 	shape.radius = 0.08
 	shape.height = 0.3
@@ -61,7 +56,6 @@ func _ready() -> void:
 	add_child(col)
 	col.owner = self
 
-	# Корпус ракеты (светится, пока горит)
 	var mesh := CylinderMesh.new()
 	mesh.top_radius = 0.075
 	mesh.bottom_radius = 0.075
@@ -79,7 +73,6 @@ func _ready() -> void:
 	add_child(_body_mesh)
 	_body_mesh.owner = self
 
-	# Светоотражающее кольцо-маркер (видно после затухания)
 	var ring_mesh := CylinderMesh.new()
 	ring_mesh.top_radius = 0.082
 	ring_mesh.bottom_radius = 0.082
@@ -98,7 +91,6 @@ func _ready() -> void:
 	add_child(_marker_ring)
 	_marker_ring.owner = self
 
-	# Свет: имя FlareLight читает FogVisibility (подсветка тумана войны)
 	_light = OmniLight3D.new()
 	_light.name = "FlareLight"
 	_light.light_color = Color(1.0, 0.35, 0.2)
@@ -109,19 +101,21 @@ func _ready() -> void:
 	add_child(_light)
 	_light.owner = self
 
-	# Восстановленный из сейва маркер: сразу обгоревший, без света и физики
 	if start_extinguished:
+		_landing_done = true
 		_become_spent_marker(false)
 		freeze = true
+		set_process(false)
 
-
-# ─── Жизненный цикл ───────────────────────────────────────────
 
 func _process(delta: float) -> void:
+	if not _landing_done and absf(linear_velocity.y) > 1.2:
+		_was_airborne = true
+
 	if not is_burning:
-		# Как только погасший файер остановился на полу — замораживаем физику ради FPS
 		if not freeze and linear_velocity.length_squared() < 0.01:
 			freeze = true
+			set_process(false)
 		return
 
 	_time_left -= delta
@@ -136,15 +130,12 @@ func _process(delta: float) -> void:
 		_body_mat.emission_energy_multiplier = 4.0 * t * flicker
 
 
-# ─── Погасший маркер ──────────────────────────────────────────
-
 func _become_spent_marker(emit_sig: bool = true) -> void:
 	is_burning = false
 	if _light:
 		_light.light_energy = 0.0
 		_light.visible = false
 
-	# Обгоревший корпус вместо бесконечного свечения + тусклый маркер пути
 	_body_mat.albedo_color = Color(0.18, 0.17, 0.17)
 	_body_mat.emission_enabled = false
 	_body_mat.roughness = 0.9
@@ -154,7 +145,6 @@ func _become_spent_marker(emit_sig: bool = true) -> void:
 		flare_extinguished.emit(self)
 
 
-# Позиция/поворот для сохранения маркера пройденного тоннеля.
 func get_marker_save_data() -> Dictionary:
 	return {
 		"x": snappedf(global_position.x, 0.02),
@@ -166,9 +156,6 @@ func get_marker_save_data() -> Dictionary:
 	}
 
 
-# ─── Внешнее гашение ──────────────────────────────────────────
-
-# Досрочное гашение (переполнение бюджета активных файеров): гаснет быстро, но остаётся лежать.
 func extinguish_fast() -> void:
 	if is_burning and _time_left > 1.5:
 		_time_left = 1.5
