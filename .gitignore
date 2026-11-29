@@ -6,6 +6,8 @@
 .import/
 export.cfg
 export_credentials.cfg
+assets/
+tests/
 
 # Imported translations (automatically generated from CSV files)
 *.translation
