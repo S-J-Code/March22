@@ -1,0 +1,730 @@
+
+class_name PlayerModelRig extends Node3D
+# Процедурная 3D-модель шахтёра-диггера с разделением таза и торса (Aim-Strafe),
+# стойками (бег, бур, пистолет, огнемёт, отскок, усталость) и моделями оружия в руках.
+# Ориентация корня: лицо/прицел смотрит в -Z. Точка опоры (0, 0, 0) — под подошвами.
+
+enum EquippedTool { NONE, DRILL, PISTOL, FLAMETHROWER }
+
+var _hips: Node3D
+var _torso: Node3D
+var _head: Node3D
+var _arm_l: Node3D
+var _arm_r: Node3D
+var _forearm_l: Node3D
+var _forearm_r: Node3D
+var _leg_l: Node3D
+var _leg_r: Node3D
+var _shin_l: Node3D
+var _shin_r: Node3D
+
+# Инструменты / оружие в правой руке
+var _equipped_tool: EquippedTool = EquippedTool.NONE
+var _pistol_node: Node3D
+var _muzzle_point: Marker3D
+var _muzzle_flash: MeshInstance3D
+
+var _drill_node: Node3D
+var _drill_bit: Node3D
+var _drill_nozzle_point: Marker3D
+var _drill_glow_mat: StandardMaterial3D
+
+var _flamer_node: Node3D
+var _flamer_muzzle_point: Marker3D
+var _flamer_pilot_light: MeshInstance3D
+
+var _pistol_equipped: bool = false
+var _recoil: float = 0.0
+var _flash_timer: float = 0.0
+var _drill_spin: float = 0.0
+
+# ── Рюкзак и колбы-контейнеры за спиной (появляются по экипировке) ──
+var _backpack_node: Node3D
+var _ore_canister_node: Node3D
+var _slag_canister_node: Node3D
+var _ore_liquid_mesh: MeshInstance3D
+var _slag_liquid_mesh: MeshInstance3D
+var _ore_liquid_mat: StandardMaterial3D
+var _slag_liquid_mat: StandardMaterial3D
+var _ore_fill_ratio: float = 0.0
+var _slag_fill_ratio: float = 0.0
+
+var _walk_phase: float = 0.0
+var _idle_phase: float = 0.0
+var _was_on_floor: bool = true
+var _land_dip: float = 0.0
+
+# Материалы
+var _mat_yellow: StandardMaterial3D
+var _mat_orange: StandardMaterial3D
+var _mat_dark: StandardMaterial3D
+var _mat_metal: StandardMaterial3D
+var _mat_leather: StandardMaterial3D
+var _mat_visor: StandardMaterial3D
+var _mat_lamp: StandardMaterial3D
+var _mat_screen_cyan: StandardMaterial3D
+var _mat_screen_green: StandardMaterial3D
+var _mat_led_red: StandardMaterial3D
+var _mat_flame_orange: StandardMaterial3D
+
+
+func _ready() -> void:
+	_init_materials()
+	_build_rig()
+
+
+func _init_materials() -> void:
+	_mat_yellow = _make_mat(Color(0.90, 0.68, 0.14), 0.72, 0.05)
+	_mat_orange = _make_mat(Color(0.84, 0.36, 0.10), 0.75, 0.05)
+	_mat_dark = _make_mat(Color(0.18, 0.19, 0.21), 0.80, 0.15)
+	_mat_metal = _make_mat(Color(0.40, 0.43, 0.47), 0.42, 0.55)
+	_mat_leather = _make_mat(Color(0.28, 0.23, 0.18), 0.85, 0.05)
+	_mat_visor = _make_mat(Color(0.06, 0.10, 0.13), 0.12, 0.75)
+
+	_mat_lamp = _make_mat(Color(1.0, 0.95, 0.75), 0.2, 0.0)
+	_mat_lamp.emission_enabled = true
+	_mat_lamp.emission = Color(1.0, 0.90, 0.55)
+	_mat_lamp.emission_energy_multiplier = 2.4
+
+	_mat_screen_cyan = _make_mat(Color(0.35, 0.95, 1.0), 0.2, 0.0)
+	_mat_screen_cyan.emission_enabled = true
+	_mat_screen_cyan.emission = Color(0.25, 0.90, 1.0)
+	_mat_screen_cyan.emission_energy_multiplier = 2.2
+
+	_mat_screen_green = _make_mat(Color(0.45, 0.95, 0.45), 0.2, 0.0)
+	_mat_screen_green.emission_enabled = true
+	_mat_screen_green.emission = Color(0.35, 0.95, 0.40)
+	_mat_screen_green.emission_energy_multiplier = 1.8
+
+	_mat_led_red = _make_mat(Color(0.95, 0.25, 0.18), 0.3, 0.0)
+	_mat_led_red.emission_enabled = true
+	_mat_led_red.emission = Color(0.95, 0.20, 0.15)
+	_mat_led_red.emission_energy_multiplier = 1.6
+
+	_mat_flame_orange = _make_mat(Color(1.0, 0.52, 0.12), 0.25, 0.0)
+	_mat_flame_orange.emission_enabled = true
+	_mat_flame_orange.emission = Color(1.0, 0.42, 0.08)
+	_mat_flame_orange.emission_energy_multiplier = 2.8
+
+	_drill_glow_mat = _make_mat(Color(0.95, 0.62, 0.14), 0.3, 0.2)
+	_drill_glow_mat.emission_enabled = true
+	_drill_glow_mat.emission = Color(1.0, 0.55, 0.10)
+	_drill_glow_mat.emission_energy_multiplier = 0.6
+
+
+func _make_mat(col: Color, rough: float, metal: float) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col
+	m.roughness = rough
+	m.metallic = metal
+	return m
+
+
+func _add_box(parent: Node3D, sz: Vector3, pos: Vector3, mat: Material, rot_deg: Vector3 = Vector3.ZERO) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = sz
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.position = pos
+	mi.rotation_degrees = rot_deg
+	parent.add_child(mi)
+	return mi
+
+
+func _add_cyl(parent: Node3D, r_top: float, r_bot: float, h: float, pos: Vector3, mat: Material, rot_deg: Vector3 = Vector3.ZERO) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = r_top
+	mesh.bottom_radius = r_bot
+	mesh.height = h
+	mesh.radial_segments = 12
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.position = pos
+	mi.rotation_degrees = rot_deg
+	parent.add_child(mi)
+	return mi
+
+
+func _add_sphere(parent: Node3D, r: float, scl: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var mesh := SphereMesh.new()
+	mesh.radius = r
+	mesh.height = r * 2.0
+	mesh.radial_segments = 14
+	mesh.rings = 8
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.scale = scl
+	mi.position = pos
+	parent.add_child(mi)
+	return mi
+
+
+func _build_rig() -> void:
+	# ══ ТАЗ ══
+	_hips = Node3D.new()
+	_hips.name = "Hips"
+	_hips.position = Vector3(0.0, 0.78, 0.0)
+	add_child(_hips)
+
+	_add_box(_hips, Vector3(0.42, 0.20, 0.28), Vector3.ZERO, _mat_orange)
+	_add_box(_hips, Vector3(0.46, 0.07, 0.31), Vector3(0.0, 0.07, 0.0), _mat_dark)
+	_add_box(_hips, Vector3(0.10, 0.08, 0.05), Vector3(0.0, 0.07, -0.16), _mat_metal)
+	for sx in [-1.0, 1.0]:
+		_add_box(_hips, Vector3(0.07, 0.13, 0.11), Vector3(sx * 0.25, 0.03, -0.02), _mat_dark)
+		_add_box(_hips, Vector3(0.08, 0.12, 0.08), Vector3(sx * 0.12, 0.03, 0.17), _mat_dark)
+
+	# ══ ТОРС ══
+	_torso = Node3D.new()
+	_torso.name = "Torso"
+	_torso.position = Vector3(0.0, 0.10, 0.0)
+	_hips.add_child(_torso)
+
+	_add_box(_torso, Vector3(0.44, 0.22, 0.29), Vector3(0.0, 0.11, 0.0), _mat_orange)
+	_add_box(_torso, Vector3(0.48, 0.24, 0.31), Vector3(0.0, 0.32, 0.0), _mat_yellow)
+	for sx in [-1.0, 1.0]:
+		_add_box(_torso, Vector3(0.05, 0.44, 0.33), Vector3(sx * 0.14, 0.22, 0.0), _mat_dark)
+	_add_cyl(_torso, 0.19, 0.22, 0.10, Vector3(0.0, 0.46, 0.0), _mat_dark)
+	_add_box(_torso, Vector3(0.32, 0.12, 0.10), Vector3(0.0, 0.43, 0.14), _mat_dark, Vector3(18, 0, 0))
+
+	# Нагрудный пульт
+	var chest := Node3D.new()
+	chest.position = Vector3(0.0, 0.29, -0.18)
+	_torso.add_child(chest)
+	_add_box(chest, Vector3(0.24, 0.17, 0.07), Vector3.ZERO, _mat_metal)
+	_add_box(chest, Vector3(0.10, 0.06, 0.02), Vector3(-0.045, 0.03, -0.035), _mat_screen_green)
+	_add_box(chest, Vector3(0.05, 0.05, 0.02), Vector3(0.055, 0.03, -0.035), _mat_screen_cyan)
+	_add_box(chest, Vector3(0.05, 0.05, 0.02), Vector3(0.055, -0.035, -0.035), _mat_screen_cyan)
+	_add_box(chest, Vector3(0.03, 0.05, 0.02), Vector3(-0.07, -0.035, -0.035), _mat_led_red)
+
+	# ══ РЮКЗАК И КОЛБЫ-КОНТЕЙНЕРЫ ЗА СПИНОЙ ══
+	_build_backpack_and_canisters()
+
+	# ══ ШЛЕМ / ГОЛОВА ══
+	_head = Node3D.new()
+	_head.name = "Head"
+	_head.position = Vector3(0.0, 0.50, 0.0)
+	_torso.add_child(_head)
+
+	_add_sphere(_head, 0.20, Vector3(1.0, 1.05, 1.05), Vector3(0.0, 0.15, 0.0), _mat_yellow)
+	_add_sphere(_head, 0.18, Vector3(0.95, 0.88, 0.55), Vector3(0.0, 0.15, -0.12), _mat_dark)
+	_add_sphere(_head, 0.16, Vector3(0.92, 0.84, 0.50), Vector3(0.0, 0.15, -0.145), _mat_visor)
+	for sx in [-1.0, 1.0]:
+		_add_box(_head, Vector3(0.07, 0.09, 0.09), Vector3(sx * 0.22, 0.20, -0.03), _mat_metal)
+		_add_cyl(_head, 0.03, 0.03, 0.02, Vector3(sx * 0.22, 0.20, -0.08), _mat_lamp, Vector3(90, 0, 0))
+
+	# ══ РУКИ ══
+	_arm_l = _build_arm(false)
+	_arm_l.position = Vector3(-0.30, 0.40, 0.0)
+	_torso.add_child(_arm_l)
+
+	_arm_r = _build_arm(true)
+	_arm_r.position = Vector3(0.30, 0.40, 0.0)
+	_torso.add_child(_arm_r)
+
+	# ══ ОРУЖИЕ И ИНСТРУМЕНТЫ В РУКАХ ══
+	_build_pistol()
+	_build_drill()
+	_build_flamethrower()
+
+	# ══ НОГИ ══
+	_leg_l = _build_leg(false)
+	_leg_l.position = Vector3(-0.13, -0.06, 0.0)
+	_hips.add_child(_leg_l)
+
+	_leg_r = _build_leg(true)
+	_leg_r.position = Vector3(0.13, -0.06, 0.0)
+	_hips.add_child(_leg_r)
+
+# ═══════════════════════════════════════════════════════════════
+#  Рюкзак и две колбы за спиной (спина — +Z, лицо — -Z)
+# ═══════════════════════════════════════════════════════════════
+
+func _build_backpack_and_canisters() -> void:
+	# ── 1. Компактный рюкзак на спине (+Z) ──
+	_backpack_node = Node3D.new()
+	_backpack_node.name = "Backpack"
+	_backpack_node.position = Vector3(0.03, 0.24, 0.20)
+	_torso.add_child(_backpack_node)
+
+	# Основной корпус ранца
+	_add_box(_backpack_node, Vector3(0.28, 0.30, 0.14), Vector3.ZERO, _mat_leather)
+	# Верхний клапан и передний карман
+	_add_box(_backpack_node, Vector3(0.29, 0.07, 0.15), Vector3(0.0, 0.13, 0.005), _mat_dark)
+	_add_box(_backpack_node, Vector3(0.22, 0.13, 0.05), Vector3(0.0, -0.05, 0.085), _mat_metal)
+	# Плечевые лямки, уходящие вперёд к плечам торса
+	for sx in [-1.0, 1.0]:
+		_add_box(_backpack_node, Vector3(0.045, 0.03, 0.16), Vector3(sx * 0.10, 0.11, -0.10), _mat_dark)
+	# Маленький зелёный индикатор статуса ранца
+	_add_box(_backpack_node, Vector3(0.05, 0.025, 0.02), Vector3(0.0, 0.08, 0.075), _mat_screen_green)
+
+	# ── 2. Верхняя колба (РУДА) — слева от ранца (-X), выше ──
+	_ore_canister_node = _build_single_canister(
+		"OreCanisterBack",
+		Vector3(-0.27, 0.35, 0.20),
+		Color(0.22, 0.86, 1.0),
+		true
+	)
+	_ore_canister_node.visible = false
+
+	# ── 3. Нижняя колба (ШЛАК) — слева от ранца (-X), ниже ──
+	_slag_canister_node = _build_single_canister(
+		"SlagCanisterBack",
+		Vector3(-0.27, 0.12, 0.20),
+		Color(0.95, 0.46, 0.12),
+		false
+	)
+	_slag_canister_node.visible = false
+
+
+func _build_single_canister(node_name: String, pos: Vector3, fill_col: Color, is_ore: bool) -> Node3D:
+	var root := Node3D.new()
+	root.name = node_name
+	root.position = pos
+	_torso.add_child(root)
+
+	var glass_mat := StandardMaterial3D.new()
+	glass_mat.albedo_color = Color(0.75, 0.88, 0.96, 0.26)
+	glass_mat.roughness = 0.12
+	glass_mat.metallic = 0.1
+	glass_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+
+	var liq_mat := StandardMaterial3D.new()
+	liq_mat.albedo_color = fill_col
+	liq_mat.roughness = 0.35
+	liq_mat.metallic = 0.2 if is_ore else 0.05
+	liq_mat.emission_enabled = true
+	liq_mat.emission = fill_col
+	liq_mat.emission_energy_multiplier = 1.4 if is_ore else 0.75
+
+	# Верхняя и нижняя крышки колбы
+	_add_cyl(root, 0.068, 0.068, 0.032, Vector3(0.0, 0.095, 0.0), _mat_metal)
+	_add_cyl(root, 0.068, 0.068, 0.032, Vector3(0.0, -0.095, 0.0), _mat_metal)
+	# Скоба крепления к ранцу
+	_add_box(root, Vector3(0.14, 0.03, 0.04), Vector3(0.06, 0.0, 0.0), _mat_dark)
+
+	# Столбик содержимого внутри колбы (высота 0.15 м)
+	var liq := _add_cyl(root, 0.052, 0.052, 0.15, Vector3(0.0, -0.075, 0.0), liq_mat)
+	liq.scale = Vector3(1.0, 0.01, 1.0)
+
+	# Внешняя стеклянная оболочка
+	_add_cyl(root, 0.060, 0.060, 0.165, Vector3.ZERO, glass_mat)
+
+	if is_ore:
+		_ore_liquid_mesh = liq
+		_ore_liquid_mat = liq_mat
+	else:
+		_slag_liquid_mesh = liq
+		_slag_liquid_mat = liq_mat
+
+	return root
+
+
+# Связка с инвентарём: колбы видны только при надетой канистре/баке
+func set_back_containers(has_ore: bool, ore_ratio: float, has_slag: bool, slag_ratio: float) -> void:
+	if _ore_canister_node:
+		_ore_canister_node.visible = has_ore
+	_ore_fill_ratio = clampf(ore_ratio, 0.0, 1.0)
+
+	if _slag_canister_node:
+		_slag_canister_node.visible = has_slag
+	_slag_fill_ratio = clampf(slag_ratio, 0.0, 1.0)
+
+	_apply_canister_fill_visuals()
+
+
+func _apply_canister_fill_visuals() -> void:
+	const MAX_BAR_H: float = 0.15
+	const BOT_Y: float = -0.075
+	if _ore_liquid_mesh:
+		var r: float = maxf(_ore_fill_ratio, 0.02)
+		_ore_liquid_mesh.scale = Vector3(1.0, r, 1.0)
+		_ore_liquid_mesh.position.y = BOT_Y + (MAX_BAR_H * r) * 0.5
+	if _slag_liquid_mesh:
+		var r2: float = maxf(_slag_fill_ratio, 0.02)
+		_slag_liquid_mesh.scale = Vector3(1.0, r2, 1.0)
+		_slag_liquid_mesh.position.y = BOT_Y + (MAX_BAR_H * r2) * 0.5
+
+
+func _build_arm(is_right: bool) -> Node3D:
+	var arm := Node3D.new()
+	var sx: float = 1.0 if is_right else -1.0
+
+	var pad_rot := Vector3(0.0, 0.0, -sx * 22.0)
+	if is_right:
+		_add_box(arm, Vector3(0.18, 0.09, 0.21), Vector3(sx * 0.03, 0.04, 0.0), _mat_yellow, pad_rot)
+		for i in range(-1, 2):
+			_add_box(arm, Vector3(0.19, 0.095, 0.035), Vector3(sx * 0.03, 0.04, i * 0.065), _mat_dark, pad_rot)
+	else:
+		_add_box(arm, Vector3(0.18, 0.09, 0.21), Vector3(sx * 0.03, 0.04, 0.0), _mat_metal, pad_rot)
+
+	_add_cyl(arm, 0.075, 0.068, 0.26, Vector3(sx * 0.03, -0.13, 0.0), _mat_yellow)
+
+	var forearm := Node3D.new()
+	forearm.position = Vector3(sx * 0.03, -0.26, 0.0)
+	arm.add_child(forearm)
+	_add_box(forearm, Vector3(0.10, 0.09, 0.11), Vector3(0.0, 0.0, 0.02), _mat_metal)
+	_add_cyl(forearm, 0.068, 0.060, 0.22, Vector3(0.0, -0.11, 0.0), _mat_leather)
+
+	if not is_right:
+		_add_box(forearm, Vector3(0.08, 0.11, 0.04), Vector3(-0.05, -0.10, -0.02), _mat_dark)
+		_add_box(forearm, Vector3(0.06, 0.08, 0.02), Vector3(-0.065, -0.10, -0.02), _mat_screen_cyan)
+
+	_add_box(forearm, Vector3(0.09, 0.10, 0.10), Vector3(0.0, -0.25, 0.0), _mat_leather)
+
+	if is_right:
+		_forearm_r = forearm
+	else:
+		_forearm_l = forearm
+	return arm
+
+
+func _build_pistol() -> void:
+	_pistol_node = Node3D.new()
+	_pistol_node.name = "LaserPistol"
+	_pistol_node.position = Vector3(0.0, -0.26, -0.02)
+	_pistol_node.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+	_pistol_node.visible = false
+	_forearm_r.add_child(_pistol_node)
+
+	_add_box(_pistol_node, Vector3(0.055, 0.13, 0.07), Vector3(0.0, -0.01, 0.01), _mat_dark, Vector3(14.0, 0.0, 0.0))
+	_add_box(_pistol_node, Vector3(0.075, 0.095, 0.28), Vector3(0.0, 0.065, -0.09), _mat_metal)
+	_add_box(_pistol_node, Vector3(0.055, 0.025, 0.24), Vector3(0.0, 0.12, -0.09), _mat_dark)
+	_add_box(_pistol_node, Vector3(0.082, 0.032, 0.14), Vector3(0.0, 0.07, -0.10), _mat_screen_cyan)
+	_add_cyl(_pistol_node, 0.026, 0.028, 0.14, Vector3(0.0, 0.068, -0.28), _mat_dark, Vector3(90.0, 0.0, 0.0))
+	_add_cyl(_pistol_node, 0.034, 0.034, 0.035, Vector3(0.0, 0.068, -0.34), _mat_metal, Vector3(90.0, 0.0, 0.0))
+
+	_muzzle_point = Marker3D.new()
+	_muzzle_point.name = "MuzzlePoint"
+	_muzzle_point.position = Vector3(0.0, 0.068, -0.37)
+	_pistol_node.add_child(_muzzle_point)
+
+	_muzzle_flash = _add_sphere(_pistol_node, 0.065, Vector3(1.0, 1.0, 1.6), Vector3(0.0, 0.068, -0.38), _mat_screen_cyan)
+	_muzzle_flash.visible = false
+
+
+func _build_drill() -> void:
+	_drill_node = Node3D.new()
+	_drill_node.name = "BurrowingDrill"
+	_drill_node.position = Vector3(0.0, -0.26, -0.02)
+	_drill_node.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+	_drill_node.visible = false
+	_forearm_r.add_child(_drill_node)
+
+	# Рукоятка и массивный жёлто-стальной корпус дезинтегратора
+	_add_box(_drill_node, Vector3(0.06, 0.14, 0.08), Vector3(0.0, -0.02, 0.02), _mat_dark, Vector3(12.0, 0.0, 0.0))
+	_add_box(_drill_node, Vector3(0.15, 0.15, 0.34), Vector3(0.0, 0.07, -0.10), _mat_yellow)
+	_add_box(_drill_node, Vector3(0.16, 0.05, 0.26), Vector3(0.0, 0.14, -0.10), _mat_dark)
+	# Боковая ручка для левой руки
+	_add_cyl(_drill_node, 0.022, 0.022, 0.16, Vector3(-0.13, 0.06, -0.16), _mat_dark, Vector3(0.0, 0.0, 90.0))
+	# Энергокольцо нагрева
+	_add_cyl(_drill_node, 0.082, 0.082, 0.04, Vector3(0.0, 0.07, -0.28), _drill_glow_mat, Vector3(90.0, 0.0, 0.0))
+
+	# Вращающийся буровой конус
+	_drill_bit = Node3D.new()
+	_drill_bit.name = "DrillBit"
+	_drill_bit.position = Vector3(0.0, 0.07, -0.30)
+	_drill_node.add_child(_drill_bit)
+	_add_cyl(_drill_bit, 0.015, 0.072, 0.26, Vector3(0.0, 0.0, -0.13), _mat_metal, Vector3(90.0, 0.0, 0.0))
+	_add_box(_drill_bit, Vector3(0.12, 0.022, 0.16), Vector3(0.0, 0.0, -0.09), _mat_dark)
+	_add_box(_drill_bit, Vector3(0.022, 0.12, 0.16), Vector3(0.0, 0.0, -0.09), _mat_dark)
+
+	# Точка сопла: сюда затягивается порода и руда
+	_drill_nozzle_point = Marker3D.new()
+	_drill_nozzle_point.name = "DrillNozzlePoint"
+	_drill_nozzle_point.position = Vector3(0.0, 0.07, -0.45)
+	_drill_node.add_child(_drill_nozzle_point)
+
+
+func _build_flamethrower() -> void:
+	_flamer_node = Node3D.new()
+	_flamer_node.name = "Flamethrower"
+	_flamer_node.position = Vector3(0.0, -0.26, -0.02)
+	_flamer_node.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+	_flamer_node.visible = false
+	_forearm_r.add_child(_flamer_node)
+
+	# Рукоятка и корпус
+	_add_box(_flamer_node, Vector3(0.06, 0.14, 0.08), Vector3(0.0, -0.02, 0.02), _mat_dark, Vector3(12.0, 0.0, 0.0))
+	_add_box(_flamer_node, Vector3(0.11, 0.11, 0.34), Vector3(0.0, 0.07, -0.10), _mat_dark)
+	# Оранжевый баллон топлива снизу
+	_add_cyl(_flamer_node, 0.058, 0.058, 0.26, Vector3(0.0, -0.01, -0.16), _mat_orange, Vector3(90.0, 0.0, 0.0))
+	# Длинный ствол + термокожух
+	_add_cyl(_flamer_node, 0.032, 0.036, 0.34, Vector3(0.0, 0.08, -0.40), _mat_metal, Vector3(90.0, 0.0, 0.0))
+	_add_cyl(_flamer_node, 0.044, 0.044, 0.14, Vector3(0.0, 0.08, -0.36), _mat_dark, Vector3(90.0, 0.0, 0.0))
+	# Запальный огонёк у форсунки
+	_flamer_pilot_light = _add_sphere(_flamer_node, 0.035, Vector3(1.0, 1.0, 1.3), Vector3(0.0, 0.05, -0.57), _mat_flame_orange)
+
+	_flamer_muzzle_point = Marker3D.new()
+	_flamer_muzzle_point.name = "FlamerMuzzlePoint"
+	_flamer_muzzle_point.position = Vector3(0.0, 0.08, -0.60)
+	_flamer_node.add_child(_flamer_muzzle_point)
+
+
+func _build_leg(is_right: bool) -> Node3D:
+	var leg := Node3D.new()
+	var sx: float = 1.0 if is_right else -1.0
+
+	_add_cyl(leg, 0.10, 0.085, 0.34, Vector3(0.0, -0.17, 0.0), _mat_orange)
+	_add_box(leg, Vector3(0.06, 0.14, 0.11), Vector3(sx * 0.10, -0.16, 0.0), _mat_dark)
+
+	var shin := Node3D.new()
+	shin.position = Vector3(0.0, -0.34, 0.0)
+	leg.add_child(shin)
+
+	_add_box(shin, Vector3(0.13, 0.13, 0.06), Vector3(0.0, 0.0, -0.09), _mat_metal)
+	_add_cyl(shin, 0.085, 0.075, 0.16, Vector3(0.0, -0.08, 0.0), _mat_orange)
+	_add_cyl(shin, 0.082, 0.085, 0.22, Vector3(0.0, -0.25, 0.0), _mat_leather)
+	_add_box(shin, Vector3(0.15, 0.09, 0.25), Vector3(0.0, -0.335, -0.045), _mat_leather)
+	_add_box(shin, Vector3(0.16, 0.03, 0.26), Vector3(0.0, -0.365, -0.045), _mat_dark)
+
+	if is_right:
+		_shin_r = shin
+	else:
+		_shin_l = shin
+	return leg
+
+
+# ═══════════════════════════════════════════════════════════════
+#  API инструментов и оружия
+# ═══════════════════════════════════════════════════════════════
+func set_equipped_tool(tool: EquippedTool) -> void:
+	_equipped_tool = tool
+	_pistol_equipped = (tool == EquippedTool.PISTOL)
+	if _pistol_node:
+		_pistol_node.visible = (tool == EquippedTool.PISTOL)
+	if _drill_node:
+		_drill_node.visible = (tool == EquippedTool.DRILL)
+	if _flamer_node:
+		_flamer_node.visible = (tool == EquippedTool.FLAMETHROWER)
+
+
+func set_pistol_equipped(equipped: bool) -> void:
+	set_equipped_tool(EquippedTool.PISTOL if equipped else EquippedTool.NONE)
+
+
+func play_pistol_recoil() -> void:
+	_recoil = 0.26
+	_flash_timer = 0.06
+	if _muzzle_flash:
+		_muzzle_flash.visible = true
+
+
+func get_pistol_muzzle_world_pos() -> Vector3:
+	if _muzzle_point and is_inside_tree():
+		return _muzzle_point.global_position
+	return global_position + Vector3(0.0, 1.0, 0.0)
+
+
+func get_drill_nozzle_world_pos() -> Vector3:
+	if _drill_nozzle_point and is_inside_tree():
+		return _drill_nozzle_point.global_position
+	return global_position + Vector3(0.0, 0.9, -0.6)
+
+
+func get_flamer_muzzle_world_pos() -> Vector3:
+	if _flamer_muzzle_point and is_inside_tree():
+		return _flamer_muzzle_point.global_position
+	return global_position + Vector3(0.0, 1.0, 0.0)
+
+
+# Обратная совместимость со старым вызовом
+func update_animation(delta: float, horiz_speed: float, is_sprinting: bool, on_floor: bool, vel_y: float) -> void:
+	var fwd: Vector3 = -global_transform.basis.z
+	fwd.y = 0.0
+	var dir: Vector3 = fwd.normalized() if fwd.length_squared() > 0.001 else Vector3.FORWARD
+	update_animation_v2(delta, dir * horiz_speed, dir, is_sprinting, on_floor, vel_y)
+
+
+# ═══════════════════════════════════════════════════════════════
+#  Новая процедурная анимация: Aim-Strafe + стойки + отскок
+# ═══════════════════════════════════════════════════════════════
+func update_animation_v2(
+	delta: float,
+	move_vel: Vector3,
+	aim_dir: Vector3,
+	is_sprinting: bool,
+	on_floor: bool,
+	vel_y: float,
+	is_drilling: bool = false,
+	is_firing_flamer: bool = false,
+	is_dodging: bool = false,
+	is_exhausted: bool = false
+) -> void:
+	if _hips == null:
+		return
+
+	_recoil = lerpf(_recoil, 0.0, clampf(16.0 * delta, 0.0, 1.0))
+	if _flash_timer > 0.0:
+		_flash_timer -= delta
+		if _flash_timer <= 0.0 and _muzzle_flash:
+			_muzzle_flash.visible = false
+
+	# Вращение и нагрев бура
+	if _drill_bit:
+		var target_spin: float = 28.0 if is_drilling else 0.0
+		_drill_spin = lerpf(_drill_spin, target_spin, clampf(10.0 * delta, 0.0, 1.0))
+		_drill_bit.rotation.z += _drill_spin * delta
+	if _drill_glow_mat:
+		_drill_glow_mat.emission_energy_multiplier = lerpf(
+			_drill_glow_mat.emission_energy_multiplier,
+			3.2 if is_drilling else 0.45,
+			clampf(8.0 * delta, 0.0, 1.0)
+		)
+
+	if on_floor and not _was_on_floor:
+		_land_dip = 0.10
+	_was_on_floor = on_floor
+	_land_dip = lerpf(_land_dip, 0.0, clampf(12.0 * delta, 0.0, 1.0))
+
+	var blend: float = clampf(14.0 * delta, 0.0, 1.0)
+	_idle_phase += delta * (3.8 if is_exhausted else 2.4)
+
+	var mv := Vector3(move_vel.x, 0.0, move_vel.z)
+	var horiz_speed: float = mv.length()
+	var aim := Vector3(aim_dir.x, 0.0, aim_dir.z)
+	if aim.length_squared() < 0.001:
+		aim = -global_transform.basis.z
+		aim.y = 0.0
+	aim = aim.normalized()
+
+	# ── 1. Разделение таза (ноги) и торса (прицел) ──
+	var target_hips_yaw: float = 0.0
+	var stride_sign: float = 1.0
+	var backpedal_scale: float = 1.0
+
+	if horiz_speed > 0.25:
+		var move_n: Vector3 = mv / horiz_speed
+		var aim_yaw: float = atan2(-aim.x, -aim.z)
+		var move_yaw: float = atan2(-move_n.x, -move_n.z)
+		var rel: float = angle_difference(aim_yaw, move_yaw)
+
+		if absf(rel) > deg_to_rad(105.0):
+			# Игрок пятится назад — ноги разворачиваются в обратную походку, не выворачиваясь
+			stride_sign = -1.0
+			backpedal_scale = 0.78
+			var back_rel: float = angle_difference(aim_yaw, move_yaw + PI)
+			target_hips_yaw = clampf(back_rel, -deg_to_rad(55.0), deg_to_rad(55.0))
+		else:
+			target_hips_yaw = clampf(rel, -deg_to_rad(72.0), deg_to_rad(72.0))
+
+	_hips.rotation.y = lerp_angle(_hips.rotation.y, target_hips_yaw, clampf(12.0 * delta, 0.0, 1.0))
+	var counter_torso_yaw: float = -_hips.rotation.y * 0.85
+
+	# ── 2. Ноги и корпус ──
+	if is_dodging:
+		_hips.position.y = lerpf(_hips.position.y, 0.70, blend)
+		_torso.rotation.x = lerpf(_torso.rotation.x, -0.34, blend)
+		_torso.rotation.y = lerpf(_torso.rotation.y, counter_torso_yaw, blend)
+		_leg_l.rotation.x = lerpf(_leg_l.rotation.x, 0.65, blend)
+		_leg_r.rotation.x = lerpf(_leg_r.rotation.x, -0.55, blend)
+		_shin_l.rotation.x = lerpf(_shin_l.rotation.x, -0.55, blend)
+		_shin_r.rotation.x = lerpf(_shin_r.rotation.x, -0.35, blend)
+	elif not on_floor:
+		var rise: float = clampf(vel_y / 6.0, -1.0, 1.0)
+		_hips.position.y = lerpf(_hips.position.y, 0.80, blend)
+		_torso.rotation.x = lerpf(_torso.rotation.x, -0.14 if rise > 0.0 else 0.12, blend)
+		_torso.rotation.y = lerpf(_torso.rotation.y, counter_torso_yaw, blend)
+		_leg_l.rotation.x = lerpf(_leg_l.rotation.x, 0.45, blend)
+		_leg_r.rotation.x = lerpf(_leg_r.rotation.x, -0.35, blend)
+		_shin_l.rotation.x = lerpf(_shin_l.rotation.x, -0.65, blend)
+		_shin_r.rotation.x = lerpf(_shin_r.rotation.x, -0.45, blend)
+	elif horiz_speed > 0.25:
+		var speed_norm: float = clampf(horiz_speed / 5.5, 0.45, 1.65)
+		var freq: float = (11.5 if is_sprinting else 7.8) * clampf(speed_norm, 0.7, 1.35)
+		var leg_amp: float = (0.78 if is_sprinting else 0.50) * backpedal_scale
+		var bob_amp: float = 0.062 if is_sprinting else 0.030
+		var forward_lean: float = (-0.24 if is_sprinting else -0.07) * stride_sign
+		if is_exhausted:
+			forward_lean -= 0.10
+
+		_walk_phase += delta * freq * stride_sign
+		var s: float = sin(_walk_phase)
+		var c: float = cos(_walk_phase)
+		var bob: float = absf(s) * bob_amp
+
+		_hips.position.y = lerpf(_hips.position.y, 0.78 - bob - _land_dip, blend)
+		_torso.rotation.x = lerpf(_torso.rotation.x, forward_lean, blend)
+		_torso.rotation.y = lerpf(_torso.rotation.y, counter_torso_yaw + s * (0.10 if is_sprinting else 0.05), blend)
+
+		_leg_l.rotation.x = lerpf(_leg_l.rotation.x, s * leg_amp, blend)
+		_leg_r.rotation.x = lerpf(_leg_r.rotation.x, -s * leg_amp, blend)
+		_shin_l.rotation.x = lerpf(_shin_l.rotation.x, -maxf(0.0, c * stride_sign) * (0.72 if is_sprinting else 0.42), blend)
+		_shin_r.rotation.x = lerpf(_shin_r.rotation.x, -maxf(0.0, -c * stride_sign) * (0.72 if is_sprinting else 0.42), blend)
+	else:
+		var breath_amp: float = 0.022 if is_exhausted else 0.012
+		var breath: float = sin(_idle_phase) * breath_amp
+		_hips.position.y = lerpf(_hips.position.y, 0.78 + breath - _land_dip, blend)
+		_torso.rotation.x = lerpf(_torso.rotation.x, -0.10 if is_exhausted else 0.0, blend)
+		_torso.rotation.y = lerpf(_torso.rotation.y, counter_torso_yaw, blend)
+
+		_leg_l.rotation.x = lerpf(_leg_l.rotation.x, 0.0, blend)
+		_leg_r.rotation.x = lerpf(_leg_r.rotation.x, 0.0, blend)
+		_shin_l.rotation.x = lerpf(_shin_l.rotation.x, 0.0, blend)
+		_shin_r.rotation.x = lerpf(_shin_r.rotation.x, 0.0, blend)
+
+	# Голова мягко докручивает остаток угла на курсор
+	_head.rotation.y = lerpf(_head.rotation.y, -(_hips.rotation.y + _torso.rotation.y), clampf(16.0 * delta, 0.0, 1.0))
+
+	# ── 3. Стойки рук под выбранный инструмент ──
+	var arm_blend: float = clampf(20.0 * delta, 0.0, 1.0)
+	var sway: float = sin(_walk_phase) * 0.04 if horiz_speed > 0.25 else sin(_idle_phase) * 0.015
+
+	match _equipped_tool:
+		EquippedTool.PISTOL:
+			var target_rx: float = (0.75 if is_sprinting else 1.50) - _torso.rotation.x + _recoil + sway
+			_arm_r.rotation.x = lerpf(_arm_r.rotation.x, target_rx, arm_blend)
+			_arm_r.rotation.z = lerpf(_arm_r.rotation.z, 0.02, blend)
+			_forearm_r.rotation.x = lerpf(_forearm_r.rotation.x, 0.04, arm_blend)
+			_animate_free_left_arm(horiz_speed, is_sprinting, blend)
+
+		EquippedTool.DRILL:
+			var vib: float = sin(Time.get_ticks_msec() * 0.09) * 0.045 if is_drilling else 0.0
+			var drill_rx: float = (1.35 if is_drilling else (0.70 if is_sprinting else 1.15)) - _torso.rotation.x + vib + sway
+			_arm_r.rotation.x = lerpf(_arm_r.rotation.x, drill_rx, arm_blend)
+			_arm_r.rotation.z = lerpf(_arm_r.rotation.z, -0.10, blend)
+			_forearm_r.rotation.x = lerpf(_forearm_r.rotation.x, 0.22, arm_blend)
+			# Левая рука придерживает боковую рукоятку бура
+			_arm_l.rotation.x = lerpf(_arm_l.rotation.x, drill_rx - 0.12, arm_blend)
+			_arm_l.rotation.z = lerpf(_arm_l.rotation.z, 0.26, blend)
+			_forearm_l.rotation.x = lerpf(_forearm_l.rotation.x, 0.45, arm_blend)
+
+		EquippedTool.FLAMETHROWER:
+			var fl_vib: float = sin(Time.get_ticks_msec() * 0.07) * 0.03 if is_firing_flamer else 0.0
+			var fl_rx: float = (1.42 if is_firing_flamer else (0.72 if is_sprinting else 1.25)) - _torso.rotation.x + fl_vib + sway
+			_arm_r.rotation.x = lerpf(_arm_r.rotation.x, fl_rx, arm_blend)
+			_arm_r.rotation.z = lerpf(_arm_r.rotation.z, -0.06, blend)
+			_forearm_r.rotation.x = lerpf(_forearm_r.rotation.x, 0.14, arm_blend)
+			_arm_l.rotation.x = lerpf(_arm_l.rotation.x, fl_rx - 0.10, arm_blend)
+			_arm_l.rotation.z = lerpf(_arm_l.rotation.z, 0.24, blend)
+			_forearm_l.rotation.x = lerpf(_forearm_l.rotation.x, 0.40, arm_blend)
+
+		_:
+			_animate_free_left_arm(horiz_speed, is_sprinting, blend)
+			_animate_free_right_arm(horiz_speed, is_sprinting, blend)
+
+
+func _animate_free_left_arm(horiz_speed: float, is_sprinting: bool, blend: float) -> void:
+	if horiz_speed > 0.25:
+		var amp: float = 0.72 if is_sprinting else 0.38
+		_arm_l.rotation.x = lerpf(_arm_l.rotation.x, -sin(_walk_phase) * amp, blend)
+		_arm_l.rotation.z = lerpf(_arm_l.rotation.z, -0.10, blend)
+		_forearm_l.rotation.x = lerpf(_forearm_l.rotation.x, 0.55 if is_sprinting else 0.25, blend)
+	else:
+		_arm_l.rotation.x = lerpf(_arm_l.rotation.x, 0.0, blend)
+		_arm_l.rotation.z = lerpf(_arm_l.rotation.z, -0.08, blend)
+		_forearm_l.rotation.x = lerpf(_forearm_l.rotation.x, 0.14, blend)
+
+
+func _animate_free_right_arm(horiz_speed: float, is_sprinting: bool, blend: float) -> void:
+	if horiz_speed > 0.25:
+		var amp: float = 0.72 if is_sprinting else 0.38
+		_arm_r.rotation.x = lerpf(_arm_r.rotation.x, sin(_walk_phase) * amp, blend)
+		_arm_r.rotation.z = lerpf(_arm_r.rotation.z, 0.10, blend)
+		_forearm_r.rotation.x = lerpf(_forearm_r.rotation.x, 0.55 if is_sprinting else 0.25, blend)
+	else:
+		_arm_r.rotation.x = lerpf(_arm_r.rotation.x, 0.0, blend)
+		_arm_r.rotation.z = lerpf(_arm_r.rotation.z, 0.08, blend)
+		_forearm_r.rotation.x = lerpf(_forearm_r.rotation.x, 0.14, blend)

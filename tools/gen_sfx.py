@@ -1,0 +1,272 @@
+#!/usr/bin/env python3
+"""Генератор стартового пакета SFX для подземного выживача (без внешних зависимостей)."""
+import math
+import os
+import random
+import struct
+import wave
+
+SR = 22050
+OUT_DIR = os.path.join("assets", "sfx")
+
+
+def write_wav(name: str, samples: list) -> None:
+    os.makedirs(OUT_DIR, exist_ok=True)
+    path = os.path.join(OUT_DIR, f"{name}.wav")
+    with wave.open(path, "w") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(SR)
+        buf = bytearray()
+        for s in samples:
+            v = max(-1.0, min(1.0, s))
+            buf += struct.pack("<h", int(v * 32767.0))
+        wf.writeframes(buf)
+
+
+def lowpass(samples: list, cutoff: float) -> list:
+    rc = 1.0 / (2.0 * math.pi * max(20.0, cutoff))
+    dt = 1.0 / SR
+    a = dt / (rc + dt)
+    out, y = [], 0.0
+    for x in samples:
+        y += a * (x - y)
+        out.append(y)
+    return out
+
+
+def highpass(samples: list, cutoff: float) -> list:
+    rc = 1.0 / (2.0 * math.pi * max(20.0, cutoff))
+    dt = 1.0 / SR
+    a = rc / (rc + dt)
+    out, y, px = [], 0.0, 0.0
+    for x in samples:
+        y = a * (y + x - px)
+        px = x
+        out.append(y)
+    return out
+
+
+def env_ad(i: int, n: int, atk: float = 0.01) -> float:
+    t = i / SR
+    dur = n / SR
+    if t < atk:
+        return t / max(atk, 1e-4)
+    return max(0.0, 1.0 - (t - atk) / max(dur - atk, 1e-4))
+
+
+def gen_all() -> None:
+    rng = random.Random(42)
+
+    # 1. Гул дезинтегратора (луп 1.0 с: низкий мотор + вакуумное шипение)
+    n = SR
+    s = []
+    for i in range(n):
+        t = i / SR
+        hum = 0.35 * math.sin(2 * math.pi * 68 * t) + 0.22 * math.sin(2 * math.pi * 136 * t)
+        whine = 0.12 * math.sin(2 * math.pi * (420 + 25 * math.sin(2 * math.pi * 6 * t)) * t)
+        s.append(hum + whine + rng.uniform(-0.28, 0.28))
+    write_wav("drill_loop", lowpass(s, 1400))
+
+    # 2. Струя огнемёта (луп 1.0 с: плотный рёв пламени)
+    s = [rng.uniform(-0.85, 0.85) * (0.7 + 0.3 * math.sin(2 * math.pi * 9 * i / SR)) for i in range(SR)]
+    write_wav("flamer_loop", lowpass(s, 950))
+
+    # 3. Шипение пробоины костюма (луп 1.0 с: резкая струя воздуха)
+    s = [rng.uniform(-0.6, 0.6) * (0.85 + 0.15 * math.sin(2 * math.pi * 5 * i / SR)) for i in range(SR)]
+    write_wav("suit_hiss_loop", highpass(lowpass(s, 5500), 2200))
+
+    # 4. Тяжёлое дыхание в шлеме (луп 1.6 с)
+    n = int(SR * 1.6)
+    s = []
+    for i in range(n):
+        t = (i / SR) / 1.6
+        breath = math.sin(math.pi * t) ** 2 if t < 0.45 else (math.sin(math.pi * (t - 0.5) / 0.45) ** 2 if 0.5 < t < 0.95 else 0.0)
+        s.append(rng.uniform(-0.55, 0.55) * breath)
+    write_wav("o2_breath_loop", lowpass(highpass(s, 280), 1100))
+
+    # 5. Подземный эмбиент-дрон (луп 4.0 с)
+    n = SR * 4
+    s = []
+    for i in range(n):
+        t = i / SR
+        drone = 0.28 * math.sin(2 * math.pi * 42 * t) + 0.18 * math.sin(2 * math.pi * 63 * t + 0.7)
+        swell = 0.65 + 0.35 * math.sin(2 * math.pi * 0.25 * t)
+        s.append((drone + rng.uniform(-0.08, 0.08)) * swell)
+    write_wav("cave_ambient_loop", lowpass(s, 260))
+
+    # 6. Выстрел лазера (0.18 с: быстрый спуск частоты)
+    n = int(SR * 0.18)
+    s, phase = [], 0.0
+    for i in range(n):
+        t = i / n
+        freq = 1450 * ((1.0 - t) ** 2.2) + 180
+        phase += 2 * math.pi * freq / SR
+        s.append((0.65 * math.sin(phase) + 0.25 * math.sin(phase * 2.0) + rng.uniform(-0.1, 0.1)) * env_ad(i, n, 0.004))
+    write_wav("laser_shot", s)
+
+    # 7. Фитиль динамита (0.45 с)
+    n = int(SR * 0.45)
+    s = [rng.uniform(-0.55, 0.55) * (0.6 + 0.4 * (rng.random() > 0.85)) * env_ad(i, n, 0.02) for i in range(n)]
+    write_wav("dynamite_fuse", highpass(s, 1800))
+
+    # 8. Взрыв динамита (0.85 с: саб-удар + грохот породы)
+    n = int(SR * 0.85)
+    s, phase = [], 0.0
+    for i in range(n):
+        t = i / n
+        freq = 120 * ((1.0 - t) ** 2.5) + 28
+        phase += 2 * math.pi * freq / SR
+        boom = 0.7 * math.sin(phase) + rng.uniform(-0.9, 0.9) * ((1.0 - t) ** 1.4)
+        s.append(boom * env_ad(i, n, 0.005))
+    write_wav("dynamite_boom", lowpass(s, 650))
+
+    # 9. Зажигание файера (0.28 с)
+    n = int(SR * 0.28)
+    s = [rng.uniform(-0.7, 0.7) * env_ad(i, n, 0.015) for i in range(n)]
+    write_wav("flare_ignite", highpass(lowpass(s, 4200), 900))
+
+    # 10. Шаг по камню (0.09 с)
+    n = int(SR * 0.09)
+    s = [rng.uniform(-0.7, 0.7) * (env_ad(i, n, 0.003) ** 1.8) for i in range(n)]
+    write_wav("step_rock", lowpass(s, 750))
+
+    # 11. Шаг по воде (0.14 с)
+    n = int(SR * 0.14)
+    s = [rng.uniform(-0.65, 0.65) * env_ad(i, n, 0.012) for i in range(n)]
+    write_wav("step_water", highpass(lowpass(s, 2800), 700))
+
+    # 12. Отскок / рывок (0.18 с)
+    n = int(SR * 0.18)
+    s = [rng.uniform(-0.6, 0.6) * math.sin(math.pi * i / n) for i in range(n)]
+    write_wav("dodge_whoosh", lowpass(s, 900))
+
+    # 13. Удар по костюму (0.16 с)
+    n = int(SR * 0.16)
+    s = [(0.6 * math.sin(2 * math.pi * 150 * i / SR) + rng.uniform(-0.5, 0.5)) * (env_ad(i, n, 0.003) ** 1.5) for i in range(n)]
+    write_wav("suit_hit", lowpass(s, 900))
+
+    # 14. Пробоина костюма (0.30 с: металлический хруст + резкий пшик)
+    n = int(SR * 0.30)
+    s = [(0.5 * math.sin(2 * math.pi * 240 * i / SR) + rng.uniform(-0.85, 0.85)) * env_ad(i, n, 0.005) for i in range(n)]
+    write_wav("suit_breach", highpass(s, 600))
+
+    # 15. Заплатка (0.25 с: плотный вакуумный хлопок)
+    n = int(SR * 0.25)
+    s = [(0.4 * math.sin(2 * math.pi * (280 + 300 * i / n) * i / SR) + rng.uniform(-0.25, 0.25)) * env_ad(i, n, 0.02) for i in range(n)]
+    write_wav("patch_apply", lowpass(s, 1800))
+
+    # 16. Инъектор (0.22 с: пневмо-пшик)
+    n = int(SR * 0.22)
+    s = [rng.uniform(-0.65, 0.65) * env_ad(i, n, 0.006) for i in range(n)]
+    write_wav("injector_use", highpass(s, 2000))
+
+    # 17. Прыжок клеща (0.22 с: резкий хитиновый визг вверх)
+    n = int(SR * 0.22)
+    s, phase = [], 0.0
+    for i in range(n):
+        t = i / n
+        freq = 320 + 620 * t + 90 * math.sin(2 * math.pi * 32 * t)
+        phase += 2 * math.pi * freq / SR
+        s.append(0.55 * math.sin(phase) * env_ad(i, n, 0.015))
+    write_wav("mite_leap", s)
+
+    # 18. Смерть клеща (0.26 с)
+    n = int(SR * 0.26)
+    s, phase = [], 0.0
+    for i in range(n):
+        t = i / n
+        phase += 2 * math.pi * (500 * (1.0 - t) + 110) / SR
+        s.append((0.45 * math.sin(phase) + rng.uniform(-0.35, 0.35)) * env_ad(i, n, 0.01))
+    write_wav("mite_die", lowpass(s, 1500))
+
+    # 19. Писк нетопыря (0.16 с: ультразвуковой чирп)
+    n = int(SR * 0.16)
+    s, phase = [], 0.0
+    for i in range(n):
+        t = i / n
+        freq = 2100 - 950 * t + 200 * math.sin(2 * math.pi * 24 * t)
+        phase += 2 * math.pi * freq / SR
+        s.append(0.45 * math.sin(phase) * math.sin(math.pi * t))
+    write_wav("bat_chirp", s)
+
+    # 20. Смерть нетопыря (0.24 с)
+    n = int(SR * 0.24)
+    s, phase = [], 0.0
+    for i in range(n):
+        t = i / n
+        phase += 2 * math.pi * (1600 * ((1.0 - t) ** 1.7) + 260) / SR
+        s.append(0.45 * math.sin(phase) * env_ad(i, n, 0.01))
+    write_wav("bat_die", s)
+
+    # 21. Подбор предмета (0.10 с: мягкий двойной тон)
+    n = int(SR * 0.10)
+    s = [0.4 * math.sin(2 * math.pi * (520 if i < n // 2 else 740) * i / SR) * env_ad(i, n, 0.005) for i in range(n)]
+    write_wav("pickup", s)
+
+    # 22. Клик UI (0.045 с)
+    n = int(SR * 0.045)
+    s = [0.35 * math.sin(2 * math.pi * 880 * i / SR) * (env_ad(i, n, 0.002) ** 2.0) for i in range(n)]
+    write_wav("ui_click", s)
+
+    # 23. Кристаллический отклик руды при добыче (0.14 с)
+    n = int(SR * 0.14)
+    s = [(0.35 * math.sin(2 * math.pi * 1180 * i / SR) + 0.2 * math.sin(2 * math.pi * 1770 * i / SR)) * env_ad(i, n, 0.005) for i in range(n)]
+    write_wav("ore_ping", s)
+
+    # 24. Запуск бур-лифта (0.55 с)
+    n = int(SR * 0.55)
+    s = [(0.5 * math.sin(2 * math.pi * (55 + 45 * i / n) * i / SR) + rng.uniform(-0.2, 0.2)) * math.sin(math.pi * i / n) for i in range(n)]
+    write_wav("elevator_hum", lowpass(s, 420))
+
+    # --- Новые покрытия (шаги и падение предметов) ---
+    # step_dirt: глуховатый шуршащий шаг по пыли/грязи
+    n = int(SR * 0.13)
+    s = [rng.uniform(-0.55, 0.55) * math.sin(math.pi * i / n) for i in range(n)]
+    write_wav("step_dirt", lowpass(highpass(s, 180), 950))
+
+    # step_slime: вязкое чавканье/хлюп по слизи
+    n = int(SR * 0.16)
+    s, phase = [], 0.0
+    for i in range(n):
+        t = i / n
+        freq = 240 + 380 * math.sin(math.pi * t) + 70 * math.sin(2 * math.pi * 28 * t)
+        phase += 2 * math.pi * freq / SR
+        s.append((0.45 * math.sin(phase) + 0.35 * rng.uniform(-1.0, 1.0)) * math.sin(math.pi * t))
+    write_wav("step_slime", lowpass(s, 1250))
+
+    # step_lava: шипение/треск при контакте с лавой
+    n = int(SR * 0.18)
+    s = [rng.uniform(-0.85, 0.85) * (env_ad(i, n, 0.004) ** 1.4) for i in range(n)]
+    write_wav("step_lava", highpass(lowpass(s, 3600), 850))
+
+    # Звуки падения предметов на поверхности (чуть более выраженный удар/отклик)
+    write_wav("drop_rock", lowpass([rng.uniform(-0.85, 0.85) * (env_ad(i, int(SR * 0.12), 0.002) ** 2.0) for i in range(int(SR * 0.12))], 1100))
+    write_wav("drop_dirt", lowpass(highpass([rng.uniform(-0.65, 0.65) * math.sin(math.pi * i / int(SR * 0.15)) for i in range(int(SR * 0.15))], 160), 850))
+    write_wav("drop_slime", lowpass([0.5 * math.sin(2 * math.pi * (190 + 220 * (i / (SR * 0.18))) * i / SR) * (1.0 - i / (SR * 0.18)) for i in range(int(SR * 0.18))], 900))
+    write_wav("drop_water", highpass(lowpass([rng.uniform(-0.75, 0.75) * env_ad(i, int(SR * 0.17), 0.01) for i in range(int(SR * 0.17))], 3200), 750))
+    write_wav("drop_lava", highpass(lowpass([rng.uniform(-0.9, 0.9) * env_ad(i, int(SR * 0.20), 0.003) for i in range(int(SR * 0.20))], 3800), 900))
+
+    # --- Технический "чик-чик-щёлк" для перезарядки аккумулятора и блоков ---
+    n = int(SR * 0.36)
+    s = [0.0] * n
+    # Три чётких импульса на 0.02 с, 0.12 с и 0.25 с: чик (высокий), чик (чуть выше), щёлк (ниже и плотнее)
+    pulses = [
+        (int(0.02 * SR), int(0.016 * SR), 1950.0, 0.65),
+        (int(0.12 * SR), int(0.016 * SR), 2250.0, 0.70),
+        (int(0.25 * SR), int(0.032 * SR), 620.0,  0.85),
+    ]
+    for start_i, length_i, freq, amp in pulses:
+        for k in range(length_i):
+            idx = start_i + k
+            if idx < n:
+                env = (1.0 - k / max(length_i, 1)) ** 2.2
+                carrier = math.sin(2 * math.pi * freq * (k / SR)) + 0.45 * rng.uniform(-1.0, 1.0)
+                s[idx] += carrier * amp * env
+    write_wav("battery_click_sequence", s)
+
+    print(f"Generated 33 SFX files in {OUT_DIR}")
+
+
+if __name__ == "__main__":
+    gen_all()

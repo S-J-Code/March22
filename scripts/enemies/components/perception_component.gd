@@ -1,0 +1,72 @@
+class_name PerceptionComponent extends EnemyComponent
+# Выбор цели (ближайший живой игрок), дистанция, прямая видимость (LOS по таймеру).
+
+@export var aggro_range: float = 12.0
+@export var lose_range: float = 26.0
+@export var close_sense_range: float = 5.0   # ближе этого замечает и без LOS
+@export var los_interval: float = 0.1
+@export var target_eye_height: float = 0.5
+@export var retarget_interval: float = 0.5
+
+var target: PlayerController
+var distance: float = INF
+var to_target: Vector3 = Vector3.ZERO   # горизонтальный вектор к цели
+var has_los: bool = false
+
+var _los_cd: float = 0.0
+var _retarget_cd: float = 0.0
+
+
+# false — цели нет (никого нет или игрок мёртв).
+func update(delta: float) -> bool:
+	_retarget_cd -= delta
+	if not _is_valid(target) or _retarget_cd <= 0.0:
+		_retarget_cd = retarget_interval
+		target = _find_target()
+	if target == null:
+		distance = INF
+		has_los = false
+		to_target = Vector3.ZERO
+		return false
+
+	var tp: Vector3 = target.global_position
+	to_target = tp - host.global_position
+	to_target.y = 0.0
+	distance = to_target.length()
+
+	if distance > lose_range:
+		has_los = false   # далеко — луч не тратим
+		return true
+	_los_cd -= delta
+	if _los_cd <= 0.0:
+		_los_cd = los_interval
+		has_los = host.has_los_to(tp + Vector3(0.0, target_eye_height, 0.0))
+	return true
+
+
+func should_aggro() -> bool:
+	return distance <= aggro_range and (has_los or distance <= close_sense_range)
+
+
+func is_lost() -> bool:
+	return distance > lose_range
+
+
+func _is_valid(p) -> bool:
+	if not is_instance_valid(p):
+		return false
+	var pc := p as PlayerController
+	return pc != null and not (pc.survival and pc.survival.is_dead)
+
+
+func _find_target() -> PlayerController:
+	var best: PlayerController = null
+	var best_d: float = INF
+	for n in host.get_tree().get_nodes_in_group("player"):
+		if not _is_valid(n):
+			continue
+		var d: float = host.global_position.distance_squared_to((n as Node3D).global_position)
+		if d < best_d:
+			best_d = d
+			best = n as PlayerController
+	return best

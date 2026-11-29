@@ -1,0 +1,377 @@
+class_name WorkbenchWindowUI extends DraggableWindow
+# Верстак и Био-лаборатория: крафт по категориям, полный ремонт костюма
+# и обслуживание оружия (заправка огнемёта / зарядка пистолета).
+
+const UPGRADE_TAB: String = "Улучшения"
+
+var _inv: InventoryComponent
+var _survival: SuitSurvivalComponent
+var _chest: BaseStationsImpl.BaseChest
+var _progression: ProgressionManager
+var _list_box: VBoxContainer
+var _status_lbl: Label
+var _filter_row: HBoxContainer
+var _filter_buttons: Dictionary = {}
+var _filter: String = "Все"
+
+
+func _init() -> void:
+	window_id = "workbench_window"
+	window_title = "Верстак и Био-лаборатория"
+	super._init()
+	visible = false
+	custom_minimum_size = Vector2(430, 420)
+
+	var service_row := HBoxContainer.new()
+	service_row.add_theme_constant_override("separation", 8)
+	content_box.add_child(service_row)
+
+	var repair_btn := Button.new()
+	repair_btn.text = "Полный ремонт костюма (Корит ×%d, Хитин ×%d)" % [CraftRecipes.SUIT_REPAIR_KORIT, CraftRecipes.SUIT_REPAIR_CHITIN]
+	repair_btn.focus_mode = Control.FOCUS_NONE
+	repair_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	repair_btn.pressed.connect(_on_repair_suit)
+	service_row.add_child(repair_btn)
+
+	var weapon_btn := Button.new()
+	weapon_btn.text = "Заправить / обслужить оружие"
+	weapon_btn.focus_mode = Control.FOCUS_NONE
+	weapon_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	weapon_btn.pressed.connect(_on_service_weapon)
+	service_row.add_child(weapon_btn)
+
+	content_box.add_child(HSeparator.new())
+
+	var filter_lbl := Label.new()
+	filter_lbl.text = "Категория:"
+	filter_lbl.add_theme_font_size_override("font_size", 12)
+	content_box.add_child(filter_lbl)
+
+	_filter_row = HBoxContainer.new()
+	_filter_row.add_theme_constant_override("separation", 6)
+	content_box.add_child(_filter_row)
+	for cat in CraftRecipes.get_categories():
+		var b := Button.new()
+		b.text = cat
+		b.focus_mode = Control.FOCUS_NONE
+		b.toggle_mode = true
+		b.button_pressed = (cat == _filter)
+		b.pressed.connect(_on_filter_pressed.bind(cat))
+		_filter_row.add_child(b)
+		_filter_buttons[cat] = b
+
+	# Вкладка постоянных улучшений снаряжения и базы
+	var up_btn := Button.new()
+	up_btn.text = UPGRADE_TAB
+	up_btn.focus_mode = Control.FOCUS_NONE
+	up_btn.toggle_mode = true
+	up_btn.button_pressed = (UPGRADE_TAB == _filter)
+	up_btn.pressed.connect(_on_filter_pressed.bind(UPGRADE_TAB))
+	_filter_row.add_child(up_btn)
+	_filter_buttons[UPGRADE_TAB] = up_btn
+
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(410, 250)
+	content_box.add_child(scroll)
+
+	_list_box = VBoxContainer.new()
+	_list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_list_box.add_theme_constant_override("separation", 8)
+	scroll.add_child(_list_box)
+
+	_status_lbl = Label.new()
+	_status_lbl.text = "Ресурсы берутся из рюкзака и сундука базы."
+	_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_status_lbl.add_theme_font_size_override("font_size", 11)
+	_status_lbl.modulate = Color(0.75, 0.85, 0.78)
+	content_box.add_child(_status_lbl)
+
+
+func open_workbench(inv: InventoryComponent, surv: SuitSurvivalComponent, chest: BaseStationsImpl.BaseChest,
+		prog: ProgressionManager = null) -> void:
+	_inv = inv
+	_survival = surv
+	_chest = chest
+	_progression = prog
+	refresh()
+	open_window()
+
+
+# Технический «чик-чик-щёлк» станции: зарядка/заправка/обслуживание
+func _play_battery_click() -> void:
+	if SoundManager.instance != null:
+		SoundManager.instance.play_2d("battery_click_sequence", -3.0, 0.04, 150)
+
+
+func _on_filter_pressed(cat: String) -> void:
+	_filter = cat
+	for key in _filter_buttons.keys():
+		(_filter_buttons[key] as Button).button_pressed = (str(key) == cat)
+	refresh()
+
+
+func refresh() -> void:
+	if _list_box == null:
+		return
+	for ch in _list_box.get_children():
+		ch.queue_free()
+
+	if _filter == UPGRADE_TAB:
+		_render_upgrades()
+		return
+
+	var shown: int = 0
+	for rec in CraftRecipes.get_all_recipes():
+		if _filter != "Все" and str(rec.get("category", "")) != _filter:
+			continue
+		shown += 1
+		var card := PanelContainer.new()
+		var st := StyleBoxFlat.new()
+		st.bg_color = Color(0.11, 0.13, 0.17, 0.95)
+		st.border_color = Color(0.28, 0.34, 0.42, 0.8)
+		st.set_border_width_all(1)
+		st.set_corner_radius_all(4)
+		st.set_content_margin_all(8)
+		card.add_theme_stylebox_override("panel", st)
+
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		card.add_child(row)
+
+		var info := VBoxContainer.new()
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(info)
+
+		var title := Label.new()
+		title.text = "%s  [%s]" % [rec["title"], rec["category"]]
+		title.add_theme_font_size_override("font_size", 13)
+		info.add_child(title)
+
+		var parts: PackedStringArray = []
+		var can_craft: bool = true
+		for ing in rec["ingredients"]:
+			var have: int = CraftRecipes.count_item_available(ing["item_id"], _inv, _chest)
+			var need: int = int(ing["count"])
+			if have < need:
+				can_craft = false
+			parts.append("%s: %d/%d" % [ing["name"], have, need])
+
+		var ing_lbl := Label.new()
+		ing_lbl.text = ", ".join(parts)
+		ing_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		ing_lbl.add_theme_font_size_override("font_size", 11)
+		ing_lbl.modulate = Color(0.65, 0.90, 0.65) if can_craft else Color(0.85, 0.55, 0.50)
+		info.add_child(ing_lbl)
+
+		var btn := Button.new()
+		btn.text = "Создать"
+		btn.disabled = not can_craft
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.pressed.connect(_craft_recipe.bind(rec))
+		row.add_child(btn)
+
+		_list_box.add_child(card)
+
+	if shown == 0:
+		var empty := Label.new()
+		empty.text = "В этой категории пока нет рецептов."
+		empty.modulate = Color(0.6, 0.65, 0.7)
+		_list_box.add_child(empty)
+
+
+# ── Вкладка «Улучшения»: Бур / Костюм / Сортировщик ──────────
+
+func _make_upgrade_card(title_text: String, bonus_text: String) -> Dictionary:
+	var card := PanelContainer.new()
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.11, 0.13, 0.17, 0.95)
+	st.border_color = Color(0.85, 0.68, 0.18, 0.75)
+	st.set_border_width_all(1)
+	st.set_corner_radius_all(4)
+	st.set_content_margin_all(8)
+	card.add_theme_stylebox_override("panel", st)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	card.add_child(row)
+
+	var info := VBoxContainer.new()
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(info)
+
+	var title := Label.new()
+	title.text = title_text
+	title.add_theme_font_size_override("font_size", 13)
+	info.add_child(title)
+
+	var bonus := Label.new()
+	bonus.text = bonus_text
+	bonus.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	bonus.add_theme_font_size_override("font_size", 11)
+	bonus.modulate = Color(0.75, 0.85, 0.95)
+	info.add_child(bonus)
+
+	var ing := Label.new()
+	ing.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ing.add_theme_font_size_override("font_size", 11)
+	info.add_child(ing)
+
+	var btn := Button.new()
+	btn.text = "Улучшить"
+	btn.focus_mode = Control.FOCUS_NONE
+	row.add_child(btn)
+
+	return {"card": card, "ing": ing, "btn": btn}
+
+
+func _upgrade_bonus_text(upgrade_id: String) -> String:
+	if _progression == null:
+		return ""
+	match upgrade_id:
+		"drill":
+			return "Скорость бурения x%.2f, расход батареи бура x%.2f" % [_progression.get_drill_speed_mult(), _progression.get_drill_battery_mult()]
+		"suit":
+			return "Целостность %.0f, шанс пробоины x%.2f, урон лавы x%.2f" % [_progression.get_suit_max_integrity(), _progression.get_breach_chance_mult(), _progression.get_lava_damage_mult()]
+		"sorter":
+			return "Переработка руды %.1f ед/с" % _progression.get_sorter_speed()
+	return ""
+
+
+func _render_upgrades() -> void:
+	if _progression == null:
+		var l := Label.new()
+		l.text = "Модуль улучшений недоступен."
+		l.modulate = Color(0.6, 0.65, 0.7)
+		_list_box.add_child(l)
+		return
+
+	var defs: Array = [
+		["drill", "Бур-дезинтегратор"],
+		["suit", "Скафандр диггера"],
+		["sorter", "Рудный сортировщик"],
+	]
+	for d in defs:
+		var uid: String = str(d[0])
+		var tier: int = _progression.get_upgrade_tier(uid)
+		var card := _make_upgrade_card(
+			"%s — Тир %d/%d" % [str(d[1]), tier, ProgressionManager.MAX_UPGRADE_TIER],
+			_upgrade_bonus_text(uid)
+		)
+		var ing_lbl: Label = card["ing"]
+		var btn: Button = card["btn"]
+		var rec: Array[Dictionary] = _progression.get_upgrade_recipe(uid)
+		if rec.is_empty():
+			ing_lbl.text = "Максимальный тир достигнут."
+			ing_lbl.modulate = Color(0.75, 0.90, 0.75)
+			btn.text = "МАКС"
+			btn.disabled = true
+		else:
+			var parts: PackedStringArray = []
+			for ing in rec:
+				var have: int = CraftRecipes.count_item_available(ing["item_id"], _inv, _chest)
+				var need: int = int(ing["count"])
+				parts.append("%s: %d/%d" % [ing["name"], have, need])
+			var can: bool = _progression.can_buy_upgrade(uid, _inv, _chest)
+			ing_lbl.text = "Следующий тир: " + ", ".join(parts)
+			ing_lbl.modulate = Color(0.65, 0.90, 0.65) if can else Color(0.85, 0.55, 0.50)
+			btn.disabled = not can
+			btn.pressed.connect(_on_buy_upgrade.bind(uid))
+		_list_box.add_child(card["card"])
+
+
+func _on_buy_upgrade(upgrade_id: String) -> void:
+	if _progression == null:
+		return
+	if _progression.buy_upgrade(upgrade_id, _inv, _chest):
+		_status_lbl.text = "Улучшение установлено: %s -> тир %d" % [upgrade_id, _progression.get_upgrade_tier(upgrade_id)]
+		_apply_progression_bonuses()
+	else:
+		_status_lbl.text = "Недостаточно ресурсов для улучшения!"
+	refresh()
+
+
+func _apply_progression_bonuses() -> void:
+	if _progression == null:
+		return
+	if _survival:
+		_survival.bind_progression(_progression)
+
+
+func _craft_recipe(rec: Dictionary) -> void:
+	if _inv == null:
+		return
+	for ing in rec["ingredients"]:
+		if CraftRecipes.count_item_available(ing["item_id"], _inv, _chest) < int(ing["count"]):
+			_status_lbl.text = "Недостаточно ресурсов!"
+			refresh()
+			return
+	for ing in rec["ingredients"]:
+		CraftRecipes.consume_item(ing["item_id"], int(ing["count"]), _inv, _chest)
+
+	var make_fn: Callable = rec["make_item"]
+	var item: ItemData = make_fn.call() as ItemData
+	var meta: Dictionary = (rec.get("out_meta", {}) as Dictionary).duplicate(true)
+	var rem: int = _inv.add_item(item, int(rec.get("out_count", 1)), meta)
+	_status_lbl.text = ("Создано: %s" % rec["title"]) if rem == 0 else "Рюкзак переполнен!"
+	refresh()
+
+
+func _on_repair_suit() -> void:
+	if _survival == null:
+		return
+	_play_battery_click()
+	if CraftRecipes.count_item_available("ore_korit", _inv, _chest) < CraftRecipes.SUIT_REPAIR_KORIT \
+		or CraftRecipes.count_item_available("mite_chitin", _inv, _chest) < CraftRecipes.SUIT_REPAIR_CHITIN:
+		_status_lbl.text = "Для ремонта нужны: Корит ×%d и Хитин клеща ×%d" % [CraftRecipes.SUIT_REPAIR_KORIT, CraftRecipes.SUIT_REPAIR_CHITIN]
+		return
+	CraftRecipes.consume_item("ore_korit", CraftRecipes.SUIT_REPAIR_KORIT, _inv, _chest)
+	CraftRecipes.consume_item("mite_chitin", CraftRecipes.SUIT_REPAIR_CHITIN, _inv, _chest)
+	_survival.integrity = _survival.max_integrity
+	_survival.breaches = 0
+	_survival.stats_changed.emit()
+	_status_lbl.text = "Костюм полностью восстановлен (100%, пробоин: 0)!"
+	refresh()
+
+
+# Вязник ×1 — заправка огнемёта до 100%; Люмит ×1 — зарядка лазерного пистолета до 100%.
+func _on_service_weapon() -> void:
+	if _inv == null:
+		return
+	_play_battery_click()
+	for i in range(_inv.BACKPACK_SIZE):
+		var s: Dictionary = _inv.backpack_slots[i]
+		var it: ItemData = s.get("item") as ItemData
+		if it == null or it.item_type != ItemData.ItemType.FLAMETHROWER:
+			continue
+		var meta: Dictionary = s.get("meta", {})
+		var max_fuel: float = float(meta.get("max_charge", 100.0))
+		if float(meta.get("charge", 0.0)) >= max_fuel - 0.1:
+			continue
+		if not CraftRecipes.consume_item("ore_vyaznik", 1, _inv, _chest):
+			_status_lbl.text = "Нужен Вязник ×1, чтобы заправить огнемёт"
+			return
+		meta["charge"] = max_fuel
+		_inv.inventory_changed.emit()
+		_status_lbl.text = "Огнемёт заправлен до 100%% (Вязник: -1)"
+		refresh()
+		return
+
+	for i in range(_inv.BACKPACK_SIZE):
+		var s2: Dictionary = _inv.backpack_slots[i]
+		var it2: ItemData = s2.get("item") as ItemData
+		if it2 == null or it2.item_type != ItemData.ItemType.LASER_PISTOL:
+			continue
+		var meta2: Dictionary = s2.get("meta", {})
+		var max_ch: float = float(meta2.get("max_charge", 100.0))
+		if float(meta2.get("charge", 0.0)) >= max_ch - 0.1:
+			continue
+		if not CraftRecipes.consume_item("ore_lumit", 1, _inv, _chest):
+			_status_lbl.text = "Нужен Люмит ×1, чтобы зарядить лазерный пистолет"
+			return
+		meta2["charge"] = max_ch
+		_inv.inventory_changed.emit()
+		_status_lbl.text = "Лазерный пистолет заряжен до 100%% (Люмит: -1)"
+		refresh()
+		return
+
+	_status_lbl.text = "Нет оружия, требующего обслуживания (огнемёт и пистолет уже полны)"

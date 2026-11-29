@@ -1,0 +1,446 @@
+class_name SaveManager extends Node
+# Управление сохранениями: сиды 5 уровней, дельты мира, инвентарь, сундук и станки базы.
+
+const SAVE_DIR: String = "user://saves"
+const MAX_MINE_LEVEL: int = 5
+
+var current_slot: String = "slot_1"
+var data: Dictionary = {}
+
+
+func get_slot_path(slot: String) -> String:
+	return "%s/%s.json" % [SAVE_DIR, slot]
+
+
+func has_save(slot: String) -> bool:
+	return FileAccess.file_exists(get_slot_path(slot))
+
+
+func create_new_game(slot: String, base_seed: int = 0) -> Dictionary:
+	current_slot = slot
+	var rng := RandomNumberGenerator.new()
+	if base_seed == 0:
+		rng.randomize()
+		base_seed = rng.randi()
+
+	data = {
+		"slot": slot,
+		"created_at": Time.get_datetime_string_from_system(),
+		"master_seed": base_seed,
+		"current_level": 0,
+		"selected_level": 1,
+		"max_unlocked_level": 1,
+		"level_seeds": {},
+		"world_deltas": {},
+		"level_flares": {},
+		"level_entities": {},
+		"player_inventory": {},
+		"player_stats": {},
+		"progression": {},
+		"entity_resonance": 0,
+		"doppelganger": {},
+		"base_stations": {},
+	}
+
+	for lvl in range(1, MAX_MINE_LEVEL + 1):
+		data["level_seeds"][str(lvl)] = _derive_level_seed(base_seed, lvl)
+
+	save_game()
+	return data
+
+
+func load_game(slot: String) -> bool:
+	current_slot = slot
+	var path: String = get_slot_path(slot)
+	if not FileAccess.file_exists(path):
+		return false
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return false
+	var parsed: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return false
+	data = parsed
+	if not data.has("level_seeds"):
+		data["level_seeds"] = {}
+	if not data.has("world_deltas"):
+		data["world_deltas"] = {}
+	if not data.has("level_flares"):
+		data["level_flares"] = {}
+	if not data.has("level_entities"):
+		data["level_entities"] = {}
+	if not data.has("base_stations"):
+		data["base_stations"] = {}
+	if not data.has("player_inventory"):
+		data["player_inventory"] = {}
+	if not data.has("player_stats"):
+		data["player_stats"] = {}
+	if not data.has("progression"):
+		data["progression"] = {}
+	if not data.has("entity_resonance"):
+		data["entity_resonance"] = 0
+	if not data.has("doppelganger"):
+		data["doppelganger"] = {}
+	return true
+
+
+func get_level_seed(level_num: int) -> int:
+	if level_num <= 0:
+		return int(data.get("master_seed", 12345))
+	var clamped: int = clampi(level_num, 1, MAX_MINE_LEVEL)
+	var key: String = str(clamped)
+	var seeds: Dictionary = data.get("level_seeds", {})
+	if seeds.has(key):
+		return int(seeds[key])
+	var derived: int = _derive_level_seed(int(data.get("master_seed", 12345)), clamped)
+	seeds[key] = derived
+	data["level_seeds"] = seeds
+	save_game()
+	return derived
+
+
+# ── Дельты копания мира ──────────────────────────────────────
+
+const DELTA_MIN_DISTANCE: float = 0.45   # м: дальше — новая запись
+const DELTA_MIN_INTERVAL: float = 0.4    # с: не чаще одной записи при медленном движении
+const DELTA_MOVE_EPSILON: float = 0.05   # м: меньше — считаем, что игрок стоит на месте
+
+var _last_delta: Dictionary = {}         # level, pos, sign, mat, time последней записи
+
+
+# Запись дельты копания (strength < 0) или шлака (strength > 0, mat_id = SLAG).
+# Троттлинг: новая запись при смещении >= 0.45 м, смене знака/материала или раз в 0.4 с.
+# Стоя на месте сила суммируется в последнюю запись — дубли не плодятся.
+func record_dig_event(level_num: int, world_pos: Vector3, radius: float, strength: float, mat_id: int = -1) -> void:
+	if level_num <= 0 or is_zero_approx(strength):
+		return
+	var lkey: String = str(clampi(level_num, 1, MAX_MINE_LEVEL))
+	var deltas: Dictionary = data.get("world_deltas", {})
+	var list: Array = deltas.get(lkey, [])
+	var now: float = float(Time.get_ticks_msec()) / 1000.0
+	var sign_val: float = signf(strength)
+
+	var same_target: bool = not list.is_empty() \
+		and str(_last_delta.get("level", "")) == lkey \
+		and is_equal_approx(float(_last_delta.get("sign", 0.0)), sign_val) \
+		and int(_last_delta.get("mat", -2)) == mat_id
+
+	if same_target:
+		var last_pos: Vector3 = _last_delta.get("pos", Vector3.ZERO)
+		var moved: float = Vector2(world_pos.x - last_pos.x, world_pos.z - last_pos.z).length()
+		var elapsed: float = now - float(_last_delta.get("time", 0.0))
+		if moved < DELTA_MIN_DISTANCE and (moved < DELTA_MOVE_EPSILON or elapsed < DELTA_MIN_INTERVAL):
+			var e: Dictionary = list[list.size() - 1]
+			e["s"] = float(e.get("s", 0.0)) + strength
+			e["r"] = maxf(float(e.get("r", radius)), radius)
+			_last_delta["time"] = now
+			deltas[lkey] = list
+			data["world_deltas"] = deltas
+			return
+
+	list.append({
+		"x": snappedf(world_pos.x, 0.05),
+		"y": snappedf(world_pos.y, 0.05),
+		"z": snappedf(world_pos.z, 0.05),
+		"r": snappedf(radius, 0.05),
+		"s": strength,
+		"mat": mat_id,
+	})
+	deltas[lkey] = list
+	data["world_deltas"] = deltas
+	_last_delta = {"level": lkey, "pos": world_pos, "sign": sign_val, "mat": mat_id, "time": now}
+
+
+func get_level_delta_count(level_num: int) -> int:
+	var deltas: Dictionary = data.get("world_deltas", {})
+	return (deltas.get(str(clampi(level_num, 1, MAX_MINE_LEVEL)), []) as Array).size()
+
+
+# Восстановление: WorldManager применяет дельты лениво, в момент генерации чанка,
+# поэтому дальние тоннели (60+ м от лифта) восстанавливаются без генерации всего мира.
+func apply_saved_deltas_to_world(level_num: int, world_mgr: WorldManager) -> void:
+	if level_num <= 0 or world_mgr == null or not is_instance_valid(world_mgr):
+		return
+	var deltas: Dictionary = data.get("world_deltas", {})
+	var list: Array = deltas.get(str(clampi(level_num, 1, MAX_MINE_LEVEL)), [])
+	world_mgr.set_level_deltas(list)
+
+
+# ── Маркеры файеров по уровням ───────────────────────────────
+
+func capture_level_flares(level_num: int, world_mgr: WorldManager) -> void:
+	if level_num <= 0 or world_mgr == null or not is_instance_valid(world_mgr):
+		return
+	var all_flares: Dictionary = data.get("level_flares", {})
+	var lkey: String = str(clampi(level_num, 1, MAX_MINE_LEVEL))
+	all_flares[lkey] = world_mgr.export_flare_markers()
+	data["level_flares"] = all_flares
+
+
+func restore_level_flares(level_num: int, world_mgr: WorldManager) -> void:
+	if level_num <= 0 or world_mgr == null or not is_instance_valid(world_mgr):
+		return
+	var all_flares: Dictionary = data.get("level_flares", {})
+	var list: Array = all_flares.get(str(clampi(level_num, 1, MAX_MINE_LEVEL)), [])
+	if not list.is_empty():
+		world_mgr.restore_flare_markers(list)
+
+
+# ── Сущности уровня: убитые, трупы с лутом, выброшенные предметы ──
+
+func capture_level_entities(level_num: int, world_mgr: WorldManager) -> void:
+	if level_num <= 0 or world_mgr == null or not is_instance_valid(world_mgr):
+		return
+	var all_ent: Dictionary = data.get("level_entities", {})
+	all_ent[str(clampi(level_num, 1, MAX_MINE_LEVEL))] = world_mgr.export_level_entities()
+	data["level_entities"] = all_ent
+
+
+func restore_level_entities(level_num: int, world_mgr: WorldManager) -> void:
+	if level_num <= 0 or world_mgr == null or not is_instance_valid(world_mgr):
+		return
+	var all_ent: Dictionary = data.get("level_entities", {})
+	var ent: Dictionary = all_ent.get(str(clampi(level_num, 1, MAX_MINE_LEVEL)), {})
+	world_mgr.restore_level_entities(ent)
+
+
+# ── Сериализация слотов и предметов ──────────────────────────
+
+static func serialize_slot(sd: Dictionary) -> Dictionary:
+	var item: ItemData = sd.get("item") as ItemData
+	if item == null:
+		return {}
+	var meta_copy: Dictionary = (sd.get("meta", {}) as Dictionary).duplicate(true)
+	if meta_copy.has("ores") and meta_copy["ores"] is Dictionary:
+		var str_ores: Dictionary = {}
+		for k in (meta_copy["ores"] as Dictionary).keys():
+			str_ores[str(k)] = float(meta_copy["ores"][k])
+		meta_copy["ores"] = str_ores
+	return {
+		"count": int(sd.get("count", 1)),
+		"meta": meta_copy,
+		"item": {
+			"id": item.id,
+			"display_name": item.display_name,
+			"item_type": int(item.item_type),
+			"max_stack": item.max_stack,
+			"can_drop": item.can_drop,
+			"icon_color": [item.icon_color.r, item.icon_color.g, item.icon_color.b, item.icon_color.a],
+			"short_label": item.short_label,
+			"max_capacity": item.max_capacity,
+			"max_charge": item.max_charge,
+			"weight": item.weight,
+			"short_description": item.short_description,
+			"detailed_description": item.detailed_description,
+			"usage_hint": item.usage_hint,
+		},
+	}
+
+
+static func deserialize_slot(raw: Variant) -> Dictionary:
+	if typeof(raw) != TYPE_DICTIONARY or (raw as Dictionary).is_empty():
+		return {"item": null, "count": 0, "meta": {}}
+	var d: Dictionary = raw
+	var idata: Dictionary = d.get("item", {})
+	if idata.is_empty():
+		return {"item": null, "count": 0, "meta": {}}
+
+	var item := ItemData.new()
+	item.id = str(idata.get("id", ""))
+	item.display_name = str(idata.get("display_name", "Предмет"))
+	item.item_type = int(idata.get("item_type", ItemData.ItemType.GENERIC))
+	item.max_stack = int(idata.get("max_stack", 16))
+	item.can_drop = bool(idata.get("can_drop", true))
+	var col_arr: Array = idata.get("icon_color", [1.0, 1.0, 1.0, 1.0])
+	if col_arr.size() >= 3:
+		item.icon_color = Color(
+			float(col_arr[0]), float(col_arr[1]), float(col_arr[2]),
+			float(col_arr[3]) if col_arr.size() >= 4 else 1.0
+		)
+	item.short_label = str(idata.get("short_label", "ITM"))
+	item.max_capacity = float(idata.get("max_capacity", 100.0))
+	item.max_charge = float(idata.get("max_charge", 100.0))
+	item.weight = float(idata.get("weight", 0.5))
+	item.short_description = str(idata.get("short_description", ""))
+	item.detailed_description = str(idata.get("detailed_description", ""))
+	item.usage_hint = str(idata.get("usage_hint", ""))
+
+	var meta: Dictionary = (d.get("meta", {}) as Dictionary).duplicate(true)
+	if meta.has("ores") and meta["ores"] is Dictionary:
+		var int_ores: Dictionary = {}
+		for k in (meta["ores"] as Dictionary).keys():
+			int_ores[int(k)] = float(meta["ores"][k])
+		meta["ores"] = int_ores
+
+	return {
+		"item": item,
+		"count": int(d.get("count", 1)),
+		"meta": meta,
+	}
+
+
+static func serialize_slot_array(arr: Array[Dictionary]) -> Array:
+	var out: Array = []
+	for sd in arr:
+		out.append(serialize_slot(sd))
+	return out
+
+
+static func deserialize_slot_array(raw: Variant, target_size: int) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	out.resize(target_size)
+	for i in range(target_size):
+		out[i] = {"item": null, "count": 0, "meta": {}}
+	if typeof(raw) == TYPE_ARRAY:
+		var arr: Array = raw
+		for i in range(mini(arr.size(), target_size)):
+			out[i] = deserialize_slot(arr[i])
+	return out
+
+
+# ── Сохранение / загрузка инвентаря и станков базы ───────────
+
+func capture_player_inventory(inv: InventoryComponent) -> void:
+	if inv == null:
+		return
+	data["player_inventory"] = {
+		"backpack": serialize_slot_array(inv.backpack_slots),
+		"hotbar_links": inv.hotbar_links.duplicate(),
+		"ore_canister": serialize_slot(inv.ore_canister_slot),
+		"slag_canister": serialize_slot(inv.slag_canister_slot),
+		"o2_tank": serialize_slot(inv.o2_tank_slot),
+		"battery": serialize_slot(inv.battery_slot),
+	}
+
+
+func restore_player_inventory(inv: InventoryComponent) -> void:
+	if inv == null:
+		return
+	var saved: Dictionary = data.get("player_inventory", {})
+	if saved.is_empty():
+		return
+	inv.backpack_slots = deserialize_slot_array(saved.get("backpack", []), inv.BACKPACK_SIZE)
+	var links: Array = saved.get("hotbar_links", [])
+	for i in range(mini(links.size(), inv.HOTBAR_SIZE)):
+		inv.hotbar_links[i] = int(links[i])
+	inv.ore_canister_slot = deserialize_slot(saved.get("ore_canister", {}))
+	inv.slag_canister_slot = deserialize_slot(saved.get("slag_canister", {}))
+	inv.o2_tank_slot = deserialize_slot(saved.get("o2_tank", {}))
+	inv.battery_slot = deserialize_slot(saved.get("battery", {}))
+	inv.inventory_changed.emit()
+	inv.canisters_changed.emit(inv.get_ore_fill(), inv.get_slag_fill())
+
+
+# ── Опыт и характеристики игрока (XP, сила, ловкость, выносливость, инженерия) ──
+
+func capture_player_stats(st: PlayerStatsComponent) -> void:
+	if st == null:
+		return
+	data["player_stats"] = st.get_save_data()
+
+
+func restore_player_stats(st: PlayerStatsComponent) -> void:
+	if st == null:
+		return
+	st.load_save_data(data.get("player_stats", {}))
+
+
+# ── Прогрессия: открытые уровни и тиры апгрейдов ─────────────
+
+func capture_progression(p: ProgressionManager) -> void:
+	if p == null:
+		return
+	data["progression"] = p.get_save_data()
+	data["max_unlocked_level"] = p.max_unlocked_level
+
+
+func restore_progression(p: ProgressionManager) -> void:
+	if p == null:
+		return
+	var d: Dictionary = data.get("progression", {})
+	# Старые сейвы знали только max_unlocked_level — не теряем прогресс
+	if d.is_empty():
+		d = {"max_unlocked_level": int(data.get("max_unlocked_level", 1))}
+	p.load_save_data(d)
+	data["max_unlocked_level"] = p.max_unlocked_level
+
+
+# ── Резонанс Сущности и оживший двойник ──────────────────────
+
+func get_resonance() -> int:
+	return clampi(int(data.get("entity_resonance", 0)), 0, 5)
+
+
+func set_resonance(value: int) -> void:
+	data["entity_resonance"] = clampi(value, 0, 5)
+
+
+func add_resonance(delta: int) -> int:
+	set_resonance(get_resonance() + delta)
+	return get_resonance()
+
+
+func has_doppelganger() -> bool:
+	var d: Dictionary = data.get("doppelganger", {})
+	return not d.is_empty() and int(d.get("level", 0)) > 0
+
+
+func get_doppelganger() -> Dictionary:
+	return data.get("doppelganger", {})
+
+
+func set_doppelganger(level_num: int, death_pos: Vector3, slots: Array[Dictionary]) -> void:
+	data["doppelganger"] = {
+		"level": level_num,
+		"x": snappedf(death_pos.x, 0.05),
+		"z": snappedf(death_pos.z, 0.05),
+		"slots": serialize_slot_array(slots),
+	}
+
+
+func clear_doppelganger() -> void:
+	data["doppelganger"] = {}
+
+
+func capture_base_stations(base_world: BaseWorld) -> void:
+	if base_world == null or not is_instance_valid(base_world):
+		return
+	var st: Dictionary = data.get("base_stations", {})
+	if base_world.chest:
+		st["base_chest"] = base_world.chest.get_save_data()
+	if base_world.ore_sorter:
+		st["ore_sorter"] = base_world.ore_sorter.get_save_data()
+	if base_world.battery_charger:
+		st["battery_charger"] = base_world.battery_charger.get_save_data()
+	if base_world.elevator_pad:
+		data["selected_level"] = clampi(base_world.elevator_pad.selected_level, 1, MAX_MINE_LEVEL)
+	data["base_stations"] = st
+
+
+func restore_base_stations(base_world: BaseWorld) -> void:
+	if base_world == null or not is_instance_valid(base_world):
+		return
+	var st: Dictionary = data.get("base_stations", {})
+	if base_world.chest and st.has("base_chest"):
+		base_world.chest.load_save_data(st["base_chest"])
+	if base_world.ore_sorter and st.has("ore_sorter"):
+		base_world.ore_sorter.load_save_data(st["ore_sorter"])
+	if base_world.battery_charger and st.has("battery_charger"):
+		base_world.battery_charger.load_save_data(st["battery_charger"])
+	if base_world.elevator_pad:
+		base_world.elevator_pad.selected_level = clampi(int(data.get("selected_level", 1)), 1, MAX_MINE_LEVEL)
+		base_world.elevator_pad._update_label()
+
+
+func save_game() -> void:
+	DirAccess.make_dir_recursive_absolute(SAVE_DIR)
+	var f := FileAccess.open(get_slot_path(current_slot), FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify(data, "\t"))
+		f.close()
+
+
+func _derive_level_seed(master_seed: int, level_num: int) -> int:
+	var h: int = int((master_seed * 1664525 + level_num * 1013904223) & 0x7fffffff)
+	return h if h != 0 else 987654321

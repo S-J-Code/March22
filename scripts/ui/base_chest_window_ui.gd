@@ -1,0 +1,133 @@
+class_name BaseChestWindowUI extends DraggableWindow
+
+var current_chest: BaseStationsImpl.BaseChest = null
+var _player_inventory: InventoryComponent = null
+var _grid: GridContainer
+var _slots_ui: Array[InventorySlotUI] = []
+
+signal slot_hovered(slot_data: Dictionary, is_loot: bool)
+signal slot_unhovered()
+signal slot_context_requested(context: Dictionary, screen_pos: Vector2)
+
+
+func _init() -> void:
+	window_id = "base_chest_window"
+	window_title = "Сундук базы"
+	super._init()
+	visible = false
+	custom_minimum_size = Vector2(360, 0)
+
+	_grid = GridContainer.new()
+	_grid.columns = 6
+	_grid.add_theme_constant_override("h_separation", 6)
+	_grid.add_theme_constant_override("v_separation", 6)
+	content_box.add_child(_grid)
+
+	var btns := HBoxContainer.new()
+	btns.add_theme_constant_override("separation", 8)
+	content_box.add_child(btns)
+
+	var deposit_btn := Button.new()
+	deposit_btn.text = "Сложить руду"
+	deposit_btn.focus_mode = Control.FOCUS_NONE
+	deposit_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	deposit_btn.pressed.connect(_on_deposit_ores)
+	btns.add_child(deposit_btn)
+
+	var take_all_btn := Button.new()
+	take_all_btn.text = "Забрать всё"
+	take_all_btn.focus_mode = Control.FOCUS_NONE
+	take_all_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	take_all_btn.pressed.connect(_on_take_all)
+	btns.add_child(take_all_btn)
+
+
+func bind_player_inventory(inv: InventoryComponent) -> void:
+	_player_inventory = inv
+
+
+func open_for_chest(chest: BaseStationsImpl.BaseChest) -> void:
+	if current_chest and current_chest.loot_changed.is_connected(refresh):
+		current_chest.loot_changed.disconnect(refresh)
+	current_chest = chest
+	if current_chest == null:
+		close_window()
+		return
+	current_chest.loot_changed.connect(refresh)
+	_rebuild_slots()
+	refresh()
+	InventorySlotUI.active_loot_owner = current_chest
+	open_window()
+
+
+func close_window() -> void:
+	if InventorySlotUI.active_loot_owner == current_chest:
+		InventorySlotUI.active_loot_owner = null
+	super.close_window()
+
+
+func _rebuild_slots() -> void:
+	for s in _slots_ui:
+		s.queue_free()
+	_slots_ui.clear()
+	if current_chest == null:
+		return
+	for i in range(current_chest.get_loot_slot_count()):
+		var slot_ui := InventorySlotUI.new()
+		slot_ui.container_id = "loot"
+		slot_ui.slot_index = i
+		slot_ui.inventory = _player_inventory
+		slot_ui.loot_owner = current_chest
+		slot_ui.slot_hovered.connect(func(sd: Dictionary, is_l: bool): slot_hovered.emit(sd, is_l))
+		slot_ui.slot_unhovered.connect(func(): slot_unhovered.emit())
+		slot_ui.slot_right_clicked.connect(func(ctx: Dictionary, pos: Vector2): slot_context_requested.emit(ctx, pos))
+		slot_ui.slot_double_clicked.connect(_on_slot_double_clicked)
+		_grid.add_child(slot_ui)
+		_slots_ui.append(slot_ui)
+
+
+func refresh() -> void:
+	if current_chest == null or not is_instance_valid(current_chest):
+		close_window()
+		return
+	for s in _slots_ui:
+		s.refresh()
+
+
+func _on_slot_double_clicked(idx: int) -> void:
+	if current_chest == null or _player_inventory == null:
+		return
+	var sd: Dictionary = current_chest.get_loot_slot(idx)
+	var item: ItemData = sd.get("item") as ItemData
+	if item == null:
+		return
+	var cnt: int = int(sd.get("count", 1))
+	var rem: int = _player_inventory.add_item(item, cnt, (sd.get("meta", {}) as Dictionary).duplicate(true))
+	if rem <= 0:
+		current_chest.set_loot_slot(idx, _player_inventory._empty_slot())
+	elif rem < cnt:
+		sd["count"] = rem
+		current_chest.set_loot_slot(idx, sd)
+
+
+func _on_deposit_ores() -> void:
+	if current_chest == null or _player_inventory == null:
+		return
+	for i in range(_player_inventory.BACKPACK_SIZE):
+		var sd: Dictionary = _player_inventory.backpack_slots[i]
+		var it: ItemData = sd.get("item") as ItemData
+		if it != null and it.item_type == ItemData.ItemType.ORE_CHUNK:
+			var cnt: int = int(sd.get("count", 1))
+			var rem: int = current_chest._add_to_chest(it, cnt, {})
+			if rem <= 0:
+				_player_inventory.backpack_slots[i] = _player_inventory._empty_slot()
+			elif rem < cnt:
+				sd["count"] = rem
+	_player_inventory.inventory_changed.emit()
+	current_chest.loot_changed.emit()
+
+
+func _on_take_all() -> void:
+	if current_chest and _player_inventory:
+		current_chest.withdraw_all_to_inventory(_player_inventory)
+		current_chest.loot_changed.emit()

@@ -1,0 +1,80 @@
+class_name WorldPickup extends RigidBody3D
+
+var item_data: ItemData
+var count: int = 1
+var meta_data: Dictionary = {}
+
+# Звук первого касания поверхности после броска (не трещит при перекатывании)
+var _was_airborne: bool = false
+var _landing_done: bool = false
+
+
+func _ready() -> void:
+	# Тяжёлая канистра руды ощущается увесистой и не отлетает от лёгкого касания
+	mass = clampf(InventoryComponent.compute_item_weight(item_data, count, meta_data), 0.1, 8.0)
+	collision_layer = 8  # Layer 4: Pickups / Interactables
+	collision_mask = 3   # Layer 1 (WorldWalls) + Layer 2 (Floor)
+	linear_damp = 2.0
+	angular_damp = 2.0
+	add_to_group("world_pickups")
+
+	# Первое касание пола/поверхности — звук по покрытию ног
+	contact_monitor = true
+	max_contacts_reported = 2
+	body_entered.connect(_on_body_entered)
+
+	var col := CollisionShape3D.new()
+	var box_shape := BoxShape3D.new()
+	box_shape.size = Vector3(0.35, 0.35, 0.35)
+	col.shape = box_shape
+	add_child(col)
+
+	var mi := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3(0.28, 0.28, 0.28)
+	mi.mesh = mesh
+
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = item_data.icon_color if item_data else Color.WHITE
+	mat.roughness = 0.45
+	mat.emission_enabled = true
+	mat.emission = mat.albedo_color
+	mat.emission_energy_multiplier = 0.35
+	mi.material_override = mat
+	add_child(mi)
+
+
+func _process(_delta: float) -> void:
+	if not _landing_done and absf(linear_velocity.y) > 1.2:
+		_was_airborne = true
+
+
+func _on_body_entered(_body: Node) -> void:
+	if not _was_airborne or _landing_done:
+		return
+	_landing_done = true
+	_was_airborne = false
+	GroundSurface.announce_landing(self, get_parent())
+
+
+func get_hover_title() -> String:
+	if item_data == null:
+		return "Предмет"
+	if count > 1:
+		return "%s x%d" % [item_data.display_name, count]
+	return item_data.display_name
+
+
+func try_pickup(inv: InventoryComponent) -> bool:
+	if item_data == null or inv == null:
+		return false
+	var leftover: int = inv.add_item(item_data, count, meta_data.duplicate(true))
+	if leftover <= 0:
+		if SoundManager.instance != null:
+			SoundManager.instance.play_2d("pickup", -6.0, 0.08, 90)
+		queue_free()
+		return true
+	elif leftover < count:
+		count = leftover
+		return true
+	return false

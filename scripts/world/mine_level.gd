@@ -1,0 +1,91 @@
+class_name MineLevel extends Node3D
+# Отдельная сцена подземного уровня: своя генерация, свой сид, своя площадка возврата.
+# Всё, что здесь создано, удаляется вместе с этой сценой при возврате на базу.
+
+@export var wall_material: ShaderMaterial
+
+var level_num: int = 1
+var level_seed: int = 12345
+
+var world_manager: WorldManager
+var return_pad: MineReturnPad
+var spawn_marker: Marker3D
+
+signal return_to_base_requested()
+
+
+func _ready() -> void:
+	spawn_marker = get_node_or_null("SpawnPoint") as Marker3D
+	if spawn_marker == null:
+		spawn_marker = Marker3D.new()
+		spawn_marker.name = "SpawnPoint"
+		spawn_marker.position = Vector3.ZERO
+		add_child(spawn_marker)
+
+	world_manager = get_node_or_null("WorldManager") as WorldManager
+	if world_manager == null:
+		world_manager = WorldManager.new()
+		world_manager.name = "WorldManager"
+		add_child(world_manager)
+
+	if wall_material != null:
+		world_manager.wall_material = wall_material
+
+	_apply_seed_and_reset()
+	_spawn_return_pad()
+
+
+func configure_level(p_level_num: int, p_level_seed: int) -> void:
+	level_num = maxi(1, p_level_num)
+	level_seed = p_level_seed
+	if is_node_ready():
+		_apply_seed_and_reset()
+		_spawn_return_pad()
+
+
+func get_spawn_position() -> Vector3:
+	if spawn_marker:
+		return spawn_marker.global_position + Vector3(0.0, 1.0, 0.0)
+	return Vector3(0.0, 1.0, 0.0)
+
+
+func _apply_seed_and_reset() -> void:
+	if world_manager == null:
+		return
+	# Профиль биома + сид + все шумы уровня (вода/лава/руды/кольца)
+	world_manager.set_level_and_seed(level_num, level_seed)
+	# Пол получает биомную палитру текущего уровня
+	_apply_floor_material()
+	world_manager.chunk_data_map.clear()
+	for c_node: Node in world_manager.active_chunks.values():
+		if is_instance_valid(c_node):
+			c_node.queue_free()
+	world_manager.active_chunks.clear()
+
+
+func _apply_floor_material() -> void:
+	var floor_mesh: MeshInstance3D = get_node_or_null("MineFloor/MineFloorMesh") as MeshInstance3D
+	if floor_mesh == null:
+		return
+	# Визуал пола едет за игроком (коллайдер пола — бесконечная плоскость)
+	if world_manager != null:
+		world_manager.set_floor_node(floor_mesh)
+	var mat: ShaderMaterial = null
+	var surf_mat: Material = floor_mesh.get_surface_override_material(0)
+	if surf_mat is ShaderMaterial:
+		mat = surf_mat as ShaderMaterial
+	elif floor_mesh.material_override is ShaderMaterial:
+		mat = floor_mesh.material_override as ShaderMaterial
+	if mat != null:
+		world_manager.set_floor_material(mat)
+
+
+func _spawn_return_pad() -> void:
+	var pad_pos: Vector3 = spawn_marker.global_position if spawn_marker else Vector3.ZERO
+	if return_pad == null or not is_instance_valid(return_pad):
+		return_pad = MineReturnPad.new()
+		return_pad.name = "MineReturnPad"
+		return_pad.return_to_base_requested.connect(func() -> void: return_to_base_requested.emit())
+		add_child(return_pad)
+	return_pad.global_position = pad_pos
+	return_pad.set_level(level_num)
