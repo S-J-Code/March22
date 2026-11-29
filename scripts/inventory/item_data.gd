@@ -20,6 +20,7 @@ enum ItemType {
 	DYNAMITE,
 	FLAMETHROWER,
 	BACKPACK,
+	MELEE_PICKAXE,
 }
 
 @export var id: String = ""
@@ -43,6 +44,7 @@ func get_type_display_name() -> String:
 	match item_type:
 		ItemType.TOOL_DRILL: return "Инструмент"
 		ItemType.LASER_PISTOL, ItemType.FLAMETHROWER: return "Оружие"
+		ItemType.MELEE_PICKAXE: return "Оружие / Кирка"
 		ItemType.DYNAMITE: return "Взрывчатка"
 		ItemType.FLARE: return "Освещение / Расходник"
 		ItemType.PATCH_KIT: return "Ремонт костюма"

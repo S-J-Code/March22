@@ -265,7 +265,49 @@ def gen_all() -> None:
                 s[idx] += carrier * amp * env
     write_wav("battery_click_sequence", s)
 
-    print(f"Generated 33 SFX files in {OUT_DIR}")
+    # --- Кирка-топорик (взмах, удар по врагу, скол камня, отскок от твёрдой породы) ---
+    # 1. pickaxe_swing: короткий плотный свист
+    n = int(SR * 0.16)
+    s = [rng.uniform(-0.75, 0.75) * (math.sin(math.pi * i / n) ** 1.4) for i in range(n)]
+    write_wav("pickaxe_swing", highpass(lowpass(s, 1850), 320))
+
+    # 2. pickaxe_hit_flesh: глухой удар + короткий хруст хитина
+    n = int(SR * 0.15)
+    s, phase = [], 0.0
+    for i in range(n):
+        t = i / n
+        freq = 145.0 - 80.0 * t
+        phase += 2 * math.pi * freq / SR
+        body = 0.72 * math.sin(phase) * ((1.0 - t) ** 1.8)
+        crunch = 0.45 * rng.uniform(-1.0, 1.0) * (env_ad(i, n, 0.004) ** 2.2)
+        s.append(body + crunch)
+    write_wav("pickaxe_hit_flesh", lowpass(s, 1400))
+
+    # 3. pickaxe_hit_rock: резкий скол + осыпание гравия
+    n = int(SR * 0.18)
+    s = []
+    for i in range(n):
+        t = i / n
+        crack = 0.85 * rng.uniform(-1.0, 1.0) * ((1.0 - t) ** 4.0)
+        gravel = 0.35 * rng.uniform(-1.0, 1.0) * math.sin(math.pi * t)
+        s.append(crack + gravel)
+    write_wav("pickaxe_hit_rock", highpass(lowpass(s, 2800), 260))
+
+    # 4. pickaxe_clang: звонкий металлический отскок от твёрдой породы
+    n = int(SR * 0.26)
+    s = []
+    for i in range(n):
+        t = i / n
+        env = (1.0 - t) ** 2.6
+        ring = (
+            0.50 * math.sin(2 * math.pi * 1120.0 * i / SR)
+            + 0.35 * math.sin(2 * math.pi * 1870.0 * i / SR)
+            + 0.22 * math.sin(2 * math.pi * 2740.0 * i / SR)
+        )
+        s.append(ring * env)
+    write_wav("pickaxe_clang", highpass(s, 600))
+
+    print(f"Generated 37 SFX files in {OUT_DIR}")
 
 
 if __name__ == "__main__":

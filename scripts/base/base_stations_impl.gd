@@ -29,7 +29,7 @@ class BaseChest extends BaseStation:
 		if inv == null:
 			return 0
 		var moved_total: int = 0
-		for i in range(inv.BACKPACK_SIZE):
+		for i in range(inv.backpack_slots.size()):
 			var sd: Dictionary = inv.backpack_slots[i]
 			var item: ItemData = sd.get("item") as ItemData
 			if item == null or item.item_type == ItemData.ItemType.TOOL_DRILL:

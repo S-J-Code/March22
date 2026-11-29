@@ -93,6 +93,20 @@ func get_max_comfortable_weight() -> float:
 	return base_w + float(strength - 1) * per_str
 
 
+# Баланс rpg_stats из GameDB для UI-подписей (статические подписи карточек не имеют экземпляра)
+static func get_rpg_cfg() -> Dictionary:
+	var loop := Engine.get_main_loop()
+	if loop is SceneTree and (loop as SceneTree).root != null:
+		var db: Variant = (loop as SceneTree).root.get_node_or_null("GameDB")
+		if db != null:
+			return db.player_rpg.get("rpg_stats", {}) as Dictionary
+	return {}
+
+
+static func db_rpg_val(key: String, fallback: float) -> float:
+	return float(get_rpg_cfg().get(key, fallback))
+
+
 func get_max_stamina() -> float:
 	var cfg: Dictionary = _rpg()
 	var base_s: float = float(cfg.get("base_stamina", BASE_STAMINA))

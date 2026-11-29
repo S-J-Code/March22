@@ -2,6 +2,13 @@ class_name WorkbenchWindowUI extends DraggableWindow
 # Верстак и Био-лаборатория: крафт по категориям, полный ремонт костюма
 # и обслуживание оружия (заправка огнемёта / зарядка пистолета).
 
+
+static func _db() -> Variant:
+	var loop := Engine.get_main_loop()
+	if loop is SceneTree and (loop as SceneTree).root != null:
+		return (loop as SceneTree).root.get_node_or_null("GameDB")
+	return null
+
 const UPGRADE_TAB: String = "Улучшения"
 
 var _inv: InventoryComponent
@@ -221,7 +228,7 @@ func _make_upgrade_card(title_text: String, bonus_text: String) -> Dictionary:
 	btn.focus_mode = Control.FOCUS_NONE
 	row.add_child(btn)
 
-	return {"card": card, "ing": ing, "btn": btn}
+	return {"card": card, "ing": ing, "btn": btn, "title": title}
 
 
 func _upgrade_bonus_text(upgrade_id: String) -> String:
@@ -318,6 +325,97 @@ func _render_upgrades() -> void:
 				)
 			_list_box.add_child(bp_card["card"])
 
+	# ── Улучшение кирки-топорика (+1 уровень за шаг, макс. +3) ──
+	if _inv != null:
+		var pk_max_tier: int = 3
+		var db: Variant = _db()
+		if db != null:
+			pk_max_tier = int(db.get_weapon("pickaxe_hatchet").get("max_upgrade_tier", 3))
+		var pk: Dictionary = _inv.find_upgradable_pickaxe()
+		var pk_card := _make_upgrade_card(
+			"Улучшение кирки-топорика",
+			"Каждый уровень: +урон и −вес кирки (макс. +%d)." % pk_max_tier
+		)
+		var pk_ing: Label = pk_card["ing"]
+		var pk_btn: Button = pk_card["btn"]
+		if pk.is_empty():
+			pk_ing.text = "Кирка не найдена или макс. уровень (+%d)." % pk_max_tier
+			pk_ing.modulate = Color(0.75, 0.90, 0.75)
+			pk_btn.text = "МАКС"
+			pk_btn.disabled = true
+		else:
+			var pk_lvl: int = int(pk["level"])
+			(pk_card["title"] as Label).text = "Улучшение кирки-топорика — +%d/%d" % [pk_lvl, int(pk["max_level"])]
+			var pk_rec: Array[Dictionary] = _get_base_upgrade_recipe("pickaxe_hatchet", pk_lvl + 1)
+			if pk_rec.is_empty():
+				pk_ing.text = "Максимальный уровень достигнут."
+				pk_ing.modulate = Color(0.75, 0.90, 0.75)
+				pk_btn.text = "МАКС"
+				pk_btn.disabled = true
+			else:
+				var pk_parts: PackedStringArray = []
+				var pk_can: bool = true
+				for ing in pk_rec:
+					var have: int = CraftRecipes.count_item_available(ing["item_id"], _inv, _chest)
+					var need: int = int(ing["count"])
+					if have < need:
+						pk_can = false
+					pk_parts.append("%s: %d/%d" % [ing["name"], have, need])
+				pk_ing.text = "Ур. +%d: " % [pk_lvl + 1] + ", ".join(pk_parts)
+				pk_ing.modulate = Color(0.65, 0.90, 0.65) if pk_can else Color(0.85, 0.55, 0.50)
+				pk_btn.disabled = not pk_can
+				pk_btn.pressed.connect(_on_upgrade_pickaxe.bind(str(pk["container"]), int(pk["index"])))
+		_list_box.add_child(pk_card["card"])
+
+
+# Рецепт постоянного апгрейда из GameDB: {item_id, name, count}
+func _get_base_upgrade_recipe(upgrade_id: String, tier: int) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var db: Variant = _db()
+	if db == null:
+		return out
+	var by_id: Dictionary = db.recipes_db.get("base_upgrades", {}).get(upgrade_id, {})
+	var raw: Variant = by_id.get(str(tier), [])
+	if raw is Array:
+		for ing in (raw as Array):
+			if ing is Dictionary:
+				var iid: String = str(ing.get("item_id", ""))
+				out.append({
+					"item_id": iid,
+					"name": db.get_item_display_name(iid),
+					"count": int(ing.get("count", 1)),
+				})
+	return out
+
+
+func _on_upgrade_pickaxe(container_id: String, idx: int) -> void:
+	if _inv == null:
+		return
+	var pk_max_tier: int = 3
+	var db: Variant = _db()
+	if db != null:
+		pk_max_tier = int(db.get_weapon("pickaxe_hatchet").get("max_upgrade_tier", 3))
+	var lvl: int = int((_inv.get_slot(container_id, idx).get("meta", {}) as Dictionary).get("upgrade_lvl", 0))
+	if lvl >= pk_max_tier:
+		_status_lbl.text = "Достигнут максимальный уровень кирки (+%d)." % pk_max_tier
+		return
+	var rec: Array[Dictionary] = _get_base_upgrade_recipe("pickaxe_hatchet", lvl + 1)
+	if rec.is_empty():
+		_status_lbl.text = "Рецепт улучшения кирки не найден."
+		return
+	# Сначала проверяем все ингредиенты, чтобы не списать половину ресурсов
+	for ing in rec:
+		if CraftRecipes.count_item_available(ing["item_id"], _inv, _chest) < int(ing["count"]):
+			_status_lbl.text = "Недостаточно ресурсов для улучшения кирки!"
+			refresh()
+			return
+	for ing in rec:
+		CraftRecipes.consume_item(ing["item_id"], int(ing["count"]), _inv, _chest)
+	if _inv.upgrade_pickaxe_in_slot(container_id, idx):
+		_play_battery_click()
+		_status_lbl.text = "Кирка-топорик улучшена до +%d." % (lvl + 1)
+	refresh()
+
 
 func _on_buy_upgrade(upgrade_id: String) -> void:
 	if _progression == null:
@@ -388,12 +486,13 @@ func _on_service_weapon() -> void:
 	if _inv == null:
 		return
 	_play_battery_click()
-	for i in range(_all_player_weapon_slots()):
-		var s: Dictionary = _inv.backpack_slots[i]
-		var it: ItemData = s.get("item") as ItemData
+	# Обслуживаем любой слот, где лежит оружие: руки, карманы, пояс, рюкзак
+	var slots: Array[Dictionary] = _all_player_weapon_slots()
+	for slot_ref in slots:
+		var it: ItemData = slot_ref.get("item") as ItemData
 		if it == null or it.item_type != ItemData.ItemType.FLAMETHROWER:
 			continue
-		var meta: Dictionary = s.get("meta", {})
+		var meta: Dictionary = slot_ref.get("meta", {})
 		var max_fuel: float = float(meta.get("max_charge", 100.0))
 		if float(meta.get("charge", 0.0)) >= max_fuel - 0.1:
 			continue
@@ -401,17 +500,17 @@ func _on_service_weapon() -> void:
 			_status_lbl.text = "Нужен Вязник ×1, чтобы заправить огнемёт"
 			return
 		meta["charge"] = max_fuel
+		slot_ref["meta"] = meta
 		_inv.inventory_changed.emit()
-		_status_lbl.text = "Огнемёт заправлен до 100%% (Вязник: -1)"
+		_status_lbl.text = "Огнемёт заправлен до 100% (Вязник: -1)"
 		refresh()
 		return
 
-	for i in range(_all_player_weapon_slots()):
-		var s2: Dictionary = _inv.backpack_slots[i]
-		var it2: ItemData = s2.get("item") as ItemData
+	for slot_ref2 in slots:
+		var it2: ItemData = slot_ref2.get("item") as ItemData
 		if it2 == null or it2.item_type != ItemData.ItemType.LASER_PISTOL:
 			continue
-		var meta2: Dictionary = s2.get("meta", {})
+		var meta2: Dictionary = slot_ref2.get("meta", {})
 		var max_ch: float = float(meta2.get("max_charge", 100.0))
 		if float(meta2.get("charge", 0.0)) >= max_ch - 0.1:
 			continue
@@ -419,8 +518,9 @@ func _on_service_weapon() -> void:
 			_status_lbl.text = "Нужен Люмит ×1, чтобы зарядить лазерный пистолет"
 			return
 		meta2["charge"] = max_ch
+		slot_ref2["meta"] = meta2
 		_inv.inventory_changed.emit()
-		_status_lbl.text = "Лазерный пистолет заряжен до 100%% (Люмит: -1)"
+		_status_lbl.text = "Лазерный пистолет заряжен до 100% (Люмит: -1)"
 		refresh()
 		return
 

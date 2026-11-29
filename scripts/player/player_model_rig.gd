@@ -4,11 +4,18 @@ class_name PlayerModelRig extends Node3D
 # стойками (бег, бур, пистолет, огнемёт, отскок, усталость) и моделями оружия в руках.
 # Ориентация корня: лицо/прицел смотрит в -Z. Точка опоры (0, 0, 0) — под подошвами.
 
-enum EquippedTool { NONE, DRILL, PISTOL, FLAMETHROWER }
+enum EquippedTool { NONE, DRILL, PISTOL, FLAMETHROWER, PICKAXE }
 enum ActionAnim { NONE, CLAP_TINKER, FIST_BUMP, DRINK_EAT, INJECT }
 
 var _action_anim: ActionAnim = ActionAnim.NONE
 var _action_anim_t: float = 0.0
+
+const THROW_SWING_DUR: float = 0.30
+var _throw_swing_t: float = 0.0
+
+const MELEE_SWING_DUR: float = 0.34
+var _melee_swing_t: float = 0.0
+var _pickaxe_node: Node3D
 
 var _hips: Node3D
 var _torso: Node3D
@@ -232,6 +239,7 @@ func _build_rig() -> void:
 	_build_pistol()
 	_build_drill()
 	_build_flamethrower()
+	_build_pickaxe()
 
 	# ══ НОГИ ══
 	_leg_l = _build_leg(false)
@@ -412,7 +420,7 @@ func _build_pistol() -> void:
 func _build_drill() -> void:
 	_drill_node = Node3D.new()
 	_drill_node.name = "BurrowingDrill"
-	_drill_node.position = Vector3(0.0, -0.26, -0.02)
+	_drill_node.position = Vector3(-0.02, -0.17, -0.02)
 	_drill_node.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
 	_drill_node.visible = false
 	_forearm_r.add_child(_drill_node)
@@ -467,6 +475,25 @@ func _build_flamethrower() -> void:
 	_flamer_node.add_child(_flamer_muzzle_point)
 
 
+func _build_pickaxe() -> void:
+	_pickaxe_node = Node3D.new()
+	_pickaxe_node.name = "PickaxeHatchet"
+	_pickaxe_node.position = Vector3(0.0, -0.25, -0.02)
+	_pickaxe_node.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+	_pickaxe_node.visible = false
+	_forearm_r.add_child(_pickaxe_node)
+
+	# Короткая прорезиненная рукоять
+	_add_cyl(_pickaxe_node, 0.022, 0.025, 0.48, Vector3(0.0, 0.16, 0.0), _mat_leather)
+	_add_cyl(_pickaxe_node, 0.028, 0.028, 0.09, Vector3(0.0, -0.03, 0.0), _mat_dark)
+	# Стальной обух
+	_add_box(_pickaxe_node, Vector3(0.055, 0.075, 0.10), Vector3(0.0, 0.37, 0.0), _mat_dark)
+	# Передний клюв кирки (-Z)
+	_add_box(_pickaxe_node, Vector3(0.028, 0.032, 0.18), Vector3(0.0, 0.355, -0.12), _mat_metal, Vector3(-16.0, 0.0, 0.0))
+	# Заднее лезвие топорика (+Z)
+	_add_box(_pickaxe_node, Vector3(0.018, 0.11, 0.12), Vector3(0.0, 0.365, 0.10), _mat_metal, Vector3(6.0, 0.0, 0.0))
+
+
 func _build_leg(is_right: bool) -> Node3D:
 	var leg := Node3D.new()
 	var sx: float = 1.0 if is_right else -1.0
@@ -504,6 +531,16 @@ func set_equipped_tool(tool: EquippedTool) -> void:
 		_drill_node.visible = show_tool and (tool == EquippedTool.DRILL)
 	if _flamer_node:
 		_flamer_node.visible = show_tool and (tool == EquippedTool.FLAMETHROWER)
+	if _pickaxe_node:
+		_pickaxe_node.visible = show_tool and (tool == EquippedTool.PICKAXE)
+
+
+func play_throw_swing() -> void:
+	_throw_swing_t = THROW_SWING_DUR
+
+
+func play_melee_swing() -> void:
+	_melee_swing_t = MELEE_SWING_DUR
 
 
 func set_action_anim(anim: ActionAnim) -> void:
@@ -518,6 +555,8 @@ func set_action_anim(anim: ActionAnim) -> void:
 		_drill_node.visible = (not hide_tool) and (_equipped_tool == EquippedTool.DRILL)
 	if _flamer_node:
 		_flamer_node.visible = (not hide_tool) and (_equipped_tool == EquippedTool.FLAMETHROWER)
+	if _pickaxe_node:
+		_pickaxe_node.visible = (not hide_tool) and (_equipped_tool == EquippedTool.PICKAXE)
 
 
 func set_pistol_equipped(equipped: bool) -> void:
@@ -696,24 +735,38 @@ func update_animation_v2(
 		_animate_action_hands(delta, arm_blend)
 		return
 
+	if _throw_swing_t > 0.0:
+		_throw_swing_t = maxf(_throw_swing_t - delta, 0.0)
+		_animate_throw_swing(delta)
+		return
+
+	if _melee_swing_t > 0.0:
+		_melee_swing_t = maxf(_melee_swing_t - delta, 0.0)
+		_animate_melee_swing(delta)
+		return
+
 	match _equipped_tool:
 		EquippedTool.PISTOL:
-			var target_rx: float = (0.75 if is_sprinting else 1.50) - _torso.rotation.x + _recoil + sway
-			_arm_r.rotation.x = lerpf(_arm_r.rotation.x, target_rx, arm_blend)
-			_arm_r.rotation.z = lerpf(_arm_r.rotation.z, 0.02, blend)
-			_forearm_r.rotation.x = lerpf(_forearm_r.rotation.x, 0.04, arm_blend)
-			_animate_free_left_arm(horiz_speed, is_sprinting, blend)
+			var recoil_pitch: float = _recoil * 0.28
+			# Пистолет опущен ниже (полусогнутый локоть на уровне нижней груди)
+			_arm_r.rotation.x = lerpf(_arm_r.rotation.x, 0.62 + sway * 0.4 + recoil_pitch, arm_blend)
+			_arm_r.rotation.z = lerpf(_arm_r.rotation.z, -0.12, arm_blend)
+			_forearm_r.rotation.x = lerpf(_forearm_r.rotation.x, 0.93 + recoil_pitch * 0.35, arm_blend)
+			# Левая рука свободно сбалансирована чуть ниже
+			_arm_l.rotation.x = lerpf(_arm_l.rotation.x, 0.28 - sway * 0.6, arm_blend)
+			_arm_l.rotation.z = lerpf(_arm_l.rotation.z, 0.14, arm_blend)
+			_forearm_l.rotation.x = lerpf(_forearm_l.rotation.x, 0.65, arm_blend)
 
 		EquippedTool.DRILL:
-			var vib: float = sin(Time.get_ticks_msec() * 0.09) * 0.045 if is_drilling else 0.0
-			var drill_rx: float = (1.35 if is_drilling else (0.70 if is_sprinting else 1.15)) - _torso.rotation.x + vib + sway
-			_arm_r.rotation.x = lerpf(_arm_r.rotation.x, drill_rx, arm_blend)
-			_arm_r.rotation.z = lerpf(_arm_r.rotation.z, -0.10, blend)
-			_forearm_r.rotation.x = lerpf(_forearm_r.rotation.x, 0.22, arm_blend)
-			# Левая рука придерживает боковую рукоятку бура
-			_arm_l.rotation.x = lerpf(_arm_l.rotation.x, drill_rx - 0.12, arm_blend)
-			_arm_l.rotation.z = lerpf(_arm_l.rotation.z, 0.26, blend)
-			_forearm_l.rotation.x = lerpf(_forearm_l.rotation.x, 0.45, arm_blend)
+			var dig_jitter: float = sin(_walk_phase * 7.0) * 0.035 if is_drilling else 0.0
+			# Плечо опущено вдоль тела, локоть сильно согнут — дезинтегратор держится близко к себе
+			_arm_r.rotation.x = lerpf(_arm_r.rotation.x, 0.14 + sway * 0.5 + dig_jitter, arm_blend)
+			_arm_r.rotation.z = lerpf(_arm_r.rotation.z, -0.16, arm_blend)
+			_forearm_r.rotation.x = lerpf(_forearm_r.rotation.x, 1.40 - dig_jitter * 0.5, arm_blend)
+			# Левая рука тоже компактно согнута у корпуса для поддержки
+			_arm_l.rotation.x = lerpf(_arm_l.rotation.x, 0.26 - sway * 0.4, arm_blend)
+			_arm_l.rotation.z = lerpf(_arm_l.rotation.z, 0.24, arm_blend)
+			_forearm_l.rotation.x = lerpf(_forearm_l.rotation.x, 1.24, arm_blend)
 
 		EquippedTool.FLAMETHROWER:
 			var fl_vib: float = sin(Time.get_ticks_msec() * 0.07) * 0.03 if is_firing_flamer else 0.0
@@ -724,6 +777,12 @@ func update_animation_v2(
 			_arm_l.rotation.x = lerpf(_arm_l.rotation.x, fl_rx - 0.10, arm_blend)
 			_arm_l.rotation.z = lerpf(_arm_l.rotation.z, 0.24, blend)
 			_forearm_l.rotation.x = lerpf(_forearm_l.rotation.x, 0.40, arm_blend)
+
+		EquippedTool.PICKAXE:
+			_arm_r.rotation.x = lerpf(_arm_r.rotation.x, 0.48 + sway, arm_blend)
+			_arm_r.rotation.z = lerpf(_arm_r.rotation.z, -0.18, arm_blend)
+			_forearm_r.rotation.x = lerpf(_forearm_r.rotation.x, 0.85, arm_blend)
+			_animate_free_left_arm(horiz_speed, is_sprinting, blend)
 
 		_:
 			_animate_free_left_arm(horiz_speed, is_sprinting, blend)
@@ -808,3 +867,77 @@ func _animate_action_hands(_delta: float, blend: float) -> void:
 			_arm_r.rotation.z = lerpf(_arm_r.rotation.z, -0.10 - jab * 0.38, blend)
 			_forearm_r.rotation.x = lerpf(_forearm_r.rotation.x, 0.65 + jab * 0.45, blend)
 			_head.rotation.x = lerpf(_head.rotation.x, -0.20, blend)
+
+
+# ═══════════════════════════════════════════════════════════════
+#  Одноразовый взмах рукой при выбросе/броске предмета
+# ═══════════════════════════════════════════════════════════════
+func _animate_throw_swing(delta: float) -> void:
+	var p: float = 1.0 - (_throw_swing_t / THROW_SWING_DUR)  # 0.0 -> 1.0
+	var blend: float = clampf(26.0 * delta, 0.0, 1.0)
+	var target_arm_x: float
+	var target_arm_z: float
+	var target_fore_x: float
+	var torso_twist: float
+
+	if p < 0.25:
+		# Короткий замах вверх-назад
+		var k: float = p / 0.25
+		target_arm_x = lerpf(1.1, 2.25, k)
+		target_arm_z = lerpf(-0.12, -0.32, k)
+		target_fore_x = lerpf(0.7, 0.95, k)
+		torso_twist = lerpf(0.0, -0.22, k)
+	elif p < 0.65:
+		# Резкий взмах вперёд с выпрямлением руки
+		var k: float = (p - 0.25) / 0.40
+		target_arm_x = lerpf(2.25, 0.55, k)
+		target_arm_z = lerpf(-0.32, 0.14, k)
+		target_fore_x = lerpf(0.95, 0.12, k)
+		torso_twist = lerpf(-0.22, 0.24, k)
+	else:
+		# Плавное доведение и возврат
+		var k: float = (p - 0.65) / 0.35
+		target_arm_x = lerpf(0.55, 0.25, k)
+		target_arm_z = lerpf(0.14, -0.10, k)
+		target_fore_x = lerpf(0.12, 0.45, k)
+		torso_twist = lerpf(0.24, 0.0, k)
+
+	_arm_r.rotation.x = lerpf(_arm_r.rotation.x, target_arm_x, blend)
+	_arm_r.rotation.z = lerpf(_arm_r.rotation.z, target_arm_z, blend)
+	_forearm_r.rotation.x = lerpf(_forearm_r.rotation.x, target_fore_x, blend)
+	# Левая рука слегка отводится для баланса
+	_arm_l.rotation.x = lerpf(_arm_l.rotation.x, 0.35, blend * 0.6)
+	_arm_l.rotation.z = lerpf(_arm_l.rotation.z, 0.22, blend * 0.6)
+	_forearm_l.rotation.x = lerpf(_forearm_l.rotation.x, 0.60, blend * 0.6)
+	_torso.rotation.y = lerpf(_torso.rotation.y, torso_twist, blend * 0.7)
+
+
+func _animate_melee_swing(delta: float) -> void:
+	var p: float = 1.0 - (_melee_swing_t / MELEE_SWING_DUR)
+	var blend: float = clampf(28.0 * delta, 0.0, 1.0)
+	var ax: float
+	var az: float
+	var fx: float
+	var twist: float
+	if p < 0.28:
+		var k: float = p / 0.28
+		ax = lerpf(0.55, 2.35, k)
+		az = lerpf(-0.18, -0.42, k)
+		fx = lerpf(0.85, 0.55, k)
+		twist = lerpf(0.0, -0.30, k)
+	elif p < 0.62:
+		var k: float = (p - 0.28) / 0.34
+		ax = lerpf(2.35, 0.22, k)
+		az = lerpf(-0.42, 0.24, k)
+		fx = lerpf(0.55, 0.15, k)
+		twist = lerpf(-0.30, 0.34, k)
+	else:
+		var k: float = (p - 0.62) / 0.38
+		ax = lerpf(0.22, 0.48, k)
+		az = lerpf(0.24, -0.18, k)
+		fx = lerpf(0.15, 0.85, k)
+		twist = lerpf(0.34, 0.0, k)
+	_arm_r.rotation.x = lerpf(_arm_r.rotation.x, ax, blend)
+	_arm_r.rotation.z = lerpf(_arm_r.rotation.z, az, blend)
+	_forearm_r.rotation.x = lerpf(_forearm_r.rotation.x, fx, blend)
+	_torso.rotation.y = lerpf(_torso.rotation.y, twist, blend * 0.8)

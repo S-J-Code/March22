@@ -526,33 +526,55 @@ func _refresh_all() -> void:
 
 static func _stat_effect_text(stat_id: String, lvl: int) -> String:
 	var steps: int = maxi(0, lvl - 1)
+	# Коэффициенты берём из GameDB (источник правды), константы — только фолбэк
+	var base_w: float = PlayerStatsComponent.db_rpg_val("base_weight_limit", PlayerStatsComponent.BASE_WEIGHT_LIMIT)
+	var per_str: float = PlayerStatsComponent.db_rpg_val("weight_per_str", PlayerStatsComponent.WEIGHT_PER_STR)
+	var agi_speed: float = PlayerStatsComponent.db_rpg_val("agi_speed_bonus_per_lvl", 0.01) * 100.0
+	var agi_sprint: float = PlayerStatsComponent.db_rpg_val("agi_sprint_cost_reduction_per_lvl", 0.02) * 100.0
+	var crit_agi: float = PlayerStatsComponent.db_rpg_val("crit_chance_per_agi", 0.01)
+	var crit_max: float = PlayerStatsComponent.db_rpg_val("crit_chance_max", PlayerStatsComponent.CRIT_CHANCE_MAX)
+	var base_st: float = PlayerStatsComponent.db_rpg_val("base_stamina", PlayerStatsComponent.BASE_STAMINA)
+	var per_end: float = PlayerStatsComponent.db_rpg_val("stamina_per_end", PlayerStatsComponent.STAMINA_PER_END)
+	var end_regen: float = PlayerStatsComponent.db_rpg_val("end_stamina_regen_per_lvl", 0.05) * 100.0
+	var end_drain: float = PlayerStatsComponent.db_rpg_val("end_survival_drain_reduction_per_lvl", 0.02) * 100.0
+	var eng_dig: float = PlayerStatsComponent.db_rpg_val("eng_dig_speed_per_lvl", 0.05) * 100.0
+	var eng_bat: float = PlayerStatsComponent.db_rpg_val("eng_battery_reduction_per_lvl", 0.02) * 100.0
 	match stat_id:
 		"strength":
-			var limit: float = PlayerStatsComponent.BASE_WEIGHT_LIMIT + float(steps) * PlayerStatsComponent.WEIGHT_PER_STR
-			return "Лимит веса: %.1f кг | Дальность броска: +%d%% | Штраф перегруза: -%d%%" % [limit, steps * 10, mini(56, steps * 8)]
+			var limit: float = base_w + float(steps) * per_str
+			return "Лимит веса: %.1f кг | Дальность броска: +%d%% | Штраф перегруза: -%d%%" % [limit, roundi(float(steps) * PlayerStatsComponent.db_rpg_val("str_throw_bonus_per_lvl", 0.05) * 100.0), mini(56, steps * 8)]
 		"agility":
 			return "Скорость: +%.1f%% | Расход при беге: -%d%% | Шанс крита: %.1f%%" % [
-				float(steps) * 3.5, mini(50, steps * 5), minf(PlayerStatsComponent.CRIT_CHANCE_MAX, float(steps) * PlayerStatsComponent.CRIT_CHANCE_PER_AGI) * 100.0]
+				float(steps) * agi_speed, mini(50, roundi(float(steps) * agi_sprint)),
+				minf(crit_max, float(steps) * crit_agi) * 100.0]
 		"endurance":
-			var stam: float = PlayerStatsComponent.BASE_STAMINA + float(steps) * PlayerStatsComponent.STAMINA_PER_END
-			return "Запас стамины: %.0f | Реген стамины: +%d%% | Базовый расход: -%d%%" % [stam, steps * 8, mini(45, steps * 4)]
+			var stam: float = base_st + float(steps) * per_end
+			return "Запас стамины: %.0f | Реген стамины: +%d%% | Базовый расход: -%d%%" % [stam, roundi(float(steps) * end_regen), mini(45, roundi(float(steps) * end_drain))]
 		"engineering":
-			return "Скорость бура: +%d%% | Расход батареи: -%d%%" % [steps * 6, mini(45, steps * 4)]
+			return "Скорость бура: +%d%% | Расход батареи: -%d%%" % [roundi(float(steps) * eng_dig), mini(45, roundi(float(steps) * eng_bat))]
 	return ""
 
 
 static func _stat_next_text(stat_id: String, lvl: int) -> String:
 	var d: int = maxi(0, lvl - 1)
+	var per_str: float = PlayerStatsComponent.db_rpg_val("weight_per_str", PlayerStatsComponent.WEIGHT_PER_STR)
+	var crit_agi: float = PlayerStatsComponent.db_rpg_val("crit_chance_per_agi", 0.01)
+	var crit_max: float = PlayerStatsComponent.db_rpg_val("crit_chance_max", PlayerStatsComponent.CRIT_CHANCE_MAX)
 	match stat_id:
 		"strength":
-			return "След. уровень (+1): +%.1f кг веса, +10%% дальность броска, -%d%% к штрафам" % [PlayerStatsComponent.WEIGHT_PER_STR, 8 if d < 7 else 0]
+			return "След. уровень (+1): +%.1f кг веса, +%d%% дальность броска, -%d%% к штрафам" % [
+				per_str, roundi(PlayerStatsComponent.db_rpg_val("str_throw_bonus_per_lvl", 0.05) * 100.0), 8 if d < 7 else 0]
 		"agility":
-			var d_crit: float = 0.0 if d >= int(PlayerStatsComponent.CRIT_CHANCE_MAX / PlayerStatsComponent.CRIT_CHANCE_PER_AGI) else PlayerStatsComponent.CRIT_CHANCE_PER_AGI * 100.0
-			return "След. уровень (+1): +3.5%% скорость, -%d%% расход при беге, +%.1f%% шанс крита" % [5 if d < 10 else 0, d_crit]
+			var d_crit: float = 0.0 if d >= int(crit_max / maxf(crit_agi, 0.0001)) else crit_agi * 100.0
+			return "След. уровень (+1): +%.1f%% скорость, -%d%% расход при беге, +%.1f%% шанс крита" % [
+				PlayerStatsComponent.db_rpg_val("agi_speed_bonus_per_lvl", 0.01) * 100.0, 5 if d < 10 else 0, d_crit]
 		"endurance":
-			return "След. уровень (+1): +%.0f стамины, +8%% реген, -%d%% базовый расход" % [PlayerStatsComponent.STAMINA_PER_END, 4 if d < 11 else 0]
+			return "След. уровень (+1): +%.0f стамины, +%d%% реген, -%d%% базовый расход" % [
+				PlayerStatsComponent.db_rpg_val("stamina_per_end", PlayerStatsComponent.STAMINA_PER_END),
+				roundi(PlayerStatsComponent.db_rpg_val("end_stamina_regen_per_lvl", 0.05) * 100.0), 4 if d < 11 else 0]
 		"engineering":
-			return "След. уровень (+1): +6%% скорость бура, -%d%% расход батареи" % [4 if d < 11 else 0]
+			return "След. уровень (+1): +%d%% скорость бура, -%d%% расход батареи" % [
+				roundi(PlayerStatsComponent.db_rpg_val("eng_dig_speed_per_lvl", 0.05) * 100.0), 4 if d < 11 else 0]
 	return ""
 
 

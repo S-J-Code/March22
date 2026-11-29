@@ -77,8 +77,22 @@ func show_for_slot(slot_data: Dictionary, is_loot_slot: bool = false) -> void:
 	_type_label.text = item.get_type_display_name()
 	_desc_label.text = item.short_description if not item.short_description.is_empty() else "Нет описания."
 
+	# Кирка-топорик: уровень улучшения в заголовке, урон и заниженный вес
+	var pickaxe: Dictionary = {}
+	var shown_weight: float = item.weight
+	if item.item_type == ItemData.ItemType.MELEE_PICKAXE:
+		pickaxe = InventoryComponent.get_pickaxe_stats(item, meta)
+		shown_weight = float(pickaxe.get("weight", shown_weight))
+		if int(pickaxe.get("level", 0)) > 0:
+			_name_label.text += " +%d" % int(pickaxe["level"])
+
 	var lines: PackedStringArray = []
-	lines.append("Вес: %.2f кг (всего: %.2f кг)" % [item.weight, item.weight * count])
+	lines.append("Вес: %.2f кг (всего: %.2f кг)" % [shown_weight, shown_weight * count])
+	if not pickaxe.is_empty():
+		lines.append("Урон: %.1f  |  Вес: %.2f кг  (Ур. %d/%d)" % [
+			float(pickaxe["damage"]), float(pickaxe["weight"]),
+			int(pickaxe["level"]), int(pickaxe["max_level"])
+		])
 	if item.max_stack > 1:
 		lines.append("Количество: %d / %d" % [count, item.max_stack])
 	if meta.has("charge"):

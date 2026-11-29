@@ -29,19 +29,25 @@ func _ready() -> void:
 	col.shape = box_shape
 	add_child(col)
 
-	var mi := MeshInstance3D.new()
-	var mesh := BoxMesh.new()
-	mesh.size = Vector3(0.28, 0.28, 0.28)
-	mi.mesh = mesh
+	# Предмет на полу = та же процедурная модель, что в иконке и в осмотре
+	var built: Node3D = ItemIconBaker.build_item_model(item_data.id) if item_data != null else null
+	if built != null:
+		built.scale = Vector3.ONE * 1.15
+		add_child(built)
+	else:
+		var mi := MeshInstance3D.new()
+		var mesh := BoxMesh.new()
+		mesh.size = Vector3(0.28, 0.28, 0.28)
+		mi.mesh = mesh
 
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = item_data.icon_color if item_data else Color.WHITE
-	mat.roughness = 0.45
-	mat.emission_enabled = true
-	mat.emission = mat.albedo_color
-	mat.emission_energy_multiplier = 0.35
-	mi.material_override = mat
-	add_child(mi)
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = item_data.icon_color if item_data else Color.WHITE
+		mat.roughness = 0.45
+		mat.emission_enabled = true
+		mat.emission = mat.albedo_color
+		mat.emission_energy_multiplier = 0.35
+		mi.material_override = mat
+		add_child(mi)
 
 
 func _process(_delta: float) -> void:

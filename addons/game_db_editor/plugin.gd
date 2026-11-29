@@ -28,6 +28,7 @@ const SECTION_TITLES: Dictionary = {
 	"flashlight": "Фонарик",
 	"disintegrator": "Дезинтегратор и шлак",
 	"laser_pistol": "Лазерный пистолет",
+	"pickaxe_hatchet": "Кирка-топорик (ближний бой)",
 	"flamethrower": "Огнемёт",
 	"dynamite": "Динамит",
 	"flare": "Файеры",

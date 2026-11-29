@@ -722,8 +722,9 @@ func _refresh_survival_hud() -> void:
 		_water_bar.value = survival.water
 	if _vignette:
 		var a: float = 0.0
-		if survival.oxygen < 0.2 * survival.max_oxygen:
-			a = maxf(a, 0.15 + sin(Time.get_ticks_msec() * 0.005) * 0.05)
+		# Экран краснеет только на 10% O2 и заметно мягче (пик ~0.10 вместо ~0.20)
+		if survival.oxygen < 0.10 * survival.max_oxygen:
+			a = maxf(a, 0.07 + sin(Time.get_ticks_msec() * 0.005) * 0.025)
 		if survival.breaches > 0:
 			a = maxf(a, 0.05 + sin(Time.get_ticks_msec() * 0.008) * 0.03)
 		_vignette.color.a = lerpf(_vignette.color.a, a, 0.1)

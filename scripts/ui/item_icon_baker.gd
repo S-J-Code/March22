@@ -66,6 +66,9 @@ func _bake_all_async() -> void:
 		"tool_drill", "laser_pistol", "flamethrower",
 		"dynamite", "flare", "ore_canister", "slag_canister",
 		"o2_tank", "battery", "patch_kit",
+		"backpack_basic", "backpack_tactical", "backpack_heavy",
+		"injector_adrenaline", "injector_coagulant", "injector_echolocator",
+		"pickaxe_hatchet",
 		"mite_chitin", "mite_legs", "mite_venom", "bat_wing", "bat_echo_gland"
 	]
 
@@ -115,9 +118,9 @@ static func _cyl(p: Node3D, rt: float, rb: float, h: float, pos: Vector3, m: Mat
 	p.add_child(mi)
 
 
-# Процедурная 3D-модель предмета: используется и для запекания иконки,
-# и для живого превью в окне осмотра (окно строится по ней, а не по усреднённому кубу).
-static func build_preview_model(item_id: String) -> Node3D:
+# Процедурная 3D-модель предмета: единый генератор для запекания иконки,
+# живого превью в окне осмотра и выброшенных на пол предметов.
+static func build_item_model(item_id: String) -> Node3D:
 	var r := Node3D.new()
 	var dark := _mat(Color(0.18, 0.20, 0.24), 0.7, 0.2)
 	var metal := _mat(Color(0.50, 0.54, 0.60), 0.35, 0.65)
@@ -193,6 +196,84 @@ static func build_preview_model(item_id: String) -> Node3D:
 			var echo_mat := _mat(Color(0.34, 0.76, 1.0), 0.20, 0.1, 2.0)
 			_cyl(r, 0.11, 0.11, 0.22, Vector3(0.0, 0.0, 0.0), echo_mat)
 			_cyl(r, 0.125, 0.125, 0.04, Vector3(0.0, 0.04, 0.0), _mat(Color(0.68, 0.45, 0.95), 0.3, 0.2, 1.0))
+		"backpack_basic":
+			# Базовый шахтёрский ранец (коричневый, клапан, 2 ремешка, верхний свёрток)
+			var bag_col := _mat(Color(0.55, 0.40, 0.25), 0.78, 0.05)
+			var flap_col := _mat(Color(0.45, 0.31, 0.19), 0.80, 0.05)
+			var strap := _mat(Color(0.20, 0.18, 0.16), 0.70, 0.10)
+			_box(r, Vector3(0.26, 0.30, 0.16), Vector3(0.0, -0.02, 0.0), bag_col)
+			_box(r, Vector3(0.27, 0.10, 0.17), Vector3(0.0, 0.10, 0.01), flap_col, Vector3(8.0, 0.0, 0.0))
+			_box(r, Vector3(0.18, 0.11, 0.05), Vector3(0.0, -0.07, 0.10), flap_col)
+			_box(r, Vector3(0.035, 0.26, 0.03), Vector3(-0.07, -0.01, 0.09), strap)
+			_box(r, Vector3(0.035, 0.26, 0.03), Vector3(0.07, -0.01, 0.09), strap)
+			_box(r, Vector3(0.045, 0.035, 0.04), Vector3(-0.07, 0.04, 0.10), metal)
+			_box(r, Vector3(0.045, 0.035, 0.04), Vector3(0.07, 0.04, 0.10), metal)
+			_cyl(r, 0.042, 0.042, 0.24, Vector3(0.0, 0.16, -0.01), _mat(Color(0.66, 0.56, 0.38), 0.85, 0.0), Vector3(0.0, 0.0, 90.0))
+		"backpack_tactical":
+			# Усиленный экспедиционный рюкзак (оливковый, боковые подсумки, каркас)
+			var tac := _mat(Color(0.30, 0.46, 0.33), 0.68, 0.12)
+			var tac_dark := _mat(Color(0.21, 0.33, 0.24), 0.72, 0.15)
+			_box(r, Vector3(0.28, 0.34, 0.18), Vector3(0.0, -0.01, 0.0), tac)
+			_box(r, Vector3(0.29, 0.09, 0.19), Vector3(0.0, 0.13, 0.01), tac_dark)
+			_box(r, Vector3(0.07, 0.18, 0.12), Vector3(-0.17, -0.03, 0.0), tac_dark)
+			_box(r, Vector3(0.07, 0.18, 0.12), Vector3(0.17, -0.03, 0.0), tac_dark)
+			_box(r, Vector3(0.20, 0.12, 0.06), Vector3(0.0, -0.07, 0.11), tac_dark)
+			_box(r, Vector3(0.04, 0.34, 0.04), Vector3(-0.11, 0.0, -0.10), metal)
+			_box(r, Vector3(0.04, 0.34, 0.04), Vector3(0.11, 0.0, -0.10), metal)
+			_box(r, Vector3(0.24, 0.03, 0.03), Vector3(0.0, 0.04, 0.10), dark)
+		"backpack_heavy":
+			# Тяжёлый грузовой экзо-ранец (стальной, силовой каркас, контейнеры и индикатор)
+			var hull := _mat(Color(0.28, 0.38, 0.50), 0.42, 0.50)
+			var trim := _mat(Color(0.16, 0.20, 0.26), 0.55, 0.45)
+			_box(r, Vector3(0.30, 0.36, 0.20), Vector3(0.0, -0.01, 0.0), hull)
+			_box(r, Vector3(0.32, 0.06, 0.22), Vector3(0.0, 0.16, 0.0), trim)
+			_box(r, Vector3(0.32, 0.06, 0.22), Vector3(0.0, -0.17, 0.0), trim)
+			_cyl(r, 0.055, 0.055, 0.26, Vector3(-0.18, 0.0, 0.0), metal)
+			_cyl(r, 0.055, 0.055, 0.26, Vector3(0.18, 0.0, 0.0), metal)
+			_box(r, Vector3(0.16, 0.035, 0.03), Vector3(0.0, 0.07, 0.11), cyan)
+			_box(r, Vector3(0.18, 0.14, 0.05), Vector3(0.0, -0.05, 0.11), trim)
+		"injector_adrenaline":
+			# Био-шприц «Адреналин» (красная светящаяся ампула, поршень, игла)
+			_build_syringe_mesh(r, _mat(Color(1.0, 0.22, 0.16), 0.18, 0.05, 2.0), dark, metal)
+		"injector_coagulant":
+			# Био-шприц «Коагулянт» (бирюзовая светящаяся ампула)
+			_build_syringe_mesh(r, _mat(Color(0.20, 0.88, 0.70), 0.18, 0.05, 1.8), dark, metal)
+		"injector_echolocator":
+			# Био-шприц «Био-эхолокатор» (ярко-голубая ампула + фиолетовое кольцо)
+			_build_syringe_mesh(r, _mat(Color(0.35, 0.78, 1.0), 0.18, 0.05, 2.0), dark, metal)
+			_cyl(r, 0.062, 0.062, 0.035, Vector3(0.0, 0.02, 0.0), _mat(Color(0.68, 0.42, 0.98), 0.25, 0.2, 1.2), Vector3(0.0, 0.0, -35.0))
+		"pickaxe_hatchet":
+			# Кирка-топорик: рукоять, обух, передний клюв и заднее лезвие
+			var p := Node3D.new()
+			p.rotation_degrees = Vector3(0.0, 0.0, -35.0)
+			r.add_child(p)
+			_cyl(p, 0.026, 0.030, 0.44, Vector3(0.0, -0.02, 0.0), _mat(Color(0.32, 0.24, 0.17), 0.82, 0.05))
+			_box(p, Vector3(0.07, 0.08, 0.11), Vector3(0.0, 0.16, 0.0), dark)
+			_box(p, Vector3(0.18, 0.036, 0.036), Vector3(-0.12, 0.15, 0.0), metal, Vector3(0.0, 0.0, 14.0))
+			_box(p, Vector3(0.13, 0.12, 0.022), Vector3(0.10, 0.16, 0.0), metal, Vector3(0.0, 0.0, -8.0))
 		_:
 			return null
 	return r
+
+
+static func build_preview_model(item_id: String) -> Node3D:
+	return build_item_model(item_id)
+
+
+static func _build_syringe_mesh(r: Node3D, liquid_mat: Material, dark: Material, metal: Material) -> void:
+	# Наклон -35° по Z для читаемого силуэта шприца на иконке и в превью
+	var pivot := Node3D.new()
+	pivot.rotation_degrees = Vector3(0.0, 0.0, -35.0)
+	r.add_child(pivot)
+	# Колба с составом
+	_cyl(pivot, 0.048, 0.048, 0.22, Vector3(0.0, 0.0, 0.0), liquid_mat)
+	# Защитные кольца корпуса
+	_cyl(pivot, 0.056, 0.056, 0.03, Vector3(0.0, 0.10, 0.0), dark)
+	_cyl(pivot, 0.056, 0.056, 0.03, Vector3(0.0, -0.10, 0.0), dark)
+	# Упор для пальцев и шток поршня сверху
+	_box(pivot, Vector3(0.14, 0.022, 0.05), Vector3(0.0, 0.125, 0.0), dark)
+	_cyl(pivot, 0.020, 0.020, 0.10, Vector3(0.0, 0.17, 0.0), metal)
+	_cyl(pivot, 0.044, 0.044, 0.022, Vector3(0.0, 0.22, 0.0), dark)
+	# Конус и игла снизу
+	_cyl(pivot, 0.040, 0.016, 0.05, Vector3(0.0, -0.135, 0.0), metal)
+	_cyl(pivot, 0.007, 0.003, 0.11, Vector3(0.0, -0.21, 0.0), metal)

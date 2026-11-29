@@ -104,6 +104,7 @@ func _preload_sfx() -> void:
 		"drill_loop", "flamer_loop", "suit_hiss_loop", "o2_breath_loop", "cave_ambient_loop",
 		"laser_shot", "dynamite_fuse", "dynamite_boom", "flare_ignite",
 		"step_rock", "step_water", "dodge_whoosh",
+		"pickaxe_swing", "pickaxe_hit_flesh", "pickaxe_hit_rock", "pickaxe_clang",
 		"suit_hit", "suit_breach", "patch_apply", "injector_use",
 		"mite_leap", "mite_die", "bat_chirp", "bat_die",
 		"pickup", "ui_click", "ore_ping", "elevator_hum",
@@ -128,7 +129,7 @@ func _setup_loops() -> void:
 	_create_loop("drill", "drill_loop", BUS_CAVE, -8.0)
 	_create_loop("flamer", "flamer_loop", BUS_CAVE, -7.0)
 	_create_loop("hiss", "suit_hiss_loop", BUS_UI, -10.0)
-	_create_loop("breath", "o2_breath_loop", BUS_UI, -9.0)
+	_create_loop("breath", "o2_breath_loop", BUS_UI, -18.5)
 
 
 func _create_loop(loop_id: String, sound_id: String, bus_name: String, base_db: float) -> void:

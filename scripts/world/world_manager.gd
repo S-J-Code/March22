@@ -518,6 +518,26 @@ func _set_global_liquid(gx: int, gz: int, l_type: int, level: int) -> void:
 	_sync_liquid_to_neighbors(coord, lx, lz, final_type, clamped_lvl)
 
 
+# Безопасное чтение материала в мировой точке (без генерации чанка).
+# Нужно кирке-топорику: проверить, можно ли копать эту породу, не трогая руду и твёрдые стены.
+func get_material_at(world_pos: Vector3) -> int:
+	var gx: int = int(round(world_pos.x))
+	var gz: int = int(round(world_pos.z))
+	var cx: int = floori(float(gx) / float(ChunkData.CHUNK_SIZE))
+	var cz: int = floori(float(gz) / float(ChunkData.CHUNK_SIZE))
+	var coord := Vector2i(cx, cz)
+	if not chunk_data_map.has(coord):
+		return ChunkData.MaterialType.EMPTY
+	var data: ChunkData = chunk_data_map[coord]
+	var lx: int = gx - cx * ChunkData.CHUNK_SIZE
+	var lz: int = gz - cz * ChunkData.CHUNK_SIZE
+	if not data.is_valid(lx, lz):
+		return ChunkData.MaterialType.EMPTY
+	if data.get_density(lx, lz) < ChunkData.ISO_LEVEL:
+		return ChunkData.MaterialType.EMPTY
+	return data.get_material(lx, lz)
+
+
 func peek_liquid_at(world_pos: Vector3) -> Dictionary:
 	var gx: int = roundi(world_pos.x)
 	var gz: int = roundi(world_pos.z)
@@ -656,7 +676,8 @@ func _cleanup_needles(
 	min_gz: int, max_gz: int,
 	can_dig_rock: bool,
 	can_dig_ore: bool,
-	ore_collected: Dictionary
+	ore_collected: Dictionary,
+	material_whitelist: Array = []
 ) -> int:
 	var extra_rock: int = 0
 	for _pass in range(2):
@@ -680,6 +701,8 @@ func _cleanup_needles(
 				if is_ore and not can_dig_ore:
 					continue
 				if not is_ore and not can_dig_rock:
+					continue
+				if not material_whitelist.is_empty() and not (mat in material_whitelist):
 					continue
 
 				var n: int = 0
@@ -706,7 +729,8 @@ func apply_brush(
 	can_dig_rock: bool = true,
 	can_dig_ore: bool = true,
 	record_delta: bool = true,
-	rock_hardness_mult: float = -1.0
+	rock_hardness_mult: float = -1.0,
+	material_whitelist: Array = []
 ) -> Dictionary:
 	var eff_rock_mult: float = rock_hardness_mult
 	if eff_rock_mult < 0.0:
@@ -770,6 +794,9 @@ func apply_brush(
 				if not is_ore and not can_dig_rock:
 					blocked_rock = true
 					continue
+				# Ограничение по списку материалов (кирка скалывает только мягкую породу)
+				if not material_whitelist.is_empty() and not (current_mat in material_whitelist):
+					continue
 
 				var hardness: float = _hardness(current_mat)
 				if not is_ore:
@@ -818,7 +845,8 @@ func apply_brush(
 			min_gz - 2, max_gz + 2,
 			can_dig_rock,
 			can_dig_ore,
-			ore_collected
+			ore_collected,
+			material_whitelist
 		)
 		if rock_removed > 0 or not ore_collected.is_empty():
 			changed_any = true

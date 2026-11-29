@@ -103,6 +103,38 @@
 					"item_id": "ore_kriolit"
 				}
 			]
+		},
+		"pickaxe_hatchet": {
+			"1": [
+				{
+					"count": 5.0,
+					"item_id": "ore_korit"
+				},
+				{
+					"count": 2.0,
+					"item_id": "mite_chitin"
+				}
+			],
+			"2": [
+				{
+					"count": 6.0,
+					"item_id": "ore_valf"
+				},
+				{
+					"count": 2.0,
+					"item_id": "ore_aurit"
+				}
+			],
+			"3": [
+				{
+					"count": 6.0,
+					"item_id": "ore_piroklast"
+				},
+				{
+					"count": 3.0,
+					"item_id": "ore_aurit"
+				}
+			]
 		}
 	},
 	"elevator_unlocks": {
@@ -436,6 +468,26 @@
 				"max_charge": 100.0
 			},
 			"title": "Лазерный пистолет"
+		},
+		{
+			"category": "Оружие",
+			"id": "craft_pickaxe_hatchet",
+			"ingredients": [
+				{
+					"count": 4.0,
+					"item_id": "ore_korit"
+				},
+				{
+					"count": 2.0,
+					"item_id": "mite_chitin"
+				}
+			],
+			"out_count": 1.0,
+			"out_item_id": "pickaxe_hatchet",
+			"out_meta": {
+				"upgrade_lvl": 0
+			},
+			"title": "Кирка-топорик"
 		}
 	]
 }

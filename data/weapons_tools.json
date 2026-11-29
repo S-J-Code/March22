@@ -3,9 +3,9 @@
 		"battery_drain_per_sec": 0.75,
 		"dig_radius": 1.35,
 		"dig_range": 1.6,
-		"dig_strength": 25.0,
+		"dig_strength": 75.0,
 		"ore_intake_rate": 0.02,
-		"slag_dump_speed": 10.0,
+		"slag_dump_speed": 50.0,
 		"slag_fill_mult": 0.02,
 		"slag_min_distance": 1.1,
 		"slag_radius": 1.2,
@@ -59,5 +59,22 @@
 		"cost_percent": 1.5,
 		"damage": 5.0,
 		"muzzle_forward": 0.7
+	},
+	"pickaxe_hatchet": {
+		"allowed_materials": [1, 5],
+		"arc_half_angle_deg": 50.0,
+		"cooldown": 0.55,
+		"damage": 8.0,
+		"damage_per_upgrade": 1.5,
+		"dig_radius": 0.95,
+		"dig_range": 1.55,
+		"dig_strength": 42.0,
+		"exhausted_cooldown_mult": 1.35,
+		"exhausted_damage_mult": 0.65,
+		"knockback": 4.2,
+		"max_upgrade_tier": 3,
+		"range": 1.85,
+		"stamina_cost": 10.0,
+		"weight_reduction_per_upgrade": 0.25
 	}
 }

@@ -36,6 +36,23 @@ const FLARE_THROW_WEIGHT: float = 0.06
 @export var laser_muzzle_forward: float = 0.7
 var _laser_cd: float = 0.0
 
+# ── Кирка-топорик (ближний бой + медленное копание мягкой породы) ──
+var _melee_cd: float = 0.0
+var _pickaxe_damage: float = 8.0
+var _pickaxe_damage_step: float = 1.5
+var _pickaxe_cooldown: float = 0.55
+var _pickaxe_exhausted_cd_mult: float = 1.35
+var _pickaxe_exhausted_dmg_mult: float = 0.65
+var _pickaxe_range: float = 1.85
+var _pickaxe_arc_deg: float = 50.0
+var _pickaxe_knockback: float = 4.2
+var _pickaxe_stamina_cost: float = 10.0
+var _pickaxe_dig_radius: float = 0.95
+var _pickaxe_dig_strength: float = 42.0
+var _pickaxe_dig_range: float = 1.55
+var _pickaxe_allowed_mats: Array = [1, 5]
+var _pickaxe_particles_timer: float = 0.0
+
 @export var flame_range: float = 5.5
 @export var flame_half_angle_deg: float = 15.0
 @export var flame_fuel_per_sec: float = 14.0
@@ -347,6 +364,24 @@ func _apply_db_config() -> void:
 	if not fr.is_empty():
 		_flare_throw_weight = float(fr.get("throw_weight_kg", _flare_throw_weight))
 
+	# Кирка-топорик
+	var px: Dictionary = db.get_weapon("pickaxe_hatchet")
+	if not px.is_empty():
+		_pickaxe_damage = float(px.get("damage", _pickaxe_damage))
+		_pickaxe_damage_step = float(px.get("damage_per_upgrade", _pickaxe_damage_step))
+		_pickaxe_cooldown = float(px.get("cooldown", _pickaxe_cooldown))
+		_pickaxe_exhausted_cd_mult = float(px.get("exhausted_cooldown_mult", _pickaxe_exhausted_cd_mult))
+		_pickaxe_exhausted_dmg_mult = float(px.get("exhausted_damage_mult", _pickaxe_exhausted_dmg_mult))
+		_pickaxe_range = float(px.get("range", _pickaxe_range))
+		_pickaxe_arc_deg = float(px.get("arc_half_angle_deg", _pickaxe_arc_deg))
+		_pickaxe_knockback = float(px.get("knockback", _pickaxe_knockback))
+		_pickaxe_stamina_cost = float(px.get("stamina_cost", _pickaxe_stamina_cost))
+		_pickaxe_dig_radius = float(px.get("dig_radius", _pickaxe_dig_radius))
+		_pickaxe_dig_strength = float(px.get("dig_strength", _pickaxe_dig_strength))
+		_pickaxe_dig_range = float(px.get("dig_range", _pickaxe_dig_range))
+		if px.get("allowed_materials") is Array:
+			_pickaxe_allowed_mats = px["allowed_materials"]
+
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.is_action_pressed("cam_rotate_drag"):
@@ -383,6 +418,7 @@ func drop_specific_slot(container_id: String, idx: int) -> void:
 	var vel: Vector3 = _compute_throw_velocity(spawn_pos, 2.0,
 		_get_throw_item_weight(extracted["item"], extracted["count"], extracted["meta"]))
 	world_manager.spawn_pickup(extracted["item"], extracted["count"], spawn_pos, vel, extracted["meta"])
+	if _model_rig: _model_rig.play_throw_swing()
 
 
 func _get_item_restore(item_id: String, def_food: float, def_water: float) -> Vector2:
@@ -831,6 +867,17 @@ func _physics_process(delta: float) -> void:
 	elif _flame_particles != null and _flame_particles.emitting:
 		_set_flame_active(false)
 
+	# ── Кирка-топорик: кулдаун взмаха, гашение частиц и сам удар ──
+	_melee_cd = maxf(_melee_cd - delta, 0.0)
+	if _pickaxe_particles_timer > 0.0:
+		_pickaxe_particles_timer -= delta
+		if _pickaxe_particles_timer <= 0.0 and not is_digging and not is_slagging:
+			_dig_particles.emitting = false
+
+	if not is_inventory_open and _is_pickaxe_selected():
+		if can_use_world_lmb and Input.is_action_pressed("action_dig"):
+			_try_swing_pickaxe()
+
 	# ══ Тикаем таймер применения предмета ══
 	_tick_timed_action(delta)
 
@@ -999,11 +1046,13 @@ func drop_selected_item() -> void:
 	var vel: Vector3 = _compute_throw_velocity(spawn_pos, 2.0, _get_throw_item_weight(item, 1, drop_meta))
 	if item.item_type == 1:
 		if inventory.consume_selected():
+			if _model_rig: _model_rig.play_throw_swing()
 			world_manager.spawn_flare(spawn_pos, vel)
 			if SoundManager.instance != null:
 				SoundManager.instance.play_3d("flare_ignite", spawn_pos, -4.0)
 	else:
 		if inventory.consume_selected():
+			if _model_rig: _model_rig.play_throw_swing()
 			world_manager.spawn_pickup(item, 1, spawn_pos, vel, drop_meta)
 
 
@@ -1015,6 +1064,7 @@ func _drop_flare() -> void:
 	var spawn_pos: Vector3 = global_position + dir * 0.65 + Vector3(0, 0.3, 0)
 	var vel: Vector3 = _compute_throw_velocity(spawn_pos, 1.2, _flare_throw_weight)
 	world_manager.spawn_flare(spawn_pos, vel)
+	if _model_rig: _model_rig.play_throw_swing()
 	if SoundManager.instance != null:
 		SoundManager.instance.play_3d("flare_ignite", spawn_pos, -4.0)
 
@@ -1157,9 +1207,106 @@ func _throw_dynamite(container_id: String = "", idx: int = -1) -> void:
 		_get_throw_item_weight(slot.get("item") as ItemData, 1, slot.get("meta", {}) as Dictionary))
 	if inventory.consume_from_slot(c_id, c_idx, 1):
 		world_manager.spawn_dynamite(spawn_pos, vel)
+		if _model_rig: _model_rig.play_throw_swing()
 		if SoundManager.instance != null:
 			SoundManager.instance.play_3d("dynamite_fuse", spawn_pos, -4.0)
 		status_message.emit("Динамит брошен!", 1.3)
+
+
+func _is_pickaxe_selected() -> bool:
+	if not inventory:
+		return false
+	var it: ItemData = inventory.get_selected_slot().get("item") as ItemData
+	return it != null and it.item_type == ItemData.ItemType.MELEE_PICKAXE
+
+
+func _try_swing_pickaxe() -> void:
+	if _melee_cd > 0.0 or _action_timer > 0.0 or not inventory:
+		return
+	var slot: Dictionary = inventory.get_selected_slot()
+	var it: ItemData = slot.get("item") as ItemData
+	if it == null or it.item_type != ItemData.ItemType.MELEE_PICKAXE:
+		return
+
+	var exhausted: bool = survival != null and survival.is_exhausted
+	_melee_cd = _pickaxe_cooldown * (_pickaxe_exhausted_cd_mult if exhausted else 1.0)
+	if survival:
+		survival.consume_stamina(_pickaxe_stamina_cost)
+	if _model_rig:
+		_model_rig.play_melee_swing()
+	if SoundManager.instance != null:
+		SoundManager.instance.play_3d("pickaxe_swing", global_position, -4.0, 0.08, 120)
+
+	var forward: Vector3 = -_visuals.global_transform.basis.z
+	forward.y = 0.0
+	forward = forward.normalized() if forward.length_squared() > 0.001 else Vector3.FORWARD
+	var cos_limit: float = cos(deg_to_rad(_pickaxe_arc_deg))
+
+	var meta: Dictionary = slot.get("meta", {}) as Dictionary
+	var upg_lvl: int = maxi(0, int(meta.get("upgrade_lvl", 0)))
+	var base_dmg: float = (_pickaxe_damage + float(upg_lvl) * _pickaxe_damage_step) * (_pickaxe_exhausted_dmg_mult if exhausted else 1.0)
+
+	var hit_any_enemy: bool = false
+	for n in get_tree().get_nodes_in_group("enemies"):
+		var e := n as Node3D
+		if e == null or not is_instance_valid(e):
+			continue
+		if e.has_method("is_dead") and e.call("is_dead"):
+			continue
+		var to_e: Vector3 = e.global_position - global_position
+		to_e.y = 0.0
+		var dist: float = to_e.length()
+		if dist > _pickaxe_range or dist < 0.05:
+			continue
+		var dir_e: Vector3 = to_e / dist
+		if forward.dot(dir_e) < cos_limit:
+			continue
+		var dmg: float = base_dmg
+		var is_crit: bool = stats != null and stats.roll_crit()
+		if is_crit:
+			dmg *= stats.get_crit_damage_mult()
+		if e.has_method("take_damage"):
+			e.call("take_damage", dmg, dir_e, e.global_position, HealthComponent.DamageType.MELEE, is_crit)
+		if e.has_method("apply_knockback"):
+			e.call("apply_knockback", dir_e * _pickaxe_knockback)
+		hit_any_enemy = true
+
+	if hit_any_enemy:
+		if SoundManager.instance != null:
+			SoundManager.instance.play_3d("pickaxe_hit_flesh", global_position + forward * 1.0, -3.0, 0.10, 120)
+		return
+
+	# Если по врагу не попали — пробуем медленно сколоть простую породу (ROCK / SLAG)
+	if world_manager == null:
+		return
+	var dig_pos: Vector3 = global_position + forward * _pickaxe_dig_range
+	dig_pos.y = 0.0
+	var mat_id: int = world_manager.get_material_at(dig_pos)
+	if mat_id == ChunkData.MaterialType.EMPTY:
+		return
+
+	var allowed: bool = false
+	for m in _pickaxe_allowed_mats:
+		if int(m) == mat_id:
+			allowed = true
+			break
+
+	if allowed:
+		# Белый список материалов: кисть не тронет ни руду, ни HARD_ROCK/BASALT
+		var res: Dictionary = world_manager.apply_brush(dig_pos, _pickaxe_dig_radius, -_pickaxe_dig_strength, -1, true, false, true, -1.0, _pickaxe_allowed_mats)
+		if float(res.get("rock_removed", 0.0)) > 0.0:
+			_award_dig_xp(float(res.get("rock_removed", 0.0)), {})
+			_dig_particles.global_position = Vector3(dig_pos.x, 0.7, dig_pos.z)
+			_dig_particles.emitting = true
+			_pickaxe_particles_timer = 0.16
+			if SoundManager.instance != null:
+				SoundManager.instance.play_3d("pickaxe_hit_rock", dig_pos, -4.0, 0.10, 120)
+	else:
+		if SoundManager.instance != null:
+			SoundManager.instance.play_3d("pickaxe_clang", dig_pos, -4.0, 0.08, 120)
+		if Time.get_ticks_msec() - _last_warning_time > 1500:
+			status_message.emit("Слишком твёрдая порода для кирки", 1.4)
+			_last_warning_time = Time.get_ticks_msec()
 
 
 func _is_flamethrower_selected() -> bool:
@@ -1413,6 +1560,7 @@ func _resolve_equipped_tool() -> int:
 		ItemData.ItemType.TOOL_DRILL: return PlayerModelRig.EquippedTool.DRILL
 		ItemData.ItemType.LASER_PISTOL: return PlayerModelRig.EquippedTool.PISTOL
 		ItemData.ItemType.FLAMETHROWER: return PlayerModelRig.EquippedTool.FLAMETHROWER
+		ItemData.ItemType.MELEE_PICKAXE: return PlayerModelRig.EquippedTool.PICKAXE
 		_: return PlayerModelRig.EquippedTool.NONE
 
 

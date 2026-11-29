@@ -11,6 +11,7 @@ var _model_pivot: Node3D
 var _camera: Camera3D
 
 var _title_lbl: Label
+var _icon_preview: TextureRect
 var _meta_lbl: Label
 var _body_rich: RichTextLabel
 
@@ -155,10 +156,22 @@ func _init() -> void:
 	head_col.add_theme_constant_override("separation", 4)
 	head_row.add_child(head_col)
 
+	var title_row := HBoxContainer.new()
+	title_row.add_theme_constant_override("separation", 8)
+	head_col.add_child(title_row)
+
+	_icon_preview = TextureRect.new()
+	_icon_preview.custom_minimum_size = Vector2(44, 44)
+	_icon_preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_icon_preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_icon_preview.visible = false
+	title_row.add_child(_icon_preview)
+
 	_title_lbl = Label.new()
 	_title_lbl.add_theme_font_size_override("font_size", 18)
+	_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_title_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	head_col.add_child(_title_lbl)
+	title_row.add_child(_title_lbl)
 
 	_meta_lbl = Label.new()
 	_meta_lbl.add_theme_font_size_override("font_size", 12)
@@ -183,8 +196,15 @@ func inspect_slot(slot_data: Dictionary) -> void:
 	var count: int = int(slot_data.get("count", 1))
 	var meta: Dictionary = slot_data.get("meta", {})
 
-	set_title("Осмотр: %s" % item.display_name)
-	_title_lbl.text = item.display_name
+	var pickaxe_stats: Dictionary = {}
+	if item.item_type == ItemData.ItemType.MELEE_PICKAXE:
+		pickaxe_stats = InventoryComponent.get_pickaxe_stats(item, meta)
+	var lvl_suffix: String = ""
+	if not pickaxe_stats.is_empty() and int(pickaxe_stats["level"]) > 0:
+		lvl_suffix = " +%d" % int(pickaxe_stats["level"])
+
+	set_title("Осмотр: %s%s" % [item.display_name, lvl_suffix])
+	_title_lbl.text = item.display_name + lvl_suffix
 	_title_lbl.modulate = item.icon_color.lightened(0.35)
 	_meta_lbl.text = "%s  •  Вес: %.2f кг  •  В стаке: %d / %d" % [
 		item.get_type_display_name(), item.weight, count, item.max_stack
@@ -205,6 +225,15 @@ func inspect_slot(slot_data: Dictionary) -> void:
 		text += "• Заполнено шлаком: %.1f / %.0f\n" % [float(meta["slag"]), float(meta.get("capacity", 100.0))]
 	if meta.has("total"):
 		text += "• Заполнено рудой: %.1f / %.0f\n" % [float(meta["total"]), float(meta.get("capacity", 100.0))]
+	if item.item_type == ItemData.ItemType.BACKPACK:
+		var base_c: int = maxi(1, int(round(item.max_capacity)))
+		var bonus_c: int = int(meta.get("bonus_slots", 0))
+		text += "• Вместимость: %d ячеек%s\n" % [base_c + bonus_c, (" (+%d ур.)" % bonus_c if bonus_c > 0 else "")]
+	if not pickaxe_stats.is_empty():
+		text += "• Урон: %.1f  |  Вес: %.2f кг  (Ур. %d/%d)\n" % [
+			float(pickaxe_stats["damage"]), float(pickaxe_stats["weight"]),
+			int(pickaxe_stats["level"]), int(pickaxe_stats["max_level"])
+		]
 
 	_body_rich.text = text
 	_current_item = item
@@ -249,6 +278,9 @@ func _refresh_icon_card() -> void:
 	if item == null:
 		return
 	var baked: Texture2D = ItemIconBaker.get_icon(item.id)
+	if _icon_preview:
+		_icon_preview.texture = baked
+		_icon_preview.visible = baked != null
 	if baked != null:
 		_icon_tex.texture = baked
 		_icon_tex.visible = true
@@ -277,6 +309,13 @@ func _rebuild_preview_model(item: ItemData) -> void:
 	if item.model_scene != null:
 		var inst: Node = item.model_scene.instantiate()
 		_model_pivot.add_child(inst)
+		return
+
+	# Процедурная 3D-модель из ItemIconBaker (та же, что запекается в иконку)
+	var proc_model: Node3D = ItemIconBaker.build_item_model(item.id)
+	if proc_model != null:
+		proc_model.scale = Vector3.ONE * 2.4
+		_model_pivot.add_child(proc_model)
 		return
 
 	# Иначе — та же процедурная модель, что запекается в иконку (никаких усреднённых кубов)

@@ -181,7 +181,20 @@ func _process(delta: float) -> void:
 	if SoundManager.instance != null:
 		var sm: SoundManager = SoundManager.instance
 		sm.set_loop_active("hiss", breaches > 0, clampf(0.6 + 0.15 * float(breaches), 0.15, 1.5))
-		sm.set_loop_active("breath", oxygen < 28.0, clampf(1.0 + (28.0 - oxygen) / 28.0, 0.15, 1.5))
+		# Предупреждающий вдох включается только на 5% O2 (было 28 единиц)
+		var o2_warn_thr: float = 0.05 * maxf(max_oxygen, 1.0)
+		sm.set_loop_active("breath", oxygen < o2_warn_thr, clampf(1.0 + (o2_warn_thr - oxygen) / maxf(o2_warn_thr, 0.001), 0.15, 1.5))
+
+
+func consume_stamina(amount: float) -> void:
+	if amount <= 0.0:
+		return
+	stamina = maxf(stamina - amount, 0.0)
+	if stamina <= 0.0:
+		stamina = 0.0
+		is_exhausted = true
+		is_sprinting = false
+	stats_changed.emit()
 
 
 func set_external_factors(weight_ratio: float, is_moving: bool, sprinting: bool = false) -> void:

@@ -28,20 +28,6 @@
 			"usage_hint": "Подходит для изготовления заплаток и баллонов O2.",
 			"weight": 0.06
 		},
-		"backpack_basic": {
-			"can_drop": true,
-			"detailed_description": "Стандартный шахтёрский рюкзак на 12 ячеек. Расширяется на верстаке базы.",
-			"display_name": "Рюкзак диггера",
-			"icon_color": "#8a6a3a",
-			"item_type": "BACKPACK",
-			"max_capacity": 12.0,
-			"max_charge": 12.0,
-			"max_stack": 1.0,
-			"short_description": "Стартовый рюкзак на 12 ячеек.",
-			"short_label": "BAG",
-			"usage_hint": "Экипируется в слот рюкзака; расширяется на верстаке.",
-			"weight": 1.2
-		},
 		"battery": {
 			"can_drop": true,
 			"detailed_description": "Питает фонарь, дезинтегратор и перезаряжает лазерный пистолет. Заряжается Люмитом на базе.",
@@ -238,6 +224,20 @@
 			"usage_hint": "Выберите в хотбаре (ЛКМ, 1.5 сек) или нажмите «Использовать» через ПКМ.",
 			"weight": 0.08
 		},
+		"pickaxe_hatchet": {
+			"can_drop": true,
+			"detailed_description": "Отбивает мелких тварей без расхода батареи и медленно скалывает обычный камень и шлак. Улучшения на верстаке снижают вес и слегка повышают урон.",
+			"display_name": "Кирка-топорик",
+			"icon_color": "#b8c2cc",
+			"item_type": "MELEE_PICKAXE",
+			"max_capacity": 0.0,
+			"max_charge": 0.0,
+			"max_stack": 1.0,
+			"short_description": "Компактная кирка-топорик для ближнего боя и расчистки мягкой породы.",
+			"short_label": "AXE",
+			"usage_hint": "ЛКМ — удар по врагам или медленное копание мягкой породы. Улучшается на Верстаке.",
+			"weight": 1.6
+		},
 		"ration": {
 			"can_drop": true,
 			"detailed_description": "Восстанавливает +45 сытости и +5 гидратации. Голод замедляет бег и ускоряет расход O2.",
@@ -387,14 +387,17 @@
 			"slot": 11.0
 		}
 	],
-	"starter_equipment": {
-		"backpack_equip": {
-			"id": "backpack_basic",
+	"starter_belt": [
+		{
+			"count": 1,
+			"id": "pickaxe_hatchet",
 			"meta": {
-				"bonus_slots": 0.0,
-				"slots": []
-			}
-		},
+				"upgrade_lvl": 0
+			},
+			"slot": 2
+		}
+	],
+	"starter_equipment": {
 		"battery": {
 			"id": "battery",
 			"meta": {
@@ -421,7 +424,7 @@
 			"id": "slag_canister",
 			"meta": {
 				"capacity": 100.0,
-				"slag": 0.0
+				"slag": 30.0
 			}
 		}
 	}

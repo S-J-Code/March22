@@ -75,7 +75,8 @@ static func _empty_link() -> Dictionary:
 static func is_hand_weapon_type(it_type: int) -> bool:
 	return it_type == ItemDataGd.ItemType.TOOL_DRILL \
 		or it_type == ItemDataGd.ItemType.LASER_PISTOL \
-		or it_type == ItemDataGd.ItemType.FLAMETHROWER
+		or it_type == ItemDataGd.ItemType.FLAMETHROWER \
+		or it_type == ItemDataGd.ItemType.MELEE_PICKAXE
 
 
 static func is_backpack_non_empty(slot: Dictionary) -> bool:
@@ -494,7 +495,35 @@ static func compute_item_weight(item, count: int = 1, meta: Dictionary = {}) -> 
 			for s in (inner as Array):
 				if s is Dictionary and s.get("item") != null:
 					w += compute_item_weight(s["item"], int(s.get("count", 1)), s.get("meta", {}) as Dictionary)
+	elif item.item_type == ItemData.ItemType.MELEE_PICKAXE:
+		var lvl: int = maxi(0, int(meta.get("upgrade_lvl", 0)))
+		var red: float = 0.25
+		if db != null:
+			var cfg: Dictionary = db.get_weapon("pickaxe_hatchet")
+			red = float(cfg.get("weight_reduction_per_upgrade", red))
+		w = maxf(0.4, w - float(lvl) * red)
 	return maxf(0.05, w)
+
+
+# Статы кирки-топорика с учётом уровня улучшения (тултип и Верстак)
+static func get_pickaxe_stats(item: ItemData, meta: Dictionary = {}) -> Dictionary:
+	var lvl: int = maxi(0, int(meta.get("upgrade_lvl", 0)))
+	var base_dmg: float = 8.0
+	var dmg_step: float = 1.5
+	var max_tier: int = 3
+	var db: Variant = _db()
+	if db != null:
+		var cfg: Dictionary = db.get_weapon("pickaxe_hatchet")
+		if not cfg.is_empty():
+			base_dmg = float(cfg.get("damage", base_dmg))
+			dmg_step = float(cfg.get("damage_per_upgrade", dmg_step))
+			max_tier = int(cfg.get("max_upgrade_tier", max_tier))
+	return {
+		"level": lvl,
+		"max_level": max_tier,
+		"damage": base_dmg + float(lvl) * dmg_step,
+		"weight": compute_item_weight(item, 1, meta),
+	}
 
 
 func get_total_weight() -> float:
@@ -801,7 +830,8 @@ func quick_swap_equipment_from(container_id: String, idx: int) -> bool:
 		ItemDataGd.ItemType.ORE_CANISTER: target_id = "ore_canister"
 		ItemDataGd.ItemType.SLAG_CANISTER: target_id = "slag_canister"
 		ItemDataGd.ItemType.BACKPACK: target_id = "backpack_equip"
-		ItemDataGd.ItemType.TOOL_DRILL, ItemDataGd.ItemType.LASER_PISTOL, ItemDataGd.ItemType.FLAMETHROWER:
+		ItemDataGd.ItemType.TOOL_DRILL, ItemDataGd.ItemType.LASER_PISTOL, ItemDataGd.ItemType.FLAMETHROWER, \
+		ItemDataGd.ItemType.MELEE_PICKAXE:
 			target_id = "hand_right" if hand_right_slot.get("item") == null else "hand_left"
 		_:
 			return false
@@ -818,6 +848,54 @@ func _is_equip_type_item(it_type: int) -> bool:
 		or it_type == ItemDataGd.ItemType.O2_TANK \
 		or it_type == ItemDataGd.ItemType.BATTERY \
 		or it_type == ItemDataGd.ItemType.BACKPACK
+
+
+# ─── Кирка-топорик: поиск и апгрейд уровня ────────────────────
+
+func find_upgradable_pickaxe() -> Dictionary:
+	var max_tier: int = 3
+	var db: Variant = _db()
+	if db != null:
+		max_tier = int(db.get_weapon("pickaxe_hatchet").get("max_upgrade_tier", 3))
+	for c_id in ["hand_right", "hand_left", "belt", "chest", "backpack"]:
+		if c_id in SINGLE_EQUIP_CONTAINERS:
+			var s: Dictionary = get_slot(c_id, 0)
+			var it: ItemData = s.get("item") as ItemData
+			if it != null and it.item_type == ItemDataGd.ItemType.MELEE_PICKAXE:
+				var lvl: int = int((s.get("meta", {}) as Dictionary).get("upgrade_lvl", 0))
+				if lvl < max_tier:
+					return {"container": c_id, "index": 0, "level": lvl, "max_level": max_tier}
+		else:
+			var arr: Array[Dictionary] = _get_array_for_container(c_id)
+			for i in range(arr.size()):
+				var s: Dictionary = arr[i]
+				var it: ItemData = s.get("item") as ItemData
+				if it != null and it.item_type == ItemDataGd.ItemType.MELEE_PICKAXE:
+					var lvl: int = int((s.get("meta", {}) as Dictionary).get("upgrade_lvl", 0))
+					if lvl < max_tier:
+						return {"container": c_id, "index": i, "level": lvl, "max_level": max_tier}
+	return {}
+
+
+func upgrade_pickaxe_in_slot(container_id: String, idx: int) -> bool:
+	var s: Dictionary = get_slot(container_id, idx)
+	var it: ItemData = s.get("item") as ItemData
+	if it == null or it.item_type != ItemDataGd.ItemType.MELEE_PICKAXE:
+		return false
+	var max_tier: int = 3
+	var db: Variant = _db()
+	if db != null:
+		max_tier = int(db.get_weapon("pickaxe_hatchet").get("max_upgrade_tier", 3))
+	var meta: Dictionary = (s.get("meta", {}) as Dictionary).duplicate(true)
+	var lvl: int = int(meta.get("upgrade_lvl", 0))
+	if lvl >= max_tier:
+		return false
+	meta["upgrade_lvl"] = lvl + 1
+	s["meta"] = meta
+	if container_id == "backpack":
+		sync_backpack_meta()
+	inventory_changed.emit()
+	return true
 
 
 # ─── Оружие и батареи (работает для рук, пояса, груди и рюкзака) ───
@@ -1209,7 +1287,11 @@ func reset_to_starter() -> void:
 	# 2. Нагрудные карманы, пояс и рюкзак
 	_fill_starter_array(db, "chest", db.items_db.get("starter_chest", []))
 	_fill_starter_array(db, "belt", db.items_db.get("starter_belt", []))
-	_fill_starter_array(db, "backpack", db.items_db.get("starter_backpack", []))
+	var starter_bp: Variant = db.items_db.get("starter_backpack", [])
+	_fill_starter_array(db, "backpack", starter_bp)
+	if starter_bp is Array and (starter_bp as Array).size() > 0 and get_backpack_capacity() <= 0:
+		push_error("InventoryComponent: starter_backpack задан, но стартовый рюкзак не экипирован — "
+			+ "проверь starter_equipment.backpack_equip и предмет типа BACKPACK в res://data/items.json")
 
 	sync_backpack_meta()
 	inventory_changed.emit()
