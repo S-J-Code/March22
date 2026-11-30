@@ -55,6 +55,7 @@ func _process(_delta: float) -> bool:
 	_test_sfx_files()
 	_test_buses()
 	_test_pools_and_loops()
+	_test_suit_o2_audio()
 	_test_occlusion_routing()
 	print("RESULT checks=%d fails=%d" % [checks, fails])
 	return true
@@ -131,7 +132,43 @@ func _test_pools_and_loops() -> void:
 	ck(float(sm._loops["drill"]["target_db"]) <= -60.0, "выключение лупа drill уводит target_db в тишину")
 
 
-# ── 4. Occlusion: глухая стена уводит звук на OccludedSFX ──
+# ── 4. Кислород: пустой/отсутствующий баллон не должен свистеть «вдохом» ──
+func _test_suit_o2_audio() -> void:
+	var sm: SoundManager = SoundManager.instance
+	if sm == null:
+		return
+	var surv := SuitSurvivalComponent.new()
+	surv.name = "TestSuitSurvival"
+	root.add_child(surv)
+
+	# O2 = 0 (баллон пуст или его нет вовсе) — вдох молчит
+	surv.oxygen = 0.0
+	surv._process(0.016)
+	ck(not bool(sm._loops["breath"]["active"]), "нет O2 (0%) — вдох/свист воздуха выключен")
+	ck(float(sm._loops["breath"]["target_db"]) <= -60.0, "нет O2 — target_db вдоха уведён в тишину")
+
+	# Мало, но не ноль — предупреждающий вдох работает
+	surv.oxygen = 2.0
+	surv._process(0.016)
+	ck(bool(sm._loops["breath"]["active"]), "O2 ~2% — предупреждающий вдох включён")
+
+	# Норма — тишина
+	surv.oxygen = 50.0
+	surv._process(0.016)
+	ck(not bool(sm._loops["breath"]["active"]), "O2 50% — вдох выключен")
+
+	# Пробоина при нулевом O2: шипит только пробоина, вдоха нет
+	surv.breaches = 1
+	surv.oxygen = 0.0
+	surv._process(0.016)
+	ck(not bool(sm._loops["breath"]["active"]), "пробоина + 0% O2 — вдох по-прежнему молчит")
+	ck(bool(sm._loops["hiss"]["active"]), "пробоина при 0% O2 всё ещё шипит (это звук дыры)")
+
+	sm.set_loop_active("hiss", false)
+	surv.queue_free()
+
+
+# ── 5. Occlusion: глухая стена уводит звук на OccludedSFX ──
 func _test_occlusion_routing() -> void:
 	var sm: SoundManager = SoundManager.instance
 	if sm == null:

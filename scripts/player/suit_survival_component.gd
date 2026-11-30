@@ -198,9 +198,11 @@ func _process(delta: float) -> void:
 	if SoundManager.instance != null:
 		var sm: SoundManager = SoundManager.instance
 		sm.set_loop_active("hiss", breaches > 0, clampf(0.6 + 0.15 * float(breaches), 0.15, 1.5))
-		# Предупреждающий вдох включается только на 5% O2 (было 28 единиц)
+		# Предупреждающий вдох включается только на 5% O2 (было 28 единиц).
+		# Пустой/отсутствующий баллон (O2 = 0) — тишина: свиста воздуха быть не должно.
 		var o2_warn_thr: float = 0.05 * maxf(max_oxygen, 1.0)
-		sm.set_loop_active("breath", oxygen < o2_warn_thr, clampf(1.0 + (o2_warn_thr - oxygen) / maxf(o2_warn_thr, 0.001), 0.15, 1.5))
+		var breath_on: bool = oxygen > 0.0 and oxygen < o2_warn_thr
+		sm.set_loop_active("breath", breath_on, clampf(1.0 + (o2_warn_thr - oxygen) / maxf(o2_warn_thr, 0.001), 0.15, 1.5))
 
 
 func consume_stamina(amount: float) -> void:
@@ -281,6 +283,13 @@ func take_suit_hit(integrity_damage: float, add_breach: bool = true) -> void:
 		return
 
 	integrity = maxf(integrity - integrity_damage, 0.0)
+
+	# Износ экипированных канистр и рюкзака при ударах монстров / лавы
+	if inventory != null and integrity_damage > 0.0:
+		var gear_wear: float = integrity_damage * 0.08
+		inventory.damage_item_durability("ore_canister", 0, gear_wear)
+		inventory.damage_item_durability("slag_canister", 0, gear_wear)
+		inventory.damage_item_durability("backpack_equip", 0, gear_wear)
 
 	var max_b: int = int(_surv_cfg().get("max_breaches", MAX_BREACHES))
 	var new_breach: bool = false
@@ -430,6 +439,12 @@ func _compute_o2_drain(delta: float) -> float:
 	var thr: float = float(scfg.get("food_water_penalty_threshold", FOOD_WATER_PENALTY_THRESHOLD))
 	if food < thr or water < thr:
 		drain *= float(scfg.get("hungry_o2_mult", 1.15))
+
+	# Изношенный клапан баллона подтравливает (до +40% к расходу O2)
+	if inventory != null and inventory.o2_tank_slot.get("item") != null:
+		var tank_eff: float = InventoryComponent.get_efficiency_mult(inventory.o2_tank_slot)
+		var valve_leak_mult: float = 1.0 + (1.0 - tank_eff) * 0.80
+		drain *= valve_leak_mult
 
 	return drain * delta * _survival_o2_mult
 

@@ -132,56 +132,459 @@ class BaseChest extends BaseStation:
 
 
 class OxygenGeneratorStation extends BaseStation:
-	func _init() -> void:
-		station_id = "o2_generator"
-		display_name = "Генератор кислорода"
-		box_size = Vector3(1.2, 1.3, 1.2)
-		box_color = Color(0.18, 0.62, 0.85)
+	# Заправочная станция с картриджем-фильтром: внутренний резервуар O2 (300 ед.)
+	# и 2 слота, в которых в фоне заряжаются запасные баллоны.
+	signal state_changed()
+	signal open_ui_requested(station)
 
-	func _on_interact(player: Node) -> void:
+	const TANK_SLOTS: int = 2
+	const MAX_RESERVOIR: float = 300.0
+	const REFILL_RATE_PER_SEC: float = 25.0
+	const FILTER_RELOAD_AMOUNT: float = 300.0
+	const FILTER_ITEM_ID: String = "ore_vyaznik"
+
+	var reservoir_o2: float = MAX_RESERVOIR
+	var tank_slots: Array[Dictionary] = []
+	var _was_working: bool = false
+	var _last_emit_ms: int = 0
+
+	func _init() -> void:
+		station_id = "o2_gen"
+		display_name = "Генератор O2"
+		box_size = Vector3(1.2, 1.3, 1.0)
+		box_color = Color(0.18, 0.42, 0.56)
+		tank_slots.resize(TANK_SLOTS)
+		for i in range(TANK_SLOTS):
+			tank_slots[i] = {"item": null, "count": 0, "meta": {}}
+
+	func _process(delta: float) -> void:
+		var working: bool = false
+		if reservoir_o2 > 0.01:
+			for i in range(TANK_SLOTS):
+				var sd: Dictionary = tank_slots[i]
+				var it: ItemData = sd.get("item") as ItemData
+				if it == null or it.item_type != ItemData.ItemType.O2_TANK:
+					continue
+				var meta: Dictionary = sd.get("meta", {})
+				var ch: float = float(meta.get("charge", 0.0))
+				var max_ch: float = float(meta.get("max_charge", 100.0))
+				if ch >= max_ch - 0.05:
+					continue
+				var add: float = minf(REFILL_RATE_PER_SEC * delta, minf(max_ch - ch, reservoir_o2))
+				if add <= 0.0:
+					continue
+				meta["charge"] = ch + add
+				sd["meta"] = meta
+				reservoir_o2 = maxf(0.0, reservoir_o2 - add)
+				working = true
+		var now_ms: int = Time.get_ticks_msec()
+		if working and now_ms - _last_emit_ms >= 200:
+			_last_emit_ms = now_ms
+			state_changed.emit()
+		if working != _was_working:
+			_was_working = working
+			state_changed.emit()
+		_refresh_indicator(working)
+
+	func _get_status_suffix() -> String:
+		return "Резерв %d/%d ед." % [roundi(reservoir_o2), int(MAX_RESERVOIR)]
+
+	func _on_interact(_player: Node) -> void:
+		open_ui_requested.emit(self)
+
+	# Быстрая заправка надетого баллона одним нажатием (режим 1).
+	func quick_refill_equipped(player: Node) -> String:
+		if player == null:
+			return "Нет игрока"
 		var inv: InventoryComponent = player.get("inventory") as InventoryComponent
-		var surv: SuitSurvivalComponent = player.get("survival") as SuitSurvivalComponent
-		if surv:
-			surv.oxygen = surv.max_oxygen
-			surv.stats_changed.emit()
-		if inv and inv.o2_tank_slot.get("item") != null:
-			var m: Dictionary = inv.o2_tank_slot.get("meta", {})
-			var max_ch: float = float(m.get("max_charge", 100.0))
-			m["charge"] = max_ch
-			inv.o2_tank_slot["meta"] = m
-			inv.inventory_changed.emit()
-		if player.has_signal("status_message"):
-			player.status_message.emit("Кислород костюма и баллон O2 заправлены!", 2.0)
+		var surv: Variant = player.get("survival")
+		if inv == null:
+			return "Нет костюма"
+		if inv.o2_tank_slot.get("item") == null:
+			return "В костюме нет баллона O2"
+		var fill: Vector2 = inv.get_o2_fill()
+		var need: float = fill.y - fill.x
+		if need <= 0.5:
+			return "Баллон уже полон"
+		if reservoir_o2 <= 0.5:
+			return "Фильтр пуст — загрузите Вязник ×1"
+		var given: float = 0.0
+		if surv != null and surv is SuitSurvivalComponent:
+			given = (surv as SuitSurvivalComponent).refill_oxygen(minf(need, reservoir_o2))
+		if given <= 0.0:
+			return "Баллон уже полон"
+		reservoir_o2 = maxf(0.0, reservoir_o2 - given)
+		state_changed.emit()
+		return "Заправлено +%d%% O2" % roundi(given)
+
+	# Подпитка фильтра: +300 O2 за Вязник ×1 (из рюкзака или сундука).
+	func reload_filter(inv: InventoryComponent, chest: BaseStationsImpl.BaseChest) -> bool:
+		if reservoir_o2 >= MAX_RESERVOIR - 1.0:
+			return false
+		if not CraftRecipes.consume_item(FILTER_ITEM_ID, 1, inv, chest):
+			return false
+		reservoir_o2 = minf(MAX_RESERVOIR, reservoir_o2 + FILTER_RELOAD_AMOUNT)
+		state_changed.emit()
+		return true
+
+	# ─── Интерфейс контейнера (слоты под запасные баллоны) ───
+	func get_loot_slot_count() -> int:
+		return TANK_SLOTS
+
+	func get_loot_slot(idx: int) -> Dictionary:
+		if idx < 0 or idx >= TANK_SLOTS:
+			return {"item": null, "count": 0, "meta": {}}
+		return tank_slots[idx]
+
+	func set_loot_slot(idx: int, sd: Dictionary) -> void:
+		if idx < 0 or idx >= TANK_SLOTS:
+			return
+		tank_slots[idx] = sd
+		state_changed.emit()
+
+	func can_accept_loot_slot(_idx: int, item: ItemData) -> bool:
+		if item == null:
+			return true
+		return item.item_type == ItemData.ItemType.O2_TANK
+
+	func _refresh_indicator(working: bool) -> void:
+		if _indicator_mat == null:
+			return
+		if reservoir_o2 <= 1.0:
+			var pulse: float = 0.6 + 0.4 * sin(Time.get_ticks_msec() * 0.008)
+			_indicator_mat.emission = Color(1.0, 0.45, 0.12)
+			_indicator_mat.emission_energy_multiplier = 2.2 * pulse
+		else:
+			_indicator_mat.emission = Color(0.22, 0.85, 1.0)
+			_indicator_mat.emission_energy_multiplier = 2.8 if working else 1.2
+
+	func get_save_data() -> Dictionary:
+		return {
+			"reservoir_o2": reservoir_o2,
+			"tank_slots": SaveManager.serialize_slot_array(tank_slots),
+			"saved_at_unix": Time.get_unix_time_from_system(),
+		}
+
+	func load_save_data(d: Dictionary) -> void:
+		reservoir_o2 = clampf(float(d.get("reservoir_o2", MAX_RESERVOIR)), 0.0, MAX_RESERVOIR)
+		tank_slots = SaveManager.deserialize_slot_array(d.get("tank_slots", []), TANK_SLOTS)
+		# Досчитываем заправку баллонов за время отсутствия игрока (до 1 часа).
+		if d.has("saved_at_unix") and reservoir_o2 > 0.01:
+			var elapsed: float = clampf(Time.get_unix_time_from_system() - float(d["saved_at_unix"]), 0.0, 3600.0)
+			var step: float = 1.0
+			while elapsed > 0.0 and reservoir_o2 > 0.01:
+				var dt: float = minf(step, elapsed)
+				var any: bool = false
+				for i in range(TANK_SLOTS):
+					var sd: Dictionary = tank_slots[i]
+					var it: ItemData = sd.get("item") as ItemData
+					if it == null or it.item_type != ItemData.ItemType.O2_TANK:
+						continue
+					var meta: Dictionary = sd.get("meta", {})
+					var ch: float = float(meta.get("charge", 0.0))
+					var max_ch: float = float(meta.get("max_charge", 100.0))
+					if ch >= max_ch - 0.05:
+						continue
+					var add: float = minf(REFILL_RATE_PER_SEC * dt, minf(max_ch - ch, reservoir_o2))
+					meta["charge"] = ch + add
+					sd["meta"] = meta
+					reservoir_o2 = maxf(0.0, reservoir_o2 - add)
+					any = true
+				if not any:
+					break
+				elapsed -= dt
+		state_changed.emit()
 
 
 class RationFabricatorStation extends BaseStation:
-	func _init() -> void:
-		station_id = "ration_fabricator"
-		display_name = "Создатель пайков"
-		box_size = Vector3(1.2, 1.3, 1.2)
-		box_color = Color(0.75, 0.55, 0.20)
+	# Пищевой синтезатор: сухпайки и фляги воды из руды и трофеев.
+	# Работает в фоне (и досчитывается за время отсутствия игрока), готовое уходит
+	# в выходной лоток на 4 слота, откуда забирается кнопкой «Забрать всё».
+	signal state_changed()
+	signal open_ui_requested(station)
 
-	func _on_interact(player: Node) -> void:
-		var inv: InventoryComponent = player.get("inventory") as InventoryComponent
-		if inv == null:
+	const OUT_SLOTS: int = 4
+	const RECIPES: Array[Dictionary] = [
+		{
+			"id": "bio_ration",
+			"title": "Сухпаёк ×2 (Био-синтез)",
+			"out_item_id": "ration",
+			"out_count": 2,
+			"duration": 4.0,
+			"ingredients": [
+				{"item_id": "mite_legs", "name": "Лапки клеща", "count": 1},
+				{"item_id": "ore_vyaznik", "name": "Вязник", "count": 1},
+			],
+		},
+		{
+			"id": "chem_ration",
+			"title": "Сухпаёк ×1 (Хим-синтез)",
+			"out_item_id": "ration",
+			"out_count": 1,
+			"duration": 5.0,
+			"ingredients": [
+				{"item_id": "ore_vyaznik", "name": "Вязник", "count": 2},
+				{"item_id": "ore_lumit", "name": "Люмит", "count": 1},
+			],
+		},
+		{
+			"id": "water_condense",
+			"title": "Фляга воды ×2 (Конденсатор)",
+			"out_item_id": "water_pack",
+			"out_count": 2,
+			"duration": 3.0,
+			"ingredients": [
+				{"item_id": "ore_korit", "name": "Корит", "count": 1},
+				{"item_id": "ore_lumit", "name": "Люмит", "count": 1},
+			],
+		},
+	]
+
+	var output_slots: Array[Dictionary] = []
+	var active_recipe_id: String = ""
+	var progress: float = 0.0
+	var duration: float = 0.0
+	var _last_emit_ms: int = 0
+
+	func _init() -> void:
+		station_id = "ration_fab"
+		display_name = "Синтезатор пайков и воды"
+		box_size = Vector3(1.4, 1.25, 1.0)
+		box_color = Color(0.24, 0.48, 0.34)
+		output_slots.resize(OUT_SLOTS)
+		for i in range(OUT_SLOTS):
+			output_slots[i] = {"item": null, "count": 0, "meta": {}}
+
+	func _process(delta: float) -> void:
+		if active_recipe_id == "":
+			_refresh_indicator()
 			return
-		var ration := ItemData.new()
-		ration.id = "ration"
-		ration.display_name = "Сухпаёк"
-		ration.item_type = ItemData.ItemType.RATION
-		ration.max_stack = 8
-		ration.icon_color = Color(0.7, 0.5, 0.2)
-		ration.short_label = "FD"
-		ration.weight = 0.25
-		ration.short_description = "Концентрированный питательный брикет."
-		ration.detailed_description = "Восстанавливает +45 сытости и +5 гидратации. Голод замедляет бег и ускоряет расход O2."
-		ration.usage_hint = "ПКМ → «Съесть» или ЛКМ из хотбара."
-		var rem: int = inv.add_item(ration, 2, {})
-		if player.has_signal("status_message"):
-			if rem < 2:
-				player.status_message.emit("Создано пайков: %d шт." % (2 - rem), 1.8)
+		progress += delta
+		if progress >= duration:
+			_finish_active_recipe()
+		var now_ms: int = Time.get_ticks_msec()
+		if now_ms - _last_emit_ms >= 200:
+			_last_emit_ms = now_ms
+			state_changed.emit()
+		_refresh_indicator()
+
+	func get_recipe_list() -> Array[Dictionary]:
+		return RECIPES
+
+	func get_progress_ratio() -> float:
+		if active_recipe_id == "":
+			return 0.0
+		return clampf(progress / maxf(duration, 0.01), 0.0, 1.0)
+
+	func start_recipe(recipe_id: String, inv: InventoryComponent, chest: BaseStationsImpl.BaseChest) -> bool:
+		if active_recipe_id != "":
+			return false
+		var rec: Dictionary = _find_recipe(recipe_id)
+		if rec.is_empty():
+			return false
+		for ing in rec["ingredients"]:
+			if CraftRecipes.count_item_available(str(ing["item_id"]), inv, chest) < int(ing["count"]):
+				return false
+		for ing in rec["ingredients"]:
+			CraftRecipes.consume_item(str(ing["item_id"]), int(ing["count"]), inv, chest)
+		active_recipe_id = recipe_id
+		progress = 0.0
+		duration = float(rec["duration"])
+		state_changed.emit()
+		return true
+
+	func has_ready_output() -> bool:
+		for s in output_slots:
+			if s.get("item") != null:
+				return true
+		return false
+
+	func take_all_output(inv: InventoryComponent) -> int:
+		if inv == null:
+			return 0
+		var moved: int = 0
+		for i in range(OUT_SLOTS):
+			var sd: Dictionary = output_slots[i]
+			var it: ItemData = sd.get("item") as ItemData
+			if it == null:
+				continue
+			var cnt: int = int(sd.get("count", 1))
+			var left: int = inv.add_item(it, cnt, (sd.get("meta", {}) as Dictionary).duplicate(true))
+			moved += cnt - left
+			if left <= 0:
+				output_slots[i] = {"item": null, "count": 0, "meta": {}}
 			else:
-				player.status_message.emit("Нет места в рюкзаке для пайков!", 1.8)
+				sd["count"] = left
+		if moved > 0:
+			state_changed.emit()
+		return moved
+
+	func _finish_active_recipe() -> void:
+		var rec: Dictionary = _find_recipe(active_recipe_id)
+		active_recipe_id = ""
+		progress = 0.0
+		duration = 0.0
+		if rec.is_empty():
+			return
+		var db: Node = get_node_or_null("/root/GameDB")
+		if db == null:
+			return
+		var it: ItemData = db.call("make_item_data", str(rec["out_item_id"])) as ItemData
+		if it != null:
+			_put_in_output(it, int(rec["out_count"]))
+		state_changed.emit()
+
+	func _put_in_output(it: ItemData, amount: int) -> void:
+		var rem: int = amount
+		for i in range(OUT_SLOTS):
+			var sd: Dictionary = output_slots[i]
+			if sd.get("item") != null and (sd["item"] as ItemData).id == it.id:
+				var space: int = it.max_stack - int(sd.get("count", 0))
+				var add: int = mini(rem, space)
+				sd["count"] = int(sd.get("count", 0)) + add
+				rem -= add
+				if rem <= 0:
+					return
+		for i in range(OUT_SLOTS):
+			if output_slots[i].get("item") == null:
+				var add: int = mini(rem, it.max_stack)
+				output_slots[i] = {"item": it, "count": add, "meta": {}}
+				rem -= add
+				if rem <= 0:
+					return
+
+	func _find_recipe(recipe_id: String) -> Dictionary:
+		for r in RECIPES:
+			if str(r["id"]) == recipe_id:
+				return r
+		return {}
+
+	func _get_status_suffix() -> String:
+		if active_recipe_id != "":
+			return "Синтез %d%%" % roundi(get_progress_ratio() * 100.0)
+		return "Готово к выдаче" if has_ready_output() else "Ожидает заказ"
+
+	func _on_interact(_player: Node) -> void:
+		open_ui_requested.emit(self)
+
+	# ─── Интерфейс контейнера: только выходной лоток, класть внутрь нельзя ───
+	func get_loot_slot_count() -> int:
+		return OUT_SLOTS
+
+	func get_loot_slot(idx: int) -> Dictionary:
+		if idx < 0 or idx >= OUT_SLOTS:
+			return {"item": null, "count": 0, "meta": {}}
+		return output_slots[idx]
+
+	func set_loot_slot(idx: int, sd: Dictionary) -> void:
+		if idx < 0 or idx >= OUT_SLOTS:
+			return
+		output_slots[idx] = sd
+		state_changed.emit()
+
+	func can_accept_loot_slot(_idx: int, item: ItemData) -> bool:
+		return item == null
+
+	func _refresh_indicator() -> void:
+		if _indicator_mat == null:
+			return
+		if active_recipe_id != "":
+			var pulse: float = 0.65 + 0.35 * sin(Time.get_ticks_msec() * 0.01)
+			_indicator_mat.emission = Color(0.32, 0.95, 0.45)
+			_indicator_mat.emission_energy_multiplier = 2.8 * pulse
+		else:
+			_indicator_mat.emission = Color(0.30, 0.92, 0.95) if has_ready_output() else Color(0.22, 0.55, 0.32)
+			_indicator_mat.emission_energy_multiplier = 2.2 if has_ready_output() else 0.9
+
+	func get_save_data() -> Dictionary:
+		return {
+			"active_recipe_id": active_recipe_id,
+			"progress": progress,
+			"duration": duration,
+			"output_slots": SaveManager.serialize_slot_array(output_slots),
+			"saved_at_unix": Time.get_unix_time_from_system(),
+		}
+
+	func load_save_data(d: Dictionary) -> void:
+		active_recipe_id = str(d.get("active_recipe_id", ""))
+		progress = float(d.get("progress", 0.0))
+		duration = float(d.get("duration", 0.0))
+		output_slots = SaveManager.deserialize_slot_array(d.get("output_slots", []), OUT_SLOTS)
+		if active_recipe_id != "" and d.has("saved_at_unix"):
+			var elapsed: float = clampf(Time.get_unix_time_from_system() - float(d["saved_at_unix"]), 0.0, 3600.0)
+			if elapsed >= maxf(duration - progress, 0.0):
+				progress = duration
+				_finish_active_recipe()
+		state_changed.emit()
+
+
+class SolarArrayStation extends BaseStation:
+	# Наружный солнечный массив: пассивно заряжает батареи в 2 слотах без топлива.
+	signal state_changed()
+	signal open_ui_requested(station)
+
+	const CHARGE_SLOTS: int = 2
+	const CHARGE_PER_SEC: float = 1.2
+
+	var slots: Array[Dictionary] = []
+
+	func _init() -> void:
+		station_id = "solar_array"
+		display_name = "Солнечный массив"
+		box_size = Vector3(2.6, 0.45, 1.6)
+		box_color = Color(0.20, 0.30, 0.55)
+		slots.resize(CHARGE_SLOTS)
+		for i in range(CHARGE_SLOTS):
+			slots[i] = {"item": null, "count": 0, "meta": {}}
+
+	func _process(delta: float) -> void:
+		var working: bool = false
+		for i in range(CHARGE_SLOTS):
+			var sd: Dictionary = slots[i]
+			var it: ItemData = sd.get("item") as ItemData
+			if it == null:
+				continue
+			if it.item_type != ItemData.ItemType.BATTERY and it.item_type != ItemData.ItemType.LASER_PISTOL and it.item_type != ItemData.ItemType.FLAMETHROWER:
+				continue
+			var meta: Dictionary = sd.get("meta", {})
+			var ch: float = float(meta.get("charge", 0.0))
+			var max_ch: float = float(meta.get("max_charge", it.max_charge))
+			if ch >= max_ch - 0.05:
+				continue
+			meta["charge"] = minf(max_ch, ch + CHARGE_PER_SEC * delta)
+			sd["meta"] = meta
+			working = true
+		if _indicator_mat != null:
+			_indicator_mat.emission_energy_multiplier = 2.6 if working else 0.9
+
+	func _on_interact(_player: Node) -> void:
+		open_ui_requested.emit(self)
+
+	func get_loot_slot_count() -> int:
+		return CHARGE_SLOTS
+
+	func get_loot_slot(idx: int) -> Dictionary:
+		if idx < 0 or idx >= CHARGE_SLOTS:
+			return {"item": null, "count": 0, "meta": {}}
+		return slots[idx]
+
+	func set_loot_slot(idx: int, sd: Dictionary) -> void:
+		if idx < 0 or idx >= CHARGE_SLOTS:
+			return
+		slots[idx] = sd
+		state_changed.emit()
+
+	func can_accept_loot_slot(_idx: int, item: ItemData) -> bool:
+		if item == null:
+			return true
+		return item.item_type == ItemData.ItemType.BATTERY 			or item.item_type == ItemData.ItemType.LASER_PISTOL 			or item.item_type == ItemData.ItemType.FLAMETHROWER
+
+	func get_save_data() -> Dictionary:
+		return {"slots": SaveManager.serialize_slot_array(slots)}
+
+	func load_save_data(d: Dictionary) -> void:
+		slots = SaveManager.deserialize_slot_array(d.get("slots", []), CHARGE_SLOTS)
+		state_changed.emit()
 
 
 class WaterPurifierStation extends BaseStation:

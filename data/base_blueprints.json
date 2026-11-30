@@ -1,0 +1,108 @@
+{
+	"blueprints": [
+		{
+			"id": "bp_battery_charger",
+			"title": "Зарядник батарей",
+			"category": "Станки",
+			"placement": "indoor",
+			"footprint": [2, 1],
+			"build_time": 3.0,
+			"station_class": "BatteryChargerStation",
+			"ingredients": [
+				{ "item_id": "ore_korit", "count": 6 },
+				{ "item_id": "ore_lumit", "count": 4 }
+			]
+		},
+		{
+			"id": "bp_o2_gen",
+			"title": "Генератор O2",
+			"category": "Станки",
+			"placement": "indoor",
+			"footprint": [1, 1],
+			"build_time": 3.0,
+			"station_class": "OxygenGeneratorStation",
+			"ingredients": [
+				{ "item_id": "ore_korit", "count": 6 },
+				{ "item_id": "ore_vyaznik", "count": 4 }
+			]
+		},
+		{
+			"id": "bp_workbench",
+			"title": "Верстак / Био-лаб",
+			"category": "Станки",
+			"placement": "indoor",
+			"footprint": [2, 1],
+			"build_time": 3.0,
+			"station_class": "WorkbenchStation",
+			"ingredients": [
+				{ "item_id": "ore_korit", "count": 8 },
+				{ "item_id": "mite_chitin", "count": 3 }
+			]
+		},
+		{
+			"id": "bp_ration_fab",
+			"title": "Синтезатор пайков и воды",
+			"category": "Станки",
+			"placement": "indoor",
+			"footprint": [2, 1],
+			"build_time": 4.0,
+			"station_class": "RationFabricatorStation",
+			"ingredients": [
+				{ "item_id": "ore_korit", "count": 6 },
+				{ "item_id": "mite_legs", "count": 2 },
+				{ "item_id": "ore_vyaznik", "count": 3 }
+			]
+		},
+		{
+			"id": "bp_chest",
+			"title": "Сундук хранилища",
+			"category": "Станки",
+			"placement": "indoor",
+			"footprint": [1, 1],
+			"build_time": 2.0,
+			"station_class": "BaseChest",
+			"ingredients": [
+				{ "item_id": "ore_korit", "count": 5 }
+			]
+		},
+		{
+			"id": "bp_module_workshop",
+			"title": "Модуль «Мастерская» (6×6 м)",
+			"category": "Модули",
+			"placement": "module",
+			"footprint": [6, 6],
+			"build_time": 5.0,
+			"accent_color": "#48e078",
+			"ingredients": [
+				{ "item_id": "ore_korit", "count": 14 },
+				{ "item_id": "ore_vyaznik", "count": 6 }
+			]
+		},
+		{
+			"id": "bp_module_biolab",
+			"title": "Модуль «Био-лаб» (6×6 м)",
+			"category": "Модули",
+			"placement": "module",
+			"footprint": [6, 6],
+			"build_time": 6.0,
+			"accent_color": "#a855f7",
+			"ingredients": [
+				{ "item_id": "ore_valf", "count": 16 },
+				{ "item_id": "ore_vyaznik", "count": 10 }
+			]
+		},
+		{
+			"id": "bp_solar_array",
+			"title": "Солнечный массив",
+			"category": "Снаружи",
+			"placement": "outdoor",
+			"footprint": [3, 2],
+			"build_time": 4.0,
+			"station_class": "SolarArrayStation",
+			"ingredients": [
+				{ "item_id": "ore_valf", "count": 8 },
+				{ "item_id": "ore_lumit", "count": 8 }
+			]
+		}
+	]
+}

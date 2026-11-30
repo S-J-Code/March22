@@ -98,7 +98,14 @@ func show_for_slot(slot_data: Dictionary, is_loot_slot: bool = false) -> void:
 	if InventoryComponent.has_durability_type(item.item_type) or meta.has("durability"):
 		var max_d: float = maxf(float(meta.get("max_durability", InventoryComponent.DEFAULT_MAX_DURABILITY)), 1.0)
 		var cur_d: float = float(meta.get("durability", max_d))
-		lines.append("Прочность: %.0f / %.0f (%.0f%%)" % [cur_d, max_d, (cur_d / max_d) * 100.0])
+		var dur_pct: float = (cur_d / max_d) * 100.0
+		var eff_pct: float = InventoryComponent.get_efficiency_mult(slot_data) * 100.0
+		var state_txt: String = InventoryComponent.get_durability_state_label(slot_data)
+		lines.append("Прочность: %.0f / %.0f (%.0f%%) — %s" % [cur_d, max_d, dur_pct, state_txt])
+		if eff_pct < 99.5:
+			lines.append("Эффективность: %.0f%% (требуется ремонт на Верстаке)" % eff_pct)
+		else:
+			lines.append("Эффективность: 100%")
 	if meta.has("charge"):
 		lines.append("Заряд: %.0f / %.0f" % [float(meta["charge"]), float(meta.get("max_charge", 100.0))])
 	elif meta.has("slag"):

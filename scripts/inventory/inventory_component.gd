@@ -103,9 +103,140 @@ static func get_durability_ratio(slot: Dictionary) -> float:
 	return clampf(cur_d / max_d, 0.0, 1.0)
 
 
-# Задел под следующий этап (падение эффективности при износе)
-static func get_efficiency_mult(_slot: Dictionary) -> float:
-	return 1.0
+# Кривая эффективности: 70-100% -> 1.0; 30-70% -> 1.0..0.75; 0-30% -> 0.75..0.50
+static func get_efficiency_mult(slot: Dictionary) -> float:
+	var it: ItemData = slot.get("item") as ItemData
+	if it == null or not has_durability_type(it.item_type):
+		return 1.0
+	var r: float = get_durability_ratio(slot)
+	if r >= 0.70:
+		return 1.0
+	if r >= 0.30:
+		return lerpf(0.75, 1.0, (r - 0.30) / 0.40)
+	return lerpf(0.50, 0.75, clampf(r / 0.30, 0.0, 1.0))
+
+
+static func get_durability_state_label(slot: Dictionary) -> String:
+	var r: float = get_durability_ratio(slot)
+	if r >= 0.70:
+		return "Исправен"
+	if r >= 0.30:
+		return "Поношен"
+	return "Критичный износ"
+
+
+static func get_container_display_name(container_id: String) -> String:
+	match container_id:
+		"hand_right": return "Прав. рука"
+		"hand_left": return "Лев. рука"
+		"o2_tank": return "Баллон O₂"
+		"battery": return "Аккумулятор"
+		"ore_canister": return "Канистра руды"
+		"slag_canister": return "Бак шлака"
+		"backpack_equip": return "Надетый рюкзак"
+		"chest": return "Грудь"
+		"belt": return "Пояс"
+		"backpack": return "Рюкзак"
+		_: return container_id
+
+
+# Эффективность конкретного экипированного слота ("o2_tank", "battery", "ore_canister"...)
+func get_equipped_efficiency(container_id: String) -> float:
+	return get_efficiency_mult(get_slot(container_id, 0))
+
+
+# Стоимость ремонта до 100% пропорционально потерянной прочности
+static func get_repair_cost(slot: Dictionary) -> Array[Dictionary]:
+	var it: ItemData = slot.get("item") as ItemData
+	if it == null or not has_durability_type(it.item_type):
+		return []
+	var ratio: float = get_durability_ratio(slot)
+	if ratio >= 0.999:
+		return []
+
+	var missing_ratio: float = clampf(1.0 - ratio, 0.01, 1.0)
+	var out: Array[Dictionary] = []
+
+	match it.item_type:
+		ItemDataGd.ItemType.TOOL_DRILL, ItemDataGd.ItemType.LASER_PISTOL:
+			out.append({"item_id": "ore_lumit", "count": maxi(1, ceili(missing_ratio * 4.0))})
+			if missing_ratio > 0.45:
+				out.append({"item_id": "ore_vyaznik", "count": maxi(1, ceili(missing_ratio * 2.0))})
+		ItemDataGd.ItemType.FLAMETHROWER:
+			out.append({"item_id": "ore_vyaznik", "count": maxi(1, ceili(missing_ratio * 4.0))})
+			if missing_ratio > 0.45:
+				out.append({"item_id": "ore_lumit", "count": maxi(1, ceili(missing_ratio * 2.0))})
+		ItemDataGd.ItemType.BATTERY:
+			out.append({"item_id": "ore_lumit", "count": maxi(1, ceili(missing_ratio * 3.0))})
+		ItemDataGd.ItemType.O2_TANK, ItemDataGd.ItemType.ORE_CANISTER, ItemDataGd.ItemType.SLAG_CANISTER:
+			out.append({"item_id": "ore_vyaznik", "count": maxi(1, ceili(missing_ratio * 3.0))})
+		ItemDataGd.ItemType.MELEE_PICKAXE, ItemDataGd.ItemType.BACKPACK:
+			out.append({"item_id": "ore_vyaznik", "count": maxi(1, ceili(missing_ratio * 2.0))})
+		_:
+			out.append({"item_id": "ore_vyaznik", "count": 1})
+
+	return out
+
+
+# Все повреждённые предметы игрока для вкладки «Ремонт» на Верстаке
+func get_damaged_items() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var order_single: PackedStringArray = [
+		"hand_right", "hand_left", "o2_tank", "battery", "ore_canister", "slag_canister", "backpack_equip"
+	]
+	for cid in order_single:
+		var sd: Dictionary = get_slot(cid, 0)
+		_append_if_damaged(out, cid, 0, sd)
+
+	for cid in ["chest", "belt", "backpack"]:
+		var arr: Array[Dictionary] = _get_array_for_container(cid)
+		for i in range(arr.size()):
+			_append_if_damaged(out, cid, i, arr[i])
+
+	return out
+
+
+func _append_if_damaged(out: Array[Dictionary], cid: String, idx: int, sd: Dictionary) -> void:
+	var it: ItemData = sd.get("item") as ItemData
+	if it == null or not has_durability_type(it.item_type):
+		return
+	var m: Dictionary = sd.get("meta", {}) as Dictionary
+	var max_d: float = maxf(float(m.get("max_durability", DEFAULT_MAX_DURABILITY)), 1.0)
+	var cur_d: float = float(m.get("durability", max_d))
+	if cur_d >= max_d - 0.1:
+		return
+	out.append({
+		"container": cid,
+		"index": idx,
+		"item": it,
+		"slot": sd,
+		"durability": cur_d,
+		"max_durability": max_d,
+		"ratio": clampf(cur_d / max_d, 0.0, 1.0),
+		"efficiency": get_efficiency_mult(sd),
+		"cost": get_repair_cost(sd),
+	})
+
+
+# Восстановление прочности конкретного слота (amount < 0 -> полный ремонт до 100%)
+func repair_item_in_slot(container_id: String, idx: int, amount: float = -1.0) -> bool:
+	var norm_idx: int = 0 if container_id in SINGLE_EQUIP_CONTAINERS else idx
+	var sd: Dictionary = get_slot(container_id, norm_idx)
+	var it: ItemData = sd.get("item") as ItemData
+	if it == null or not has_durability_type(it.item_type):
+		return false
+	var m: Dictionary = (sd.get("meta", {}) as Dictionary).duplicate(true)
+	var max_d: float = maxf(float(m.get("max_durability", DEFAULT_MAX_DURABILITY)), 1.0)
+	var cur_d: float = float(m.get("durability", max_d))
+	if cur_d >= max_d - 0.01:
+		return false
+	m["max_durability"] = max_d
+	m["durability"] = max_d if amount < 0.0 else minf(max_d, cur_d + amount)
+	sd["meta"] = m
+	if container_id == "backpack":
+		sync_backpack_meta()
+	inventory_changed.emit()
+	return true
 
 
 func damage_item_durability(container_id: String, idx: int, amount: float) -> bool:
@@ -636,7 +767,9 @@ func get_total_weight() -> float:
 			total += compute_item_weight(es["item"], int(es.get("count", 1)), es.get("meta", {}) as Dictionary)
 	# Сам надетый рюкзак считаем без повторного суммирования его содержимого (оно уже в backpack_slots)
 	if backpack_equip_slot.get("item") != null:
-		total += (backpack_equip_slot["item"] as ItemData).weight
+		var bp_eff: float = get_efficiency_mult(backpack_equip_slot)
+		var bp_wear_mult: float = 1.0 + (1.0 - bp_eff) * 2.0  # до x2.0 собственного веса
+		total += (backpack_equip_slot["item"] as ItemData).weight * bp_wear_mult
 	return total
 
 
@@ -665,6 +798,7 @@ func can_mine_ore() -> bool:
 func add_ore(mat_type: int, amount: float) -> float:
 	if ore_canister_slot.get("item") == null or amount <= 0.0:
 		return 0.0
+	amount *= get_efficiency_mult(ore_canister_slot)
 	var m: Dictionary = ore_canister_slot.get("meta", {}) as Dictionary
 	var cap: float = float(m.get("capacity", 100.0))
 	var tot: float = float(m.get("total", 0.0))
@@ -686,6 +820,7 @@ func add_ore(mat_type: int, amount: float) -> float:
 func add_slag(amount: float) -> float:
 	if slag_canister_slot.get("item") == null or amount <= 0.0:
 		return 0.0
+	amount *= get_efficiency_mult(slag_canister_slot)
 	var m: Dictionary = slag_canister_slot.get("meta", {}) as Dictionary
 	var cap: float = float(m.get("capacity", 100.0))
 	var cur: float = float(m.get("slag", 0.0))
@@ -767,7 +902,10 @@ func drain_equipped_battery(amount: float) -> bool:
 	var charge: float = float(battery_slot.meta.get("charge", 0.0))
 	if charge <= 0.0:
 		return false
-	battery_slot.meta["charge"] = maxf(charge - amount, 0.0)
+	var eff: float = get_efficiency_mult(battery_slot)
+	var loss_mult: float = 1.0 + (1.0 - eff) * 0.70  # до +35% потерь при 50% эффективности
+	var real_drain: float = amount * loss_mult
+	battery_slot.meta["charge"] = maxf(charge - real_drain, 0.0)
 	damage_item_durability("battery", 0, amount * 0.05)
 	inventory_changed.emit()
 	return true

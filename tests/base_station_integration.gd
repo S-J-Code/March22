@@ -51,6 +51,8 @@ func _physics_process(_delta: float) -> bool:
 	if main.current_level == 0 and main.base_world != null and not base_checked:
 		base_checked = true
 		var bw = main.base_world
+		# По прогрессии зарядник строится игроком — ставим его для проверки интеграции.
+		bw.spawn_built_entry({"bp_id": "bp_battery_charger", "x": 1.8, "z": 2.2, "rot_steps": 0})
 		ck(bw.chest != null and bw.ore_sorter != null and bw.battery_charger != null,
 			"на базе есть сундук, рудный сортировщик и зарядник")
 		ck(bw.ore_sorter.global_position.distance_to(Vector3(-1.8, 0.0, 2.2)) < 0.01,

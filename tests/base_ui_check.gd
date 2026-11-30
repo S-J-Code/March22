@@ -65,6 +65,8 @@ func _physics_process(_delta: float) -> bool:
 		phase = "base_done"
 		var inv = main.player.inventory
 		var chest = main.base_world.chest
+		# Верстак по прогрессии строится игроком — ставим его для проверки крафта.
+		main.base_world.spawn_built_entry({"bp_id": "bp_workbench", "x": -3.4, "z": -5.2, "rot_steps": 0})
 		var wb = main.base_world.workbench
 
 		# ── A. Реестр рецептов ──

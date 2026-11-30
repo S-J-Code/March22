@@ -23,6 +23,7 @@ const STEP_VOLUME_DB: float = -15.0
 
 @export var zoom_min: float = 7.5
 @export var zoom_max: float = 22.0
+const BUILD_ZOOM_EXTRA: float = 3.5  # отдаление камеры в режиме строительства
 @export var zoom_step: float = 1.6
 @export var zoom_smooth: float = 10.0
 
@@ -89,6 +90,8 @@ var _disin_color: Color = Color(0.68, 0.54, 0.38)
 var _disin_is_ore: bool = false
 var _leak_particles: GPUParticles3D
 var _target_zoom: float = 0.0
+var build_mode_active: bool = false   # режим строительства глушит ЛКМ-инструменты
+var _build_zoom_extra: float = 0.0
 var _current_zoom: float = 0.0
 var _cam_dir: Vector3
 var _aim_world_pos: Vector3 = Vector3.ZERO
@@ -663,9 +666,24 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	if event is InputEventMouseButton and event.is_pressed():
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			_target_zoom = clampf(_target_zoom - zoom_step, zoom_min, zoom_max)
+			_target_zoom = clampf(_target_zoom - zoom_step, zoom_min, zoom_max + _build_zoom_extra)
 		if event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			_target_zoom = clampf(_target_zoom + zoom_step, zoom_min, zoom_max)
+			_target_zoom = clampf(_target_zoom + zoom_step, zoom_min, zoom_max + _build_zoom_extra)
+
+
+func get_camera() -> Camera3D:
+	return _camera
+
+
+# Режим строительства: отдалить камеру на +3.5 м и заглушить ЛКМ-инструменты.
+func set_build_zoom(active: bool) -> void:
+	build_mode_active = active
+	var extra: float = BUILD_ZOOM_EXTRA if active else 0.0
+	if is_equal_approx(extra, _build_zoom_extra):
+		return
+	_build_zoom_extra = extra
+	var delta_zoom: float = BUILD_ZOOM_EXTRA if active else -BUILD_ZOOM_EXTRA
+	_target_zoom = clampf(_target_zoom + delta_zoom, zoom_min, zoom_max + _build_zoom_extra)
 
 
 func _process(delta: float) -> void:
@@ -793,8 +811,8 @@ func _physics_process(delta: float) -> void:
 
 	var hovering_interactable: bool = _hovered_world_target != null and is_instance_valid(_hovered_world_target)
 	var pointer_over_ui: bool = get_viewport().gui_get_hovered_control() != null
-	var can_use_world_lmb: bool = not is_inventory_open and not pointer_over_ui and not hovering_interactable \
-		and _action_timer <= 0.0
+	var can_use_world_lmb: bool = not is_inventory_open and not build_mode_active and not pointer_over_ui \
+		and not hovering_interactable and _action_timer <= 0.0
 
 	var lmb_pressed: bool = can_use_world_lmb and Input.is_action_just_pressed("action_dig")
 	if lmb_pressed and inventory and survival:
@@ -804,12 +822,14 @@ func _physics_process(delta: float) -> void:
 		and world_manager != null and inventory \
 		and inventory.get_selected_slot().get("item") \
 		and inventory.get_selected_slot().item.item_type == 0
-	var is_slagging: bool = not is_inventory_open and not pointer_over_ui and Input.is_action_pressed("action_slag") \
+	var is_slagging: bool = not is_inventory_open and not build_mode_active and not pointer_over_ui and Input.is_action_pressed("action_slag") \
 		and world_manager != null and inventory \
 		and inventory.consume_slag(delta * slag_dump_speed)
 
 	if is_digging:
-		if survival and not survival.consume_battery(_dig_battery_per_sec * _battery_mult() * _drill_battery_mult() * delta):
+		var drill_eff: float = InventoryComponent.get_efficiency_mult(inventory.get_selected_slot())
+		var drill_wear_bat_mult: float = 1.0 / maxf(drill_eff, 0.55)
+		if survival and not survival.consume_battery(_dig_battery_per_sec * _battery_mult() * _drill_battery_mult() * drill_wear_bat_mult * delta):
 			if _last_warning_time + 2000 < Time.get_ticks_msec():
 				status_message.emit("Батарея разряжена! Используй аккумулятор", 2.0)
 				_last_warning_time = Time.get_ticks_msec()
@@ -818,7 +838,7 @@ func _physics_process(delta: float) -> void:
 			var dig_target: Vector3 = _get_dig_target()
 			var can_rock = inventory.can_mine_rock()
 			var can_ore = inventory.can_mine_ore()
-			var dig_power: float = -dig_strength * delta
+			var dig_power: float = -dig_strength * drill_eff * delta
 			if survival:
 				dig_power *= survival.get_dig_multiplier() * _drill_speed_mult()
 			var result: Dictionary = world_manager.apply_brush(dig_target, dig_radius, dig_power, -1, can_rock, can_ore)
@@ -1110,6 +1130,7 @@ func _try_fire_laser() -> void:
 	var ti: int = int(t.get("index", -1))
 	if tc.is_empty() or ti < 0: return
 
+	var pistol_eff: float = InventoryComponent.get_efficiency_mult(inventory.get_slot(tc, ti))
 	if not inventory.drain_pistol_shot_ref(tc, ti, laser_cost_percent * _battery_mult()):
 		_laser_cd = 0.4
 		if Time.get_ticks_msec() - _last_warning_time > 1200:
@@ -1117,7 +1138,8 @@ func _try_fire_laser() -> void:
 			_last_warning_time = Time.get_ticks_msec()
 		return
 
-	_laser_cd = laser_cooldown
+	var cd_mult: float = 1.0 + (1.0 - pistol_eff) * 0.70  # до +35% к задержке выстрела
+	_laser_cd = laser_cooldown * cd_mult
 
 	var feet_y: float = global_position.y - _get_half_height()
 	var combat_y: float = feet_y + laser_combat_height
@@ -1150,7 +1172,7 @@ func _try_fire_laser() -> void:
 			shot_dir = flat_dir.normalized()
 
 	var bolt := LaserBolt.new()
-	bolt.damage = _laser_damage
+	bolt.damage = _laser_damage * pistol_eff
 	var is_crit: bool = stats != null and stats.roll_crit()
 	if is_crit:
 		bolt.damage *= stats.get_crit_damage_mult()
@@ -1263,7 +1285,9 @@ func _try_swing_pickaxe() -> void:
 
 	var meta: Dictionary = slot.get("meta", {}) as Dictionary
 	var upg_lvl: int = maxi(0, int(meta.get("upgrade_lvl", 0)))
-	var base_dmg: float = (_pickaxe_damage + float(upg_lvl) * _pickaxe_damage_step) * (_pickaxe_exhausted_dmg_mult if exhausted else 1.0)
+	var pick_eff: float = InventoryComponent.get_efficiency_mult(slot)
+	var base_dmg: float = (_pickaxe_damage + float(upg_lvl) * _pickaxe_damage_step) \
+		* (_pickaxe_exhausted_dmg_mult if exhausted else 1.0) * pick_eff
 
 	var hit_any_enemy: bool = false
 	for n in get_tree().get_nodes_in_group("enemies"):
@@ -1313,7 +1337,7 @@ func _try_swing_pickaxe() -> void:
 
 	if allowed:
 		# Белый список материалов: кисть не тронет ни руду, ни HARD_ROCK/BASALT
-		var res: Dictionary = world_manager.apply_brush(dig_pos, _pickaxe_dig_radius, -_pickaxe_dig_strength, -1, true, false, true, -1.0, _pickaxe_allowed_mats)
+		var res: Dictionary = world_manager.apply_brush(dig_pos, _pickaxe_dig_radius, -_pickaxe_dig_strength * pick_eff, -1, true, false, true, -1.0, _pickaxe_allowed_mats)
 		if float(res.get("rock_removed", 0.0)) > 0.0:
 			_award_dig_xp(float(res.get("rock_removed", 0.0)), {})
 			inventory.damage_item_durability("hotbar", inventory.selected_index, 1.8)
@@ -1359,6 +1383,8 @@ func _tick_flamethrower(delta: float) -> void:
 		return
 	var slot: Dictionary = inventory.get_slot(tc, ti)
 	var meta: Dictionary = slot.get("meta", {})
+	var flamer_eff: float = InventoryComponent.get_efficiency_mult(slot)
+	var fuel_wear_mult: float = 1.0 + (1.0 - flamer_eff) * 0.80  # до +40% к расходу топлива
 	var fuel: float = float(meta.get("charge", 0.0))
 	if fuel <= 0.0:
 		_set_flame_active(false)
@@ -1367,7 +1393,7 @@ func _tick_flamethrower(delta: float) -> void:
 			_last_warning_time = Time.get_ticks_msec()
 		return
 
-	meta["charge"] = maxf(fuel - flame_fuel_per_sec * delta, 0.0)
+	meta["charge"] = maxf(fuel - flame_fuel_per_sec * fuel_wear_mult * delta, 0.0)
 	slot["meta"] = meta
 	inventory.inventory_changed.emit()
 	_set_flame_active(true)
@@ -1377,11 +1403,11 @@ func _tick_flamethrower(delta: float) -> void:
 			_flame_particles.global_position = muzzle
 		if _flame_light:
 			_flame_light.global_position = muzzle + (-_visuals.global_transform.basis.z) * 0.8
-	_damage_flame_cone(delta)
+	_damage_flame_cone(delta, flamer_eff)
 	inventory.damage_item_durability(tc, ti, 0.85 * delta)
 
 
-func _damage_flame_cone(delta: float) -> void:
+func _damage_flame_cone(delta: float, eff: float = 1.0) -> void:
 	var forward: Vector3 = -_visuals.global_transform.basis.z
 	forward.y = 0.0
 	if forward.length_squared() < 0.001:
@@ -1402,9 +1428,9 @@ func _damage_flame_cone(delta: float) -> void:
 		if forward.dot(to_e / dist) < cos_limit:
 			continue
 		if e.has_method("take_damage"):
-			e.call("take_damage", flame_dps * delta, Vector3.ZERO, e.global_position, HealthComponent.DamageType.FIRE)
+			e.call("take_damage", flame_dps * eff * delta, Vector3.ZERO, e.global_position, HealthComponent.DamageType.FIRE)
 		if e.has_method("apply_burn"):
-			e.call("apply_burn", flame_burn_duration, flame_burn_dps)
+			e.call("apply_burn", flame_burn_duration, flame_burn_dps * eff)
 
 
 func _reload_flamethrower() -> void:

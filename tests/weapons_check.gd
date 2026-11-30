@@ -274,6 +274,8 @@ func _physics_process(_delta: float) -> bool:
 		for i in range(80):
 			player._laser_cd = 0.0
 			inv.backpack_slots[p_idx]["meta"]["charge"] = 100.0
+			# Прочность сбрасываем: износ пистолета понижает урон (проверяется отдельным набором)
+			inv.backpack_slots[p_idx]["meta"]["durability"] = float(inv.backpack_slots[p_idx]["meta"].get("max_durability", 100.0))
 			player._try_fire_laser()
 		for ch in wm.get_children():
 			if ch is LaserBolt and ch.is_crit:
@@ -298,6 +300,7 @@ func _physics_process(_delta: float) -> bool:
 		var inv = main.player.inventory
 		var chest = main.base_world.chest
 		var wb = main.workbench_window
+		main.base_world.spawn_built_entry({"bp_id": "bp_workbench", "x": -3.4, "z": -5.2, "rot_steps": 0})
 		main.base_world.workbench.interact(main.player)   # окно привязывает инвентарь и сундук
 		ck(wb._inv == inv and wb._chest == chest, "окно верстака привязано к инвентарю и сундуку")
 
@@ -306,7 +309,7 @@ func _physics_process(_delta: float) -> bool:
 		chest._add_to_chest(OC.make_ore_item(CD.MaterialType.ORE_KORIT), 10, {})
 
 		ck(CraftRecipes.get_categories().size() == 5, "у верстака 5 категорий")
-		ck(wb._filter_buttons.size() == 6, "в окне верстака 6 кнопок (5 категорий крафта + Улучшения)")
+		ck(wb._filter_buttons.size() == 7, "в окне верстака 7 кнопок (5 категорий крафта + Улучшения + Ремонт)")
 
 		var dyn_rec := _recipe("craft_dynamite")
 		var dyn_before: int = CraftRecipes.count_item_available("dynamite", inv, chest)

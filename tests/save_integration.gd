@@ -61,6 +61,8 @@ func _physics_process(_delta: float) -> bool:
 
 	if phase == "base" and main.current_level == 0 and main.base_world != null:
 		var bw = main.base_world
+		# Зарядник по прогрессии строится игроком — ставим его для проверки сохранения.
+		bw.spawn_built_entry({"bp_id": "bp_battery_charger", "x": 1.8, "z": 2.2, "rot_steps": 0})
 		var inv = main.player.inventory
 
 		# Правка В: уровни строго 1..5

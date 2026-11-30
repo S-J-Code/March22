@@ -26,6 +26,11 @@ var chest_window: BaseChestWindowUI
 var sorter_window: OreSorterWindowUI
 var charger_window: BatteryChargerWindowUI
 var workbench_window: WorkbenchWindowUI
+var o2_window: O2GeneratorWindowUI
+var ration_window: RationFabricatorWindowUI
+var build_panel: BuildPanelUI
+var build_controller: BaseBuildController = null
+var build_toggle_btn: Button
 var tooltip_ui: ItemTooltipUI
 var context_menu_ui: ItemContextMenuUI
 var codex_window: CodexWindowUI
@@ -164,6 +169,32 @@ func _ready() -> void:
 	workbench_window.name = "WorkbenchWindowUI"
 	ui_layer.add_child(workbench_window)
 
+	o2_window = O2GeneratorWindowUI.new()
+	o2_window.name = "O2GeneratorWindowUI"
+	ui_layer.add_child(o2_window)
+	o2_window.bind_context(player, inv, null)
+
+	ration_window = RationFabricatorWindowUI.new()
+	ration_window.name = "RationFabricatorWindowUI"
+	ui_layer.add_child(ration_window)
+	ration_window.bind_context(inv, null)
+
+	build_panel = BuildPanelUI.new()
+	ui_layer.add_child(build_panel)
+
+	build_toggle_btn = Button.new()
+	build_toggle_btn.name = "BuildToggleButton"
+	build_toggle_btn.text = "Стройка [B]"
+	build_toggle_btn.focus_mode = Control.FOCUS_NONE
+	build_toggle_btn.visible = false
+	build_toggle_btn.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	build_toggle_btn.offset_left = 18.0
+	build_toggle_btn.offset_top = -56.0
+	build_toggle_btn.offset_right = 140.0
+	build_toggle_btn.offset_bottom = -20.0
+	build_toggle_btn.pressed.connect(toggle_build_mode)
+	ui_layer.add_child(build_toggle_btn)
+
 	elevator_panel = ElevatorPanelUI.new()
 	elevator_panel.name = "ElevatorPanelUI"
 	elevator_panel.position = Vector2(24, 150)
@@ -218,11 +249,11 @@ func _ready() -> void:
 	ui_layer.add_child(pause_input)
 
 	window_stack = WindowStackManager.new()
-	for win in [character_window, loot_window, humanoid_loot_window, chest_window, sorter_window, charger_window, workbench_window]:
+	for win in [character_window, loot_window, humanoid_loot_window, chest_window, sorter_window, charger_window, workbench_window, o2_window, ration_window]:
 		win.window_opened.connect(window_stack.register_opened.bind(win))
 		win.window_closed.connect(window_stack.register_closed.bind(win))
 
-	for win in [character_window, loot_window, humanoid_loot_window, chest_window, sorter_window, charger_window]:
+	for win in [character_window, loot_window, humanoid_loot_window, chest_window, sorter_window, charger_window, o2_window, ration_window]:
 		win.slot_hovered.connect(tooltip_ui.show_for_slot)
 		win.slot_unhovered.connect(tooltip_ui.hide_tooltip)
 		win.slot_context_requested.connect(context_menu_ui.open_for_slot)
@@ -268,7 +299,7 @@ func _status_message_color(text: String) -> Color:
 
 
 func _on_icons_baked() -> void:
-	for w in [hotbar, character_window, loot_window, humanoid_loot_window, chest_window, sorter_window, charger_window, workbench_window]:
+	for w in [hotbar, character_window, loot_window, humanoid_loot_window, chest_window, sorter_window, charger_window, workbench_window, o2_window, ration_window]:
 		if w == null or not is_instance_valid(w):
 			continue
 		if w.has_method("_refresh_all"):
@@ -335,6 +366,9 @@ func _on_escape_pressed() -> void:
 	if _is_player_dead or (death_screen != null and death_screen.is_death_shown()):
 		return
 	if loading_screen != null and loading_screen.visible:
+		return
+	if build_controller != null and is_instance_valid(build_controller) and build_controller.is_active:
+		build_controller.set_build_mode(false)
 		return
 	if codex_window != null and codex_window.visible:
 		codex_window.close_codex()
@@ -490,7 +524,7 @@ func _unload_current_location() -> void:
 		loot_window.close_window()
 	if humanoid_loot_window != null and humanoid_loot_window.visible:
 		humanoid_loot_window.close_window()
-	for win in [chest_window, sorter_window, charger_window, workbench_window]:
+	for win in [chest_window, sorter_window, charger_window, workbench_window, o2_window, ration_window]:
 		if win != null and win.visible:
 			win.close_window()
 	if tooltip_ui != null:
@@ -499,6 +533,13 @@ func _unload_current_location() -> void:
 		world_hover_ui.hide_world_hint()
 	if player != null:
 		player.world_manager = null
+	if build_controller != null and is_instance_valid(build_controller) and build_controller.is_active:
+		build_controller.set_build_mode(false)
+	build_controller = null
+	if build_panel != null:
+		build_panel.visible = false
+	if build_toggle_btn != null:
+		build_toggle_btn.visible = false
 
 	if current_scene_root != null and is_instance_valid(current_scene_root):
 		current_scene_root.queue_free()
@@ -512,6 +553,10 @@ func _unload_current_location() -> void:
 		sound_manager.set_loop_active("ambient", false)
 		sound_manager.set_loop_active("drill", false)
 		sound_manager.set_loop_active("flamer", false)
+		# Шипение пробоины и вдох привязаны к игроку — при уходе с уровня глушим,
+		# иначе свист воздуха «залипает» и играет до конца сессии.
+		sound_manager.set_loop_active("hiss", false)
+		sound_manager.set_loop_active("breath", false)
 	elevator_panel.visible = false
 
 
@@ -528,32 +573,19 @@ func _load_base_world() -> void:
 	add_child(base_world)
 	base_world.player_atmosphere_changed.connect(_on_base_atmosphere_changed)
 
-	if base_world.chest != null:
-		base_world.chest.open_ui_requested.connect(func(ch):
-			chest_window.open_for_chest(ch)
-			character_window.open_window()
-		)
-	if base_world.ore_sorter != null:
-		base_world.ore_sorter.open_ui_requested.connect(func(sr):
-			sorter_window.open_for_sorter(sr)
-			character_window.open_window()
-		)
-	if base_world.battery_charger != null:
-		base_world.battery_charger.open_ui_requested.connect(func(bg):
-			charger_window.open_for_charger(bg)
-			character_window.open_window()
-		)
+	# Один обработчик на все станки базы: и на стартовые, и на построенные игроком.
+	build_controller = BaseBuildController.new()
+	build_controller.name = "BaseBuildController"
+	base_world.add_child(build_controller)
+	build_controller.setup(base_world, player)
+	build_controller.build_mode_changed.connect(_on_build_mode_changed)
+	build_controller.build_feedback.connect(_on_build_feedback)
+	build_controller.placement_completed.connect(func(_entry: Dictionary): build_panel.refresh())
+	build_panel.bind_controller(build_controller)
 
-	if base_world.workbench != null:
-		base_world.workbench.open_ui_requested.connect(func(_wb):
-			workbench_window.open_workbench(player.inventory, player.survival, base_world.chest, progression)
-			character_window.open_window()
-		)
-
-	if base_world.elevator_pad != null:
-		base_world.elevator_pad.level_selected_changed.connect(_on_pad_level_changed)
-		base_world.elevator_pad.descend_requested.connect(_on_elevator_descend_requested)
-		base_world.elevator_pad.return_to_base_requested.connect(_on_return_to_base_requested)
+	base_world.station_spawned.connect(_on_base_station_spawned)
+	for st in base_world.get_all_stations():
+		_on_base_station_spawned(st)
 
 	save_manager.restore_base_stations(base_world)
 	_apply_progression()
@@ -563,6 +595,8 @@ func _load_base_world() -> void:
 	if sound_manager:
 		sound_manager.bind_context(null, player)
 		sound_manager.set_loop_active("ambient", false)
+		sound_manager.set_loop_active("hiss", false)
+		sound_manager.set_loop_active("breath", false)
 
 	if player:
 		player.world_manager = null
@@ -712,6 +746,9 @@ func _process(_delta: float) -> void:
 
 	_sync_elevator_ui()
 	_update_beacon()
+	if build_toggle_btn != null:
+		build_toggle_btn.visible = current_level == 0 and base_world != null \
+			and build_controller != null and is_instance_valid(build_controller) and not build_controller.is_active
 
 	if loot_window and loot_window.visible:
 		var corpse: Node = loot_window.current_corpse
@@ -739,9 +776,95 @@ func _process(_delta: float) -> void:
 func _input(event: InputEvent) -> void:
 	if _is_player_dead:
 		return
+	if event is InputEventKey and event.pressed and not event.echo \
+		and (event as InputEventKey).physical_keycode == KEY_B:
+		if save_menu == null or not save_menu.visible:
+			toggle_build_mode()
+			get_viewport().set_input_as_handled()
+		return
 	if event.is_action_pressed("item_drop"):
 		if player is PlayerController:
 			player.drop_selected_item()
+
+
+# ─── Режим строительства ─────────────────────────────────────
+func toggle_build_mode() -> void:
+	if current_level != 0 or build_controller == null or not is_instance_valid(build_controller):
+		return
+	if player == null or player.inventory == null:
+		return
+	build_controller.toggle_build_mode()
+
+
+func _on_build_mode_changed(active: bool) -> void:
+	if build_panel != null:
+		build_panel.visible = active
+		if active:
+			build_panel.refresh()
+	if build_toggle_btn != null:
+		build_toggle_btn.visible = (not active) and current_level == 0 and base_world != null
+	if tooltip_ui != null and active:
+		tooltip_ui.hide_tooltip()
+
+
+func _on_build_feedback(text: String, is_error: bool) -> void:
+	if player != null:
+		player.status_message.emit(text, 2.2 if is_error else 1.8)
+
+
+func _on_base_station_spawned(st: BaseStation) -> void:
+	if st == null or not is_instance_valid(st):
+		return
+	match st.station_id:
+		"base_chest":
+			var chest_st := st as BaseStationsImpl.BaseChest
+			chest_st.open_ui_requested.connect(func(ch):
+				chest_window.open_for_chest(ch)
+				character_window.open_window()
+			)
+		"ore_sorter":
+			var sorter_st := st as BaseStationsImpl.OreSorterStation
+			sorter_st.open_ui_requested.connect(func(sr):
+				sorter_window.open_for_sorter(sr)
+				character_window.open_window()
+			)
+		"battery_charger":
+			var charger_st := st as BaseStationsImpl.BatteryChargerStation
+			charger_st.open_ui_requested.connect(func(bg):
+				charger_window.open_for_charger(bg)
+				character_window.open_window()
+			)
+		"workbench":
+			var bench_st := st as BaseStationsImpl.WorkbenchStation
+			bench_st.open_ui_requested.connect(func(_wb):
+				workbench_window.open_workbench(player.inventory, player.survival, _base_chest_ref(), progression)
+				character_window.open_window()
+			)
+		"o2_gen":
+			var o2_st := st as BaseStationsImpl.OxygenGeneratorStation
+			o2_st.open_ui_requested.connect(func(og):
+				o2_window.bind_context(player, player.inventory, _base_chest_ref())
+				o2_window.open_for_station(og)
+				character_window.open_window()
+			)
+		"ration_fab":
+			var fab_st := st as BaseStationsImpl.RationFabricatorStation
+			fab_st.open_ui_requested.connect(func(fb):
+				ration_window.bind_context(player.inventory, _base_chest_ref())
+				ration_window.open_for_station(fb)
+				character_window.open_window()
+			)
+		"drill_elevator":
+			var pad := st as BaseStationsImpl.DrillElevatorPad
+			pad.level_selected_changed.connect(_on_pad_level_changed)
+			pad.descend_requested.connect(_on_elevator_descend_requested)
+			pad.return_to_base_requested.connect(_on_return_to_base_requested)
+
+
+func _base_chest_ref() -> BaseStationsImpl.BaseChest:
+	if base_world != null and is_instance_valid(base_world):
+		return base_world.chest
+	return null
 
 
 func _on_enemy_killed(enemy_id: String, xp_reward: int) -> void:
@@ -759,7 +882,7 @@ func _on_player_died_in_mine(death_pos: Vector3) -> void:
 	_pending_death_pos = death_pos
 
 	# Закрываем все открытые окна поверх экрана смерти
-	for win in [character_window, loot_window, humanoid_loot_window, chest_window, sorter_window, charger_window, workbench_window]:
+	for win in [character_window, loot_window, humanoid_loot_window, chest_window, sorter_window, charger_window, workbench_window, o2_window, ration_window]:
 		if win != null and win.visible:
 			win.close_window()
 	if tooltip_ui:

@@ -17,6 +17,13 @@ var hub_module: BaseModule
 var airlock: BaseAirlock
 var is_player_outside: bool = false
 
+# Постройки игрока (режим строительства): записи для сейва + живые узлы.
+var built_entries: Array[Dictionary] = []
+var built_modules: Array[BaseModule] = []
+var built_stations: Array[BaseStation] = []
+var build_mode_active: bool = false
+var _blueprints: Array[Dictionary] = []
+
 var _cradle_light: OmniLight3D
 
 const HUB_SIZE: Vector2 = Vector2(12.0, 11.0)
@@ -26,11 +33,19 @@ const CRATER_RADIUS: float = 26.0
 const GROUND_SIZE: float = 72.0
 const TOWER_POS: Vector3 = Vector3(0.0, 0.0, 11.5)
 const SPAWN_FALLBACK: Vector3 = Vector3(0.0, 1.0, -6.0)
+const BLUEPRINTS_PATH: String = "res://data/base_blueprints.json"
+
+# true — все станки стоят с самого начала (старое поведение базы).
+# false — по прогрессии на старте только Хаб, шлюз, сундук, сортировщик и бур-лифт;
+# зарядник, генератор O2, верстак и синтезатор пайков игрок строит сам.
+const FULL_STARTER_KIT: bool = false
 
 signal player_atmosphere_changed(is_outside: bool)
+signal station_spawned(station: BaseStation)
 
 
 func _ready() -> void:
+	_load_blueprints()
 	_build_ground()
 	_build_crater_rim()
 	_build_sun()
@@ -181,34 +196,40 @@ func _set_player_outside(outside: bool) -> void:
 
 # ─── Станки ──────────────────────────────────────────────────
 func _build_stations() -> void:
-	chest = BaseStationsImpl.BaseChest.new()
-	chest.position = Vector3(-4.0, 0.0, -2.0)
-	add_child(chest)
+	# Стартовый минимум базы: сундук и сортировщик. Остальные станки
+	# (зарядник, генератор O2, верстак, синтезатор пайков) строятся игроком
+	# через BaseBuildController — см. FULL_STARTER_KIT выше.
+	var chest_node := BaseStationsImpl.BaseChest.new()
+	chest_node.position = Vector3(-4.0, 0.0, -2.0)
+	_register_station(chest_node)
 
-	o2_gen = BaseStationsImpl.OxygenGeneratorStation.new()
-	o2_gen.position = Vector3(-4.0, 0.0, 1.0)
-	add_child(o2_gen)
+	var sorter := BaseStationsImpl.OreSorterStation.new()
+	sorter.position = Vector3(-1.8, 0.0, 2.2)
+	_register_station(sorter)
 
-	ration_fab = BaseStationsImpl.RationFabricatorStation.new()
-	ration_fab.position = Vector3(4.0, 0.0, -2.0)
-	add_child(ration_fab)
+	if not FULL_STARTER_KIT:
+		return
 
-	water_purifier = BaseStationsImpl.WaterPurifierStation.new()
-	water_purifier.position = Vector3(4.0, 0.0, 1.0)
-	add_child(water_purifier)
+	var o2_node := BaseStationsImpl.OxygenGeneratorStation.new()
+	o2_node.position = Vector3(-4.0, 0.0, 1.0)
+	_register_station(o2_node)
 
-	ore_sorter = BaseStationsImpl.OreSorterStation.new()
-	ore_sorter.position = Vector3(-1.8, 0.0, 2.2)
-	add_child(ore_sorter)
+	var fab := BaseStationsImpl.RationFabricatorStation.new()
+	fab.position = Vector3(4.0, 0.0, -2.0)
+	_register_station(fab)
 
-	battery_charger = BaseStationsImpl.BatteryChargerStation.new()
-	battery_charger.position = Vector3(1.8, 0.0, 2.2)
-	add_child(battery_charger)
+	var purifier := BaseStationsImpl.WaterPurifierStation.new()
+	purifier.position = Vector3(4.0, 0.0, 1.0)
+	_register_station(purifier)
+
+	var charger := BaseStationsImpl.BatteryChargerStation.new()
+	charger.position = Vector3(1.8, 0.0, 2.2)
+	_register_station(charger)
 
 	# Верстак ушёл с оси проёма шлюза — стоит в северо-западном углу ХАБа.
-	workbench = BaseStationsImpl.WorkbenchStation.new()
-	workbench.position = Vector3(-3.4, 0.0, -5.2)
-	add_child(workbench)
+	var bench := BaseStationsImpl.WorkbenchStation.new()
+	bench.position = Vector3(-3.4, 0.0, -5.2)
+	_register_station(bench)
 
 
 # ─── Дорожка огней и ажурная вышка ───────────────────────────
@@ -246,7 +267,7 @@ func _build_tower_and_elevator() -> void:
 	# Площадка бур-лифта стоит под вышкой на проколе вглубь March22.
 	elevator_pad = BaseStationsImpl.DrillElevatorPad.new()
 	elevator_pad.position = TOWER_POS
-	add_child(elevator_pad)
+	_register_station(elevator_pad)
 
 	var dither_mat := ShaderMaterial.new()
 	dither_mat.shader = load("res://shaders/base_dither.gdshader")
@@ -355,3 +376,129 @@ func _build_resurrection_cradle() -> void:
 	var pulse := create_tween().set_loops()
 	pulse.tween_property(_cradle_light, "light_energy", 1.5, 1.6).set_trans(Tween.TRANS_SINE)
 	pulse.tween_property(_cradle_light, "light_energy", 0.65, 1.9).set_trans(Tween.TRANS_SINE)
+
+
+# ─── Реестр станков и построек ───────────────────────────────
+# Любой станок базы регистрируется здесь: он попадает в built_stations,
+# в публичное поле по station_id и в сигнал station_spawned (для UI в main.gd).
+func _register_station(st: BaseStation) -> void:
+	if st == null:
+		return
+	add_child(st)
+	built_stations.append(st)
+	match st.station_id:
+		"base_chest":
+			chest = st as BaseStationsImpl.BaseChest
+		"ore_sorter":
+			ore_sorter = st as BaseStationsImpl.OreSorterStation
+		"battery_charger":
+			battery_charger = st as BaseStationsImpl.BatteryChargerStation
+		"workbench":
+			workbench = st as BaseStationsImpl.WorkbenchStation
+		"o2_gen":
+			o2_gen = st as BaseStationsImpl.OxygenGeneratorStation
+		"ration_fab":
+			ration_fab = st as BaseStationsImpl.RationFabricatorStation
+		"water_purifier":
+			water_purifier = st as BaseStationsImpl.WaterPurifierStation
+		"drill_elevator":
+			elevator_pad = st as BaseStationsImpl.DrillElevatorPad
+	station_spawned.emit(st)
+
+
+func get_all_stations() -> Array[BaseStation]:
+	return built_stations
+
+
+func get_all_modules() -> Array[BaseModule]:
+	var out: Array[BaseModule] = []
+	if hub_module != null:
+		out.append(hub_module)
+	for m in built_modules:
+		if m != null and is_instance_valid(m):
+			out.append(m)
+	return out
+
+
+func _load_blueprints() -> void:
+	_blueprints.clear()
+	var f := FileAccess.open(BLUEPRINTS_PATH, FileAccess.READ)
+	if f == null:
+		push_error("BaseWorld: не найден %s" % BLUEPRINTS_PATH)
+		return
+	var parsed: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	if parsed is Dictionary:
+		for raw in (parsed as Dictionary).get("blueprints", []):
+			if raw is Dictionary:
+				_blueprints.append(raw)
+
+
+func get_blueprints() -> Array[Dictionary]:
+	return _blueprints
+
+
+func get_blueprint(bp_id: String) -> Dictionary:
+	for bp in _blueprints:
+		if str(bp.get("id", "")) == bp_id:
+			return bp
+	return {}
+
+
+func _make_station_by_class(class_name_str: String) -> BaseStation:
+	match class_name_str:
+		"BatteryChargerStation":
+			return BaseStationsImpl.BatteryChargerStation.new()
+		"OxygenGeneratorStation":
+			return BaseStationsImpl.OxygenGeneratorStation.new()
+		"WorkbenchStation":
+			return BaseStationsImpl.WorkbenchStation.new()
+		"RationFabricatorStation":
+			return BaseStationsImpl.RationFabricatorStation.new()
+		"BaseChest":
+			return BaseStationsImpl.BaseChest.new()
+		"SolarArrayStation":
+			return BaseStationsImpl.SolarArrayStation.new()
+	return null
+
+
+# Ставит постройку по записи сейва/чертежа. Возвращает созданный узел (или null).
+func spawn_built_entry(entry: Dictionary) -> Node3D:
+	var bp: Dictionary = get_blueprint(str(entry.get("bp_id", "")))
+	if bp.is_empty():
+		push_warning("BaseWorld: неизвестный чертёж %s" % str(entry.get("bp_id", "")))
+		return null
+	var pos := Vector3(float(entry.get("x", 0.0)), 0.0, float(entry.get("z", 0.0)))
+	var rot_steps: int = int(entry.get("rot_steps", 0))
+	var placement: String = str(bp.get("placement", "indoor"))
+
+	if placement == "module":
+		var fp: Array = bp.get("footprint", [6, 6])
+		var mod := BaseModule.new()
+		mod.module_size = Vector2(float(fp[0]), float(fp[1]))
+		mod.accent_color = Color(str(bp.get("accent_color", "#48e078")))
+		mod.position = pos
+		mod.rotation_degrees.y = 90.0 * float(rot_steps)
+		add_child(mod)
+		built_modules.append(mod)
+		if build_mode_active:
+			mod.set_build_mode_reveal(true)
+		built_entries.append(entry.duplicate(true))
+		return mod
+
+	var st: BaseStation = _make_station_by_class(str(bp.get("station_class", "")))
+	if st == null:
+		push_warning("BaseWorld: чертёж %s без класса станка" % str(bp.get("id", "")))
+		return null
+	st.position = pos
+	st.rotation_degrees.y = 90.0 * float(rot_steps)
+	_register_station(st)
+	built_entries.append(entry.duplicate(true))
+	return st
+
+
+# Принудительно раскрыть/закрыть крыши всех модулей (режим строительства).
+func set_modules_build_reveal(reveal: bool) -> void:
+	build_mode_active = reveal
+	for m in get_all_modules():
+		m.set_build_mode_reveal(reveal)

@@ -536,12 +536,18 @@ func capture_base_stations(base_world: BaseWorld) -> void:
 	if base_world == null or not is_instance_valid(base_world):
 		return
 	var st: Dictionary = data.get("base_stations", {})
+	# Постройки игрока сохраняются построчно: bp_id + позиция + поворот.
+	st["built_entries"] = base_world.built_entries.duplicate(true)
 	if base_world.chest:
 		st["base_chest"] = base_world.chest.get_save_data()
 	if base_world.ore_sorter:
 		st["ore_sorter"] = base_world.ore_sorter.get_save_data()
 	if base_world.battery_charger:
 		st["battery_charger"] = base_world.battery_charger.get_save_data()
+	if base_world.o2_gen:
+		st["o2_gen"] = base_world.o2_gen.get_save_data()
+	if base_world.ration_fab:
+		st["ration_fab"] = base_world.ration_fab.get_save_data()
 	if base_world.elevator_pad:
 		data["selected_level"] = clampi(base_world.elevator_pad.selected_level, 1, MAX_MINE_LEVEL)
 	data["base_stations"] = st
@@ -551,12 +557,24 @@ func restore_base_stations(base_world: BaseWorld) -> void:
 	if base_world == null or not is_instance_valid(base_world):
 		return
 	var st: Dictionary = data.get("base_stations", {})
+	# 1. Сначала восстанавливаем сами постройки (модули и станки по чертежам),
+	#    иначе загружать состояние станков будет некуда.
+	var built_raw: Variant = st.get("built_entries", [])
+	if built_raw is Array:
+		for raw in (built_raw as Array):
+			if raw is Dictionary:
+				base_world.spawn_built_entry((raw as Dictionary).duplicate(true))
+	# 2. Затем — состояние каждого станка.
 	if base_world.chest and st.has("base_chest"):
 		base_world.chest.load_save_data(st["base_chest"])
 	if base_world.ore_sorter and st.has("ore_sorter"):
 		base_world.ore_sorter.load_save_data(st["ore_sorter"])
 	if base_world.battery_charger and st.has("battery_charger"):
 		base_world.battery_charger.load_save_data(st["battery_charger"])
+	if base_world.o2_gen and st.has("o2_gen"):
+		base_world.o2_gen.load_save_data(st["o2_gen"])
+	if base_world.ration_fab and st.has("ration_fab"):
+		base_world.ration_fab.load_save_data(st["ration_fab"])
 	if base_world.elevator_pad:
 		base_world.elevator_pad.selected_level = clampi(int(data.get("selected_level", 1)), 1, MAX_MINE_LEVEL)
 		base_world.elevator_pad._update_label()
