@@ -18,6 +18,7 @@ var _live_doppelganger: PlayerZombie = null
 var _previous_level: int = 0
 var _session_active: bool = false
 var loot_window: LootWindowUI
+var humanoid_loot_window: HumanoidLootWindowUI
 var inspect_window: ItemInspectWindowUI = null
 var inspect_windows: Array[ItemInspectWindowUI] = []
 const MAX_INSPECT_WINDOWS: int = 4
@@ -37,6 +38,10 @@ var sound_manager: SoundManager
 var save_menu: SaveMenuUI
 var elevator_panel: ElevatorPanelUI
 var loading_screen: LoadingScreenUI
+
+var death_screen: DeathScreenUI
+var _is_player_dead: bool = false
+var _pending_death_pos: Vector3 = Vector3.ZERO
 
 # ── Активная локация ──
 var current_scene_root: Node3D = null
@@ -131,6 +136,11 @@ func _ready() -> void:
 	ui_layer.add_child(loot_window)
 	loot_window.bind_player_inventory(inv)
 
+	humanoid_loot_window = HumanoidLootWindowUI.new()
+	humanoid_loot_window.name = "HumanoidLootWindowUI"
+	ui_layer.add_child(humanoid_loot_window)
+	humanoid_loot_window.bind_player_inventory(inv)
+
 	chest_window = BaseChestWindowUI.new()
 	chest_window.name = "BaseChestWindowUI"
 	ui_layer.add_child(chest_window)
@@ -169,6 +179,14 @@ func _ready() -> void:
 	loading_screen.name = "LoadingScreenUI"
 	ui_layer.add_child(loading_screen)
 
+	death_screen = DeathScreenUI.new()
+	death_screen.name = "DeathScreenUI"
+	death_screen.respawn_requested.connect(_on_death_respawn_requested)
+	death_screen.main_menu_requested.connect(_on_death_main_menu_requested)
+	ui_layer.add_child(death_screen)
+	if player.survival:
+		player.survival.suffocation_changed.connect(death_screen.update_suffocation)
+
 	save_menu = SaveMenuUI.new()
 	save_menu.name = "SaveMenuUI"
 	save_menu.save_manager = save_manager
@@ -196,11 +214,11 @@ func _ready() -> void:
 	ui_layer.add_child(pause_input)
 
 	window_stack = WindowStackManager.new()
-	for win in [character_window, loot_window, chest_window, sorter_window, charger_window, workbench_window]:
+	for win in [character_window, loot_window, humanoid_loot_window, chest_window, sorter_window, charger_window, workbench_window]:
 		win.window_opened.connect(window_stack.register_opened.bind(win))
 		win.window_closed.connect(window_stack.register_closed.bind(win))
 
-	for win in [character_window, loot_window, chest_window, sorter_window, charger_window]:
+	for win in [character_window, loot_window, humanoid_loot_window, chest_window, sorter_window, charger_window]:
 		win.slot_hovered.connect(tooltip_ui.show_for_slot)
 		win.slot_unhovered.connect(tooltip_ui.hide_tooltip)
 		win.slot_context_requested.connect(context_menu_ui.open_for_slot)
@@ -214,7 +232,7 @@ func _ready() -> void:
 			character_window.close_window()
 	)
 	character_window.window_closed.connect(func(): player.is_inventory_open = false)
-	player.corpse_loot_requested.connect(loot_window.open_for_corpse)
+	player.corpse_loot_requested.connect(_on_corpse_loot_requested)
 	player.world_hover_changed.connect(_on_world_hover_changed)
 	player.player_died_in_mine.connect(_on_player_died_in_mine)
 
@@ -246,7 +264,7 @@ func _status_message_color(text: String) -> Color:
 
 
 func _on_icons_baked() -> void:
-	for w in [hotbar, character_window, loot_window, chest_window, sorter_window, charger_window, workbench_window]:
+	for w in [hotbar, character_window, loot_window, humanoid_loot_window, chest_window, sorter_window, charger_window, workbench_window]:
 		if w == null or not is_instance_valid(w):
 			continue
 		if w.has_method("_refresh_all"):
@@ -256,6 +274,21 @@ func _on_icons_baked() -> void:
 	for w in inspect_windows:
 		if is_instance_valid(w) and w.has_method("_refresh_all"):
 			w.call("_refresh_all")
+
+
+func _on_corpse_loot_requested(corpse: Node) -> void:
+	if corpse == null or not is_instance_valid(corpse):
+		return
+	if corpse.has_method("is_humanoid_corpse") and bool(corpse.call("is_humanoid_corpse")):
+		if loot_window and loot_window.visible:
+			loot_window.close_window()
+		if humanoid_loot_window:
+			humanoid_loot_window.open_for_corpse(corpse)
+	else:
+		if humanoid_loot_window and humanoid_loot_window.visible:
+			humanoid_loot_window.close_window()
+		if loot_window:
+			loot_window.open_for_corpse(corpse)
 
 
 func _set_gameplay_active(active: bool) -> void:
@@ -294,6 +327,8 @@ func _on_escape_pressed() -> void:
 	if _is_transitioning or player == null:
 		return
 	if save_menu != null and save_menu.visible:
+		return
+	if _is_player_dead or (death_screen != null and death_screen.is_death_shown()):
 		return
 	if loading_screen != null and loading_screen.visible:
 		return
@@ -365,6 +400,11 @@ func _on_start_new_game(slot: String) -> void:
 	_live_doppelganger = null
 	_session_active = true
 	save_menu.visible = false
+	_is_player_dead = false
+	if death_screen:
+		death_screen.hide_all()
+	if player:
+		player.revive_player()
 	_enter_level_session(0, false)
 
 
@@ -388,6 +428,11 @@ func _on_load_game(slot: String) -> void:
 	selected_mine_level = clampi(int(save_manager.data.get("selected_level", 1)), 1, max_unlocked)
 	# Ставим current_level = saved_lvl до входа, чтобы при загрузке в шахте не срабатывало _heal_tunnels()
 	current_level = saved_lvl
+	_is_player_dead = false
+	if death_screen:
+		death_screen.hide_all()
+	if player:
+		player.revive_player()
 	_enter_level_session(saved_lvl, false)
 
 
@@ -439,6 +484,8 @@ func _enter_level_session(target_level: int, save_before_leave: bool = true) -> 
 func _unload_current_location() -> void:
 	if loot_window != null and loot_window.visible:
 		loot_window.close_window()
+	if humanoid_loot_window != null and humanoid_loot_window.visible:
+		humanoid_loot_window.close_window()
 	for win in [chest_window, sorter_window, charger_window, workbench_window]:
 		if win != null and win.visible:
 			win.close_window()
@@ -516,6 +563,8 @@ func _load_base_world() -> void:
 		player.world_manager = null
 		player.velocity = Vector3.ZERO
 		player.global_position = base_world.get_spawn_position()
+		if player.survival:
+			player.survival.safe_zone = true
 		player.status_message.emit("Вы на базе", 1.8)
 
 
@@ -554,6 +603,8 @@ func _load_mine_level(level_num: int) -> void:
 	if player:
 		player.world_manager = world_manager
 		player.velocity = Vector3.ZERO
+		if player.survival:
+			player.survival.safe_zone = false
 		player.global_position = mine_level.get_spawn_position()
 		world_manager.update_chunks_around([player.global_position])
 		player.status_message.emit("Уровень %d (сид %d)" % [level_num, lvl_seed], 2.2)
@@ -656,8 +707,21 @@ func _process(_delta: float) -> void:
 				loot_window.close_window()
 				tooltip_ui.hide_tooltip()
 
+	if humanoid_loot_window and humanoid_loot_window.visible:
+		var hcorpse: Node = humanoid_loot_window.current_corpse
+		if hcorpse == null or not is_instance_valid(hcorpse):
+			humanoid_loot_window.close_window()
+			tooltip_ui.hide_tooltip()
+		else:
+			var hdist: float = player.global_position.distance_to((hcorpse as Node3D).global_position)
+			if hdist > player.interact_distance + 0.5:
+				humanoid_loot_window.close_window()
+				tooltip_ui.hide_tooltip()
+
 
 func _input(event: InputEvent) -> void:
+	if _is_player_dead:
+		return
 	if event.is_action_pressed("item_drop"):
 		if player is PlayerController:
 			player.drop_selected_item()
@@ -672,175 +736,169 @@ func _on_enemy_killed(enemy_id: String, xp_reward: int) -> void:
 # ── Цена смерти: потеря снаряжения, двойник, Резонанс Сущности ──
 
 func _on_player_died_in_mine(death_pos: Vector3) -> void:
-	if _is_transitioning or player == null or player.inventory == null:
+	if _is_transitioning or _is_player_dead or player == null:
+		return
+	_is_player_dead = true
+	_pending_death_pos = death_pos
+
+	# Закрываем все открытые окна поверх экрана смерти
+	for win in [character_window, loot_window, humanoid_loot_window, chest_window, sorter_window, charger_window, workbench_window]:
+		if win != null and win.visible:
+			win.close_window()
+	if tooltip_ui:
+		tooltip_ui.hide_tooltip()
+	if world_hover_ui:
+		world_hover_ui.hide_world_hint()
+
+	if death_screen:
+		death_screen.show_death(current_level)
+
+
+func _finalize_mine_death(death_pos: Vector3) -> void:
+	if player == null or player.inventory == null:
 		return
 	var lvl: int = current_level
 	var inv: InventoryComponent = player.inventory
 
-	var loot: Array[Dictionary] = _collect_droppable_gear(inv)
-	_clear_droppable_gear(inv)
-	_give_emergency_kit(inv)
-	if player.survival:
-		player.survival.reset_suit()
-	_set_equipped_charge_ratio(inv, 0.5)
+	# 1. Предметы из рук падают на землю рядом с трупом и попадают в сейв уровня.
+	_spawn_hand_drops(inv, death_pos)
+	if world_manager and is_instance_valid(world_manager):
+		save_manager.capture_level_entities(lvl, world_manager)
 
-	var respawn_note: String = ""
-	if Vector2(death_pos.x, death_pos.z).length() > 8.0:
-		save_manager.set_doppelganger(lvl, death_pos, loot)
-		respawn_note = " Ваш оживший труп бродит на уровне -%d." % lvl
+	# 2. Остальной лут (50–75%) уходит двойнику по гуманоидной карте слотов.
+	var keep_ratio: float = randf_range(0.50, 0.75)
+	var zombie_slots: Array[Dictionary] = _build_zombie_loot(inv, keep_ratio)
+
+	# 3. Очищаем инвентарь и воскрешаем костюм (XP и прогрессия сохраняются).
+	inv.clear_all_slots()
+	player.revive_player()
+	if player.survival:
+		player.survival.safe_zone = true
+		player.survival.reset_suit()
+
+	if Vector2(death_pos.x, death_pos.z).length() > 4.0:
+		save_manager.set_doppelganger(lvl, death_pos, zombie_slots)
 	save_manager.add_resonance(1)
 
-	player.status_message.emit("Разгерметизация! Сущность вернула вас на базу." + respawn_note, 4.0)
+
+func _on_death_respawn_requested() -> void:
+	if not _is_player_dead:
+		return
+	_is_player_dead = false
+	if death_screen:
+		death_screen.hide_all()
+	_finalize_mine_death(_pending_death_pos)
 	_enter_level_session(0)
 
 
-func _collect_droppable_gear(inv: InventoryComponent) -> Array[Dictionary]:
-	var out: Array[Dictionary] = []
-	if inv == null:
-		return out
-
-	# 1. Предметы из рюкзака, пояса и нагрудных карманов
-	for c_id in ["backpack", "belt", "chest"]:
-		var arr: Array[Dictionary] = inv.backpack_slots if c_id == "backpack" \
-			else (inv.belt_slots if c_id == "belt" else inv.chest_slots)
-		for sd in arr:
-			var it: ItemData = sd.get("item") as ItemData
-			if it != null and it.can_drop:
-				out.append({
-					"item": it,
-					"count": int(sd.get("count", 1)),
-					"meta": (sd.get("meta", {}) as Dictionary).duplicate(true),
-				})
-
-	# 2. Экипировка вокруг персонажа, руки и сам рюкзак
-	for cid in InventoryComponent.SINGLE_EQUIP_CONTAINERS:
-		var es: Dictionary = inv.get_slot(cid, 0)
-		var eit: ItemData = es.get("item") as ItemData
-		if eit != null and eit.can_drop:
-			var meta_copy: Dictionary = (es.get("meta", {}) as Dictionary).duplicate(true)
-			# Вещи из рюкзака уже собраны выше — очищаем внутренние слоты, чтобы не было дюпа
-			if cid == "backpack_equip":
-				meta_copy["slots"] = []
-			out.append({
-				"item": eit,
-				"count": int(es.get("count", 1)),
-				"meta": meta_copy,
-			})
-
-	return out
-
-
-func _clear_droppable_gear(inv: InventoryComponent) -> void:
-	if inv == null:
+func _on_death_main_menu_requested() -> void:
+	if not _is_player_dead:
 		return
+	_is_player_dead = false
+	if death_screen:
+		death_screen.hide_all()
+	_finalize_mine_death(_pending_death_pos)
+	save_manager.data["current_level"] = 0
+	_save_all_state()
+	_session_active = false
+	_unload_current_location()
+	if save_manager:
+		save_manager.data.clear()
+	current_level = 0
+	_previous_level = 0
+	_live_doppelganger = null
+	_set_gameplay_active(false)
+	save_menu.refresh_slot_info()
+	save_menu.visible = true
 
-	# Сохраняем несбрасываемые предметы (например, Дезинтегратор), если они лежали внутри рюкзака
-	var saved_undroppable: Array[Dictionary] = []
-	for i in range(inv.backpack_slots.size()):
-		var sd: Dictionary = inv.backpack_slots[i]
-		var it: ItemData = sd.get("item") as ItemData
-		if it == null:
+
+func _spawn_hand_drops(inv: InventoryComponent, death_pos: Vector3) -> void:
+	if inv == null or world_manager == null or not is_instance_valid(world_manager):
+		return
+	for cid in ["hand_right", "hand_left"]:
+		var sd: Dictionary = inv.get_slot(cid, 0)
+		var item: ItemData = sd.get("item") as ItemData
+		if item == null:
 			continue
-		if it.can_drop:
-			inv.backpack_slots[i] = inv._empty_slot()
-			inv._relink_or_clear_empty_ref("backpack", i, it.id)
-		else:
-			saved_undroppable.append({
-				"item": it,
-				"count": int(sd.get("count", 1)),
-				"meta": (sd.get("meta", {}) as Dictionary).duplicate(true),
-			})
-
-	# Очищаем пояс и нагрудные карманы
-	for c_id in ["belt", "chest"]:
-		var arr: Array[Dictionary] = inv.belt_slots if c_id == "belt" else inv.chest_slots
-		for i in range(arr.size()):
-			var it: ItemData = arr[i].get("item") as ItemData
-			if it != null and it.can_drop:
-				arr[i] = inv._empty_slot()
-				inv._relink_or_clear_empty_ref(c_id, i, it.id)
-
-	# Очищаем экипировку, руки и слот рюкзака
-	for cid in InventoryComponent.SINGLE_EQUIP_CONTAINERS:
-		var eit: ItemData = inv.get_slot(cid, 0).get("item") as ItemData
-		if eit == null or not eit.can_drop:
-			continue
+		var ang: float = randf() * TAU
+		var r: float = randf_range(0.7, 1.4)
+		var dir := Vector3(cos(ang), 0.0, sin(ang))
+		var pos: Vector3 = death_pos + dir * r + Vector3(0.0, 0.5, 0.0)
+		var vel: Vector3 = dir * 1.4 + Vector3(0.0, 1.5, 0.0)
+		world_manager.spawn_pickup(
+			item,
+			int(sd.get("count", 1)),
+			pos,
+			vel,
+			(sd.get("meta", {}) as Dictionary).duplicate(true)
+		)
 		inv.set_slot_direct(cid, 0, inv._empty_slot())
-		inv._relink_or_clear_empty_ref(cid, 0, eit.id)
-
-	# Возвращаем спасённые несбрасываемые предметы (в пустую руку или на пояс)
-	for sd in saved_undroppable:
-		var it: ItemData = sd["item"] as ItemData
-		if InventoryComponent.is_hand_weapon_type(it.item_type) and inv.hand_right_slot.get("item") == null:
-			inv.set_slot_direct("hand_right", 0, sd)
-		else:
-			inv.add_item(it, int(sd["count"]), sd["meta"])
-
 	inv.inventory_changed.emit()
-	inv.canisters_changed.emit(inv.get_ore_fill(), inv.get_slag_fill())
 
 
-func _give_emergency_kit(inv: InventoryComponent) -> void:
+func _build_zombie_loot(inv: InventoryComponent, keep_ratio: float) -> Array[Dictionary]:
 	if inv == null:
-		return
-	var ore := ItemData.new()
-	ore.id = "ore_canister"
-	ore.display_name = "Канистра руды"
-	ore.item_type = ItemData.ItemType.ORE_CANISTER
-	ore.max_stack = 1
-	ore.weight = 1.0
-	ore.icon_color = Color(0.2, 0.6, 0.9)
-	ore.short_label = "ORE"
-	ore.short_description = "Аварийная канистра со склада базы."
-	inv.ore_canister_slot = {"item": ore, "count": 1, "meta": {"capacity": 100.0, "total": 0.0, "ores": {}}}
+		return PlayerZombie.make_empty_loot_slots(0)
+	var bp_cap: int = inv.get_backpack_capacity()
+	var slots: Array[Dictionary] = PlayerZombie.make_empty_loot_slots(bp_cap)
 
-	var slag := ItemData.new()
-	slag.id = "slag_canister"
-	slag.display_name = "Бак шлака"
-	slag.item_type = ItemData.ItemType.SLAG_CANISTER
-	slag.max_stack = 1
-	slag.weight = 0.9
-	slag.icon_color = Color(0.9, 0.45, 0.15)
-	slag.short_label = "SLG"
-	slag.short_description = "Аварийный бак со склада базы."
-	inv.slag_canister_slot = {"item": slag, "count": 1, "meta": {"capacity": 100.0, "slag": 0.0}}
+	slots[PlayerZombie.SLOT_ORE] = _copy_loot_slot(inv.ore_canister_slot)
+	slots[PlayerZombie.SLOT_SLAG] = _copy_loot_slot(inv.slag_canister_slot)
+	slots[PlayerZombie.SLOT_O2] = _copy_loot_slot(inv.o2_tank_slot)
+	slots[PlayerZombie.SLOT_BATTERY] = _copy_loot_slot(inv.battery_slot)
 
-	var o2 := ItemData.new()
-	o2.id = "o2_tank"
-	o2.display_name = "Баллон O2"
-	o2.item_type = ItemData.ItemType.O2_TANK
-	o2.max_stack = 1
-	o2.weight = 1.2
-	o2.max_charge = 100.0
-	o2.icon_color = Color(0.3, 0.85, 1.0)
-	o2.short_label = "O2"
-	o2.short_description = "Аварийный баллон, заправлен наполовину."
-	inv.o2_tank_slot = {"item": o2, "count": 1, "meta": {"charge": 50.0, "max_charge": 100.0}}
+	# Рюкзак-контейнер сохраняем на трупе, но его содержимое лежит отдельными слотами.
+	var bp_sd: Dictionary = _copy_loot_slot(inv.backpack_equip_slot)
+	if bp_sd.get("item") != null:
+		var bp_meta: Dictionary = bp_sd.get("meta", {}) as Dictionary
+		bp_meta["slots"] = []
+		bp_sd["meta"] = bp_meta
+	slots[PlayerZombie.SLOT_BACKPACK_EQUIP] = bp_sd
 
-	var bat := ItemData.new()
-	bat.id = "battery"
-	bat.display_name = "Аккумулятор"
-	bat.item_type = ItemData.ItemType.BATTERY
-	bat.max_stack = 1
-	bat.weight = 1.0
-	bat.max_charge = 100.0
-	bat.icon_color = Color(1.0, 0.85, 0.2)
-	bat.short_label = "BAT"
-	bat.short_description = "Аварийная ячейка, заряжена наполовину."
-	inv.battery_slot = {"item": bat, "count": 1, "meta": {"charge": 50.0, "max_charge": 100.0}}
+	for i in range(mini(InventoryComponent.CHEST_SIZE, inv.chest_slots.size())):
+		slots[PlayerZombie.SLOT_CHEST_START + i] = _copy_loot_slot(inv.chest_slots[i])
+	for i in range(mini(InventoryComponent.BELT_SIZE, inv.belt_slots.size())):
+		slots[PlayerZombie.SLOT_BELT_START + i] = _copy_loot_slot(inv.belt_slots[i])
+	for i in range(mini(bp_cap, inv.backpack_slots.size())):
+		var idx: int = PlayerZombie.SLOT_BP_START + i
+		if idx < slots.size():
+			slots[idx] = _copy_loot_slot(inv.backpack_slots[i])
 
-	inv.inventory_changed.emit()
-	inv.canisters_changed.emit(inv.get_ore_fill(), inv.get_slag_fill())
+	# Оставляем случайные 50–75% непустых слотов (кроме рюкзака и рук).
+	var candidates: Array[int] = []
+	for i in range(slots.size()):
+		if i == PlayerZombie.SLOT_BACKPACK_EQUIP:
+			continue
+		if i == PlayerZombie.SLOT_HAND_RIGHT or i == PlayerZombie.SLOT_HAND_LEFT:
+			continue
+		if slots[i].get("item") != null:
+			candidates.append(i)
+	if candidates.is_empty():
+		return slots
+
+	candidates.shuffle()
+	var keep_n: int = clampi(roundi(float(candidates.size()) * keep_ratio), 1, candidates.size())
+	for j in range(candidates.size()):
+		var idx: int = candidates[j]
+		if j >= keep_n:
+			slots[idx] = {"item": null, "count": 0, "meta": {}}
+			continue
+		var sd: Dictionary = slots[idx]
+		if int(sd.get("count", 1)) > 1:
+			sd["count"] = maxi(1, roundi(float(int(sd["count"])) * keep_ratio))
+			slots[idx] = sd
+	return slots
 
 
-func _set_equipped_charge_ratio(inv: InventoryComponent, ratio: float) -> void:
-	if inv == null:
-		return
-	if inv.o2_tank_slot.get("item") != null:
-		inv.o2_tank_slot.meta["charge"] = float(inv.o2_tank_slot.meta.get("max_charge", 100.0)) * ratio
-	if inv.battery_slot.get("item") != null:
-		inv.battery_slot.meta["charge"] = float(inv.battery_slot.meta.get("max_charge", 100.0)) * ratio
-	inv.inventory_changed.emit()
+func _copy_loot_slot(sd: Dictionary) -> Dictionary:
+	var item: ItemData = sd.get("item") as ItemData
+	if item == null:
+		return {"item": null, "count": 0, "meta": {}}
+	return {
+		"item": item,
+		"count": int(sd.get("count", 1)),
+		"meta": (sd.get("meta", {}) as Dictionary).duplicate(true),
+	}
 
 
 # ── Зашивание тоннелей и оживший двойник ─────────────────────
@@ -873,7 +931,11 @@ func _spawn_doppelganger(level_num: int) -> void:
 	var z: PlayerZombie = world_manager.spawn_enemy_at(pos, "", "player_zombie") as PlayerZombie
 	if z == null:
 		return
-	var slots: Array[Dictionary] = SaveManager.deserialize_slot_array(rec.get("slots", []), PlayerZombie.DOUBLE_LOOT_SLOTS)
+	var raw_slots: Variant = rec.get("slots", [])
+	var slot_count: int = PlayerZombie.SLOT_BP_START
+	if raw_slots is Array:
+		slot_count = maxi(slot_count, (raw_slots as Array).size())
+	var slots: Array[Dictionary] = SaveManager.deserialize_slot_array(raw_slots, slot_count)
 	z.set_carried_loot(slots)
 	z.doppelganger_killed.connect(_on_doppelganger_killed)
 	_live_doppelganger = z
@@ -1029,7 +1091,10 @@ func _on_context_menu_action(action_id: int, ctx: Dictionary) -> void:
 			_open_inspect(slot_data)
 		ItemContextMenuUI.ActionId.TAKE_LOOT:
 			var loot_owner: Node = ctx.get("loot_owner") as Node
-			if loot_owner != null and is_instance_valid(loot_owner) and loot_owner.has_method("get_loot_slot"):
+			if humanoid_loot_window != null and humanoid_loot_window.visible \
+					and loot_owner != null and loot_owner == humanoid_loot_window.current_corpse:
+				humanoid_loot_window.take_single_slot(slot_idx)
+			elif loot_owner != null and is_instance_valid(loot_owner) and loot_owner.has_method("get_loot_slot"):
 				_take_slot_from_loot_owner(loot_owner, slot_idx)
 			elif loot_window:
 				loot_window.take_single_slot(slot_idx)

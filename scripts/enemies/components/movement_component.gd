@@ -33,6 +33,16 @@ func stop(delta: float) -> void:
 	_move(Vector3.ZERO, delta)
 
 
+# Движение в заданном направлении без поворота модели (стрейф/отход,
+# пока взгляд остаётся на цели).
+func move_in_dir(dir: Vector3, speed: float, delta: float) -> void:
+	dir.y = 0.0
+	if dir.length_squared() < 0.0004:
+		stop(delta)
+		return
+	_move(dir.normalized() * speed, delta)
+
+
 func steer_to(target: Vector3, speed: float, delta: float) -> void:
 	var dir: Vector3 = target - host.global_position
 	dir.y = 0.0

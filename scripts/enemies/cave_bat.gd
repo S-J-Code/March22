@@ -17,6 +17,9 @@ func _init() -> void:
 	move_speed_factor = 1.40
 	direct_chase_range = 9.0
 	hit_knockback = 4.0
+	cooldown_strafe_speed_factor = 0.80
+	cooldown_preferred_dist_mult = 1.35
+	windup_lunge_speed_factor = 0.35
 
 
 func _build_collision() -> void:

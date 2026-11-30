@@ -93,6 +93,7 @@ var _current_zoom: float = 0.0
 var _cam_dir: Vector3
 var _aim_world_pos: Vector3 = Vector3.ZERO
 var is_inventory_open: bool = false
+var is_dead: bool = false
 var is_flashlight_on: bool = true
 var _base_flash_energy: float = 5.5
 var _base_spill_energy: float = 1.5
@@ -384,6 +385,8 @@ func _apply_db_config() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if is_dead:
+		return
 	if event is InputEventMouseMotion and Input.is_action_pressed("cam_rotate_drag"):
 		_mouse_rotation += -event.relative.x * cam_mouse_sensitivity
 
@@ -617,6 +620,8 @@ func use_backpack_item(bp_idx: int) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if is_dead:
+		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
 		if _hovered_world_target != null and is_instance_valid(_hovered_world_target):
 			if _hovered_in_range:
@@ -670,6 +675,13 @@ func _process(delta: float) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if is_dead:
+		velocity.x = 0.0
+		velocity.z = 0.0
+		if not is_on_floor():
+			velocity.y -= gravity_force * delta
+		move_and_slide()
+		return
 	if not is_on_floor():
 		velocity.y -= gravity_force * delta
 	elif not is_inventory_open and Input.is_action_just_pressed("move_jump"):
@@ -1453,13 +1465,44 @@ func _tick_flashlight(delta: float) -> void:
 
 
 func _on_player_died() -> void:
+	if is_dead:
+		return
+	is_dead = true
+	_cancel_timed_action()
+	is_inventory_open = false
+	inventory_toggled.emit(false)
+	velocity = Vector3.ZERO
+	_knockback = Vector3.ZERO
+	_loco_vel = Vector3.ZERO
+	if _dig_particles:
+		_dig_particles.emitting = false
+	_set_flame_active(false)
+	if _disintegrator_vfx:
+		_disintegrator_vfx.set_suction_state(false, Vector3.ZERO, Vector3.ZERO)
+	if SoundManager.instance != null:
+		SoundManager.instance.set_loop_active("drill", false)
+		SoundManager.instance.set_loop_active("flamer", false)
+	if _model_rig:
+		_model_rig.play_death_fall()
+
 	if world_manager != null:
 		player_died_in_mine.emit(global_position)
 		return
 	status_message.emit("Разгерметизация! Воскрешение у старта...", 3.0)
 	global_position = Vector3(0, 0.8, 0)
+	revive_player()
 	if survival:
 		survival.reset_suit()
+
+
+func revive_player() -> void:
+	is_dead = false
+	velocity = Vector3.ZERO
+	_knockback = Vector3.ZERO
+	_loco_vel = Vector3.ZERO
+	if _model_rig:
+		_model_rig.position = Vector3(0.0, -_get_half_height(), 0.0)
+		_model_rig.reset_death_pose()
 
 
 func get_camera_yaw() -> float:

@@ -180,6 +180,33 @@ func _clear_links_for_container(c_id: String) -> void:
 			hotbar_links[i] = _empty_link()
 
 
+# Полная очистка инвентаря (смерть игрока / воскрешение на базе без вещей).
+func clear_all_slots() -> void:
+	backpack_slots.clear()
+	chest_slots.resize(CHEST_SIZE)
+	for i in range(CHEST_SIZE):
+		chest_slots[i] = _empty_slot()
+	belt_slots.resize(BELT_SIZE)
+	for i in range(BELT_SIZE):
+		belt_slots[i] = _empty_slot()
+
+	ore_canister_slot = _empty_slot()
+	slag_canister_slot = _empty_slot()
+	o2_tank_slot = _empty_slot()
+	battery_slot = _empty_slot()
+	backpack_equip_slot = _empty_slot()
+	hand_right_slot = _empty_slot()
+	hand_left_slot = _empty_slot()
+
+	hotbar_links.resize(HOTBAR_SIZE)
+	for i in range(HOTBAR_SIZE):
+		hotbar_links[i] = _empty_link()
+	selected_index = 0
+
+	inventory_changed.emit()
+	canisters_changed.emit(get_ore_fill(), get_slag_fill())
+
+
 # ─── Доступ к слотам и хотбару ────────────────────────────────
 func select_slot(idx: int) -> void:
 	selected_index = clampi(idx, 0, HOTBAR_SIZE - 1)

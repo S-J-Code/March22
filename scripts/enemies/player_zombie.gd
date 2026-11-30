@@ -1,16 +1,43 @@
 class_name PlayerZombie extends EnemyBase
-# Оживший труп погибшего диггера: носит вещи игрока, мигает фонариком,
-# окружён заражённой зоной. Убийство снимает заражение и снижает Резонанс.
+# Оживший труп погибшего диггера: носит вещи игрока по гуманоидной карте слотов,
+# мигает фонариком, окружён объёмным облаком заражения и умеет рывок на стамине.
 
 const INFECTED_RADIUS: float = 6.0
 const DOUBLE_LOOT_SLOTS: int = 24
 
+# ── Фиксированная гуманоидная карта слотов трупа ──
+const SLOT_ORE: int = 0
+const SLOT_SLAG: int = 1
+const SLOT_O2: int = 2
+const SLOT_BATTERY: int = 3
+const SLOT_BACKPACK_EQUIP: int = 4
+const SLOT_HAND_RIGHT: int = 5
+const SLOT_HAND_LEFT: int = 6
+const SLOT_CHEST_START: int = 7   # 2 слота: 7..8
+const SLOT_BELT_START: int = 9    # 4 слота: 9..12
+const SLOT_BP_START: int = 13     # динамически: 13 .. 13 + bp_cap - 1
+
+const INFECTED_SHADER: Shader = preload("res://shaders/infected_zone.gdshader")
+
 var infected_radius: float = INFECTED_RADIUS
 var infected_o2_drain: float = 3.5
+
+# ── Рывок на стамине ──
+var _base_speed_factor: float = 0.42
+var _sprint_speed_mult: float = 2.15
+var _sprint_stamina: float = 100.0
+var _sprint_stamina_max: float = 100.0
+var _sprint_drain: float = 34.0
+var _sprint_regen: float = 14.0
+var _is_sprinting: bool = false
+var _sprint_exhausted: bool = false
+var _strike_anim_t: float = 0.0
 
 var _rig: PlayerModelRig
 var _flash: SpotLight3D
 var _zone_decal: MeshInstance3D
+var _zone_mat: ShaderMaterial
+var _gas_particles: GPUParticles3D
 var _blink_t: float = 0.0
 var _zone_active: bool = true
 
@@ -23,9 +50,12 @@ func _init() -> void:
 	xp_reward = 60
 	center_offset = 0.85
 	spawn_height = 0.0
-	move_speed_factor = 0.78
+	move_speed_factor = 0.42
 	direct_chase_range = 10.0
 	hit_knockback = 1.8
+	cooldown_strafe_speed_factor = 0.25
+	cooldown_preferred_dist_mult = 0.90
+	windup_lunge_speed_factor = 0.20
 
 
 func _apply_db_config() -> void:
@@ -36,10 +66,27 @@ func _apply_db_config() -> void:
 	var d: Dictionary = db.get_enemy_def(enemy_id)
 	infected_radius = float(d.get("infected_radius", INFECTED_RADIUS))
 	infected_o2_drain = float(d.get("infected_o2_drain", 3.5))
-	if _zone_decal and _zone_decal.mesh is CylinderMesh:
-		var disc := _zone_decal.mesh as CylinderMesh
-		disc.top_radius = infected_radius
-		disc.bottom_radius = infected_radius
+
+	_base_speed_factor = float(d.get("move_speed_factor", move_speed_factor))
+	_sprint_speed_mult = float(d.get("sprint_speed_mult", 2.15))
+	_sprint_stamina_max = maxf(1.0, float(d.get("sprint_stamina_max", 100.0)))
+	_sprint_drain = float(d.get("sprint_drain_per_sec", 34.0))
+	_sprint_regen = float(d.get("sprint_regen_per_sec", 14.0))
+	_sprint_stamina = _sprint_stamina_max
+	_sprint_exhausted = false
+	_is_sprinting = false
+	move_speed_factor = _base_speed_factor
+
+	if _zone_decal and _zone_decal.mesh is QuadMesh:
+		(_zone_decal.mesh as QuadMesh).size = Vector2(infected_radius * 2.1, infected_radius * 2.1)
+	if _gas_particles and _gas_particles.process_material is ParticleProcessMaterial:
+		(_gas_particles.process_material as ParticleProcessMaterial).emission_box_extents = Vector3(
+			infected_radius * 0.72, 0.15, infected_radius * 0.72
+		)
+		_gas_particles.visibility_aabb = AABB(
+			Vector3(-infected_radius, -0.5, -infected_radius),
+			Vector3(infected_radius * 2.0, 3.0, infected_radius * 2.0)
+		)
 
 
 func _build_collision() -> void:
@@ -49,8 +96,7 @@ func _build_collision() -> void:
 func _build_model(root: Node3D) -> void:
 	_rig = PlayerModelRig.new()
 	root.add_child(_rig)
-
-	call_deferred("_apply_zombie_tint")
+	call_deferred("_apply_zombie_visuals")
 
 	_flash = SpotLight3D.new()
 	_flash.position = Vector3(0.0, 1.45, -0.20)
@@ -76,39 +122,98 @@ func _build_model(root: Node3D) -> void:
 	can.material_override = cmat
 	root.add_child(can)
 
+	_build_infected_zone(root)
+	_build_gas_particles(root)
+
+
+func _build_infected_zone(root: Node3D) -> void:
 	_zone_decal = MeshInstance3D.new()
-	var disc := CylinderMesh.new()
-	disc.top_radius = infected_radius
-	disc.bottom_radius = infected_radius
-	disc.height = 0.02
-	disc.radial_segments = 24
-	_zone_decal.mesh = disc
-	_zone_decal.position = Vector3(0.0, 0.02, 0.0)
-	var zmat := StandardMaterial3D.new()
-	zmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	zmat.albedo_color = Color(0.28, 0.58, 0.20, 0.22)
-	zmat.emission_enabled = true
-	zmat.emission = Color(0.22, 0.52, 0.18)
-	zmat.emission_energy_multiplier = 0.7
-	zmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_zone_decal.material_override = zmat
+	_zone_decal.name = "InfectedZone"
+	var quad := QuadMesh.new()
+	quad.size = Vector2(infected_radius * 2.1, infected_radius * 2.1)
+	quad.orientation = PlaneMesh.FACE_Y
+	_zone_decal.mesh = quad
+	_zone_decal.position = Vector3(0.0, 0.04, 0.0)
+	_zone_mat = ShaderMaterial.new()
+	_zone_mat.shader = INFECTED_SHADER
+	_zone_mat.set_shader_parameter("fade", 1.0)
+	_zone_decal.material_override = _zone_mat
 	root.add_child(_zone_decal)
 
 
-func _apply_zombie_tint() -> void:
+func _build_gas_particles(root: Node3D) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+
+	_gas_particles = GPUParticles3D.new()
+	_gas_particles.name = "InfectedGas"
+	_gas_particles.amount = 44
+	_gas_particles.lifetime = 2.6
+	_gas_particles.preprocess = 1.2
+	_gas_particles.emitting = true
+	_gas_particles.visibility_aabb = AABB(
+		Vector3(-infected_radius, -0.5, -infected_radius),
+		Vector3(infected_radius * 2.0, 3.0, infected_radius * 2.0)
+	)
+
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	pm.emission_box_extents = Vector3(infected_radius * 0.72, 0.15, infected_radius * 0.72)
+	pm.direction = Vector3(0.0, 1.0, 0.0)
+	pm.spread = 180.0
+	pm.gravity = Vector3(0.0, 0.35, 0.0)
+	pm.initial_velocity_min = 0.2
+	pm.initial_velocity_max = 0.55
+	pm.scale_min = 0.9
+	pm.scale_max = 2.1
+
+	var grad := Gradient.new()
+	grad.set_color(0, Color(0.22, 0.58, 0.16, 0.0))
+	grad.set_color(1, Color(0.14, 0.32, 0.12, 0.0))
+	grad.add_point(0.45, Color(0.28, 0.72, 0.20, 0.32))
+	var ramp := GradientTexture1D.new()
+	ramp.gradient = grad
+	pm.color_ramp = ramp
+	_gas_particles.process_material = pm
+
+	var draw_mesh := QuadMesh.new()
+	draw_mesh.size = Vector2(1.4, 1.4)
+	var dm := StandardMaterial3D.new()
+	dm.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	dm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	dm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	dm.vertex_color_use_as_albedo = true
+	dm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	dm.albedo_texture = _make_soft_particle_texture()
+	dm.albedo_color = Color.WHITE
+	draw_mesh.material = dm
+	_gas_particles.draw_pass_1 = draw_mesh
+	root.add_child(_gas_particles)
+
+
+func _make_soft_particle_texture() -> GradientTexture2D:
+	var grad := Gradient.new()
+	grad.set_color(0, Color(1.0, 1.0, 1.0, 0.85))
+	grad.set_color(1, Color(1.0, 1.0, 1.0, 0.0))
+	var tex := GradientTexture2D.new()
+	tex.gradient = grad
+	tex.width = 64
+	tex.height = 64
+	tex.fill = GradientTexture2D.FILL_RADIAL
+	tex.fill_from = Vector2(0.5, 0.5)
+	tex.fill_to = Vector2(1.0, 0.5)
+	return tex
+
+
+func _apply_zombie_visuals() -> void:
 	if _rig == null:
 		return
-	for n in _rig.find_children("*", "MeshInstance3D", true, false):
-		var mi := n as MeshInstance3D
-		if mi and mi.material_override is StandardMaterial3D:
-			var dup := (mi.material_override as StandardMaterial3D).duplicate() as StandardMaterial3D
-			dup.albedo_color = dup.albedo_color.lerp(Color(0.22, 0.34, 0.18), 0.55)
-			mi.material_override = dup
+	_rig.apply_zombie_visuals()
 
 
 func _create_components() -> void:
 	health = HealthComponent.new()
-	health.max_health = 45.0
+	health.max_health = 50.0
 	_add_component(health, "Health")
 
 	movement = GroundMovementComponent.new()
@@ -123,7 +228,7 @@ func _create_components() -> void:
 	var melee := MeleeAttackComponent.new()
 	melee.attack_range = 1.65
 	melee.cooldown = 1.45
-	melee.windup_time = 0.35
+	melee.windup_time = 0.38
 	melee.integrity_damage = 12.0
 	melee.breach_chance = 0.45
 	melee.knockback_force = 5.0
@@ -133,13 +238,84 @@ func _create_components() -> void:
 	_add_component(attack, "Attack")
 
 
+# ═══════════════════════════════════════════════════════════════
+#  Гуманоидная карта слотов трупа
+# ═══════════════════════════════════════════════════════════════
+func is_humanoid_corpse() -> bool:
+	return true
+
+
+static func make_empty_loot_slots(bp_cap: int = 0) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var n: int = SLOT_BP_START + maxi(bp_cap, 0)
+	out.resize(n)
+	for i in range(n):
+		out[i] = {"item": null, "count": 0, "meta": {}}
+	return out
+
+
+static func backpack_capacity_from_slot(sd: Dictionary) -> int:
+	var item: ItemData = sd.get("item") as ItemData
+	if item == null or item.item_type != ItemData.ItemType.BACKPACK:
+		return 0
+	var meta: Dictionary = sd.get("meta", {}) as Dictionary
+	return maxi(1, int(round(item.max_capacity))) + int(meta.get("bonus_slots", 0))
+
+
+func get_zombie_backpack_capacity() -> int:
+	if loot_slots.size() <= SLOT_BACKPACK_EQUIP:
+		return 0
+	return backpack_capacity_from_slot(loot_slots[SLOT_BACKPACK_EQUIP])
+
+
+func _looks_like_humanoid_layout(items: Array[Dictionary]) -> bool:
+	if items.size() < SLOT_BP_START:
+		return false
+	var expected := {
+		SLOT_ORE: ItemData.ItemType.ORE_CANISTER,
+		SLOT_SLAG: ItemData.ItemType.SLAG_CANISTER,
+		SLOT_O2: ItemData.ItemType.O2_TANK,
+		SLOT_BATTERY: ItemData.ItemType.BATTERY,
+		SLOT_BACKPACK_EQUIP: ItemData.ItemType.BACKPACK,
+	}
+	for idx in expected.keys():
+		var item: ItemData = items[int(idx)].get("item") as ItemData
+		if item != null and item.item_type == expected[idx]:
+			return true
+	return false
+
+
 func set_carried_loot(items: Array[Dictionary]) -> void:
-	loot_slots.clear()
-	for i in range(DOUBLE_LOOT_SLOTS):
-		if i < items.size():
-			loot_slots.append(items[i])
-		else:
-			loot_slots.append({"item": null, "count": 0, "meta": {}})
+	var humanoid: bool = _looks_like_humanoid_layout(items)
+	var bp_cap: int = 0
+	if humanoid and items.size() > SLOT_BACKPACK_EQUIP:
+		bp_cap = backpack_capacity_from_slot(items[SLOT_BACKPACK_EQUIP])
+
+	var target: int = SLOT_BP_START + bp_cap
+	if humanoid:
+		target = maxi(target, items.size())
+	else:
+		target = maxi(target, SLOT_BP_START + maxi(0, items.size() - 5))
+
+	loot_slots = make_empty_loot_slots(0)
+	while loot_slots.size() < target:
+		loot_slots.append({"item": null, "count": 0, "meta": {}})
+
+	if humanoid:
+		for i in range(mini(items.size(), loot_slots.size())):
+			loot_slots[i] = items[i]
+	else:
+		# Старый плоский массив: экипировка в 0..4, остальное в рюкзак 13..
+		var eq_count: int = mini(5, items.size())
+		for i in range(eq_count):
+			loot_slots[i] = items[i]
+		var j: int = 0
+		for i in range(eq_count, items.size()):
+			var idx: int = SLOT_BP_START + j
+			if idx >= loot_slots.size():
+				break
+			loot_slots[idx] = items[i]
+			j += 1
 	loot_changed.emit()
 
 
@@ -148,9 +324,106 @@ func _generate_corpse_loot() -> void:
 		set_carried_loot([])
 
 
+func can_accept_loot_slot(idx: int, item: ItemData) -> bool:
+	if item == null:
+		return true
+	match idx:
+		SLOT_ORE:
+			return item.item_type == ItemData.ItemType.ORE_CANISTER
+		SLOT_SLAG:
+			return item.item_type == ItemData.ItemType.SLAG_CANISTER
+		SLOT_O2:
+			return item.item_type == ItemData.ItemType.O2_TANK
+		SLOT_BATTERY:
+			return item.item_type == ItemData.ItemType.BATTERY
+		SLOT_BACKPACK_EQUIP:
+			return item.item_type == ItemData.ItemType.BACKPACK
+		SLOT_HAND_RIGHT, SLOT_HAND_LEFT:
+			return InventoryComponent.is_hand_weapon_type(item.item_type)
+	return true
+
+
+func set_loot_slot(idx: int, data: Dictionary) -> void:
+	var removed_backpack: bool = idx == SLOT_BACKPACK_EQUIP \
+		and loot_slots.size() > idx \
+		and loot_slots[idx].get("item") != null \
+		and data.get("item") == null
+	super.set_loot_slot(idx, data)
+	if removed_backpack:
+		_drop_orphan_backpack_items()
+
+
+# Страховка от «висящих в пустоте» вещей, если рюкзак забрали не через окно обыска.
+func _drop_orphan_backpack_items() -> void:
+	if world_manager == null or not is_instance_valid(world_manager):
+		return
+	var any: bool = false
+	for i in range(SLOT_BP_START, loot_slots.size()):
+		var sd: Dictionary = loot_slots[i]
+		var item: ItemData = sd.get("item") as ItemData
+		if item == null:
+			continue
+		var ang: float = randf() * TAU
+		var r: float = randf_range(0.4, 0.9)
+		var pos: Vector3 = global_position + Vector3(cos(ang) * r, 0.35, sin(ang) * r)
+		world_manager.spawn_pickup(
+			item,
+			int(sd.get("count", 1)),
+			pos,
+			Vector3(0.0, 1.2, 0.0),
+			(sd.get("meta", {}) as Dictionary).duplicate(true)
+		)
+		loot_slots[i] = {"item": null, "count": 0, "meta": {}}
+		any = true
+	if any:
+		loot_changed.emit()
+
+
+# ═══════════════════════════════════════════════════════════════
+#  Рывок на стамине
+# ═══════════════════════════════════════════════════════════════
+func _physics_process(delta: float) -> void:
+	if state != State.DEAD:
+		_update_sprint_state(delta)
+	super._physics_process(delta)
+
+
+func _update_sprint_state(delta: float) -> void:
+	var dist: float = perception.distance if perception != null else 999.0
+	var winding: bool = attack != null and attack.is_winding_up
+	var can_sprint: bool = state == State.CHASE \
+		and dist >= 2.4 and dist <= 10.5 \
+		and not _sprint_exhausted \
+		and not winding
+
+	if can_sprint:
+		_is_sprinting = true
+		_sprint_stamina = maxf(0.0, _sprint_stamina - _sprint_drain * delta)
+		if _sprint_stamina <= 0.0:
+			_sprint_exhausted = true
+			_is_sprinting = false
+	else:
+		_is_sprinting = false
+		_sprint_stamina = minf(_sprint_stamina_max, _sprint_stamina + _sprint_regen * delta)
+
+	if _sprint_exhausted and _sprint_stamina >= _sprint_stamina_max * 0.42:
+		_sprint_exhausted = false
+
+	move_speed_factor = _base_speed_factor * (_sprint_speed_mult if _is_sprinting else 1.0)
+
+
+func _play_strike_fx(hit: bool) -> void:
+	_strike_anim_t = 0.28
+	super._play_strike_fx(hit)
+
+
+# ═══════════════════════════════════════════════════════════════
+#  Кадровая логика: фонарик, анимация, заражённая зона
+# ═══════════════════════════════════════════════════════════════
 func _process(delta: float) -> void:
 	if state == State.DEAD:
 		return
+	_strike_anim_t = maxf(0.0, _strike_anim_t - delta)
 	_blink_t += delta
 	if _flash:
 		var flick: float = sin(_blink_t * 17.0) * sin(_blink_t * 3.7)
@@ -159,7 +432,8 @@ func _process(delta: float) -> void:
 
 	if _rig:
 		var spd: float = Vector2(velocity.x, velocity.z).length()
-		_rig.update_animation(delta, spd, false, true, 0.0)
+		var winding: bool = attack != null and attack.is_winding_up
+		_rig.update_zombie_animation(delta, spd, _is_sprinting, winding, _strike_anim_t)
 
 	if _zone_active:
 		var players := get_tree().get_nodes_in_group("player")
@@ -179,7 +453,14 @@ func _on_died() -> void:
 	_zone_active = false
 	if _flash:
 		_flash.visible = false
-	if _zone_decal:
-		_zone_decal.visible = false
+	if _gas_particles:
+		_gas_particles.emitting = false
+	if _zone_mat and _zone_decal:
+		var tw := create_tween()
+		tw.tween_method(func(v: float): _zone_mat.set_shader_parameter("fade", v), 1.0, 0.0, 1.2)
+		tw.tween_callback(func():
+			if is_instance_valid(_zone_decal):
+				_zone_decal.visible = false
+		)
 	super._on_died()
 	doppelganger_killed.emit(world_manager.current_level if world_manager else 1)

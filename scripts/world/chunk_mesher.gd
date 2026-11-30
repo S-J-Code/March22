@@ -629,20 +629,23 @@ static func _material_color(mat_id: int, biome: BiomeConfig = null) -> Color:
 
 
 static func _get_segment_material(data: ChunkData, cx: int, cz: int, e1: int, e2: int) -> int:
+	# Сегмент стены примыкает к углам ячейки на рёбрах e1/e2. Проверяем ВСЕ
+	# твёрдые углы: пока в стене остаётся хоть один рудный узел, сегмент должен
+	# красить стену и растить кристаллы именно этой руды (приоритет над породой).
 	var fallback: int = ChunkData.MaterialType.ROCK
 	var found_any: bool = false
 	for e in [e1, e2]:
-		var corners := _edge_corners(e)
-		for ci in corners:
+		for ci in _edge_corners(e):
 			var gx: int = cx + [0, 1, 1, 0][ci]
 			var gz: int = cz + [0, 0, 1, 1][ci]
-			if data.get_density(gx, gz) >= ISO_LEVEL:
-				var m: int = data.get_material(gx, gz)
-				if ChunkData.is_ore(m):
-					return m
-				if not found_any:
-					fallback = m
-					found_any = true
+			if data.get_density(gx, gz) < ISO_LEVEL:
+				continue
+			var m: int = data.get_material(gx, gz)
+			if ChunkData.is_ore(m):
+				return m
+			if not found_any:
+				fallback = m
+				found_any = true
 	return fallback
 
 

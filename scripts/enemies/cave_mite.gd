@@ -12,6 +12,9 @@ func _init() -> void:
 	xp_reward = 25
 	center_offset = 0.35
 	spawn_height = 0.1
+	cooldown_strafe_speed_factor = 0.60
+	cooldown_preferred_dist_mult = 1.05
+	windup_lunge_speed_factor = 0.30
 
 
 func _build_collision() -> void:

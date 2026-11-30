@@ -1,7 +1,7 @@
 class_name SuitSurvivalComponent
 extends Node
 ## Компонент выживания костюма. Композиция — не синглтон, под кооператив.
-
+signal suffocation_changed(active: bool, time_left: float, total: float)
 signal stats_changed()
 signal breaches_changed(count: int)
 signal buffs_changed(buffs: Dictionary)
@@ -37,7 +37,7 @@ var _survival_food_mult: float = 1.0
 const BASE_O2_DRAIN: float = 0.14
 const BREACH_O2_LEAK: float = 0.55
 const MAX_BREACHES: int = 5
-const SUFFOCATION_GRACE: float = 5.0
+const SUFFOCATION_GRACE: float = 15.0
 const DEPRESSURIZATION_DRAIN: float = 20.0
 const FOOD_DRAIN: float = 0.03
 const WATER_DRAIN: float = 0.045
@@ -60,6 +60,9 @@ const COAGULANT_BREACH_REDUCTION: float = 0.60
 var breaches: int = 0
 var is_dead: bool = false
 var suffocation_timer: float = 0.0
+var _was_suffocating: bool = false
+# На базе (current_level == 0) скафандр не тратит O2 и не задыхается даже без баллона.
+var safe_zone: bool = false
 
 var active_buffs: Dictionary = {}
 var _external_weight_ratio: float = 0.0
@@ -132,38 +135,52 @@ func _process(delta: float) -> void:
 	var buffs_updated: bool = _tick_buffs(delta)
 	_update_stamina(delta)
 
-	if inventory:
-		var o2_drain: float = _compute_o2_drain(delta)
-		inventory.drain_equipped_o2(o2_drain)
-		var of: Vector2 = inventory.get_o2_fill()
-		oxygen = of.x
-		max_oxygen = maxf(of.y, 1.0)
+	if safe_zone:
+		# База: атмосфера безопасна, баллон не расходуется и удушье невозможно.
+		oxygen = max_oxygen
+		suffocation_timer = 0.0
+		if _was_suffocating:
+			_was_suffocating = false
+			suffocation_changed.emit(false, SUFFOCATION_GRACE, SUFFOCATION_GRACE)
 	else:
-		var o2_drain: float = _compute_o2_drain(delta)
-		oxygen = maxf(oxygen - o2_drain, 0.0)
-
-	if integrity <= 0.0 and oxygen > 0.0:
-		var dep_drain: float = float(scfg.get("depressurization_drain", DEPRESSURIZATION_DRAIN))
-		var leak: float = dep_drain * delta
 		if inventory:
-			inventory.drain_equipped_o2(leak)
-			var of2: Vector2 = inventory.get_o2_fill()
-			oxygen = of2.x
+			var o2_drain: float = _compute_o2_drain(delta)
+			inventory.drain_equipped_o2(o2_drain)
+			var of: Vector2 = inventory.get_o2_fill()
+			oxygen = of.x
+			max_oxygen = maxf(of.y, 1.0)
 		else:
-			oxygen = maxf(oxygen - leak, 0.0)
+			var o2_drain: float = _compute_o2_drain(delta)
+			oxygen = maxf(oxygen - o2_drain, 0.0)
+
+		if integrity <= 0.0 and oxygen > 0.0:
+			var dep_drain: float = float(scfg.get("depressurization_drain", DEPRESSURIZATION_DRAIN))
+			var leak: float = dep_drain * delta
+			if inventory:
+				inventory.drain_equipped_o2(leak)
+				var of2: Vector2 = inventory.get_o2_fill()
+				oxygen = of2.x
+			else:
+				oxygen = maxf(oxygen - leak, 0.0)
+
+		var grace: float = float(scfg.get("suffocation_grace_sec", SUFFOCATION_GRACE))
+		if oxygen <= 0.0:
+			suffocation_timer += delta
+			_was_suffocating = true
+			var left: float = maxf(grace - suffocation_timer, 0.0)
+			suffocation_changed.emit(true, left, grace)
+			if suffocation_timer >= grace:
+				_die()
+		else:
+			suffocation_timer = 0.0
+			if _was_suffocating:
+				_was_suffocating = false
+				suffocation_changed.emit(false, grace, grace)
 
 	if inventory:
 		var bf: Vector2 = inventory.get_battery_fill()
 		battery = bf.x
 		max_battery = maxf(bf.y, 1.0)
-
-	var grace: float = float(scfg.get("suffocation_grace_sec", SUFFOCATION_GRACE))
-	if oxygen <= 0.0:
-		suffocation_timer += delta
-		if suffocation_timer >= grace:
-			_die()
-	else:
-		suffocation_timer = 0.0
 
 	var f_drain: float = float(scfg.get("food_drain", FOOD_DRAIN))
 	var w_drain: float = float(scfg.get("water_drain", WATER_DRAIN))
@@ -365,6 +382,8 @@ func reset_suit() -> void:
 	sprint_intent = false
 	is_dead = false
 	suffocation_timer = 0.0
+	_was_suffocating = false
+	suffocation_changed.emit(false, SUFFOCATION_GRACE, SUFFOCATION_GRACE)
 	active_buffs.clear()
 	_external_weight_ratio = 0.0
 	_external_is_moving = false
@@ -453,10 +472,14 @@ func _update_stamina(delta: float) -> void:
 		stamina = minf(stamina + st_regen * player_stats.get_stamina_regen_mult() * delta, max_stamina)
 		if is_exhausted and stamina >= max_stamina * rec_ratio:
 			is_exhausted = false
-
-
+			
 func _die() -> void:
 	if is_dead:
 		return
 	is_dead = true
+	_was_suffocating = false
+	suffocation_changed.emit(false, 0.0, SUFFOCATION_GRACE)
+	if SoundManager.instance != null:
+		SoundManager.instance.set_loop_active("hiss", false)
+		SoundManager.instance.set_loop_active("breath", false)
 	player_died.emit()

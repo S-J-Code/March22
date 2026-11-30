@@ -40,6 +40,11 @@ const ORE_THRESHOLD_BY_RING: Array[float] = [0.60, 0.54, 0.48]
 const ORE_THRESHOLD_L1_BONUS: float = 0.03
 const PLAIN_ROCK_HARDNESS_MULT: float = 2.0
 
+# Добыча считается только по твёрдой части плотности (ISO_LEVEL..255), поэтому
+# диапазон 0..127 больше не даёт ресурса. Множитель возвращает прежнюю скорость
+# наполнения канистры: 255 / (255 - 128) ≈ 2.008.
+const SOLID_ORE_COMPENSATION: float = 2.0
+
 var _active_liquids: Dictionary = {}
 var _liquid_tick_accum: float = 0.0
 var _liquid_tick_count: int = 0
@@ -714,10 +719,15 @@ func _cleanup_needles(
 				if n == 0 or (n == 1 and d < 185):
 					_set_global_density(gx, gz, 0)
 					_wake_liquid_area(gx, gz, 2)
+					# Та же модель, что и в основном цикле: ресурс только за
+					# твёрдую часть плотности (ISO_LEVEL..255).
+					var solid_removed: float = float(d - ChunkData.ISO_LEVEL)
 					if is_ore:
-						ore_collected[mat] = ore_collected.get(mat, 0) + d
-					else:
-						extra_rock += d
+						if solid_removed > 0.0:
+							ore_collected[mat] = ore_collected.get(mat, 0.0) \
+								+ solid_removed * SOLID_ORE_COMPENSATION
+					elif solid_removed > 0.0:
+						extra_rock += int(solid_removed)
 	return extra_rock
 
 
@@ -787,12 +797,20 @@ func apply_brush(
 				if current_mat == ChunkData.MaterialType.BEDROCK:
 					continue
 
-				var is_ore: bool = _is_ore_material(current_mat)
+				# Узел ниже ISO_LEVEL визуально уже выкопан: материал руды в нём
+				# ещё хранится, но это пустота, а не руда. Иначе бур продолжал бы
+				# начислять руду в канистру при исчезнувших кристаллах и слал бы
+				# цветные частицы дезинтегратора по пустой породе.
+				var is_solid: bool = current_density >= ChunkData.ISO_LEVEL
+				var is_ore: bool = is_solid and _is_ore_material(current_mat)
 				if is_ore and not can_dig_ore:
 					blocked_ore = true
 					continue
 				if not is_ore and not can_dig_rock:
-					blocked_rock = true
+					# Пустой узел (ниже ISO) не даёт ресурса — не шлём ложное
+					# предупреждение о полном баке шлака, просто не трогаем его.
+					if is_solid:
+						blocked_rock = true
 					continue
 				# Ограничение по списку материалов (кирка скалывает только мягкую породу)
 				if not material_whitelist.is_empty() and not (current_mat in material_whitelist):
@@ -811,11 +829,19 @@ func apply_brush(
 				if new_density == current_density:
 					continue
 
-				var removed_amount: int = current_density - new_density
+				# Ресурс даёт только твёрдая часть плотности. Сглаживание density
+				# к 0 ниже ISO_LEVEL оставляем для плавности Marching Squares, но
+				# ore_collected/rock_removed за неё не начисляем.
+				var solid_removed: float = 0.0
+				if current_density >= ChunkData.ISO_LEVEL:
+					solid_removed = float(current_density - maxi(new_density, ChunkData.ISO_LEVEL))
+
 				if is_ore:
-					ore_collected[current_mat] = ore_collected.get(current_mat, 0) + removed_amount
-				else:
-					rock_removed += removed_amount
+					if solid_removed > 0.0:
+						ore_collected[current_mat] = ore_collected.get(current_mat, 0.0) \
+							+ solid_removed * SOLID_ORE_COMPENSATION
+				elif solid_removed > 0.0:
+					rock_removed += int(solid_removed)
 			else:
 				var change: float = delta_strength * falloff
 				var whole: int = int(floorf(change))

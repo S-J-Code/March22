@@ -64,6 +64,14 @@ var _walk_phase: float = 0.0
 var _idle_phase: float = 0.0
 var _was_on_floor: bool = true
 var _land_dip: float = 0.0
+var _is_dead_pose: bool = false
+var _death_tween: Tween = null
+
+# ── Режим заражённого двойника ──
+var _zombie_time: float = 0.0
+var _zombie_twitch_t: float = 0.0
+var _zombie_twitch_angle: Vector3 = Vector3.ZERO
+var _bio_growths: Array[MeshInstance3D] = []
 
 # Материалы
 var _mat_yellow: StandardMaterial3D
@@ -588,6 +596,197 @@ func get_flamer_muzzle_world_pos() -> Vector3:
 	return global_position + Vector3(0.0, 1.0, 0.0)
 
 
+# ═══════════════════════════════════════════════════════════════
+#  Заражённый двойник: болотно-ржавая раскраска и био-наросты
+# ═══════════════════════════════════════════════════════════════
+func apply_zombie_visuals() -> void:
+	var suit := Color(0.24, 0.30, 0.16)
+	var dark := Color(0.10, 0.13, 0.09)
+	if _mat_yellow:
+		_mat_yellow.albedo_color = _mat_yellow.albedo_color.lerp(suit, 0.82)
+		_mat_yellow.roughness = 0.85
+		_mat_yellow.metallic = 0.02
+	if _mat_orange:
+		_mat_orange.albedo_color = _mat_orange.albedo_color.lerp(Color(0.28, 0.24, 0.12), 0.78)
+		_mat_orange.roughness = 0.88
+	if _mat_dark:
+		_mat_dark.albedo_color = _mat_dark.albedo_color.lerp(dark, 0.80)
+		_mat_dark.roughness = 0.90
+	if _mat_metal:
+		_mat_metal.albedo_color = _mat_metal.albedo_color.lerp(Color(0.30, 0.26, 0.18), 0.72)
+		_mat_metal.roughness = 0.88
+		_mat_metal.metallic = 0.25
+	if _mat_leather:
+		_mat_leather.albedo_color = _mat_leather.albedo_color.lerp(Color(0.16, 0.15, 0.10), 0.78)
+		_mat_leather.roughness = 0.90
+
+	var sick_glow := Color(0.32, 0.85, 0.28)
+	for m in [_mat_visor, _mat_screen_green, _mat_screen_cyan, _mat_lamp]:
+		var sm := m as StandardMaterial3D
+		if sm == null:
+			continue
+		sm.albedo_color = Color(0.10, 0.22, 0.10)
+		sm.roughness = 0.35
+		sm.emission_enabled = true
+		sm.emission = sick_glow
+		sm.emission_energy_multiplier = 1.6
+	if _mat_led_red:
+		_mat_led_red.albedo_color = Color(0.14, 0.26, 0.10)
+		_mat_led_red.emission_enabled = true
+		_mat_led_red.emission = sick_glow
+		_mat_led_red.emission_energy_multiplier = 1.1
+
+	_add_bio_growths()
+	set_equipped_tool(EquippedTool.NONE)
+
+
+func _add_bio_growths() -> void:
+	if not _bio_growths.is_empty():
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 0x5A0B1E
+	var bio_mat := StandardMaterial3D.new()
+	bio_mat.albedo_color = Color(0.30, 0.46, 0.16)
+	bio_mat.roughness = 0.55
+	bio_mat.metallic = 0.0
+	bio_mat.emission_enabled = true
+	bio_mat.emission = Color(0.26, 0.68, 0.18)
+	bio_mat.emission_energy_multiplier = 0.55
+
+	var specs: Array = [
+		[_torso, Vector3(-0.13, 0.24, -0.17), 0.060],
+		[_torso, Vector3(0.10, 0.36, -0.15), 0.052],
+		[_arm_r, Vector3(0.06, -0.12, -0.05), 0.046],
+		[_arm_r, Vector3(-0.02, -0.20, 0.06), 0.040],
+		[_head, Vector3(-0.14, 0.22, 0.05), 0.045],
+		[_head, Vector3(0.12, 0.30, 0.08), 0.040],
+	]
+	for spec in specs:
+		var host: Node3D = spec[0] as Node3D
+		if host == null:
+			continue
+		var base_r: float = float(spec[2])
+		var scl := Vector3(
+			rng.randf_range(0.80, 1.45),
+			rng.randf_range(0.60, 1.35),
+			rng.randf_range(0.80, 1.45)
+		)
+		var growth_pos: Vector3 = spec[1]
+		var mi := _add_sphere(host, base_r, scl, growth_pos, bio_mat)
+		_bio_growths.append(mi)
+
+
+# ═══════════════════════════════════════════════════════════════
+#  Неестественная походка, судороги и удары руками зомби
+# ═══════════════════════════════════════════════════════════════
+func update_zombie_animation(
+	delta: float,
+	horiz_speed: float,
+	is_sprinting: bool,
+	is_winding_up: bool,
+	strike_timer: float
+) -> void:
+	if _hips == null:
+		return
+	_zombie_time += delta
+	var t: float = _zombie_time
+	var blend: float = clampf(14.0 * delta, 0.0, 1.0)
+
+	# Периодические судорожные подёргивания головы и плеч
+	_zombie_twitch_t -= delta
+	if _zombie_twitch_t <= 0.0:
+		_zombie_twitch_t = randf_range(0.55, 1.9)
+		_zombie_twitch_angle = Vector3(
+			randf_range(-0.28, 0.32),
+			randf_range(-0.40, 0.40),
+			randf_range(-0.48, 0.48)
+		)
+
+	var moving: bool = horiz_speed > 0.15
+	var cycle_speed: float = (9.5 if is_sprinting else 4.2) if moving else 1.4
+	_walk_phase += delta * cycle_speed
+	var ph: float = _walk_phase
+
+	# ── 1. Ноги: асимметричная хромая / волочащаяся походка ──
+	if moving:
+		var amp: float = 0.72 if is_sprinting else 0.48
+		# Правая нога шагает рывком, левая волочится с задержкой и подвёрнута
+		var r_hip: float = sin(ph) * amp
+		var l_hip: float = sin(ph + PI - 0.55) * (amp * 0.55) - 0.14
+		var r_knee: float = maxf(0.0, -cos(ph)) * (0.85 if is_sprinting else 0.55)
+		var l_knee: float = 0.22 + maxf(0.0, cos(ph - 0.4)) * 0.30
+		_leg_r.rotation.x = lerpf(_leg_r.rotation.x, r_hip, blend)
+		_leg_r.rotation.z = lerpf(_leg_r.rotation.z, 0.08, blend)
+		_shin_r.rotation.x = lerpf(_shin_r.rotation.x, -r_knee, blend)
+		_leg_l.rotation.x = lerpf(_leg_l.rotation.x, l_hip, blend)
+		_leg_l.rotation.z = lerpf(_leg_l.rotation.z, -0.18, blend) # подвёрнута наружу
+		_shin_l.rotation.x = lerpf(_shin_l.rotation.x, -l_knee, blend)
+	else:
+		_leg_r.rotation.x = lerpf(_leg_r.rotation.x, 0.08, blend)
+		_leg_l.rotation.x = lerpf(_leg_l.rotation.x, -0.12, blend)
+		_leg_l.rotation.z = lerpf(_leg_l.rotation.z, -0.14, blend)
+		_shin_r.rotation.x = lerpf(_shin_r.rotation.x, -0.12, blend)
+		_shin_l.rotation.x = lerpf(_shin_l.rotation.x, -0.24, blend)
+
+	# ── 2. Таз и торс: сутулость, перекос на бок, раскачивание ──
+	var hunch: float = -0.38 if is_sprinting else -0.24
+	var sway_z: float = sin(ph) * (0.16 if is_sprinting else 0.11) + 0.14 # постоянный перекос
+	var twist_y: float = cos(ph) * (0.20 if moving else 0.06)
+	_hips.position.y = lerpf(_hips.position.y, 0.78 - absf(sin(ph)) * 0.05, blend)
+	_torso.rotation.x = lerpf(_torso.rotation.x, hunch, blend)
+	_torso.rotation.z = lerpf(_torso.rotation.z, sway_z, blend)
+	_torso.rotation.y = lerpf(_torso.rotation.y, twist_y, blend)
+
+	# ── 3. Голова: неестественно сломана на плечо + редкие спазмы ──
+	var head_target := Vector3(
+		0.18 + sin(t * 2.3) * 0.08,
+		sin(t * 1.7) * 0.15,
+		-0.36 + sin(t * 1.3) * 0.06
+	)
+	if _zombie_twitch_t < 0.14:
+		head_target += _zombie_twitch_angle
+	_head.rotation.x = lerpf(_head.rotation.x, head_target.x, clampf(22.0 * delta, 0.0, 1.0))
+	_head.rotation.y = lerpf(_head.rotation.y, head_target.y, clampf(22.0 * delta, 0.0, 1.0))
+	_head.rotation.z = lerpf(_head.rotation.z, head_target.z, clampf(22.0 * delta, 0.0, 1.0))
+
+	# ── 4. Руки: высокий замах → удар сверху вниз / зомби-вытягивание ──
+	var arm_b: float = clampf(20.0 * delta, 0.0, 1.0)
+	if is_winding_up:
+		# Замах: обе руки резко задираются высоко над головой
+		_arm_r.rotation.x = lerpf(_arm_r.rotation.x, 2.55, arm_b)
+		_arm_r.rotation.z = lerpf(_arm_r.rotation.z, -0.35, arm_b)
+		_forearm_r.rotation.x = lerpf(_forearm_r.rotation.x, 0.55, arm_b)
+		_arm_l.rotation.x = lerpf(_arm_l.rotation.x, 2.35, arm_b)
+		_arm_l.rotation.z = lerpf(_arm_l.rotation.z, 0.35, arm_b)
+		_forearm_l.rotation.x = lerpf(_forearm_l.rotation.x, 0.65, arm_b)
+		_torso.rotation.x = lerpf(_torso.rotation.x, 0.18, arm_b) # запрокидывается назад
+	elif strike_timer > 0.0:
+		# Удар: мощный взмах руками сверху вниз вперёд
+		_arm_r.rotation.x = lerpf(_arm_r.rotation.x, 0.45, clampf(28.0 * delta, 0.0, 1.0))
+		_arm_r.rotation.z = lerpf(_arm_r.rotation.z, 0.18, arm_b)
+		_forearm_r.rotation.x = lerpf(_forearm_r.rotation.x, 0.20, arm_b)
+		_arm_l.rotation.x = lerpf(_arm_l.rotation.x, 0.55, clampf(28.0 * delta, 0.0, 1.0))
+		_arm_l.rotation.z = lerpf(_arm_l.rotation.z, -0.18, arm_b)
+		_forearm_l.rotation.x = lerpf(_forearm_l.rotation.x, 0.25, arm_b)
+		_torso.rotation.x = lerpf(_torso.rotation.x, -0.52, arm_b) # бросается вперёд
+	elif is_sprinting:
+		# Рывок: руки подняты вперёд и дёргаются в такт бегу
+		_arm_r.rotation.x = lerpf(_arm_r.rotation.x, 1.45 + sin(ph) * 0.35, arm_b)
+		_arm_r.rotation.z = lerpf(_arm_r.rotation.z, -0.22, arm_b)
+		_forearm_r.rotation.x = lerpf(_forearm_r.rotation.x, 0.45, arm_b)
+		_arm_l.rotation.x = lerpf(_arm_l.rotation.x, 1.35 - sin(ph) * 0.35, arm_b)
+		_arm_l.rotation.z = lerpf(_arm_l.rotation.z, 0.26, arm_b)
+		_forearm_l.rotation.x = lerpf(_forearm_l.rotation.x, 0.55, arm_b)
+	else:
+		# Шарканье: правая рука тянется вперёд выше, левая безвольно свисает/подёргивается
+		_arm_r.rotation.x = lerpf(_arm_r.rotation.x, 1.05 + sin(ph * 0.7) * 0.16, arm_b)
+		_arm_r.rotation.z = lerpf(_arm_r.rotation.z, -0.18, arm_b)
+		_forearm_r.rotation.x = lerpf(_forearm_r.rotation.x, 0.42, arm_b)
+		_arm_l.rotation.x = lerpf(_arm_l.rotation.x, 0.55 + cos(ph * 0.8) * 0.22, arm_b)
+		_arm_l.rotation.z = lerpf(_arm_l.rotation.z, 0.28, arm_b)
+		_forearm_l.rotation.x = lerpf(_forearm_l.rotation.x, 0.78, arm_b)
+
+
 # Обратная совместимость со старым вызовом
 func update_animation(delta: float, horiz_speed: float, is_sprinting: bool, on_floor: bool, vel_y: float) -> void:
 	var fwd: Vector3 = -global_transform.basis.z
@@ -613,7 +812,8 @@ func update_animation_v2(
 ) -> void:
 	if _hips == null:
 		return
-
+	if _is_dead_pose:
+		return
 	_recoil = lerpf(_recoil, 0.0, clampf(16.0 * delta, 0.0, 1.0))
 	if _flash_timer > 0.0:
 		_flash_timer -= delta
@@ -941,3 +1141,51 @@ func _animate_melee_swing(delta: float) -> void:
 	_arm_r.rotation.z = lerpf(_arm_r.rotation.z, az, blend)
 	_forearm_r.rotation.x = lerpf(_forearm_r.rotation.x, fx, blend)
 	_torso.rotation.y = lerpf(_torso.rotation.y, twist, blend * 0.8)
+	
+	# ═══════════════════════════════════════════════════════════════
+#  Анимация падения при смерти и сброс при воскрешении
+# ═══════════════════════════════════════════════════════════════
+func play_death_fall() -> void:
+	if _hips == null or _is_dead_pose:
+		return
+	_is_dead_pose = true
+	set_action_anim(ActionAnim.NONE)
+	set_equipped_tool(EquippedTool.NONE)
+
+	if _death_tween and _death_tween.is_valid():
+		_death_tween.kill()
+	_death_tween = create_tween()
+
+	# Фаза 1: подкашиваются колени, голова падает на грудь
+	_death_tween.set_parallel(true)
+	_death_tween.tween_property(_hips, "position:y", 0.56, 0.26).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	_death_tween.tween_property(_torso, "rotation:x", -0.32, 0.26)
+	_death_tween.tween_property(_head, "rotation:x", 0.42, 0.26)
+	_death_tween.tween_property(_shin_l, "rotation:x", -0.85, 0.26)
+	_death_tween.tween_property(_shin_r, "rotation:x", -0.75, 0.26)
+
+	# Фаза 2: тело заваливается набок и падает на пол
+	_death_tween.chain().set_parallel(true)
+	_death_tween.tween_property(self, "rotation:z", deg_to_rad(86.0), 0.58).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
+	_death_tween.tween_property(self, "position:y", position.y + 0.16, 0.58).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	_death_tween.tween_property(_arm_r, "rotation", Vector3(0.45, 0.0, -0.55), 0.50)
+	_death_tween.tween_property(_arm_l, "rotation", Vector3(0.25, 0.0, 0.45), 0.50)
+	_death_tween.tween_property(_forearm_r, "rotation:x", 0.20, 0.50)
+	_death_tween.tween_property(_forearm_l, "rotation:x", 0.30, 0.50)
+
+
+func reset_death_pose() -> void:
+	if _death_tween and _death_tween.is_valid():
+		_death_tween.kill()
+	_is_dead_pose = false
+	rotation = Vector3.ZERO
+	if _hips:
+		_hips.position = Vector3(0.0, 0.78, 0.0)
+		_hips.rotation = Vector3.ZERO
+	if _torso:
+		_torso.rotation = Vector3.ZERO
+	if _head:
+		_head.rotation = Vector3.ZERO
+	for n in [_arm_l, _arm_r, _forearm_l, _forearm_r, _leg_l, _leg_r, _shin_l, _shin_r]:
+		if n:
+			n.rotation = Vector3.ZERO

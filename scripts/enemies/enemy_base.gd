@@ -35,6 +35,11 @@ const LOOT_SLOT_COUNT: int = 8
 @export var idle_pause_max: float = 4.8
 @export var idle_turn_speed: float = 2.6
 
+# Боевое маневрирование в ближнем бою
+@export var cooldown_strafe_speed_factor: float = 0.50   # доля скорости при стрейфе на кулдауне
+@export var cooldown_preferred_dist_mult: float = 1.05   # желаемая дистанция в долях attack_range
+@export var windup_lunge_speed_factor: float = 0.25      # дошагивание к игроку во время замаха
+
 var world_manager: WorldManager
 var spawn_key: String = ""
 var home_position: Vector3 = Vector3.ZERO
@@ -65,6 +70,9 @@ var _idle_target: Vector3 = Vector3.ZERO
 
 var _return_stuck_timer: float = 0.0
 var _return_best_dist: float = INF
+
+var _strafe_dir: float = 1.0
+var _strafe_switch_cd: float = 0.0
 
 
 static func _db() -> Variant:
@@ -153,6 +161,9 @@ func _ready() -> void:
 	_idle_action = IdleAction.STAND
 	_idle_timer = randf_range(0.6, idle_pause_max)
 	_idle_look_yaw = visual.rotation.y
+
+	_strafe_dir = 1.0 if randf() < 0.5 else -1.0
+	_strafe_switch_cd = randf_range(0.0, 1.0)
 
 	_build_collision()
 	_build_model(_model)
@@ -535,14 +546,22 @@ func _state_chase(delta: float) -> void:
 		_enter_return_or_idle()
 		return
 
-	if attack and p.distance <= attack.attack_range:
+	# Достаём цель и готовы бить — начинаем замах.
+	if attack and p.has_los and p.distance <= attack.attack_range and attack.can_attack():
 		movement.stop(delta)
 		movement.face(p.to_target, delta)
-		if p.has_los and attack.can_attack():
-			_set_state(State.ATTACK)
-			attack.start(p.target)
+		_set_state(State.ATTACK)
+		attack.start(p.target)
 		return
 
+	# Идёт кулдаун: не замираем, а держим дистанцию и смещаемся вокруг цели.
+	if attack and p.has_los and not attack.can_attack():
+		var engage_dist: float = attack.attack_range * maxf(cooldown_preferred_dist_mult + 0.35, 1.35)
+		if p.distance <= engage_dist:
+			_cooldown_maneuver(delta)
+			return
+
+	# Преследование (в том числе обход угла, когда прямой видимости нет).
 	var tp: Vector3 = p.target.global_position
 	if p.has_los and p.distance < direct_chase_range:
 		movement.steer_to(tp, get_move_speed(), delta)
@@ -550,9 +569,69 @@ func _state_chase(delta: float) -> void:
 		movement.navigate_to(tp, get_move_speed(), delta)
 
 
+# Кружение вокруг цели на время кулдауна: стрейф + мягкое удержание дистанции.
+func _cooldown_maneuver(delta: float) -> void:
+	var p := perception
+	if p.target == null or not is_instance_valid(p.target):
+		movement.stop(delta)
+		return
+
+	_strafe_switch_cd -= delta
+	if _strafe_switch_cd <= 0.0:
+		_strafe_dir = -_strafe_dir
+		_strafe_switch_cd = randf_range(1.2, 2.4)
+
+	var to_dir: Vector3 = p.to_target
+	if to_dir.length_squared() < 0.0001:
+		movement.stop(delta)
+		return
+	to_dir = to_dir.normalized()
+
+	var pref_dist: float = attack.attack_range * cooldown_preferred_dist_mult
+	var radial: float = 0.0
+	if p.distance < pref_dist * 0.72:
+		radial = -0.65
+	elif p.distance > pref_dist * 1.15:
+		radial = 0.55
+
+	var move_dir: Vector3 = _strafe_tangent(to_dir) + to_dir * radial
+	if move_dir.length_squared() > 0.0004 and not _is_probe_walkable(move_dir.normalized()):
+		_strafe_dir = -_strafe_dir
+		move_dir = _strafe_tangent(to_dir) + to_dir * radial
+		if move_dir.length_squared() > 0.0004 and not _is_probe_walkable(move_dir.normalized()):
+			# Узкий тоннель: не долбимся в стену, двигаемся только радиально.
+			if absf(radial) > 0.01 and _is_probe_walkable(to_dir * signf(radial)):
+				move_dir = to_dir * signf(radial)
+			else:
+				movement.stop(delta)
+				movement.face(p.to_target, delta)
+				return
+
+	movement.move_in_dir(move_dir, get_move_speed() * cooldown_strafe_speed_factor, delta)
+	movement.face(p.to_target, delta)
+
+
+func _strafe_tangent(to_dir: Vector3) -> Vector3:
+	return Vector3(-to_dir.z, 0.0, to_dir.x) * _strafe_dir
+
+
+# Проверка точки на шаг вперёд (кэшированно, без генерации чанков).
+func _is_probe_walkable(dir: Vector3) -> bool:
+	if world_manager == null or movement == null:
+		return true
+	var probe: Vector3 = global_position + dir * 0.85
+	return world_manager.is_cell_walkable_cached(roundi(probe.x), roundi(probe.z), movement.can_cross_liquids)
+
+
 func _state_attack(delta: float) -> void:
-	movement.stop(delta)
 	movement.face(perception.to_target, delta)
+	# Лёгкое дошагивание во время замаха: отход назад пешком не спасает от удара,
+	# но рывок и спринт по-прежнему разрывают дистанцию.
+	if attack and windup_lunge_speed_factor > 0.0 and perception.has_los \
+			and perception.distance > attack.attack_range * 0.75:
+		movement.move_in_dir(perception.to_target, get_move_speed() * windup_lunge_speed_factor, delta)
+	else:
+		movement.stop(delta)
 
 
 func _state_flee(delta: float) -> void:
@@ -625,6 +704,9 @@ func _on_scared() -> void:
 
 func _on_attack_finished() -> void:
 	if state == State.ATTACK:
+		if randf() < 0.5:
+			_strafe_dir = -_strafe_dir
+		_strafe_switch_cd = randf_range(1.2, 2.4)
 		_set_state(State.CHASE)
 
 
