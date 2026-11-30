@@ -70,14 +70,14 @@ func _build_layout() -> void:
 		pic_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		pic_rect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		pic_rect.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		pic_rect.modulate = Color(0.55, 0.82, 0.45, 0.92)
+		pic_rect.modulate = Color(0.72, 0.50, 0.92, 0.92)
 		pic_frame.add_child(pic_rect)
 	else:
 		var ph := Label.new()
 		ph.text = "ДВОЙНИК"
 		ph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		ph.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		ph.modulate = Color(0.55, 0.82, 0.45)
+		ph.modulate = Color(0.72, 0.50, 0.92)
 		pic_frame.add_child(ph)
 
 	var right_slots := VBoxContainer.new()

@@ -1,5 +1,7 @@
 class_name BaseStation extends StaticBody3D
-# Базовый класс для аппаратов, станков и площадок на базе игрока.
+# Базовый класс аппаратов и станков базы. Имя станка больше не висит в 3D
+# (Label3D убран): его показывает WorldHoverUI при наведении, а состояние
+# читается по светящейся полосе-индикатору на верхней грани.
 
 @export var station_id: String = "station"
 @export var display_name: String = "Аппарат"
@@ -8,7 +10,7 @@ class_name BaseStation extends StaticBody3D
 @export var interact_range: float = 3.2
 
 var _mesh_inst: MeshInstance3D
-var _label_3d: Label3D
+var _indicator_mat: StandardMaterial3D
 
 signal station_interacted(station: BaseStation, player: Node)
 signal station_state_changed(station: BaseStation)
@@ -19,7 +21,6 @@ func _ready() -> void:
 	collision_mask = 0
 	add_to_group("base_stations")
 	_build_placeholder_visuals()
-	_update_label()
 
 
 func _build_placeholder_visuals() -> void:
@@ -43,28 +44,46 @@ func _build_placeholder_visuals() -> void:
 	_mesh_inst.material_override = mat
 	add_child(_mesh_inst)
 
-	_label_3d = Label3D.new()
-	_label_3d.text = display_name
-	_label_3d.position = Vector3(0.0, box_size.y + 0.45, 0.0)
-	_label_3d.font_size = 34
-	_label_3d.outline_size = 8
-	_label_3d.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	add_child(_label_3d)
+	_build_top_indicator(
+		box_color,
+		Vector3(box_size.x * 0.72, 0.05, box_size.z * 0.35),
+		Vector3(0.0, box_size.y + 0.03, 0.0)
+	)
+
+
+# Светящаяся полоса состояния на верхней грани станка.
+func _build_top_indicator(accent: Color, size: Vector3, local_pos: Vector3) -> void:
+	var screen := MeshInstance3D.new()
+	screen.name = "TopIndicator"
+	var sm := BoxMesh.new()
+	sm.size = size
+	screen.mesh = sm
+	screen.position = local_pos
+	screen.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+	_indicator_mat = StandardMaterial3D.new()
+	_indicator_mat.albedo_color = accent
+	_indicator_mat.emission_enabled = true
+	_indicator_mat.emission = accent
+	_indicator_mat.emission_energy_multiplier = 2.0
+	screen.material_override = _indicator_mat
+	add_child(screen)
 
 
 func get_hover_title() -> String:
-	return display_name
+	var suffix: String = _get_status_suffix().replace("\n", " ")
+	if suffix.is_empty():
+		return display_name
+	return "%s · %s" % [display_name, suffix]
 
 
 func _get_status_suffix() -> String:
 	return ""
 
 
+# Состояние раньше переписывало Label3D; теперь оно уходит в строку наведения.
 func _update_label() -> void:
-	if _label_3d == null:
-		return
-	var suffix: String = _get_status_suffix()
-	_label_3d.text = display_name if suffix.is_empty() else "%s\n%s" % [display_name, suffix]
+	pass
 
 
 func interact(player: Node) -> void:

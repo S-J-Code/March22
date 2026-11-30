@@ -382,6 +382,20 @@ func restore_player_inventory(inv: InventoryComponent) -> void:
 			if old_idx >= 0 and old_idx < inv.backpack_slots.size():
 				inv.hotbar_links[i] = {"container": "backpack", "index": old_idx}
 
+	# Старые сейвы писали рюкзак фиксированного размера (20+ ячеек). Сейчас ёмкость
+	# рюкзака динамическая (10 у backpack_basic), поэтому ссылку на несуществующую
+	# ячейку надо сбросить — иначе UI и перенос вещей спотыкаются о невалидный индекс.
+	for i in range(InventoryComponent.HOTBAR_SIZE):
+		var lnk: Dictionary = inv.hotbar_links[i]
+		var c_id: String = str(lnk.get("container", ""))
+		if c_id.is_empty():
+			continue
+		var l_idx: int = int(lnk.get("index", -1))
+		if c_id in ["backpack", "chest", "belt"]:
+			var arr: Array[Dictionary] = inv._get_array_for_container(c_id)
+			if l_idx < 0 or l_idx >= arr.size():
+				inv.hotbar_links[i] = InventoryComponent._empty_link()
+
 	inv.selected_index = 0
 	inv.inventory_changed.emit()
 	inv.canisters_changed.emit(inv.get_ore_fill(), inv.get_slag_fill())

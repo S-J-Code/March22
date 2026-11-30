@@ -6,4 +6,4 @@
 script = ExtResource("1_base")
 
 [node name="SpawnPoint" type="Marker3D" parent="."]
-position = Vector3(0, 0, 3.5)
+position = Vector3(0, 0, -6)

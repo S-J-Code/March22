@@ -135,7 +135,7 @@ class OxygenGeneratorStation extends BaseStation:
 	func _init() -> void:
 		station_id = "o2_generator"
 		display_name = "Генератор кислорода"
-		box_size = Vector3(1.2, 1.5, 1.2)
+		box_size = Vector3(1.2, 1.3, 1.2)
 		box_color = Color(0.18, 0.62, 0.85)
 
 	func _on_interact(player: Node) -> void:
@@ -252,13 +252,8 @@ class DrillElevatorPad extends BaseStation:
 		_pad_visuals.position = Vector3(0.0, 0.11, 0.0)
 		add_child(_pad_visuals)
 
-		_label_3d = Label3D.new()
-		_label_3d.text = display_name
-		_label_3d.position = Vector3(0.0, 1.25, 0.0)
-		_label_3d.font_size = 34
-		_label_3d.outline_size = 8
-		_label_3d.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		add_child(_label_3d)
+		# Индикатор на переднем крае плиты: имя станка теперь даёт WorldHoverUI.
+		_build_top_indicator(box_color, Vector3(2.6, 0.06, 0.18), Vector3(0.0, 0.30, -1.42))
 
 	func _ready() -> void:
 		super._ready()
@@ -324,7 +319,7 @@ class OreSorterStation extends BaseStation:
 	func _init() -> void:
 		station_id = "ore_sorter"
 		display_name = "Рудный сортировщик"
-		box_size = Vector3(1.6, 1.4, 1.2)
+		box_size = Vector3(1.6, 1.3, 1.2)
 		box_color = Color(0.24, 0.56, 0.62)
 		slots.resize(TOTAL_SLOTS)
 		for i in TOTAL_SLOTS:
@@ -518,7 +513,7 @@ class BatteryChargerStation extends BaseStation:
 	func _init() -> void:
 		station_id = "battery_charger"
 		display_name = "Зарядник аккумуляторов"
-		box_size = Vector3(1.4, 1.4, 1.1)
+		box_size = Vector3(1.4, 1.3, 1.1)
 		box_color = Color(0.88, 0.72, 0.16)
 		slots.resize(TOTAL_SLOTS)
 		for i in TOTAL_SLOTS:

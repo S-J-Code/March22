@@ -822,6 +822,7 @@ func _physics_process(delta: float) -> void:
 			if survival:
 				dig_power *= survival.get_dig_multiplier() * _drill_speed_mult()
 			var result: Dictionary = world_manager.apply_brush(dig_target, dig_radius, dig_power, -1, can_rock, can_ore)
+			inventory.damage_item_durability("hotbar", inventory.selected_index, 0.55 * delta)
 			var rock_amt = result.get("rock_removed", 0) * slag_fill_mult
 			var ore_d = result.get("ore_collected", {})
 			_award_dig_xp(result.get("rock_removed", 0), ore_d)
@@ -930,8 +931,13 @@ func _physics_process(delta: float) -> void:
 			inventory.ore_canister_slot.get("item") != null,
 			ore_fill.x / maxf(ore_fill.y, 1.0),
 			inventory.slag_canister_slot.get("item") != null,
-			slag_fill.x / maxf(slag_fill.y, 1.0)
+			slag_fill.x / maxf(slag_fill.y, 1.0),
+			inventory.backpack_equip_slot.get("item") != null
 		)
+	if _model_rig:
+		var has_bat: bool = inventory != null and inventory.battery_slot.get("item") != null
+		var has_power: bool = has_bat and survival != null and survival.battery > 0.0
+		_model_rig.set_suit_powered(has_power)
 
 	if SoundManager.instance != null:
 		SoundManager.instance.set_loop_active("drill", is_digging, 1.0)
@@ -1151,6 +1157,7 @@ func _try_fire_laser() -> void:
 	bolt.is_crit = is_crit
 	world_manager.add_child(bolt)
 	bolt.launch(muzzle, muzzle, shot_dir)
+	inventory.damage_item_durability(tc, ti, 1.0)
 	if SoundManager.instance != null:
 		SoundManager.instance.play_3d("laser_shot", muzzle, -4.0)
 
@@ -1284,6 +1291,7 @@ func _try_swing_pickaxe() -> void:
 		hit_any_enemy = true
 
 	if hit_any_enemy:
+		inventory.damage_item_durability("hotbar", inventory.selected_index, 1.2)
 		if SoundManager.instance != null:
 			SoundManager.instance.play_3d("pickaxe_hit_flesh", global_position + forward * 1.0, -3.0, 0.10, 120)
 		return
@@ -1308,6 +1316,7 @@ func _try_swing_pickaxe() -> void:
 		var res: Dictionary = world_manager.apply_brush(dig_pos, _pickaxe_dig_radius, -_pickaxe_dig_strength, -1, true, false, true, -1.0, _pickaxe_allowed_mats)
 		if float(res.get("rock_removed", 0.0)) > 0.0:
 			_award_dig_xp(float(res.get("rock_removed", 0.0)), {})
+			inventory.damage_item_durability("hotbar", inventory.selected_index, 1.8)
 			_dig_particles.global_position = Vector3(dig_pos.x, 0.7, dig_pos.z)
 			_dig_particles.emitting = true
 			_pickaxe_particles_timer = 0.16
@@ -1369,6 +1378,7 @@ func _tick_flamethrower(delta: float) -> void:
 		if _flame_light:
 			_flame_light.global_position = muzzle + (-_visuals.global_transform.basis.z) * 0.8
 	_damage_flame_cone(delta)
+	inventory.damage_item_durability(tc, ti, 0.85 * delta)
 
 
 func _damage_flame_cone(delta: float) -> void:
@@ -1483,6 +1493,7 @@ func _on_player_died() -> void:
 		SoundManager.instance.set_loop_active("drill", false)
 		SoundManager.instance.set_loop_active("flamer", false)
 	if _model_rig:
+		_model_rig.set_suit_powered(false)
 		_model_rig.play_death_fall()
 
 	if world_manager != null:

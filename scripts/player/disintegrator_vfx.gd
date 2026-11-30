@@ -225,7 +225,10 @@ func _update_beam() -> void:
 	var basis_z: Vector3 = basis_x.cross(basis_y).normalized()
 	var b := Basis(basis_x, basis_y, basis_z)
 	var pulse: float = 0.90 + 0.10 * sin(_beam_t * 32.0)
-	_beam_mesh.global_transform = Transform3D(b.scaled(Vector3(pulse, dist, pulse)), mid)
+	# scaled_local — растягиваем по локальным осям конуса (Y = высота вдоль луча).
+	# Basis.scaled() масштабирует строки, из-за чего конус растягивался поперёк луча
+	# и не доставал до стены.
+	_beam_mesh.global_transform = Transform3D(b.scaled_local(Vector3(pulse, dist, pulse)), mid)
 
 	var tint: Color = _current_color.lightened(0.18) if _current_is_ore else Color(0.45, 0.80, 1.0)
 	_beam_mat.albedo_color = Color(tint.r, tint.g, tint.b, 0.09 + 0.03 * sin(_beam_t * 28.0))

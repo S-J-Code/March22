@@ -52,10 +52,10 @@ func _init() -> void:
 	spawn_height = 0.0
 	move_speed_factor = 0.42
 	direct_chase_range = 10.0
-	hit_knockback = 1.8
+	hit_knockback = 1.0
 	cooldown_strafe_speed_factor = 0.25
 	cooldown_preferred_dist_mult = 0.90
-	windup_lunge_speed_factor = 0.20
+	windup_lunge_speed_factor = 0.45
 
 
 func _apply_db_config() -> void:
@@ -100,30 +100,16 @@ func _build_model(root: Node3D) -> void:
 
 	_flash = SpotLight3D.new()
 	_flash.position = Vector3(0.0, 1.45, -0.20)
-	_flash.light_color = Color(0.75, 0.98, 0.62)
+	_flash.light_color = Color(0.72, 0.45, 1.0)
 	_flash.light_energy = 4.2
 	_flash.spot_range = 10.0
 	_flash.spot_angle = 32.0
 	_flash.shadow_enabled = false
 	root.add_child(_flash)
 
-	var can := MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.12
-	cyl.bottom_radius = 0.12
-	cyl.height = 0.44
-	can.mesh = cyl
-	can.position = Vector3(0.0, 1.05, 0.24)
-	var cmat := StandardMaterial3D.new()
-	cmat.albedo_color = Color(0.25, 0.90, 0.65)
-	cmat.emission_enabled = true
-	cmat.emission = Color(0.25, 0.95, 0.55)
-	cmat.emission_energy_multiplier = 2.0
-	can.material_override = cmat
-	root.add_child(can)
-
 	_build_infected_zone(root)
 	_build_gas_particles(root)
+	_sync_back_gear_visuals()
 
 
 func _build_infected_zone(root: Node3D) -> void:
@@ -168,9 +154,9 @@ func _build_gas_particles(root: Node3D) -> void:
 	pm.scale_max = 2.1
 
 	var grad := Gradient.new()
-	grad.set_color(0, Color(0.22, 0.58, 0.16, 0.0))
-	grad.set_color(1, Color(0.14, 0.32, 0.12, 0.0))
-	grad.add_point(0.45, Color(0.28, 0.72, 0.20, 0.32))
+	grad.set_color(0, Color(0.42, 0.14, 0.68, 0.0))
+	grad.set_color(1, Color(0.20, 0.06, 0.34, 0.0))
+	grad.add_point(0.45, Color(0.56, 0.20, 0.86, 0.34))
 	var ramp := GradientTexture1D.new()
 	ramp.gradient = grad
 	pm.color_ramp = ramp
@@ -211,6 +197,26 @@ func _apply_zombie_visuals() -> void:
 	_rig.apply_zombie_visuals()
 
 
+# Рюкзак и колбы на спине отражают то, что реально осталось в слотах трупа
+func _sync_back_gear_visuals() -> void:
+	if _rig == null:
+		return
+	var ore_sd: Dictionary = get_loot_slot(SLOT_ORE)
+	var slag_sd: Dictionary = get_loot_slot(SLOT_SLAG)
+	var bp_sd: Dictionary = get_loot_slot(SLOT_BACKPACK_EQUIP)
+
+	var ore_meta: Dictionary = ore_sd.get("meta", {}) as Dictionary
+	var slag_meta: Dictionary = slag_sd.get("meta", {}) as Dictionary
+
+	var has_ore: bool = ore_sd.get("item") != null
+	var ore_ratio: float = float(ore_meta.get("total", 0.0)) / maxf(float(ore_meta.get("capacity", 100.0)), 1.0)
+	var has_slag: bool = slag_sd.get("item") != null
+	var slag_ratio: float = float(slag_meta.get("slag", 0.0)) / maxf(float(slag_meta.get("capacity", 100.0)), 1.0)
+	var has_bp: bool = bp_sd.get("item") != null
+
+	_rig.set_back_containers(has_ore, ore_ratio, has_slag, slag_ratio, has_bp)
+
+
 func _create_components() -> void:
 	health = HealthComponent.new()
 	health.max_health = 50.0
@@ -226,9 +232,10 @@ func _create_components() -> void:
 	_add_component(perception, "Perception")
 
 	var melee := MeleeAttackComponent.new()
-	melee.attack_range = 1.65
-	melee.cooldown = 1.45
-	melee.windup_time = 0.38
+	melee.attack_range = 1.85
+	melee.cooldown = 0.95
+	melee.windup_time = 0.24
+	melee.hit_tolerance = 0.75
 	melee.integrity_damage = 12.0
 	melee.breach_chance = 0.45
 	melee.knockback_force = 5.0
@@ -316,6 +323,7 @@ func set_carried_loot(items: Array[Dictionary]) -> void:
 				break
 			loot_slots[idx] = items[i]
 			j += 1
+	_sync_back_gear_visuals()
 	loot_changed.emit()
 
 
@@ -351,6 +359,7 @@ func set_loot_slot(idx: int, data: Dictionary) -> void:
 	super.set_loot_slot(idx, data)
 	if removed_backpack:
 		_drop_orphan_backpack_items()
+	_sync_back_gear_visuals()
 
 
 # Страховка от «висящих в пустоте» вещей, если рюкзак забрали не через окно обыска.

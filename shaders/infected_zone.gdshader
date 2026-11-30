@@ -2,8 +2,8 @@ shader_type spatial;
 render_mode blend_mix, depth_draw_never, cull_disabled, unshaded;
 
 uniform float fade : hint_range(0.0, 1.0) = 1.0;
-uniform vec3 color_core : source_color = vec3(0.24, 0.62, 0.16);
-uniform vec3 color_edge : source_color = vec3(0.10, 0.28, 0.12);
+uniform vec3 color_core : source_color = vec3(0.48, 0.16, 0.72);
+uniform vec3 color_edge : source_color = vec3(0.16, 0.05, 0.26);
 
 float hash(vec2 p) {
 	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);

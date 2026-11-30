@@ -9,10 +9,12 @@ const BELT_SIZE: int = 4
 const MAX_BACKPACK_BONUS_SLOTS: int = 5
 const MAX_COMFORTABLE_WEIGHT: float = 25.0
 const CANISTER_FULL_EXTRA_WEIGHT: float = 5.0
+const DEFAULT_MAX_DURABILITY: float = 100.0
 
 signal inventory_changed()
 signal selected_slot_changed(index: int)
 signal canisters_changed(ore_fill: Vector2, slag_fill: Vector2)
+signal item_broken(item_name: String)
 
 # Динамическая сетка надетого рюкзака (0 слотов, если рюкзак не надет)
 var backpack_slots: Array[Dictionary] = []
@@ -77,6 +79,75 @@ static func is_hand_weapon_type(it_type: int) -> bool:
 		or it_type == ItemDataGd.ItemType.LASER_PISTOL \
 		or it_type == ItemDataGd.ItemType.FLAMETHROWER \
 		or it_type == ItemDataGd.ItemType.MELEE_PICKAXE
+
+
+static func has_durability_type(it_type: int) -> bool:
+	return it_type == ItemDataGd.ItemType.TOOL_DRILL \
+		or it_type == ItemDataGd.ItemType.LASER_PISTOL \
+		or it_type == ItemDataGd.ItemType.FLAMETHROWER \
+		or it_type == ItemDataGd.ItemType.MELEE_PICKAXE \
+		or it_type == ItemDataGd.ItemType.O2_TANK \
+		or it_type == ItemDataGd.ItemType.BATTERY \
+		or it_type == ItemDataGd.ItemType.ORE_CANISTER \
+		or it_type == ItemDataGd.ItemType.SLAG_CANISTER \
+		or it_type == ItemDataGd.ItemType.BACKPACK
+
+
+static func get_durability_ratio(slot: Dictionary) -> float:
+	var it: ItemData = slot.get("item") as ItemData
+	if it == null or not has_durability_type(it.item_type):
+		return 1.0
+	var m: Dictionary = slot.get("meta", {}) as Dictionary
+	var max_d: float = maxf(float(m.get("max_durability", DEFAULT_MAX_DURABILITY)), 1.0)
+	var cur_d: float = float(m.get("durability", max_d))
+	return clampf(cur_d / max_d, 0.0, 1.0)
+
+
+# Задел под следующий этап (падение эффективности при износе)
+static func get_efficiency_mult(_slot: Dictionary) -> float:
+	return 1.0
+
+
+func damage_item_durability(container_id: String, idx: int, amount: float) -> bool:
+	if amount <= 0.0:
+		return false
+	var c_id: String = container_id
+	var c_idx: int = idx
+	if c_id == "hotbar":
+		var t: Dictionary = get_hotbar_target(idx)
+		c_id = str(t.get("container", ""))
+		c_idx = int(t.get("index", -1))
+		if c_id.is_empty() or c_idx < 0:
+			return false
+	var norm_idx: int = 0 if c_id in SINGLE_EQUIP_CONTAINERS else c_idx
+	var s: Dictionary = get_slot(c_id, norm_idx)
+	var it: ItemData = s.get("item") as ItemData
+	if it == null or not has_durability_type(it.item_type):
+		return false
+
+	var m: Dictionary = s.get("meta", {}) as Dictionary
+	var max_d: float = maxf(float(m.get("max_durability", DEFAULT_MAX_DURABILITY)), 1.0)
+	var cur_d: float = float(m.get("durability", max_d)) - amount
+	m["max_durability"] = max_d
+	m["durability"] = maxf(cur_d, 0.0)
+	s["meta"] = m
+
+	if cur_d <= 0.0:
+		var broken_name: String = it.display_name
+		var old_id: String = it.id
+		set_slot_direct(c_id, norm_idx, _empty_slot())
+		_relink_or_clear_empty_ref(c_id, norm_idx, old_id)
+		if c_id == "backpack":
+			sync_backpack_meta()
+		item_broken.emit(broken_name)
+		inventory_changed.emit()
+		canisters_changed.emit(get_ore_fill(), get_slag_fill())
+		return true
+
+	if c_id == "backpack":
+		sync_backpack_meta()
+	inventory_changed.emit()
+	return false
 
 
 static func is_backpack_non_empty(slot: Dictionary) -> bool:
@@ -685,6 +756,7 @@ func drain_equipped_o2(amount: float) -> float:
 		return amount
 	var drained: float = minf(amount, charge)
 	o2_tank_slot.meta["charge"] = charge - drained
+	damage_item_durability("o2_tank", 0, drained * 0.08)
 	inventory_changed.emit()
 	return amount - drained
 
@@ -696,6 +768,7 @@ func drain_equipped_battery(amount: float) -> bool:
 	if charge <= 0.0:
 		return false
 	battery_slot.meta["charge"] = maxf(charge - amount, 0.0)
+	damage_item_durability("battery", 0, amount * 0.05)
 	inventory_changed.emit()
 	return true
 
@@ -737,6 +810,12 @@ func _init_reusable_meta(s: Dictionary) -> void:
 			s.meta["bonus_slots"] = 0
 		if not s.meta.has("slots"):
 			s.meta["slots"] = []
+
+	if has_durability_type(it_type):
+		if not s.meta.has("max_durability"):
+			s.meta["max_durability"] = DEFAULT_MAX_DURABILITY
+		if not s.meta.has("durability"):
+			s.meta["durability"] = float(s.meta["max_durability"])
 
 
 # ─── Фильтры контейнеров и обмен слотами ──────────────────────

@@ -59,6 +59,7 @@ var _fill_low: StyleBoxFlat
 var _slot_buttons: Array[Button] = []
 var _slot_icons: Array[TextureRect] = []
 var _slot_meta_labels: Array[Label] = []
+var _slot_key_labels: Array[Label] = []
 var _slot_frames: Array[Panel] = []
 var _root: Control
 
@@ -408,10 +409,10 @@ func _ready() -> void:
 
 		var cbar := ProgressBar.new()
 		cbar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-		cbar.offset_left = 6
-		cbar.offset_right = -6
-		cbar.offset_top = -10
-		cbar.offset_bottom = -5
+		cbar.offset_left = 5
+		cbar.offset_right = -5
+		cbar.offset_top = -4
+		cbar.offset_bottom = -1
 		cbar.max_value = 100.0
 		cbar.show_percentage = false
 		cbar.visible = false
@@ -426,7 +427,7 @@ func _ready() -> void:
 		tex_rect.offset_left = 6
 		tex_rect.offset_right = -6
 		tex_rect.offset_top = 4
-		tex_rect.offset_bottom = -16
+		tex_rect.offset_bottom = -19
 		tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		tex_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -434,12 +435,28 @@ func _ready() -> void:
 		btn.add_child(tex_rect)
 		_slot_icons.append(tex_rect)
 
+		var key_lbl := Label.new()
+		key_lbl.position = Vector2(4, 0)
+		key_lbl.size = Vector2(20, 18)
+		key_lbl.text = str(i + 1)
+		key_lbl.add_theme_font_size_override("font_size", 13)
+		key_lbl.add_theme_constant_override("outline_size", 3)
+		key_lbl.add_theme_color_override("font_outline_color", Color(0.03, 0.04, 0.06, 0.95))
+		key_lbl.modulate = Color(1.0, 0.88, 0.25)
+		key_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		btn.add_child(key_lbl)
+		_slot_key_labels.append(key_lbl)
+
 		var meta_lbl := Label.new()
-		meta_lbl.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-		meta_lbl.offset_top = 1
-		meta_lbl.offset_bottom = 15
+		meta_lbl.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+		meta_lbl.offset_left = 2
+		meta_lbl.offset_right = -2
+		meta_lbl.offset_top = -19
+		meta_lbl.offset_bottom = -4
 		meta_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		meta_lbl.add_theme_font_size_override("font_size", 10)
+		meta_lbl.add_theme_font_size_override("font_size", 11)
+		meta_lbl.add_theme_constant_override("outline_size", 2)
+		meta_lbl.add_theme_color_override("font_outline_color", Color(0.03, 0.04, 0.06, 0.95))
 		meta_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		meta_lbl.visible = false
 		btn.add_child(meta_lbl)
@@ -603,7 +620,8 @@ func _refresh() -> void:
 		var tex_rect: TextureRect = _slot_icons[i] if i < _slot_icons.size() else null
 		var meta_lbl: Label = _slot_meta_labels[i] if i < _slot_meta_labels.size() else null
 		if item:
-			var sub: String = str(slot.get("count", 0))
+			var cnt: int = int(slot.get("count", 0))
+			var sub: String = str(cnt) if cnt > 1 else ""
 			var t: int = item.item_type
 			if t == ItemData.ItemType.O2_TANK or t == ItemData.ItemType.BATTERY \
 				or t == ItemData.ItemType.LASER_PISTOL or t == ItemData.ItemType.FLAMETHROWER:
@@ -620,8 +638,8 @@ func _refresh() -> void:
 				tex_rect.texture = baked
 				tex_rect.visible = true
 				if meta_lbl != null:
-					meta_lbl.text = str(i + 1) + (" · " + sub if sub != "" else "")
-					meta_lbl.visible = true
+					meta_lbl.text = sub
+					meta_lbl.visible = not sub.is_empty()
 				btn.text = ""
 				btn.self_modulate = Color.WHITE
 			else:
@@ -630,7 +648,7 @@ func _refresh() -> void:
 					tex_rect.texture = null
 				if meta_lbl != null:
 					meta_lbl.visible = false
-				btn.text = str(i + 1) + ": " + item.short_label + "\n" + sub
+				btn.text = item.short_label + ("\n" + sub if not sub.is_empty() else "")
 				btn.self_modulate = item.icon_color
 		else:
 			if tex_rect != null:
@@ -638,7 +656,7 @@ func _refresh() -> void:
 				tex_rect.texture = null
 			if meta_lbl != null:
 				meta_lbl.visible = false
-			btn.text = str(i + 1) + "\n—"
+			btn.text = "—"
 			btn.self_modulate = Color(0.55, 0.55, 0.6)
 		if cbar:
 			cbar.visible = has_charge

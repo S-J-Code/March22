@@ -91,6 +91,10 @@ func _ready() -> void:
 	hotbar.name = "HotbarUI"
 	add_child(hotbar)
 	hotbar.bind_inventory(inv)
+	inv.item_broken.connect(func(item_name: String):
+		if player:
+			player.status_message.emit("ОПАСНОСТЬ: %s сломан и уничтожен!" % item_name, 3.0)
+	)
 	player.status_message.connect(_on_player_status_message)
 	player.action_progress.connect(hotbar.show_cast_progress)
 
@@ -522,6 +526,7 @@ func _load_base_world() -> void:
 	base_world.name = "BaseWorld"
 	current_scene_root = base_world
 	add_child(base_world)
+	base_world.player_atmosphere_changed.connect(_on_base_atmosphere_changed)
 
 	if base_world.chest != null:
 		base_world.chest.open_ui_requested.connect(func(ch):
@@ -566,6 +571,18 @@ func _load_base_world() -> void:
 		if player.survival:
 			player.survival.safe_zone = true
 		player.status_message.emit("Вы на базе", 1.8)
+
+
+# Атмосфера базы: снаружи ХАБа костюм снова расходует O2, внутри — нет.
+func _on_base_atmosphere_changed(is_outside: bool) -> void:
+	if player == null or player.survival == null:
+		return
+	player.survival.safe_zone = not is_outside
+	if player.has_signal("status_message"):
+		player.status_message.emit(
+			"За валом кратера: расход O2 возобновлён" if is_outside else "Атмосфера ХАБа: O2 не тратится",
+			2.2
+		)
 
 
 func _load_mine_level(level_num: int) -> void:
@@ -769,8 +786,9 @@ func _finalize_mine_death(death_pos: Vector3) -> void:
 	var keep_ratio: float = randf_range(0.50, 0.75)
 	var zombie_slots: Array[Dictionary] = _build_zombie_loot(inv, keep_ratio)
 
-	# 3. Очищаем инвентарь и воскрешаем костюм (XP и прогрессия сохраняются).
+	# 3. Очищаем инвентарь, выдаём аварийный минимум (кирка + баллон O2) и воскрешаем костюм.
 	inv.clear_all_slots()
+	_grant_respawn_kit(inv)
 	player.revive_player()
 	if player.survival:
 		player.survival.safe_zone = true
@@ -779,6 +797,36 @@ func _finalize_mine_death(death_pos: Vector3) -> void:
 	if Vector2(death_pos.x, death_pos.z).length() > 4.0:
 		save_manager.set_doppelganger(lvl, death_pos, zombie_slots)
 	save_manager.add_resonance(1)
+
+
+# Аварийный набор после смерти: кирка-топорик в 1-м слоте хотбара + полный баллон O2 в костюме.
+# Игрок никогда не возрождается «голым» без инструмента и воздуха.
+func _grant_respawn_kit(inv: InventoryComponent) -> void:
+	if inv == null:
+		return
+	var db: Node = get_node_or_null("/root/GameDB")
+	if db == null:
+		return
+
+	var pickaxe: ItemData = db.call("make_item_data", "pickaxe_hatchet") as ItemData
+	if pickaxe != null:
+		inv.set_slot_direct("hand_right", 0, {
+			"item": pickaxe,
+			"count": 1,
+			"meta": {"upgrade_lvl": 0},
+		})
+		inv.set_hotbar_link_ref(0, "hand_right", 0)
+		inv.selected_index = 0
+
+	var tank: ItemData = db.call("make_item_data", "o2_tank") as ItemData
+	if tank != null:
+		inv.set_slot_direct("o2_tank", 0, {
+			"item": tank,
+			"count": 1,
+			"meta": {"charge": tank.max_charge, "max_charge": tank.max_charge},
+		})
+
+	inv.inventory_changed.emit()
 
 
 func _on_death_respawn_requested() -> void:

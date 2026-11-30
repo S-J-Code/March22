@@ -66,6 +66,7 @@ var _was_on_floor: bool = true
 var _land_dip: float = 0.0
 var _is_dead_pose: bool = false
 var _death_tween: Tween = null
+var _suit_powered: bool = true
 
 # ── Режим заражённого двойника ──
 var _zombie_time: float = 0.0
@@ -129,6 +130,10 @@ func _init_materials() -> void:
 	_drill_glow_mat.emission_enabled = true
 	_drill_glow_mat.emission = Color(1.0, 0.55, 0.10)
 	_drill_glow_mat.emission_energy_multiplier = 0.6
+
+	# Базовая подсветка костюма включена; контроллер игрока гасит её без аккумулятора.
+	_suit_powered = false
+	set_suit_powered(true)
 
 
 func _make_mat(col: Color, rough: float, metal: float) -> StandardMaterial3D:
@@ -343,7 +348,15 @@ func _build_single_canister(node_name: String, pos: Vector3, fill_col: Color, is
 
 
 # Связка с инвентарём: колбы видны только при надетой канистре/баке
-func set_back_containers(has_ore: bool, ore_ratio: float, has_slag: bool, slag_ratio: float) -> void:
+func set_back_containers(
+	has_ore: bool,
+	ore_ratio: float,
+	has_slag: bool,
+	slag_ratio: float,
+	has_backpack: bool = true
+) -> void:
+	if _backpack_node:
+		_backpack_node.visible = has_backpack
 	if _ore_canister_node:
 		_ore_canister_node.visible = has_ore
 	_ore_fill_ratio = clampf(ore_ratio, 0.0, 1.0)
@@ -353,6 +366,50 @@ func set_back_containers(has_ore: bool, ore_ratio: float, has_slag: bool, slag_r
 	_slag_fill_ratio = clampf(slag_ratio, 0.0, 1.0)
 
 	_apply_canister_fill_visuals()
+
+
+# Забрало шлема: мягкий голубой свет, пока в костюме есть рабочий аккумулятор
+func set_visor_powered(powered: bool) -> void:
+	set_suit_powered(powered)
+
+
+# Полное питание костюма: при false гаснут все светящиеся элементы
+# (забрало, фонари шлема, экраны груди/предплечья, диод, индикатор рюкзака).
+func set_suit_powered(powered: bool) -> void:
+	if _suit_powered == powered:
+		return
+	_suit_powered = powered
+
+	if _mat_visor:
+		if powered:
+			_mat_visor.albedo_color = Color(0.14, 0.36, 0.48)
+			_mat_visor.emission_enabled = true
+			_mat_visor.emission = Color(0.28, 0.82, 1.0)
+			_mat_visor.emission_energy_multiplier = 1.45
+		else:
+			_mat_visor.albedo_color = Color(0.06, 0.10, 0.13)
+			_mat_visor.emission_enabled = false
+			_mat_visor.emission_energy_multiplier = 0.0
+
+	if _mat_lamp:
+		_mat_lamp.albedo_color = Color(1.0, 0.95, 0.75) if powered else Color(0.22, 0.22, 0.24)
+		_mat_lamp.emission_enabled = powered
+		_mat_lamp.emission_energy_multiplier = 2.4 if powered else 0.0
+
+	if _mat_screen_cyan:
+		_mat_screen_cyan.albedo_color = Color(0.35, 0.95, 1.0) if powered else Color(0.08, 0.12, 0.14)
+		_mat_screen_cyan.emission_enabled = powered
+		_mat_screen_cyan.emission_energy_multiplier = 2.2 if powered else 0.0
+
+	if _mat_screen_green:
+		_mat_screen_green.albedo_color = Color(0.45, 0.95, 0.45) if powered else Color(0.08, 0.13, 0.09)
+		_mat_screen_green.emission_enabled = powered
+		_mat_screen_green.emission_energy_multiplier = 1.8 if powered else 0.0
+
+	if _mat_led_red:
+		_mat_led_red.albedo_color = Color(0.95, 0.25, 0.18) if powered else Color(0.18, 0.08, 0.08)
+		_mat_led_red.emission_enabled = powered
+		_mat_led_red.emission_energy_multiplier = 1.6 if powered else 0.0
 
 
 func _apply_canister_fill_visuals() -> void:
@@ -597,44 +654,45 @@ func get_flamer_muzzle_world_pos() -> Vector3:
 
 
 # ═══════════════════════════════════════════════════════════════
-#  Заражённый двойник: болотно-ржавая раскраска и био-наросты
+#  Заражённый двойник: лавкрафтовская фиолетовая раскраска и био-наросты
 # ═══════════════════════════════════════════════════════════════
 func apply_zombie_visuals() -> void:
-	var suit := Color(0.24, 0.30, 0.16)
-	var dark := Color(0.10, 0.13, 0.09)
+	var suit := Color(0.18, 0.13, 0.25)       # выцветший обсидианово-фиолетовый
+	var accent := Color(0.26, 0.16, 0.32)     # потемневший сливовый
+	var dark := Color(0.08, 0.07, 0.12)       # глубокий индиго
 	if _mat_yellow:
-		_mat_yellow.albedo_color = _mat_yellow.albedo_color.lerp(suit, 0.82)
+		_mat_yellow.albedo_color = _mat_yellow.albedo_color.lerp(suit, 0.84)
 		_mat_yellow.roughness = 0.85
-		_mat_yellow.metallic = 0.02
+		_mat_yellow.metallic = 0.04
 	if _mat_orange:
-		_mat_orange.albedo_color = _mat_orange.albedo_color.lerp(Color(0.28, 0.24, 0.12), 0.78)
+		_mat_orange.albedo_color = _mat_orange.albedo_color.lerp(accent, 0.82)
 		_mat_orange.roughness = 0.88
 	if _mat_dark:
-		_mat_dark.albedo_color = _mat_dark.albedo_color.lerp(dark, 0.80)
+		_mat_dark.albedo_color = _mat_dark.albedo_color.lerp(dark, 0.82)
 		_mat_dark.roughness = 0.90
 	if _mat_metal:
-		_mat_metal.albedo_color = _mat_metal.albedo_color.lerp(Color(0.30, 0.26, 0.18), 0.72)
-		_mat_metal.roughness = 0.88
-		_mat_metal.metallic = 0.25
+		_mat_metal.albedo_color = _mat_metal.albedo_color.lerp(Color(0.22, 0.18, 0.28), 0.72)
+		_mat_metal.roughness = 0.84
+		_mat_metal.metallic = 0.28
 	if _mat_leather:
-		_mat_leather.albedo_color = _mat_leather.albedo_color.lerp(Color(0.16, 0.15, 0.10), 0.78)
+		_mat_leather.albedo_color = _mat_leather.albedo_color.lerp(Color(0.13, 0.10, 0.18), 0.80)
 		_mat_leather.roughness = 0.90
 
-	var sick_glow := Color(0.32, 0.85, 0.28)
+	var eldritch_glow := Color(0.68, 0.28, 0.96)
 	for m in [_mat_visor, _mat_screen_green, _mat_screen_cyan, _mat_lamp]:
 		var sm := m as StandardMaterial3D
 		if sm == null:
 			continue
-		sm.albedo_color = Color(0.10, 0.22, 0.10)
-		sm.roughness = 0.35
+		sm.albedo_color = Color(0.18, 0.08, 0.28)
+		sm.roughness = 0.30
 		sm.emission_enabled = true
-		sm.emission = sick_glow
-		sm.emission_energy_multiplier = 1.6
+		sm.emission = eldritch_glow
+		sm.emission_energy_multiplier = 1.75
 	if _mat_led_red:
-		_mat_led_red.albedo_color = Color(0.14, 0.26, 0.10)
+		_mat_led_red.albedo_color = Color(0.28, 0.08, 0.24)
 		_mat_led_red.emission_enabled = true
-		_mat_led_red.emission = sick_glow
-		_mat_led_red.emission_energy_multiplier = 1.1
+		_mat_led_red.emission = Color(0.88, 0.22, 0.68)
+		_mat_led_red.emission_energy_multiplier = 1.3
 
 	_add_bio_growths()
 	set_equipped_tool(EquippedTool.NONE)
@@ -646,12 +704,12 @@ func _add_bio_growths() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 0x5A0B1E
 	var bio_mat := StandardMaterial3D.new()
-	bio_mat.albedo_color = Color(0.30, 0.46, 0.16)
-	bio_mat.roughness = 0.55
-	bio_mat.metallic = 0.0
+	bio_mat.albedo_color = Color(0.26, 0.12, 0.38)
+	bio_mat.roughness = 0.48
+	bio_mat.metallic = 0.05
 	bio_mat.emission_enabled = true
-	bio_mat.emission = Color(0.26, 0.68, 0.18)
-	bio_mat.emission_energy_multiplier = 0.55
+	bio_mat.emission = Color(0.58, 0.20, 0.88)
+	bio_mat.emission_energy_multiplier = 0.75
 
 	var specs: Array = [
 		[_torso, Vector3(-0.13, 0.24, -0.17), 0.060],

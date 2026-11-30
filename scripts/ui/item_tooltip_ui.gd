@@ -95,6 +95,10 @@ func show_for_slot(slot_data: Dictionary, is_loot_slot: bool = false) -> void:
 		])
 	if item.max_stack > 1:
 		lines.append("Количество: %d / %d" % [count, item.max_stack])
+	if InventoryComponent.has_durability_type(item.item_type) or meta.has("durability"):
+		var max_d: float = maxf(float(meta.get("max_durability", InventoryComponent.DEFAULT_MAX_DURABILITY)), 1.0)
+		var cur_d: float = float(meta.get("durability", max_d))
+		lines.append("Прочность: %.0f / %.0f (%.0f%%)" % [cur_d, max_d, (cur_d / max_d) * 100.0])
 	if meta.has("charge"):
 		lines.append("Заряд: %.0f / %.0f" % [float(meta["charge"]), float(meta.get("max_charge", 100.0))])
 	elif meta.has("slag"):

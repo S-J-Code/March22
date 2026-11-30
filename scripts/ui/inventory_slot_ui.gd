@@ -14,6 +14,8 @@ var icon_tex: TextureRect
 var label: Label
 var count_label: Label
 var badge_label: Label
+var dur_bar_bg: ColorRect
+var dur_bar_fill: ColorRect
 var _ui_built: bool = false
 var _is_highlighted_slot: bool = false
 
@@ -48,15 +50,15 @@ func _ensure_ui() -> void:
 	add_child(content)
 
 	icon = ColorRect.new()
-	icon.position = Vector2(5, 4)
-	icon.size = Vector2(44, 30)
+	icon.position = Vector2(5, 3)
+	icon.size = Vector2(44, 33)
 	icon.color = Color(0.18, 0.19, 0.24)
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	content.add_child(icon)
 
 	icon_tex = TextureRect.new()
-	icon_tex.position = Vector2(3, 2)
-	icon_tex.size = Vector2(48, 34)
+	icon_tex.position = Vector2(5, 3)
+	icon_tex.size = Vector2(44, 33)
 	icon_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	icon_tex.visible = false
@@ -64,7 +66,7 @@ func _ensure_ui() -> void:
 	content.add_child(icon_tex)
 
 	label = Label.new()
-	label.position = Vector2(2, 7)
+	label.position = Vector2(2, 8)
 	label.size = Vector2(50, 22)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -74,20 +76,40 @@ func _ensure_ui() -> void:
 
 	count_label = Label.new()
 	count_label.position = Vector2(2, 36)
-	count_label.size = Vector2(50, 16)
+	count_label.size = Vector2(50, 15)
 	count_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	count_label.add_theme_font_size_override("font_size", 11)
+	count_label.add_theme_constant_override("outline_size", 2)
+	count_label.add_theme_color_override("font_outline_color", Color(0.03, 0.04, 0.06, 0.95))
 	count_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	content.add_child(count_label)
 
 	badge_label = Label.new()
-	badge_label.position = Vector2(3, 1)
-	badge_label.size = Vector2(18, 16)
-	badge_label.add_theme_font_size_override("font_size", 11)
-	badge_label.modulate = Color(1.0, 0.9, 0.2)
+	badge_label.position = Vector2(2, -1)
+	badge_label.size = Vector2(20, 18)
+	badge_label.add_theme_font_size_override("font_size", 13)
+	badge_label.add_theme_constant_override("outline_size", 3)
+	badge_label.add_theme_color_override("font_outline_color", Color(0.03, 0.04, 0.06, 0.95))
+	badge_label.modulate = Color(1.0, 0.88, 0.22)
 	badge_label.visible = false
 	badge_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	content.add_child(badge_label)
+
+	dur_bar_bg = ColorRect.new()
+	dur_bar_bg.position = Vector2(4, 51)
+	dur_bar_bg.size = Vector2(46, 3)
+	dur_bar_bg.color = Color(0.06, 0.07, 0.09, 0.92)
+	dur_bar_bg.visible = false
+	dur_bar_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	content.add_child(dur_bar_bg)
+
+	dur_bar_fill = ColorRect.new()
+	dur_bar_fill.position = Vector2(4, 51)
+	dur_bar_fill.size = Vector2(46, 3)
+	dur_bar_fill.color = Color(0.35, 0.85, 0.45)
+	dur_bar_fill.visible = false
+	dur_bar_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	content.add_child(dur_bar_fill)
 
 
 func _apply_slot_style() -> void:
@@ -137,11 +159,14 @@ func refresh() -> void:
 			icon.color = item.icon_color
 			label.text = item.short_label
 		_update_count_text(slot, item)
+		_update_durability_bar(slot, item)
 	else:
 		icon.color = Color(0.18, 0.19, 0.24)
 		label.text = str(slot_index + 1) if container_id == "hotbar" else ""
 		count_label.text = ""
 		count_label.modulate = Color.WHITE
+		dur_bar_bg.visible = false
+		dur_bar_fill.visible = false
 
 	if inventory != null and (container_id in InventoryComponent.LINKABLE_CONTAINERS):
 		var hk_idx: int = inventory.get_hotbar_index_for(container_id, slot_index)
@@ -177,6 +202,23 @@ func _update_count_text(slot: Dictionary, item) -> void:
 	else:
 		var cnt: int = int(slot.get("count", 0))
 		count_label.text = str(cnt) if cnt > 1 else ""
+
+
+func _update_durability_bar(slot: Dictionary, item: ItemData) -> void:
+	if item == null or not InventoryComponent.has_durability_type(item.item_type):
+		dur_bar_bg.visible = false
+		dur_bar_fill.visible = false
+		return
+	var ratio: float = InventoryComponent.get_durability_ratio(slot)
+	dur_bar_bg.visible = true
+	dur_bar_fill.visible = true
+	dur_bar_fill.size.x = maxf(2.0, 46.0 * ratio)
+	if ratio > 0.55:
+		dur_bar_fill.color = Color(0.35, 0.85, 0.45)
+	elif ratio > 0.25:
+		dur_bar_fill.color = Color(0.95, 0.72, 0.20)
+	else:
+		dur_bar_fill.color = Color(0.95, 0.26, 0.22)
 
 
 func _get_current_slot_data() -> Dictionary:
