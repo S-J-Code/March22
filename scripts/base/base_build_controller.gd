@@ -328,5 +328,5 @@ func _load_blueprints_fallback() -> void:
 	f.close()
 	if parsed is Dictionary:
 		for raw in (parsed as Dictionary).get("blueprints", []):
-			if raw is Dictionary:
+			if raw is Dictionary and bool(raw.get("enabled", true)):
 				_blueprints.append(raw)

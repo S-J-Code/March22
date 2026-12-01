@@ -544,6 +544,13 @@ func capture_base_stations(base_world: BaseWorld) -> void:
 		st["ore_sorter"] = base_world.ore_sorter.get_save_data()
 	if base_world.battery_charger:
 		st["battery_charger"] = base_world.battery_charger.get_save_data()
+	# Верстаков на базе может быть несколько (стартовый + построенные игроком):
+	# сохраняем по порядку создания, чтобы при загрузке восстановить тем же порядком.
+	var benches: Array = []
+	for stn in base_world.get_all_stations():
+		if stn is BaseStationsImpl.WorkbenchStation:
+			benches.append(stn.get_save_data())
+	st["workbenches"] = benches
 	if base_world.o2_gen:
 		st["o2_gen"] = base_world.o2_gen.get_save_data()
 	if base_world.ration_fab:
@@ -571,6 +578,15 @@ func restore_base_stations(base_world: BaseWorld) -> void:
 		base_world.ore_sorter.load_save_data(st["ore_sorter"])
 	if base_world.battery_charger and st.has("battery_charger"):
 		base_world.battery_charger.load_save_data(st["battery_charger"])
+	var bench_data: Variant = st.get("workbenches", [])
+	if bench_data is Array:
+		var idx: int = 0
+		for stn in base_world.get_all_stations():
+			if not (stn is BaseStationsImpl.WorkbenchStation):
+				continue
+			if idx < (bench_data as Array).size() and (bench_data as Array)[idx] is Dictionary:
+				(stn as BaseStationsImpl.WorkbenchStation).load_save_data((bench_data as Array)[idx])
+			idx += 1
 	if base_world.o2_gen and st.has("o2_gen"):
 		base_world.o2_gen.load_save_data(st["o2_gen"])
 	if base_world.ration_fab and st.has("ration_fab"):

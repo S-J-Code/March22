@@ -155,6 +155,14 @@ func close_window() -> void:
 	window_closed.emit()
 
 
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and (
+		event.button_index == MOUSE_BUTTON_WHEEL_UP
+		or event.button_index == MOUSE_BUTTON_WHEEL_DOWN
+	):
+		accept_event()
+
+
 func _on_title_bar_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:

@@ -65,13 +65,14 @@ func _physics_process(_delta: float) -> bool:
 		phase = "base_done"
 		var inv = main.player.inventory
 		var chest = main.base_world.chest
-		# Верстак по прогрессии строится игроком — ставим его для проверки крафта.
-		main.base_world.spawn_built_entry({"bp_id": "bp_workbench", "x": -3.4, "z": -5.2, "rot_steps": 0})
+		# Верстак стоит в стартовом Хабе; если его нет — ставим вручную.
+		if main.base_world.workbench == null:
+			main.base_world.spawn_built_entry({"bp_id": "bp_workbench", "x": -3.4, "z": -5.2, "rot_steps": 0})
 		var wb = main.base_world.workbench
 
 		# ── A. Реестр рецептов ──
 		var recs: Array = CraftRecipes.get_all_recipes()
-		ck(recs.size() == 13, "в реестре 13 рецептов (got %d)" % recs.size())
+		ck(recs.size() == 15, "в реестре 15 рецептов (got %d)" % recs.size())
 		var ids_ok: bool = true
 		for r in recs:
 			if str(r.get("id", "")).is_empty() or (r.get("ingredients", []) as Array).is_empty() or not (r.get("make_item") is Callable):
@@ -108,6 +109,14 @@ func _physics_process(_delta: float) -> bool:
 		ck(CraftRecipes.count_item_available("ore_vyaznik", null, chest) == 1, "вязник в сундуке не тронут (нужно было 2, взяли 2 из рюкзака)")
 		ck(CraftRecipes.count_item_available("mite_chitin", inv, chest) == 0, "хитин израсходован")
 		ck(CraftRecipes.count_item_available("bat_wing", inv, chest) == 0, "перепонка израсходована")
+
+		# ── C2. Сухпаёк из мяса клеща (категория «Еда и вода») ──
+		chest._add_to_chest(_loot("mite_meat", "Мясо клеща"), 2, {})
+		chest._add_to_chest(_loot("mite_legs", "Лапки клеща"), 1, {})
+		var rations_before: int = _count_in(inv, "ration")
+		main.workbench_window._craft_recipe(_recipe("craft_ration_mite"))
+		ck(_count_in(inv, "ration") - rations_before == 1, "сухпаёк из мяса клеща скрафчен (×1)")
+		ck(CraftRecipes.count_item_available("mite_meat", inv, chest) == 0, "мясо клеща израсходовано")
 
 		# ── D. Недостаточно ресурсов: ничего не списывается ──
 		var canister_rec := _recipe("craft_ore_canister")

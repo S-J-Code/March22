@@ -81,7 +81,7 @@ func _physics_process(_delta: float) -> bool:
 		var bw = main.base_world
 		ck(bw.built_entries.size() == saved_entries,
 			"после возврата построек: %d (ожидалось %d)" % [bw.built_entries.size(), saved_entries])
-		ck(bw.built_modules.size() == 1, "модуль «Мастерская» восстановлен")
+		ck(bw.built_modules.size() == 0, "модулей на базе после возврата: 0 (Мастерская отключена)")
 		ck(bw.o2_gen != null and bw.ration_fab != null, "генератор O2 и синтезатор восстановлены")
 		if bw.o2_gen != null:
 			# Резервуар мог слегка уменьшиться: за время перехода станок дозаряжал баллон в слоте.
@@ -119,9 +119,10 @@ func _physics_process(_delta: float) -> bool:
 func _check_blueprints() -> void:
 	var bw = main.base_world
 	var bps: Array = bw.get_blueprints()
-	ck(bps.size() == 8, "чертежей в base_blueprints.json: %d" % bps.size())
-	ck(not bw.get_blueprint("bp_o2_gen").is_empty() and not bw.get_blueprint("bp_module_workshop").is_empty(),
-		"чертежи O2-генератора и модуля найдены")
+	ck(bps.size() == 6, "доступных чертежей (без enabled:false): %d" % bps.size())
+	ck(not bw.get_blueprint("bp_o2_gen").is_empty(), "чертёж O2-генератора найден")
+	ck(bw.get_blueprint("bp_module_workshop").is_empty() and bw.get_blueprint("bp_module_biolab").is_empty(),
+		"модули Мастерская/Био-лаб отключены (enabled:false) и не в списке")
 	var fab_bp: Dictionary = bw.get_blueprint("bp_ration_fab")
 	var ings: Array = fab_bp.get("ingredients", [])
 	ck(ings.size() == 3 and str(fab_bp.get("placement", "")) == "indoor",
@@ -130,10 +131,10 @@ func _check_blueprints() -> void:
 
 func _check_start_layout() -> void:
 	var bw = main.base_world
-	ck(bw.chest != null and bw.ore_sorter != null and bw.elevator_pad != null,
-		"стартовый минимум: сундук, сортировщик, бур-лифт")
-	ck(bw.o2_gen == null and bw.battery_charger == null and bw.workbench == null,
-		"зарядник/генератор O2/верстак на старте отсутствуют (их строит игрок)")
+	ck(bw.chest != null and bw.ore_sorter != null and bw.elevator_pad != null and bw.workbench != null,
+		"стартовый минимум: сундук, сортировщик, бур-лифт, верстак")
+	ck(bw.o2_gen == null and bw.battery_charger == null,
+		"зарядник/генератор O2 на старте отсутствуют (их строит игрок)")
 	ck(bw.built_entries.is_empty(), "список построек на старте пуст")
 	ck(main.build_controller != null and is_instance_valid(main.build_controller),
 		"контроллер строительства создан вместе с базой")
@@ -180,10 +181,8 @@ func _check_built_station() -> void:
 
 	# Модуль «Мастерская» снаружи кратера
 	ctrl.select_blueprint("bp_module_workshop")
-	ctrl._snapped_pos = Vector3(-9.0, 0.0, 9.0)
-	ctrl._can_place = true
-	ck(ctrl.try_confirm_placement(), "модуль «Мастерская» построен")
-	ck(bw.built_modules.size() == 1 and bw.get_all_modules().size() == 2, "модулей на базе: 2 (Хаб + Мастерская)")
+	ck(ctrl.get_selected_blueprint_id() != "bp_module_workshop", "отключённый чертёж не выбирается")
+	ck(bw.built_modules.size() == 0 and bw.get_all_modules().size() == 1, "модулей на базе: 1 (только Хаб)")
 
 	# Синтезатор пайков внутри Хаба — нужен для следующей проверки
 	ctrl.select_blueprint("bp_ration_fab")
@@ -276,7 +275,7 @@ func _check_save_snapshot() -> void:
 	main.save_manager.capture_base_stations(bw)
 	var st: Dictionary = main.save_manager.data.get("base_stations", {})
 	saved_entries = (st.get("built_entries", []) as Array).size()
-	ck(saved_entries >= 3, "в сейв попало построек: %d" % saved_entries)
+	ck(saved_entries >= 2, "в сейв попало построек: %d" % saved_entries)
 	ck(st.has("o2_gen") and st.has("ration_fab"), "состояние новых станков сохраняется")
 	if bw.o2_gen != null:
 		saved_reservoir = bw.o2_gen.reservoir_o2

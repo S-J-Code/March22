@@ -1000,15 +1000,311 @@ class BatteryChargerStation extends BaseStation:
 
 
 class WorkbenchStation extends BaseStation:
-	# Верстак и Био-лаборатория: крафт из трофеев/руд и полный ремонт костюма.
-
+	# Универсальный Верстак: крафт, ремонт, улучшения + фоновые процессы
+	# (заправка O2 с ускорением рудой 1 тира и медленный сбор росы).
+	# Слоты: 0..1 = баллоны O2 | 2 = руда-ускоритель | 3..6 = выходной лоток.
+	signal state_changed()
 	signal open_ui_requested(station: WorkbenchStation)
+
+	const O2_SLOTS: int = 2
+	const BOOST_SLOT_IDX: int = 2
+	const OUT_START_IDX: int = 3
+	const OUT_SLOTS: int = 4
+	const TOTAL_SLOTS: int = 7
+
+	var slots: Array[Dictionary] = []
+	var boost_o2_left: float = 0.0
+	var dew_queue: int = 0
+	var dew_progress: float = 0.0
+
+	var _was_working: bool = false
+	var _last_emit_ms: int = 0
 
 	func _init() -> void:
 		station_id = "workbench"
-		display_name = "Верстак / Био-лаборатория"
+		display_name = "Универсальный Верстак"
 		box_size = Vector3(1.8, 1.2, 1.1)
 		box_color = Color(0.28, 0.62, 0.38)
+		slots.resize(TOTAL_SLOTS)
+		for i in range(TOTAL_SLOTS):
+			slots[i] = {"item": null, "count": 0, "meta": {}}
+
+	func _cfg_dew() -> Dictionary:
+		var db: Node = get_node_or_null("/root/GameDB")
+		if db != null and "recipes_db" in db:
+			var wp: Dictionary = db.recipes_db.get("workbench_processes", {})
+			if wp.has("dew_collection"):
+				return wp["dew_collection"] as Dictionary
+		return {"duration_sec": 50.0, "max_queue": 3, "out_count": 1, "out_item_id": "water_pack"}
+
+	func _cfg_o2() -> Dictionary:
+		var db: Node = get_node_or_null("/root/GameDB")
+		if db != null and "recipes_db" in db:
+			var wp: Dictionary = db.recipes_db.get("workbench_processes", {})
+			if wp.has("o2_refill"):
+				return wp["o2_refill"] as Dictionary
+		return {"base_rate_per_sec": 4.0, "boost_rate_per_sec": 18.0, "boost_ores": ["ore_korit", "ore_vyaznik"], "boost_o2_per_ore": 100.0}
+
+	func _process(delta: float) -> void:
+		var working: bool = _step_processes(delta)
+		var now_ms: int = Time.get_ticks_msec()
+		if working and now_ms - _last_emit_ms >= 200:
+			_last_emit_ms = now_ms
+			state_changed.emit()
+		if working != _was_working:
+			_was_working = working
+			state_changed.emit()
+		_refresh_indicator(working)
+		_update_label()
+
+	func _step_processes(delta: float) -> bool:
+		var working: bool = false
+
+		# 1. Медленный сбор росы
+		var dew_cfg: Dictionary = _cfg_dew()
+		var dew_dur: float = maxf(float(dew_cfg.get("duration_sec", 50.0)), 0.1)
+		var dew_item_id: String = str(dew_cfg.get("out_item_id", "water_pack"))
+		if dew_queue > 0 and _can_fit_output(dew_item_id):
+			dew_progress += delta
+			working = true
+			while dew_queue > 0 and dew_progress >= dew_dur:
+				if not _can_fit_output(dew_item_id):
+					dew_progress = dew_dur
+					break
+				dew_progress -= dew_dur
+				dew_queue -= 1
+				_spawn_output_item(dew_item_id, int(dew_cfg.get("out_count", 1)))
+			if dew_queue <= 0:
+				dew_progress = 0.0
+
+		# 2. Заправка баллонов O2 (базовая 4 ед/с, с рудой 1 тира — 18 ед/с)
+		var o2_cfg: Dictionary = _cfg_o2()
+		var base_rate: float = float(o2_cfg.get("base_rate_per_sec", 4.0))
+		var boost_rate: float = float(o2_cfg.get("boost_rate_per_sec", 18.0))
+		var per_ore: float = float(o2_cfg.get("boost_o2_per_ore", 100.0))
+
+		for i in range(O2_SLOTS):
+			var sd: Dictionary = slots[i]
+			var it: ItemData = sd.get("item") as ItemData
+			if it == null or it.item_type != ItemData.ItemType.O2_TANK:
+				continue
+			var meta: Dictionary = sd.get("meta", {})
+			var ch: float = float(meta.get("charge", 0.0))
+			var max_ch: float = _max_charge_of(sd)
+			if ch >= max_ch - 0.05:
+				continue
+			if boost_o2_left <= 0.01 and _consume_one_boost_ore():
+				boost_o2_left += per_ore
+			var boosted: bool = boost_o2_left > 0.01
+			var rate: float = boost_rate if boosted else base_rate
+			var add: float = minf(rate * delta, max_ch - ch)
+			if add <= 0.0:
+				continue
+			meta["charge"] = ch + add
+			sd["meta"] = meta
+			if boosted:
+				boost_o2_left = maxf(0.0, boost_o2_left - add)
+			working = true
+
+		return working
+
+	func _max_charge_of(sd: Dictionary) -> float:
+		var meta: Dictionary = sd.get("meta", {})
+		var mx: float = float(meta.get("max_charge", 0.0))
+		if mx > 0.0:
+			return mx
+		var it: ItemData = sd.get("item") as ItemData
+		if it != null and it.max_charge > 0.0:
+			return it.max_charge
+		return 100.0
+
+	func start_dew_collection() -> bool:
+		var max_q: int = int(_cfg_dew().get("max_queue", 3))
+		if dew_queue >= max_q:
+			return false
+		dew_queue += 1
+		state_changed.emit()
+		return true
+
+	func get_dew_max_queue() -> int:
+		return int(_cfg_dew().get("max_queue", 3))
+
+	func get_dew_duration() -> float:
+		return maxf(float(_cfg_dew().get("duration_sec", 50.0)), 0.1)
+
+	func get_dew_ratio() -> float:
+		if dew_queue <= 0:
+			return 0.0
+		return clampf(dew_progress / get_dew_duration(), 0.0, 1.0)
+
+	func is_o2_boosted() -> bool:
+		if boost_o2_left > 0.01:
+			return true
+		var bs: Dictionary = slots[BOOST_SLOT_IDX]
+		return bs.get("item") != null and int(bs.get("count", 0)) > 0
+
+	func has_ready_output() -> bool:
+		for i in range(OUT_START_IDX, TOTAL_SLOTS):
+			if slots[i].get("item") != null:
+				return true
+		return false
+
+	func get_active_process_count() -> int:
+		var n: int = 0
+		if dew_queue > 0:
+			n += 1
+		for i in range(O2_SLOTS):
+			var sd: Dictionary = slots[i]
+			var it: ItemData = sd.get("item") as ItemData
+			if it != null and it.item_type == ItemData.ItemType.O2_TANK:
+				var m: Dictionary = sd.get("meta", {})
+				if float(m.get("charge", 0.0)) < _max_charge_of(sd) - 0.05:
+					n += 1
+		for i in range(OUT_START_IDX, TOTAL_SLOTS):
+			if slots[i].get("item") != null:
+				n += 1
+		return n
+
+	func take_all_output(inv: InventoryComponent) -> int:
+		if inv == null:
+			return 0
+		var moved: int = 0
+		for i in range(OUT_START_IDX, TOTAL_SLOTS):
+			var sd: Dictionary = slots[i]
+			var it: ItemData = sd.get("item") as ItemData
+			if it == null:
+				continue
+			var cnt: int = int(sd.get("count", 1))
+			var left: int = inv.add_item(it, cnt, (sd.get("meta", {}) as Dictionary).duplicate(true))
+			moved += cnt - left
+			if left <= 0:
+				slots[i] = {"item": null, "count": 0, "meta": {}}
+			else:
+				sd["count"] = left
+		if moved > 0:
+			state_changed.emit()
+		return moved
+
+	func _consume_one_boost_ore() -> bool:
+		var bs: Dictionary = slots[BOOST_SLOT_IDX]
+		var it: ItemData = bs.get("item") as ItemData
+		if it == null or int(bs.get("count", 0)) <= 0:
+			return false
+		var allowed: Array = _cfg_o2().get("boost_ores", ["ore_korit", "ore_vyaznik"])
+		if not allowed.has(it.id):
+			return false
+		bs["count"] = int(bs["count"]) - 1
+		if int(bs["count"]) <= 0:
+			slots[BOOST_SLOT_IDX] = {"item": null, "count": 0, "meta": {}}
+		return true
+
+	func _can_fit_output(item_id: String) -> bool:
+		for i in range(OUT_START_IDX, TOTAL_SLOTS):
+			var s: Dictionary = slots[i]
+			if s.get("item") == null:
+				return true
+			var it: ItemData = s["item"] as ItemData
+			if it.id == item_id and int(s.get("count", 0)) < it.max_stack:
+				return true
+		return false
+
+	func _spawn_output_item(item_id: String, amount: int) -> void:
+		var it: ItemData = null
+		var db: Node = get_node_or_null("/root/GameDB")
+		if db != null:
+			it = db.call("make_item_data", item_id) as ItemData
+		if it == null:
+			it = ItemData.new()
+			it.id = item_id
+			it.display_name = "Фляга воды"
+			it.item_type = ItemData.ItemType.WATER_PACK
+			it.max_stack = 8
+			it.short_label = "H2O"
+			it.icon_color = Color(0.3, 0.6, 0.9)
+		var rem: int = amount
+		for i in range(OUT_START_IDX, TOTAL_SLOTS):
+			var s: Dictionary = slots[i]
+			if s.get("item") != null and (s["item"] as ItemData).id == it.id:
+				var add: int = mini(rem, it.max_stack - int(s.get("count", 0)))
+				if add > 0:
+					s["count"] = int(s.get("count", 0)) + add
+					rem -= add
+					if rem <= 0:
+						return
+		for i in range(OUT_START_IDX, TOTAL_SLOTS):
+			if slots[i].get("item") == null:
+				var add: int = mini(rem, it.max_stack)
+				slots[i] = {"item": it, "count": add, "meta": {}}
+				rem -= add
+				if rem <= 0:
+					return
 
 	func _on_interact(_player: Node) -> void:
 		open_ui_requested.emit(self)
+
+	func _get_status_suffix() -> String:
+		var n: int = get_active_process_count()
+		return ("Процессов: %d" % n) if n > 0 else "Готов"
+
+	# ─── Интерфейс контейнера для InventorySlotUI ───
+	func get_loot_slot_count() -> int:
+		return TOTAL_SLOTS
+
+	func get_loot_slot(idx: int) -> Dictionary:
+		if idx < 0 or idx >= TOTAL_SLOTS:
+			return {"item": null, "count": 0, "meta": {}}
+		return slots[idx]
+
+	func set_loot_slot(idx: int, sd: Dictionary) -> void:
+		if idx < 0 or idx >= TOTAL_SLOTS:
+			return
+		slots[idx] = sd
+		state_changed.emit()
+
+	func can_accept_loot_slot(idx: int, item: ItemData) -> bool:
+		if item == null:
+			return true
+		if idx < O2_SLOTS:
+			return item.item_type == ItemData.ItemType.O2_TANK
+		if idx == BOOST_SLOT_IDX:
+			var allowed: Array = _cfg_o2().get("boost_ores", ["ore_korit", "ore_vyaznik"])
+			return allowed.has(item.id)
+		return false  # выходной лоток только на выдачу
+
+	func _refresh_indicator(working: bool) -> void:
+		if _indicator_mat == null:
+			return
+		if working:
+			var pulse: float = 0.65 + 0.35 * sin(Time.get_ticks_msec() * 0.01)
+			_indicator_mat.emission = Color(0.28, 0.92, 0.48)
+			_indicator_mat.emission_energy_multiplier = 2.8 * pulse
+		elif has_ready_output():
+			_indicator_mat.emission = Color(0.25, 0.90, 1.0)
+			_indicator_mat.emission_energy_multiplier = 2.2
+		else:
+			_indicator_mat.emission = Color(0.24, 0.62, 0.36)
+			_indicator_mat.emission_energy_multiplier = 1.0
+
+	func get_save_data() -> Dictionary:
+		return {
+			"slots": SaveManager.serialize_slot_array(slots),
+			"boost_o2_left": boost_o2_left,
+			"dew_queue": dew_queue,
+			"dew_progress": dew_progress,
+			"saved_at_unix": Time.get_unix_time_from_system(),
+		}
+
+	func load_save_data(d: Dictionary) -> void:
+		slots = SaveManager.deserialize_slot_array(d.get("slots", []), TOTAL_SLOTS)
+		boost_o2_left = maxf(0.0, float(d.get("boost_o2_left", 0.0)))
+		dew_queue = maxi(0, int(d.get("dew_queue", 0)))
+		dew_progress = maxf(0.0, float(d.get("dew_progress", 0.0)))
+		if d.has("saved_at_unix"):
+			var elapsed: float = clampf(Time.get_unix_time_from_system() - float(d["saved_at_unix"]), 0.0, 3600.0)
+			var step: float = 1.0
+			while elapsed > 0.0:
+				var dt: float = minf(step, elapsed)
+				if not _step_processes(dt):
+					break
+				elapsed -= dt
+		state_changed.emit()

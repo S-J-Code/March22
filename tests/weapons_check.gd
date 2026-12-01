@@ -300,7 +300,8 @@ func _physics_process(_delta: float) -> bool:
 		var inv = main.player.inventory
 		var chest = main.base_world.chest
 		var wb = main.workbench_window
-		main.base_world.spawn_built_entry({"bp_id": "bp_workbench", "x": -3.4, "z": -5.2, "rot_steps": 0})
+		if main.base_world.workbench == null:
+			main.base_world.spawn_built_entry({"bp_id": "bp_workbench", "x": -3.4, "z": -5.2, "rot_steps": 0})
 		main.base_world.workbench.interact(main.player)   # окно привязывает инвентарь и сундук
 		ck(wb._inv == inv and wb._chest == chest, "окно верстака привязано к инвентарю и сундуку")
 
@@ -309,7 +310,10 @@ func _physics_process(_delta: float) -> bool:
 		chest._add_to_chest(OC.make_ore_item(CD.MaterialType.ORE_KORIT), 10, {})
 
 		ck(CraftRecipes.get_categories().size() == 5, "у верстака 5 категорий")
-		ck(wb._filter_buttons.size() == 7, "в окне верстака 7 кнопок (5 категорий крафта + Улучшения + Ремонт)")
+		ck(wb._tabs != null and wb._tabs.get_tab_count() == 6,
+			"в окне верстака 6 вкладок (Процессы/Крафт/Еда и вода/Заправка O2/Ремонт/Улучшения), got %d" % (wb._tabs.get_tab_count() if wb._tabs != null else -1))
+		ck(wb._tabs.get_tab_title(0) == "Процессы" and wb._tabs.get_tab_title(5) == "Улучшения",
+			"первая вкладка — Процессы, последняя — Улучшения")
 
 		var dyn_rec := _recipe("craft_dynamite")
 		var dyn_before: int = CraftRecipes.count_item_available("dynamite", inv, chest)

@@ -47,6 +47,7 @@ var loading_screen: LoadingScreenUI
 var death_screen: DeathScreenUI
 var _is_player_dead: bool = false
 var _pending_death_pos: Vector3 = Vector3.ZERO
+var _pending_wake_fx: bool = false
 
 # ── Активная локация ──
 var current_scene_root: Node3D = null
@@ -253,7 +254,7 @@ func _ready() -> void:
 		win.window_opened.connect(window_stack.register_opened.bind(win))
 		win.window_closed.connect(window_stack.register_closed.bind(win))
 
-	for win in [character_window, loot_window, humanoid_loot_window, chest_window, sorter_window, charger_window, o2_window, ration_window]:
+	for win in [character_window, loot_window, humanoid_loot_window, chest_window, sorter_window, charger_window, workbench_window, o2_window, ration_window]:
 		win.slot_hovered.connect(tooltip_ui.show_for_slot)
 		win.slot_unhovered.connect(tooltip_ui.hide_tooltip)
 		win.slot_context_requested.connect(context_menu_ui.open_for_slot)
@@ -588,6 +589,12 @@ func _load_base_world() -> void:
 		_on_base_station_spawned(st)
 
 	save_manager.restore_base_stations(base_world)
+	base_world.apply_resonance(save_manager.get_resonance())
+	if _pending_wake_fx:
+		_pending_wake_fx = false
+		base_world.play_energy_drain()
+		if base_world.resurrection_pod != null:
+			base_world.resurrection_pod.play_wake_anim()
 	_apply_progression()
 	if base_world.elevator_pad != null:
 		selected_mine_level = clampi(base_world.elevator_pad.selected_level, 1, SaveManager.MAX_MINE_LEVEL)
@@ -837,7 +844,7 @@ func _on_base_station_spawned(st: BaseStation) -> void:
 		"workbench":
 			var bench_st := st as BaseStationsImpl.WorkbenchStation
 			bench_st.open_ui_requested.connect(func(_wb):
-				workbench_window.open_workbench(player.inventory, player.survival, _base_chest_ref(), progression)
+				workbench_window.open_workbench(player.inventory, player.survival, _base_chest_ref(), progression, bench_st)
 				character_window.open_window()
 			)
 		"o2_gen":
@@ -959,6 +966,7 @@ func _on_death_respawn_requested() -> void:
 	if death_screen:
 		death_screen.hide_all()
 	_finalize_mine_death(_pending_death_pos)
+	_pending_wake_fx = true
 	_enter_level_session(0)
 
 

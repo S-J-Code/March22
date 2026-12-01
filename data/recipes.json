@@ -488,6 +488,57 @@
 				"upgrade_lvl": 0
 			},
 			"title": "Кирка-топорик"
+		},
+		{
+			"category": "Еда и вода",
+			"id": "craft_ration_mite",
+			"ingredients": [
+				{
+					"count": 2.0,
+					"item_id": "mite_meat"
+				},
+				{
+					"count": 1.0,
+					"item_id": "mite_legs"
+				}
+			],
+			"out_count": 1.0,
+			"out_item_id": "ration",
+			"title": "Сухпаёк ×1 (Из клеща)"
+		},
+		{
+			"category": "Еда и вода",
+			"id": "craft_ration_bat",
+			"ingredients": [
+				{
+					"count": 1.0,
+					"item_id": "bat_meat"
+				},
+				{
+					"count": 1.0,
+					"item_id": "mite_meat"
+				}
+			],
+			"out_count": 2.0,
+			"out_item_id": "ration",
+			"title": "Сухпаёк ×2 (Из нетопыря)"
 		}
-	]
+	],
+	"workbench_processes": {
+		"dew_collection": {
+			"duration_sec": 50.0,
+			"max_queue": 3,
+			"out_count": 1,
+			"out_item_id": "water_pack"
+		},
+		"o2_refill": {
+			"base_rate_per_sec": 4.0,
+			"boost_rate_per_sec": 18.0,
+			"boost_ores": [
+				"ore_korit",
+				"ore_vyaznik"
+			],
+			"boost_o2_per_ore": 100.0
+		}
+	}
 }

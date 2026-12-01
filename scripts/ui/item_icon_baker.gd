@@ -69,7 +69,8 @@ func _bake_all_async() -> void:
 		"backpack_basic", "backpack_tactical", "backpack_heavy",
 		"injector_adrenaline", "injector_coagulant", "injector_echolocator",
 		"pickaxe_hatchet",
-		"mite_chitin", "mite_legs", "mite_venom", "bat_wing", "bat_echo_gland"
+		"mite_chitin", "mite_legs", "mite_venom", "bat_wing", "bat_echo_gland",
+		"mite_meat", "bat_meat", "ration", "water_pack"
 	]
 
 	for item_id in ids:
@@ -251,6 +252,31 @@ static func build_item_model(item_id: String) -> Node3D:
 			_box(p, Vector3(0.07, 0.08, 0.11), Vector3(0.0, 0.16, 0.0), dark)
 			_box(p, Vector3(0.18, 0.036, 0.036), Vector3(-0.12, 0.15, 0.0), metal, Vector3(0.0, 0.0, 14.0))
 			_box(p, Vector3(0.13, 0.12, 0.022), Vector3(0.10, 0.16, 0.0), metal, Vector3(0.0, 0.0, -8.0))
+		"mite_meat":
+			# Кусок волокнистого мяса клеща с кусочком хитина по краю
+			var meat_m := _mat(Color(0.76, 0.34, 0.26), 0.55, 0.05)
+			var fat_m := _mat(Color(0.88, 0.68, 0.54), 0.50, 0.0)
+			_box(r, Vector3(0.26, 0.10, 0.20), Vector3(0.0, 0.0, 0.0), meat_m, Vector3(10.0, 14.0, -8.0))
+			_box(r, Vector3(0.18, 0.06, 0.14), Vector3(0.03, 0.05, -0.02), fat_m, Vector3(10.0, 14.0, -8.0))
+			_box(r, Vector3(0.28, 0.03, 0.06), Vector3(0.0, -0.04, 0.08), _mat(Color(0.52, 0.32, 0.16), 0.45, 0.2), Vector3(10.0, 14.0, -8.0))
+		"bat_meat":
+			# Тёмно-бордовое филе нетопыря на косточке
+			var fillet_m := _mat(Color(0.62, 0.18, 0.24), 0.48, 0.05)
+			var bone_m := _mat(Color(0.86, 0.83, 0.76), 0.65, 0.0)
+			_cyl(r, 0.022, 0.026, 0.34, Vector3(0.0, 0.0, 0.0), bone_m, Vector3(0.0, 0.0, -35.0))
+			_box(r, Vector3(0.22, 0.13, 0.16), Vector3(-0.02, 0.03, 0.0), fillet_m, Vector3(8.0, 12.0, -35.0))
+		"ration":
+			# Вакуумный брикет сухпайка с жёлтой маркировкой
+			var pack_m := _mat(Color(0.58, 0.44, 0.22), 0.68, 0.08)
+			_box(r, Vector3(0.28, 0.16, 0.20), Vector3.ZERO, pack_m, Vector3(6.0, -10.0, 0.0))
+			_box(r, Vector3(0.29, 0.045, 0.21), Vector3(0.0, 0.02, 0.0), yellow, Vector3(6.0, -10.0, 0.0))
+		"water_pack":
+			# Герметичная фляга-пакет очищенной воды с голубым окном уровня
+			var pouch_m := _mat(Color(0.24, 0.30, 0.38), 0.52, 0.25)
+			var h2o_m := _mat(Color(0.22, 0.68, 0.96), 0.22, 0.05, 0.8)
+			_box(r, Vector3(0.22, 0.30, 0.10), Vector3(0.0, -0.02, 0.0), pouch_m)
+			_box(r, Vector3(0.16, 0.18, 0.11), Vector3(0.0, -0.03, 0.0), h2o_m)
+			_cyl(r, 0.035, 0.038, 0.06, Vector3(0.0, 0.16, 0.0), metal)
 		_:
 			return null
 	return r

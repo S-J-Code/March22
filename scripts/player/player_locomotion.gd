@@ -6,7 +6,7 @@ const BASE_ACCEL: float = 16.0
 const BASE_FRICTION: float = 18.0
 
 const DODGE_SPEED: float = 11.2
-const DODGE_DURATION: float = 0.20
+const DODGE_DURATION: float = 0.30
 const DODGE_COOLDOWN: float = 0.95
 const DODGE_STAMINA_COST: float = 22.0
 

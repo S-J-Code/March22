@@ -31,6 +31,13 @@ func _build_placeholder_visuals() -> void:
 	col.position.y = box_size.y * 0.5
 	add_child(col)
 
+	# Процедурная модель устройства; BoxMesh остаётся только как fallback для неизвестных id.
+	var built: Dictionary = BaseStationMeshes.build(station_id, box_size, box_color)
+	if not built.is_empty():
+		add_child(built["root"] as Node3D)
+		_indicator_mat = built["indicator_mat"] as StandardMaterial3D
+		return
+
 	_mesh_inst = MeshInstance3D.new()
 	var box := BoxMesh.new()
 	box.size = box_size

@@ -24,13 +24,13 @@ var built_stations: Array[BaseStation] = []
 var build_mode_active: bool = false
 var _blueprints: Array[Dictionary] = []
 
-var _cradle_light: OmniLight3D
+var surface_gen: SurfaceGenerator
+var resurrection_pod: ResurrectionPod
+var _resonance_spikes: Node3D
 
 const HUB_SIZE: Vector2 = Vector2(12.0, 11.0)
 const HUB_CENTER: Vector3 = Vector3(0.0, 0.0, -2.0)
 const DOOR_Z: float = 3.5                       # южная стена ХАБа (HUB_CENTER.z + HUB_SIZE.y/2)
-const CRATER_RADIUS: float = 26.0
-const GROUND_SIZE: float = 72.0
 const TOWER_POS: Vector3 = Vector3(0.0, 0.0, 11.5)
 const SPAWN_FALLBACK: Vector3 = Vector3(0.0, 1.0, -6.0)
 const BLUEPRINTS_PATH: String = "res://data/base_blueprints.json"
@@ -46,18 +46,19 @@ signal station_spawned(station: BaseStation)
 
 func _ready() -> void:
 	_load_blueprints()
-	_build_ground()
-	_build_crater_rim()
+	_build_surface()
 	_build_sun()
 	_build_hub()
 	_build_airlock()
 	_build_stations()
 	_build_path_lights()
 	_build_tower_and_elevator()
-	_build_resurrection_cradle()
+	_build_resurrection_pod()
 
 
 func get_spawn_position() -> Vector3:
+	if resurrection_pod != null:
+		return resurrection_pod.global_position + Vector3(0.0, 0.0, 1.35)
 	var sp := get_node_or_null("SpawnPoint") as Marker3D
 	if sp != null:
 		return sp.global_position + Vector3(0.0, 1.0, 0.0)
@@ -65,81 +66,73 @@ func get_spawn_position() -> Vector3:
 
 
 # ─── Окружение ────────────────────────────────────────────────
-func _build_ground() -> void:
-	# Бесконечный пол на слое 2 — игрок стоит на нём в любом месте кратера.
-	var body := StaticBody3D.new()
-	body.name = "CraterFloor"
-	body.collision_layer = 2  # Floor
-	body.collision_mask = 0
-	var col := CollisionShape3D.new()
-	var wb := WorldBoundaryShape3D.new()
-	wb.plane = Plane(Vector3.UP, 0.0)
-	col.shape = wb
-	body.add_child(col)
-	add_child(body)
-
-	var mi := MeshInstance3D.new()
-	mi.name = "CraterGround"
-	var pm := PlaneMesh.new()
-	pm.size = Vector2(GROUND_SIZE, GROUND_SIZE)
-	mi.mesh = pm
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var mat := ShaderMaterial.new()
-	mat.shader = load("res://shaders/march22_ground.gdshader")
-	mi.material_override = mat
-	add_child(mi)
+func _build_surface() -> void:
+	# Поверхность целиком (16 плиток грунта, вал кратера, скалы, пол слоя 2) — SurfaceGenerator.
+	# Чистые площадки: стройплощадка Хаба/шлюза и полоса тропы к вышке.
+	var exclusions: Array[Dictionary] = [
+		{"rect": Rect2(-14.0, -12.0, 28.0, 14.0)},
+		{"rect": Rect2(-4.0, 0.0, 8.0, 16.0)},
+	]
+	surface_gen = SurfaceGenerator.new()
+	surface_gen.name = "Surface"
+	add_child(surface_gen)
+	surface_gen.build(220322, exclusions, 0.0, TOWER_POS)
 
 
-func _build_crater_rim() -> void:
-	var count: int = 44
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.instance_count = count
-
-	var rock_mesh := BoxMesh.new()
-	rock_mesh.size = Vector3(4.2, 4.5, 3.8)
-	mm.mesh = rock_mesh
-
-	var rock_mat := StandardMaterial3D.new()
-	rock_mat.albedo_color = Color(0.14, 0.14, 0.17)
-	rock_mat.roughness = 0.92
-
-	var mmi := MultiMeshInstance3D.new()
-	mmi.name = "CraterRim"
-	mmi.multimesh = mm
-	mmi.material_override = rock_mat
-	add_child(mmi)
-
-	# Один StaticBody3D на слое 1 со всеми сегментами вала.
-	var rim_body := StaticBody3D.new()
-	rim_body.name = "CraterRimCollision"
-	rim_body.collision_layer = 1
-	rim_body.collision_mask = 0
-	add_child(rim_body)
-
+func apply_resonance(resonance_level: int) -> void:
+	# Рубцы Сущности на грунте и багровые шипы коры вокруг бур-лифта.
+	var scar_amount: float = clampf(float(resonance_level) / 5.0, 0.0, 1.0)
+	if surface_gen:
+		surface_gen.set_scar_amount(scar_amount)
+	if _resonance_spikes:
+		_resonance_spikes.queue_free()
+	_resonance_spikes = Node3D.new()
+	_resonance_spikes.name = "ResonanceSpikes"
+	add_child(_resonance_spikes)
+	var spike_mat := BaseGfx.solid_mat(Color(0.9, 0.2, 0.35), 0.5, 0.1, Color(0.9, 0.2, 0.35), 1.2)
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 220322  # сид March22
-	for i in range(count):
-		var angle: float = (TAU / float(count)) * float(i)
-		var r: float = CRATER_RADIUS + rng.randf_range(-1.4, 1.4)
-		var pos := Vector3(cos(angle) * r, rng.randf_range(1.6, 2.8), sin(angle) * r)
-		var rot := Basis.from_euler(Vector3(
-			rng.randf_range(-0.22, 0.22),
-			angle + rng.randf_range(-0.4, 0.4),
-			rng.randf_range(-0.22, 0.22)
-		))
-		var sc := Vector3(rng.randf_range(0.85, 1.35), rng.randf_range(0.8, 1.45), rng.randf_range(0.85, 1.3))
-		mm.set_instance_transform(i, Transform3D(rot.scaled(sc), pos))
+	rng.seed = 220322 + resonance_level
+	for i in range(resonance_level * 2):
+		var a: float = rng.randf() * TAU
+		var d: float = rng.randf_range(3.0, 7.0)
+		var pos := Vector3(TOWER_POS.x + cos(a) * d, 0.0, TOWER_POS.z + sin(a) * d)
+		var h: float = rng.randf_range(1.2, 2.4)
+		var mi := BaseGfx.add_cyl(_resonance_spikes, 0.04, h, Vector3(pos.x, h * 0.5, pos.z), spike_mat, false, Vector3(rng.randf_range(-14.0, 14.0), 0.0, rng.randf_range(-14.0, 14.0)), 0.0)
+		mi.name = "Spike_%d" % i
 
-		var col := CollisionShape3D.new()
-		var box := BoxShape3D.new()
-		box.size = Vector3(4.2, 5.0, 3.6)
-		col.shape = box
-		col.transform = Transform3D(
-			Basis(Vector3.UP, angle),
-			Vector3(cos(angle) * (CRATER_RADIUS - 0.5), 2.5, sin(angle) * (CRATER_RADIUS - 0.5))
-		)
-		rim_body.add_child(col)
+
+func play_energy_drain() -> void:
+	# Кокон тянет энергию станции при воскрешении: 3 просадки света ~1.8 c.
+	var lights: Array[OmniLight3D] = []
+	_collect_omni_lights(self, lights)
+	if lights.is_empty():
+		return
+	var base: Array[float] = []
+	for l in lights:
+		base.append(l.light_energy)
+	var tw := create_tween()
+	for _k in range(3):
+		tw.tween_method(func(t: float) -> void:
+			for i in range(lights.size()):
+				if is_instance_valid(lights[i]):
+					lights[i].light_energy = base[i] * (1.0 - 0.85 * t)
+		, 0.0, 1.0, 0.12)
+		tw.tween_method(func(t: float) -> void:
+			for i in range(lights.size()):
+				if is_instance_valid(lights[i]):
+					lights[i].light_energy = base[i] * (0.15 + 0.85 * t)
+		, 0.0, 1.0, 0.18)
+	tw.tween_callback(func() -> void:
+		for i in range(lights.size()):
+			if is_instance_valid(lights[i]):
+				lights[i].light_energy = base[i])
+
+
+func _collect_omni_lights(node: Node, out: Array[OmniLight3D]) -> void:
+	for c in node.get_children():
+		if c is OmniLight3D:
+			out.append(c)
+		_collect_omni_lights(c, out)
 
 
 func _build_sun() -> void:
@@ -196,8 +189,8 @@ func _set_player_outside(outside: bool) -> void:
 
 # ─── Станки ──────────────────────────────────────────────────
 func _build_stations() -> void:
-	# Стартовый минимум базы: сундук и сортировщик. Остальные станки
-	# (зарядник, генератор O2, верстак, синтезатор пайков) строятся игроком
+	# Стартовый минимум базы: сундук, сортировщик и верстак. Остальные станки
+	# (зарядник, генератор O2, синтезатор пайков) строятся игроком
 	# через BaseBuildController — см. FULL_STARTER_KIT выше.
 	var chest_node := BaseStationsImpl.BaseChest.new()
 	chest_node.position = Vector3(-4.0, 0.0, -2.0)
@@ -206,6 +199,12 @@ func _build_stations() -> void:
 	var sorter := BaseStationsImpl.OreSorterStation.new()
 	sorter.position = Vector3(-1.8, 0.0, 2.2)
 	_register_station(sorter)
+
+	# Верстак — в стартовом Хабе, северо-западный угол (вне оси проёма шлюза
+	# и в стороне от точек установки, которые занимают тесты и игрок).
+	var bench := BaseStationsImpl.WorkbenchStation.new()
+	bench.position = Vector3(-4.6, 0.0, -4.4)
+	_register_station(bench)
 
 	if not FULL_STARTER_KIT:
 		return
@@ -225,11 +224,6 @@ func _build_stations() -> void:
 	var charger := BaseStationsImpl.BatteryChargerStation.new()
 	charger.position = Vector3(1.8, 0.0, 2.2)
 	_register_station(charger)
-
-	# Верстак ушёл с оси проёма шлюза — стоит в северо-западном углу ХАБа.
-	var bench := BaseStationsImpl.WorkbenchStation.new()
-	bench.position = Vector3(-3.4, 0.0, -5.2)
-	_register_station(bench)
 
 
 # ─── Дорожка огней и ажурная вышка ───────────────────────────
@@ -314,68 +308,16 @@ func _add_truss_bar(parent: Node3D, sz: Vector3, pos: Vector3, mat: Material) ->
 	parent.add_child(mi)
 
 
-func _build_resurrection_cradle() -> void:
-	# Стазис-колыбель Сущности у точки спавна: тусклый био-импульс.
-	var cradle := Node3D.new()
-	cradle.name = "StasisCradle"
+func _build_resurrection_pod() -> void:
+	# «Кокон» (аварийное СЖО) у точки спавна — заменяет прежнюю StasisCradle.
+	resurrection_pod = ResurrectionPod.new()
+	resurrection_pod.name = "ResurrectionPod"
 	var spawn := SPAWN_FALLBACK
 	var sp := get_node_or_null("SpawnPoint") as Marker3D
 	if sp != null:
 		spawn = sp.position
-	cradle.position = Vector3(spawn.x, 0.0, spawn.z)
-	add_child(cradle)
-
-	var base_mi := MeshInstance3D.new()
-	var base_mesh := CylinderMesh.new()
-	base_mesh.top_radius = 1.15
-	base_mesh.bottom_radius = 1.3
-	base_mesh.height = 0.22
-	base_mi.mesh = base_mesh
-	base_mi.position = Vector3(0.0, 0.11, 0.0)
-	var base_mat := StandardMaterial3D.new()
-	base_mat.albedo_color = Color(0.16, 0.17, 0.20)
-	base_mat.metallic = 0.6
-	base_mat.roughness = 0.4
-	base_mi.material_override = base_mat
-	cradle.add_child(base_mi)
-
-	var ring_mi := MeshInstance3D.new()
-	var ring_mesh := CylinderMesh.new()
-	ring_mesh.top_radius = 0.92
-	ring_mesh.bottom_radius = 0.92
-	ring_mesh.height = 0.06
-	ring_mi.mesh = ring_mesh
-	ring_mi.position = Vector3(0.0, 0.24, 0.0)
-	var ring_mat := StandardMaterial3D.new()
-	ring_mat.albedo_color = Color(0.30, 0.72, 0.85)
-	ring_mat.emission_enabled = true
-	ring_mat.emission = Color(0.25, 0.70, 0.85)
-	ring_mat.emission_energy_multiplier = 1.1
-	ring_mi.material_override = ring_mat
-	ring_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	cradle.add_child(ring_mi)
-
-	var bed_mi := MeshInstance3D.new()
-	var bed_mesh := BoxMesh.new()
-	bed_mesh.size = Vector3(1.1, 0.12, 1.9)
-	bed_mi.mesh = bed_mesh
-	bed_mi.position = Vector3(0.0, 0.3, 0.0)
-	bed_mi.material_override = base_mat
-	cradle.add_child(bed_mi)
-
-	_cradle_light = OmniLight3D.new()
-	_cradle_light.name = "CradleGlow"
-	_cradle_light.position = Vector3(0.0, 0.9, 0.0)
-	_cradle_light.light_color = Color(0.32, 0.78, 0.92)
-	_cradle_light.light_energy = 1.0
-	_cradle_light.omni_range = 4.5
-	_cradle_light.shadow_enabled = false
-	cradle.add_child(_cradle_light)
-
-	# Тусклый «био-импульс»: свет дыхания колыбели.
-	var pulse := create_tween().set_loops()
-	pulse.tween_property(_cradle_light, "light_energy", 1.5, 1.6).set_trans(Tween.TRANS_SINE)
-	pulse.tween_property(_cradle_light, "light_energy", 0.65, 1.9).set_trans(Tween.TRANS_SINE)
+	resurrection_pod.position = Vector3(spawn.x, 0.0, spawn.z)
+	add_child(resurrection_pod)
 
 
 # ─── Реестр станков и построек ───────────────────────────────
@@ -430,7 +372,7 @@ func _load_blueprints() -> void:
 	f.close()
 	if parsed is Dictionary:
 		for raw in (parsed as Dictionary).get("blueprints", []):
-			if raw is Dictionary:
+			if raw is Dictionary and bool(raw.get("enabled", true)):
 				_blueprints.append(raw)
 
 

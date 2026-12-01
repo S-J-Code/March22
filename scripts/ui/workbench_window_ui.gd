@@ -1,6 +1,8 @@
 class_name WorkbenchWindowUI extends DraggableWindow
-# Верстак и Био-лаборатория: крафт по категориям, полный ремонт костюма
-# и обслуживание оружия (заправка огнемёта / зарядка пистолета).
+# Универсальный Верстак: 6 вкладок (Процессы / Крафт / Еда и вода / Заправка O2 /
+# Ремонт / Улучшения). Вкладки строятся ОДИН раз в _init(); сигнал станции
+# state_changed обновляет только прогресс-бары, подписи и слоты — карточки
+# крафта/ремонта/улучшений на каждом тике не пересоздаются.
 
 
 static func _db() -> Variant:
@@ -11,16 +13,49 @@ static func _db() -> Variant:
 
 const UPGRADE_TAB: String = "Улучшения"
 const REPAIR_TAB: String = "Ремонт"
+const CRAFT_TAB: String = "Крафт"
+const FOOD_TAB: String = "Еда и вода"
+const O2_TAB: String = "Заправка O2"
+const PROC_TAB: String = "Процессы"
+const FOOD_CATEGORY: String = "Еда и вода"
+
+signal slot_hovered(slot_data: Dictionary, is_loot: bool)
+signal slot_unhovered()
+signal slot_context_requested(context: Dictionary, screen_pos: Vector2)
 
 var _inv: InventoryComponent
 var _survival: SuitSurvivalComponent
 var _chest: BaseStationsImpl.BaseChest
 var _progression: ProgressionManager
-var _list_box: VBoxContainer
+var _station: BaseStationsImpl.WorkbenchStation
+
+var _tabs: TabContainer
 var _status_lbl: Label
 var _filter_row: HBoxContainer
 var _filter_buttons: Dictionary = {}
 var _filter: String = "Все"
+
+var _craft_list: VBoxContainer
+var _food_list: VBoxContainer
+var _repair_list: VBoxContainer
+var _upgrade_list: VBoxContainer
+
+# Вкладка «Процессы»: только индикация (слоты баллонов живут на своей вкладке).
+var _proc_o2_rows: Array[HBoxContainer] = []
+var _proc_o2_bars: Array[ProgressBar] = []
+var _proc_o2_lbls: Array[Label] = []
+var _proc_dew_bar: ProgressBar
+var _proc_dew_lbl: Label
+var _proc_empty_lbl: Label
+var _out_slot_uis: Array[InventorySlotUI] = []
+
+# Вкладка «Заправка O2».
+var _o2_slot_uis: Array[InventorySlotUI] = []
+var _o2_state_lbls: Array[Label] = []
+var _boost_slot_ui: InventorySlotUI
+var _o2_speed_lbl: Label
+var _dew_queue_lbl: Label
+var _dew_start_btn: Button
 
 
 func _init() -> void:
@@ -28,36 +63,177 @@ func _init() -> void:
 	window_title = "Верстак и Био-лаборатория"
 	super._init()
 	visible = false
-	custom_minimum_size = Vector2(430, 420)
+	UITheme.apply_to(self)
+	custom_minimum_size = Vector2(760, 540)
 
-	var service_row := HBoxContainer.new()
-	service_row.add_theme_constant_override("separation", 8)
-	content_box.add_child(service_row)
+	_tabs = TabContainer.new()
+	_tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_tabs.custom_minimum_size = Vector2(740, 400)
+	var tab_sel := UITheme.make_box(UITheme.COL_BG_CARD, UITheme.COL_BORDER, 1, 5, 16, 9)
+	tab_sel.border_width_top = 3
+	tab_sel.border_color = UITheme.COL_ACCENT
+	tab_sel.border_width_bottom = 0
+	var tab_unsel := UITheme.make_box(Color(0.065, 0.075, 0.10, 0.95), Color(0.20, 0.24, 0.30, 0.7), 1, 4, 14, 8)
+	var tab_hov := UITheme.make_box(Color(0.11, 0.13, 0.18, 0.98), UITheme.COL_BORDER, 1, 4, 14, 8)
+	var tab_panel := UITheme.make_box(Color(0.075, 0.085, 0.115, 0.96), UITheme.COL_BORDER, 1, 6, 14, 12)
+	_tabs.add_theme_stylebox_override("tab_selected", tab_sel)
+	_tabs.add_theme_stylebox_override("tab_unselected", tab_unsel)
+	_tabs.add_theme_stylebox_override("tab_hovered", tab_hov)
+	_tabs.add_theme_stylebox_override("panel", tab_panel)
+	_tabs.add_theme_font_size_override("font_size", 15)
+	_tabs.add_theme_color_override("font_selected_color", Color.WHITE)
+	_tabs.add_theme_color_override("font_unselected_color", UITheme.COL_TEXT_MUTED)
+	_tabs.add_theme_color_override("font_hovered_color", UITheme.COL_TEXT)
+	content_box.add_child(_tabs)
 
-	var repair_btn := Button.new()
-	repair_btn.text = "Полный ремонт костюма (Корит ×%d, Хитин ×%d)" % [CraftRecipes.SUIT_REPAIR_KORIT, CraftRecipes.SUIT_REPAIR_CHITIN]
-	repair_btn.focus_mode = Control.FOCUS_NONE
-	repair_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	repair_btn.pressed.connect(_on_repair_suit)
-	service_row.add_child(repair_btn)
+	_build_processes_tab()
+	_build_craft_tab()
+	_build_food_tab()
+	_build_o2_tab()
+	_build_repair_tab()
+	_build_upgrade_tab()
 
-	var weapon_btn := Button.new()
-	weapon_btn.text = "Заправить / обслужить оружие"
-	weapon_btn.focus_mode = Control.FOCUS_NONE
-	weapon_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	weapon_btn.pressed.connect(_on_service_weapon)
-	service_row.add_child(weapon_btn)
+	_tabs.tab_changed.connect(func(_idx: int) -> void: refresh())
 
-	content_box.add_child(HSeparator.new())
+	_status_lbl = Label.new()
+	_status_lbl.text = "Ресурсы берутся из рюкзака и сундука базы."
+	_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_status_lbl.add_theme_font_size_override("font_size", 11)
+	_status_lbl.modulate = Color(0.75, 0.85, 0.78)
+	content_box.add_child(_status_lbl)
+
+
+# ── Каркас вкладок ───────────────────────────────────────────
+
+func _make_tab_vbox(node_name: String, title: String) -> VBoxContainer:
+	var box := VBoxContainer.new()
+	box.name = node_name
+	box.add_theme_constant_override("separation", 6)
+	_tabs.add_child(box)
+	_tabs.set_tab_title(box.get_index(), title)
+	return box
+
+
+func _add_list_scroll(parent: VBoxContainer, min_h: int) -> VBoxContainer:
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size = Vector2(0, 340)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	parent.add_child(scroll)
+	var box := VBoxContainer.new()
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_theme_constant_override("separation", 8)
+	scroll.add_child(box)
+	return box
+
+
+func _make_slot_ui(idx: int) -> InventorySlotUI:
+	var slot_ui := InventorySlotUI.new()
+	slot_ui.container_id = "loot"
+	slot_ui.slot_index = idx
+	slot_ui.inventory = _inv
+	slot_ui.loot_owner = _station
+	slot_ui.slot_hovered.connect(func(sd: Dictionary, is_l: bool) -> void: slot_hovered.emit(sd, is_l))
+	slot_ui.slot_unhovered.connect(func() -> void: slot_unhovered.emit())
+	slot_ui.slot_right_clicked.connect(func(ctx: Dictionary, pos: Vector2) -> void: slot_context_requested.emit(ctx, pos))
+	slot_ui.slot_double_clicked.connect(_on_out_slot_double_clicked)
+	return slot_ui
+
+
+func _make_hint(text: String) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.add_theme_font_size_override("font_size", 11)
+	l.modulate = Color(0.72, 0.82, 0.76)
+	return l
+
+
+func _build_processes_tab() -> void:
+	var box := _make_tab_vbox("ProcTab", PROC_TAB)
+
+	var proc_card := PanelContainer.new()
+	proc_card.add_theme_stylebox_override("panel", UITheme.make_box(UITheme.COL_BG_CARD, UITheme.COL_BORDER, 1, 6, 12, 10))
+	box.add_child(proc_card)
+	var proc_box := VBoxContainer.new()
+	proc_box.add_theme_constant_override("separation", 8)
+	proc_card.add_child(proc_box)
+
+	for i in range(BaseStationsImpl.WorkbenchStation.O2_SLOTS):
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		proc_box.add_child(row)
+
+		var bar := ProgressBar.new()
+		bar.custom_minimum_size = Vector2(0, 18)
+		bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		bar.max_value = 100.0
+		bar.show_percentage = false
+		row.add_child(bar)
+
+		var lbl := Label.new()
+		lbl.custom_minimum_size = Vector2(250, 0)
+		lbl.add_theme_font_size_override("font_size", 11)
+		row.add_child(lbl)
+
+		_proc_o2_rows.append(row)
+		_proc_o2_bars.append(bar)
+		_proc_o2_lbls.append(lbl)
+
+	_proc_dew_bar = ProgressBar.new()
+	_proc_dew_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_proc_dew_bar.custom_minimum_size = Vector2(0, 18)
+	_proc_dew_bar.max_value = 100.0
+	_proc_dew_bar.show_percentage = false
+	proc_box.add_child(_proc_dew_bar)
+
+	_proc_dew_lbl = Label.new()
+	_proc_dew_lbl.add_theme_font_size_override("font_size", 11)
+	proc_box.add_child(_proc_dew_lbl)
+
+	_proc_empty_lbl = Label.new()
+	_proc_empty_lbl.text = "Нет активных процессов."
+	_proc_empty_lbl.modulate = Color(0.6, 0.65, 0.7)
+	proc_box.add_child(_proc_empty_lbl)
+
+	box.add_child(_make_hint("Готовые предметы (двойной клик — забрать в рюкзак):"))
+	var out_card := PanelContainer.new()
+	out_card.add_theme_stylebox_override("panel", UITheme.make_box(UITheme.COL_BG_CARD, UITheme.COL_BORDER, 1, 6, 12, 10))
+	box.add_child(out_card)
+	var out_row := HBoxContainer.new()
+	out_row.add_theme_constant_override("separation", 6)
+	out_card.add_child(out_row)
+	for i in range(BaseStationsImpl.WorkbenchStation.OUT_SLOTS):
+		var idx: int = BaseStationsImpl.WorkbenchStation.OUT_START_IDX + i
+		var slot_ui := _make_slot_ui(idx)
+		out_row.add_child(slot_ui)
+		_out_slot_uis.append(slot_ui)
+
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	out_row.add_child(spacer)
+
+	var take_all_btn := Button.new()
+	take_all_btn.text = "Забрать всё"
+	take_all_btn.custom_minimum_size = Vector2(140, 44)
+	take_all_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	take_all_btn.focus_mode = Control.FOCUS_NONE
+	take_all_btn.pressed.connect(_on_take_all_output_pressed)
+	out_row.add_child(take_all_btn)
+
+
+func _build_craft_tab() -> void:
+	var box := _make_tab_vbox("CraftTab", CRAFT_TAB)
 
 	var filter_lbl := Label.new()
 	filter_lbl.text = "Категория:"
 	filter_lbl.add_theme_font_size_override("font_size", 12)
-	content_box.add_child(filter_lbl)
+	box.add_child(filter_lbl)
 
 	_filter_row = HBoxContainer.new()
-	_filter_row.add_theme_constant_override("separation", 6)
-	content_box.add_child(_filter_row)
+	_filter_row.add_theme_constant_override("separation", 4)
+	box.add_child(_filter_row)
 	for cat in CraftRecipes.get_categories():
 		var b := Button.new()
 		b.text = cat
@@ -68,51 +244,145 @@ func _init() -> void:
 		_filter_row.add_child(b)
 		_filter_buttons[cat] = b
 
-	# Вкладка постоянных улучшений снаряжения и базы
-	var up_btn := Button.new()
-	up_btn.text = UPGRADE_TAB
-	up_btn.focus_mode = Control.FOCUS_NONE
-	up_btn.toggle_mode = true
-	up_btn.button_pressed = (UPGRADE_TAB == _filter)
-	up_btn.pressed.connect(_on_filter_pressed.bind(UPGRADE_TAB))
-	_filter_row.add_child(up_btn)
-	_filter_buttons[UPGRADE_TAB] = up_btn
+	_craft_list = _add_list_scroll(box, 240)
 
-	# Вкладка ремонта прочности снаряжения
-	var rep_btn := Button.new()
-	rep_btn.text = REPAIR_TAB
-	rep_btn.focus_mode = Control.FOCUS_NONE
-	rep_btn.toggle_mode = true
-	rep_btn.button_pressed = (REPAIR_TAB == _filter)
-	rep_btn.pressed.connect(_on_filter_pressed.bind(REPAIR_TAB))
-	_filter_row.add_child(rep_btn)
-	_filter_buttons[REPAIR_TAB] = rep_btn
 
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(410, 250)
-	content_box.add_child(scroll)
+func _build_food_tab() -> void:
+	var box := _make_tab_vbox("FoodTab", FOOD_TAB)
 
-	_list_box = VBoxContainer.new()
-	_list_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_list_box.add_theme_constant_override("separation", 8)
-	scroll.add_child(_list_box)
+	var dew_card := PanelContainer.new()
+	dew_card.add_theme_stylebox_override("panel", UITheme.make_box(UITheme.COL_BG_CARD, Color(0.25, 0.65, 0.90, 0.8), 1, 6, 12, 10))
+	box.add_child(dew_card)
+	var dew_row := HBoxContainer.new()
+	dew_row.add_theme_constant_override("separation", 10)
+	dew_card.add_child(dew_row)
+	var dew_info := VBoxContainer.new()
+	dew_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dew_row.add_child(dew_info)
 
-	_status_lbl = Label.new()
-	_status_lbl.text = "Ресурсы берутся из рюкзака и сундука базы."
-	_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_status_lbl.add_theme_font_size_override("font_size", 11)
-	_status_lbl.modulate = Color(0.75, 0.85, 0.78)
-	content_box.add_child(_status_lbl)
+	var dew_title := Label.new()
+	dew_title.text = "Конденсатор росы (Фляга воды ×1)"
+	dew_title.add_theme_font_size_override("font_size", 14)
+	dew_info.add_child(dew_title)
 
+	var dew_desc := Label.new()
+	dew_desc.text = "Медленно собирает влагу без затрат ресурсов. Время: 50 с на флягу; прогресс отображается во вкладке «Процессы»."
+	dew_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	dew_desc.add_theme_font_size_override("font_size", 12)
+	dew_desc.modulate = UITheme.COL_TEXT_MUTED
+	dew_info.add_child(dew_desc)
+
+	_dew_queue_lbl = Label.new()
+	_dew_queue_lbl.text = "В очереди: 0 / 3"
+	_dew_queue_lbl.add_theme_font_size_override("font_size", 12)
+	dew_info.add_child(_dew_queue_lbl)
+
+	_dew_start_btn = Button.new()
+	_dew_start_btn.text = "Запустить сбор росы"
+	_dew_start_btn.custom_minimum_size = Vector2(190, 38)
+	_dew_start_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_dew_start_btn.focus_mode = Control.FOCUS_NONE
+	_dew_start_btn.pressed.connect(_on_start_dew_pressed)
+	dew_row.add_child(_dew_start_btn)
+
+	box.add_child(HSeparator.new())
+	_food_list = _add_list_scroll(box, 340)
+
+
+func _build_o2_tab() -> void:
+	var box := _make_tab_vbox("O2Tab", O2_TAB)
+	box.add_child(_make_hint("Перетащите баллоны O2 из рюкзака в слоты ниже — верстак заправит их сам."))
+
+	var tanks_row := HBoxContainer.new()
+	tanks_row.add_theme_constant_override("separation", 10)
+	box.add_child(tanks_row)
+
+	for i in range(BaseStationsImpl.WorkbenchStation.O2_SLOTS):
+		var col := VBoxContainer.new()
+		col.add_theme_constant_override("separation", 2)
+		tanks_row.add_child(col)
+
+		var slot_ui := _make_slot_ui(i)
+		col.add_child(slot_ui)
+		_o2_slot_uis.append(slot_ui)
+
+		var lbl := Label.new()
+		lbl.text = "Баллон #%d" % (i + 1)
+		lbl.add_theme_font_size_override("font_size", 11)
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		col.add_child(lbl)
+		_o2_state_lbls.append(lbl)
+
+	box.add_child(HSeparator.new())
+	box.add_child(_make_hint("Руда-ускоритель (Корит / Вязник): 1 шт. = +100 O2 ускоренной заправки."))
+
+	var boost_row := HBoxContainer.new()
+	boost_row.add_theme_constant_override("separation", 10)
+	box.add_child(boost_row)
+	_boost_slot_ui = _make_slot_ui(BaseStationsImpl.WorkbenchStation.BOOST_SLOT_IDX)
+	boost_row.add_child(_boost_slot_ui)
+
+	var boost_hint := _make_hint("Ускоряет заправку с 4 до 18 ед/с.")
+	boost_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	boost_row.add_child(boost_hint)
+
+	_o2_speed_lbl = Label.new()
+	_o2_speed_lbl.add_theme_font_size_override("font_size", 11)
+	_o2_speed_lbl.modulate = Color(0.75, 0.90, 0.80)
+	box.add_child(_o2_speed_lbl)
+
+
+func _build_repair_tab() -> void:
+	var box := _make_tab_vbox("RepairTab", REPAIR_TAB)
+	_repair_list = _add_list_scroll(box, 270)
+
+
+func _build_upgrade_tab() -> void:
+	var box := _make_tab_vbox("UpgradeTab", UPGRADE_TAB)
+	_upgrade_list = _add_list_scroll(box, 270)
+
+
+# ── Открытие / привязка станции ──────────────────────────────
 
 func open_workbench(inv: InventoryComponent, surv: SuitSurvivalComponent, chest: BaseStationsImpl.BaseChest,
-		prog: ProgressionManager = null) -> void:
+		prog: ProgressionManager = null, station: BaseStationsImpl.WorkbenchStation = null) -> void:
 	_inv = inv
 	_survival = surv
 	_chest = chest
 	_progression = prog
+	_bind_station(station)
 	refresh()
 	open_window()
+
+
+func _bind_station(st: BaseStationsImpl.WorkbenchStation) -> void:
+	if _station != null and is_instance_valid(_station) and _station.state_changed.is_connected(_refresh_processes_only):
+		_station.state_changed.disconnect(_refresh_processes_only)
+	_station = st
+	if _station != null:
+		_station.state_changed.connect(_refresh_processes_only)
+		InventorySlotUI.active_loot_owner = _station
+	_rebind_slots()
+
+
+func _rebind_slots() -> void:
+	for s in _o2_slot_uis:
+		s.inventory = _inv
+		s.loot_owner = _station
+	if _boost_slot_ui != null:
+		_boost_slot_ui.inventory = _inv
+		_boost_slot_ui.loot_owner = _station
+	for s in _out_slot_uis:
+		s.inventory = _inv
+		s.loot_owner = _station
+
+
+func close_window() -> void:
+	if _station != null and is_instance_valid(_station) and _station.state_changed.is_connected(_refresh_processes_only):
+		_station.state_changed.disconnect(_refresh_processes_only)
+	if _station != null and InventorySlotUI.active_loot_owner == _station:
+		InventorySlotUI.active_loot_owner = null
+	super.close_window()
 
 
 # Технический «чик-чик-щёлк» станции: зарядка/заправка/обслуживание
@@ -121,84 +391,195 @@ func _play_battery_click() -> void:
 		SoundManager.instance.play_2d("battery_click_sequence", -3.0, 0.04, 150)
 
 
+# ── Лёгкое обновление вкладки «Процессы» (без пересоздания карточек) ──
+
+func _refresh_processes_only() -> void:
+	for s in _o2_slot_uis:
+		s.refresh()
+	if _boost_slot_ui != null:
+		_boost_slot_ui.refresh()
+	for s in _out_slot_uis:
+		s.refresh()
+
+	if _station == null or not is_instance_valid(_station):
+		for i in range(_proc_o2_rows.size()):
+			_proc_o2_rows[i].visible = false
+		_proc_dew_bar.visible = false
+		_proc_dew_lbl.visible = false
+		_proc_empty_lbl.visible = true
+		return
+
+	var active_cnt: int = _station.get_active_process_count()
+	_tabs.set_tab_title(0, ("Процессы (%d)" % active_cnt) if active_cnt > 0 else "Процессы")
+
+	var any_active: bool = false
+	var boosted: bool = _station.is_o2_boosted()
+	for i in range(BaseStationsImpl.WorkbenchStation.O2_SLOTS):
+		var sd: Dictionary = _station.get_loot_slot(i)
+		var it: ItemData = sd.get("item") as ItemData
+		var show_row: bool = it != null and it.item_type == ItemData.ItemType.O2_TANK
+		_proc_o2_rows[i].visible = show_row
+		if not show_row:
+			_o2_state_lbls[i].text = "Баллон #%d" % (i + 1)
+			continue
+		var m: Dictionary = sd.get("meta", {})
+		var ch: float = float(m.get("charge", 0.0))
+		var mx: float = float(m.get("max_charge", 0.0))
+		if mx <= 0.0:
+			mx = it.max_charge if it.max_charge > 0.0 else 100.0
+		var pct: int = roundi(clampf(ch / mx, 0.0, 1.0) * 100.0)
+		_proc_o2_bars[i].value = float(pct)
+		var spd: String = "18 ед/с [Ускорено]" if boosted else "4 ед/с"
+		_proc_o2_lbls[i].text = "Баллон #%d: %d%% (%s)" % [i + 1, pct, "Полон" if ch >= mx - 0.5 else spd]
+		_o2_state_lbls[i].text = "Баллон #%d: %d%%" % [i + 1, pct]
+		if ch < mx - 0.5:
+			any_active = true
+
+	var dew_on: bool = _station.dew_queue > 0
+	_proc_dew_bar.visible = dew_on
+	_proc_dew_lbl.visible = dew_on
+	if dew_on:
+		any_active = true
+		var ratio: float = _station.get_dew_ratio()
+		_proc_dew_bar.value = ratio * 100.0
+		_proc_dew_lbl.text = "Сбор росы: %d%% (в очереди: %d/%d)" % [
+			roundi(ratio * 100.0), _station.dew_queue, _station.get_dew_max_queue()
+		]
+
+	_proc_empty_lbl.visible = not any_active and not _station.has_ready_output()
+	if _o2_speed_lbl != null:
+		_o2_speed_lbl.text = "Скорость: %s | Запас ускорения: %d O₂" % [
+			"18 ед/с (руда 1 тира)" if boosted else "4 ед/с (базовая)", roundi(_station.boost_o2_left)
+		]
+	if _dew_queue_lbl != null:
+		_dew_queue_lbl.text = "В очереди: %d / %d" % [_station.dew_queue, _station.get_dew_max_queue()]
+	if _dew_start_btn != null:
+		_dew_start_btn.disabled = _station.dew_queue >= _station.get_dew_max_queue()
+
+
+# ── Полное обновление (после крафта/ремонта/открытия окна) ────
+
+func refresh() -> void:
+	if _tabs == null or _craft_list == null:
+		return
+	_render_craft_list(_craft_list, _filter, "В этой категории пока нет рецептов.")
+	_render_craft_list(_food_list, FOOD_CATEGORY, "Рецептов еды и воды пока нет.")
+	_render_repair_list(_repair_list)
+	_render_upgrades(_upgrade_list)
+	for key in _filter_buttons.keys():
+		(_filter_buttons[key] as Button).button_pressed = (str(key) == _filter)
+	_refresh_processes_only()
+
+
 func _on_filter_pressed(cat: String) -> void:
 	_filter = cat
-	for key in _filter_buttons.keys():
-		(_filter_buttons[key] as Button).button_pressed = (str(key) == cat)
 	refresh()
 
 
-func refresh() -> void:
-	if _list_box == null:
+func _on_start_dew_pressed() -> void:
+	if _station == null:
 		return
-	for ch in _list_box.get_children():
+	if _station.start_dew_collection():
+		_play_battery_click()
+		_status_lbl.text = "Сбор росы запущен (фляга воды через %.0f с)." % _station.get_dew_duration()
+	else:
+		_status_lbl.text = "Очередь сбора росы заполнена (%d/%d)." % [_station.dew_queue, _station.get_dew_max_queue()]
+	_refresh_processes_only()
+
+
+func _on_take_all_output_pressed() -> void:
+	if _station == null or _inv == null:
+		return
+	var moved: int = _station.take_all_output(_inv)
+	_status_lbl.text = ("Забрано предметов: %d" % moved) if moved > 0 else "Выходной лоток пуст."
+	_refresh_processes_only()
+
+
+func _on_out_slot_double_clicked(idx: int) -> void:
+	if _station == null or _inv == null:
+		return
+	var sd: Dictionary = _station.get_loot_slot(idx)
+	var item: ItemData = sd.get("item") as ItemData
+	if item == null:
+		return
+	var cnt: int = int(sd.get("count", 1))
+	var rem: int = _inv.add_item(item, cnt, (sd.get("meta", {}) as Dictionary).duplicate(true))
+	if rem <= 0:
+		_station.set_loot_slot(idx, {"item": null, "count": 0, "meta": {}})
+	elif rem < cnt:
+		sd["count"] = rem
+		_station.set_loot_slot(idx, sd)
+
+
+# ── Карточки крафта ──────────────────────────────────────────
+
+func _render_craft_list(list: VBoxContainer, cat: String, empty_text: String) -> void:
+	if list == null:
+		return
+	for ch in list.get_children():
 		ch.queue_free()
-
-	if _filter == UPGRADE_TAB:
-		_render_upgrades()
-		return
-
-	if _filter == REPAIR_TAB:
-		_render_repair()
-		return
 
 	var shown: int = 0
 	for rec in CraftRecipes.get_all_recipes():
-		if _filter != "Все" and str(rec.get("category", "")) != _filter:
+		if cat != "Все" and str(rec.get("category", "")) != cat:
 			continue
 		shown += 1
-		var card := PanelContainer.new()
-		var st := StyleBoxFlat.new()
-		st.bg_color = Color(0.11, 0.13, 0.17, 0.95)
-		st.border_color = Color(0.28, 0.34, 0.42, 0.8)
-		st.set_border_width_all(1)
-		st.set_corner_radius_all(4)
-		st.set_content_margin_all(8)
-		card.add_theme_stylebox_override("panel", st)
-
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 8)
-		card.add_child(row)
-
-		var info := VBoxContainer.new()
-		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(info)
-
-		var title := Label.new()
-		title.text = "%s  [%s]" % [rec["title"], rec["category"]]
-		title.add_theme_font_size_override("font_size", 13)
-		info.add_child(title)
-
-		var parts: PackedStringArray = []
-		var can_craft: bool = true
-		for ing in rec["ingredients"]:
-			var have: int = CraftRecipes.count_item_available(ing["item_id"], _inv, _chest)
-			var need: int = int(ing["count"])
-			if have < need:
-				can_craft = false
-			parts.append("%s: %d/%d" % [ing["name"], have, need])
-
-		var ing_lbl := Label.new()
-		ing_lbl.text = ", ".join(parts)
-		ing_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		ing_lbl.add_theme_font_size_override("font_size", 11)
-		ing_lbl.modulate = Color(0.65, 0.90, 0.65) if can_craft else Color(0.85, 0.55, 0.50)
-		info.add_child(ing_lbl)
-
-		var btn := Button.new()
-		btn.text = "Создать"
-		btn.disabled = not can_craft
-		btn.focus_mode = Control.FOCUS_NONE
-		btn.pressed.connect(_craft_recipe.bind(rec))
-		row.add_child(btn)
-
-		_list_box.add_child(card)
+		list.add_child(_make_craft_card(rec))
 
 	if shown == 0:
 		var empty := Label.new()
-		empty.text = "В этой категории пока нет рецептов."
+		empty.text = empty_text
 		empty.modulate = Color(0.6, 0.65, 0.7)
-		_list_box.add_child(empty)
+		list.add_child(empty)
+
+
+func _make_craft_card(rec: Dictionary) -> PanelContainer:
+	var card := PanelContainer.new()
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.11, 0.13, 0.17, 0.95)
+	st.border_color = Color(0.28, 0.34, 0.42, 0.8)
+	st.set_border_width_all(1)
+	st.set_corner_radius_all(4)
+	st.set_content_margin_all(8)
+	card.add_theme_stylebox_override("panel", st)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	card.add_child(row)
+
+	var info := VBoxContainer.new()
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(info)
+
+	var title := Label.new()
+	title.text = "%s  [%s]" % [rec["title"], rec["category"]]
+	title.add_theme_font_size_override("font_size", 13)
+	info.add_child(title)
+
+	var parts: PackedStringArray = []
+	var can_craft: bool = true
+	for ing in rec["ingredients"]:
+		var have: int = CraftRecipes.count_item_available(ing["item_id"], _inv, _chest)
+		var need: int = int(ing["count"])
+		if have < need:
+			can_craft = false
+		parts.append("%s: %d/%d" % [ing["name"], have, need])
+
+	var ing_lbl := Label.new()
+	ing_lbl.text = ", ".join(parts)
+	ing_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ing_lbl.add_theme_font_size_override("font_size", 11)
+	ing_lbl.modulate = Color(0.65, 0.90, 0.65) if can_craft else Color(0.85, 0.55, 0.50)
+	info.add_child(ing_lbl)
+
+	var btn := Button.new()
+	btn.text = "Создать"
+	btn.disabled = not can_craft
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.pressed.connect(_craft_recipe.bind(rec))
+	row.add_child(btn)
+
+	return card
 
 
 # ── Вкладка «Улучшения»: Бур / Костюм / Сортировщик ──────────
@@ -259,12 +640,19 @@ func _upgrade_bonus_text(upgrade_id: String) -> String:
 	return ""
 
 
-func _render_upgrades() -> void:
+func _render_upgrades(target: VBoxContainer = null) -> void:
+	if target == null:
+		target = _upgrade_list
+	if target == null:
+		return
+	for ch in target.get_children():
+		ch.queue_free()
+
 	if _progression == null:
 		var l := Label.new()
 		l.text = "Модуль улучшений недоступен."
 		l.modulate = Color(0.6, 0.65, 0.7)
-		_list_box.add_child(l)
+		target.add_child(l)
 		return
 
 	var defs: Array = [
@@ -298,7 +686,8 @@ func _render_upgrades() -> void:
 			ing_lbl.modulate = Color(0.65, 0.90, 0.65) if can else Color(0.85, 0.55, 0.50)
 			btn.disabled = not can
 			btn.pressed.connect(_on_buy_upgrade.bind(uid))
-		_list_box.add_child(card["card"])
+		target.add_child(card["card"])
+
 	# ── Улучшение надетого рюкзака (+1 ячейка за шаг, макс. +5) ──
 	if _inv != null:
 		var bp_item: ItemData = _inv.backpack_equip_slot.get("item") as ItemData
@@ -306,7 +695,7 @@ func _render_upgrades() -> void:
 			var empty_card := _make_upgrade_card("Расширение рюкзака", "Наденьте рюкзак, чтобы добавить ячейки (до +5).")
 			(empty_card["ing"] as Label).text = "Рюкзак не надет."
 			(empty_card["btn"] as Button).disabled = true
-			_list_box.add_child(empty_card["card"])
+			target.add_child(empty_card["card"])
 		else:
 			var cur_bonus: int = _inv.get_equipped_backpack_bonus()
 			var cur_cap: int = _inv.get_backpack_capacity()
@@ -330,7 +719,7 @@ func _render_upgrades() -> void:
 				ing_lbl.text = "Шаг +%d: Корит: %d/%d, Хитин клеща: %d/%d" % [cur_bonus + 1, have_k, need_korit, have_c, need_chitin]
 				ing_lbl.modulate = Color(0.65, 0.90, 0.65) if can_bp else Color(0.85, 0.55, 0.50)
 				btn.disabled = not can_bp
-				btn.pressed.connect(func():
+				btn.pressed.connect(func() -> void:
 					if CraftRecipes.consume_item("ore_korit", need_korit, _inv, _chest) \
 						and CraftRecipes.consume_item("mite_chitin", need_chitin, _inv, _chest):
 						_inv.upgrade_equipped_backpack()
@@ -338,7 +727,7 @@ func _render_upgrades() -> void:
 						_status_lbl.text = "Рюкзак расширен! Теперь %d ячеек." % _inv.get_backpack_capacity()
 						refresh()
 				)
-			_list_box.add_child(bp_card["card"])
+			target.add_child(bp_card["card"])
 
 	# ── Улучшение кирки-топорика (+1 уровень за шаг, макс. +3) ──
 	if _inv != null:
@@ -380,7 +769,7 @@ func _render_upgrades() -> void:
 				pk_ing.modulate = Color(0.65, 0.90, 0.65) if pk_can else Color(0.85, 0.55, 0.50)
 				pk_btn.disabled = not pk_can
 				pk_btn.pressed.connect(_on_upgrade_pickaxe.bind(str(pk["container"]), int(pk["index"])))
-		_list_box.add_child(pk_card["card"])
+		target.add_child(pk_card["card"])
 
 
 # Рецепт постоянного апгрейда из GameDB: {item_id, name, count}
@@ -485,6 +874,7 @@ func _on_repair_suit() -> void:
 	_status_lbl.text = "Костюм полностью восстановлен (100%, пробоин: 0)!"
 	refresh()
 
+
 func _all_player_weapon_slots() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	if _inv == null:
@@ -495,6 +885,7 @@ func _all_player_weapon_slots() -> Array[Dictionary]:
 	out.append_array(_inv.belt_slots)
 	out.append_array(_inv.backpack_slots)
 	return out
+
 
 # Вязник ×1 — заправка огнемёта до 100%; Люмит ×1 — зарядка лазерного пистолета до 100%.
 func _on_service_weapon() -> void:
@@ -541,11 +932,22 @@ func _on_service_weapon() -> void:
 
 	_status_lbl.text = "Нет оружия, требующего обслуживания (огнемёт и пистолет уже полны)"
 
+
 # ── Вкладка «Ремонт»: восстановление прочности снаряжения ─────
 
-func _render_repair() -> void:
+func _render_repair_list(target: VBoxContainer = null) -> void:
+	if target == null:
+		target = _repair_list
+	if target == null:
+		return
+	for ch in target.get_children():
+		ch.queue_free()
 	if _inv == null:
 		return
+
+	target.add_child(_make_suit_repair_card())
+	target.add_child(_make_weapon_service_card())
+	target.add_child(HSeparator.new())
 
 	var damaged: Array[Dictionary] = _inv.get_damaged_items()
 
@@ -572,19 +974,24 @@ func _render_repair() -> void:
 	all_btn.disabled = not can_repair_any
 	all_btn.pressed.connect(_on_repair_all_pressed)
 	top.add_child(all_btn)
-	_list_box.add_child(top)
+	target.add_child(top)
 
 	if damaged.is_empty():
 		var ok_lbl := Label.new()
 		ok_lbl.text = "Всё снаряжение полностью исправно (100%)."
 		ok_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		ok_lbl.modulate = UITheme.COL_GOOD
-		_list_box.add_child(ok_lbl)
+		target.add_child(ok_lbl)
 		return
 
 	for entry in damaged:
 		var can_afford: bool = _can_afford_cost(entry["cost"] as Array)
-		_list_box.add_child(_make_repair_card(entry, can_afford))
+		target.add_child(_make_repair_card(entry, can_afford))
+
+
+# Обратная совместимость: старый вызов рендерил ремонт в общий список.
+func _render_repair() -> void:
+	_render_repair_list(_repair_list)
 
 
 func _can_afford_cost(cost: Array) -> bool:
@@ -610,6 +1017,75 @@ func _format_repair_cost(cost: Array) -> String:
 			label_name = str(db.get_item_display_name(iid))
 		parts.append("%s %d/%d" % [label_name, have, need])
 	return ", ".join(parts)
+
+
+func _make_service_card(title_text: String, desc: String, btn_text: String) -> Dictionary:
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", UITheme.make_box(UITheme.COL_BG_CARD, UITheme.COL_BORDER, 1, 6, 10, 8))
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 10)
+	card.add_child(hb)
+	var vb := VBoxContainer.new()
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_theme_constant_override("separation", 3)
+	hb.add_child(vb)
+	var title := Label.new()
+	title.text = title_text
+	title.add_theme_font_size_override("font_size", 13)
+	vb.add_child(title)
+	var d := Label.new()
+	d.text = desc
+	d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	d.add_theme_font_size_override("font_size", 11)
+	d.modulate = UITheme.COL_TEXT_MUTED
+	vb.add_child(d)
+	var btn := Button.new()
+	btn.text = btn_text
+	btn.custom_minimum_size = Vector2(140, 36)
+	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	btn.focus_mode = Control.FOCUS_NONE
+	hb.add_child(btn)
+	return {"card": card, "vb": vb, "btn": btn}
+
+
+func _make_suit_repair_card() -> PanelContainer:
+	var c: Dictionary = _make_service_card(
+		"Полный ремонт скафандра",
+		"Восстанавливает целостность костюма до 100% и полностью герметизирует все пробоины.",
+		"Отремонтировать"
+	)
+	var have_k: int = CraftRecipes.count_item_available("ore_korit", _inv, _chest)
+	var have_c: int = CraftRecipes.count_item_available("mite_chitin", _inv, _chest)
+	var enough: bool = have_k >= CraftRecipes.SUIT_REPAIR_KORIT and have_c >= CraftRecipes.SUIT_REPAIR_CHITIN
+	var pct: int = 100
+	var breaches: int = 0
+	var full: bool = true
+	if _survival != null:
+		pct = roundi(_survival.integrity / maxf(_survival.max_integrity, 0.01) * 100.0)
+		breaches = int(_survival.breaches)
+		full = pct >= 100 and breaches == 0
+	var st := Label.new()
+	st.text = "Костюм: %d%%, пробоин: %d  |  Цена: Корит %d/%d, Хитин клеща %d/%d" % [
+		pct, breaches, have_k, CraftRecipes.SUIT_REPAIR_KORIT, have_c, CraftRecipes.SUIT_REPAIR_CHITIN
+	]
+	st.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	st.add_theme_font_size_override("font_size", 11)
+	st.modulate = UITheme.COL_GOOD if enough else UITheme.COL_DANGER
+	(c["vb"] as VBoxContainer).add_child(st)
+	var btn: Button = c["btn"]
+	btn.disabled = not enough or full
+	btn.pressed.connect(_on_repair_suit)
+	return c["card"] as PanelContainer
+
+
+func _make_weapon_service_card() -> PanelContainer:
+	var c: Dictionary = _make_service_card(
+		"Обслуживание и заправка оружия",
+		"Заправляет Огнемёт до 100% (Вязник ×1) или заряжает Лазерный пистолет до 100% (Люмит ×1) в любом слоте игрока.",
+		"Обслужить"
+	)
+	(c["btn"] as Button).pressed.connect(_on_service_weapon)
+	return c["card"] as PanelContainer
 
 
 func _make_repair_card(entry: Dictionary, can_afford: bool) -> PanelContainer:
@@ -710,4 +1186,3 @@ func _on_repair_all_pressed() -> void:
 		refresh()
 	else:
 		_status_lbl.text = "Недостаточно ресурсов для ремонта"
-

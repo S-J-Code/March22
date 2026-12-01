@@ -182,10 +182,12 @@ func _process(delta: float) -> void:
 		battery = bf.x
 		max_battery = maxf(bf.y, 1.0)
 
-	var f_drain: float = float(scfg.get("food_drain", FOOD_DRAIN))
-	var w_drain: float = float(scfg.get("water_drain", WATER_DRAIN))
-	food = maxf(food - f_drain * _survival_food_mult * delta, 0.0)
-	water = maxf(water - w_drain * _survival_food_mult * delta, 0.0)
+	# В Хабе (safe_zone) голод и жажда стоят, как и расход O2.
+	if not safe_zone:
+		var f_drain: float = float(scfg.get("food_drain", FOOD_DRAIN))
+		var w_drain: float = float(scfg.get("water_drain", WATER_DRAIN))
+		food = maxf(food - f_drain * _survival_food_mult * delta, 0.0)
+		water = maxf(water - w_drain * _survival_food_mult * delta, 0.0)
 
 	_emit_cooldown += delta
 	if _emit_cooldown >= EMIT_INTERVAL:

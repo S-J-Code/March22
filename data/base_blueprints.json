@@ -67,6 +67,7 @@
 		},
 		{
 			"id": "bp_module_workshop",
+			"enabled": false,
 			"title": "Модуль «Мастерская» (6×6 м)",
 			"category": "Модули",
 			"placement": "module",
@@ -80,6 +81,7 @@
 		},
 		{
 			"id": "bp_module_biolab",
+			"enabled": false,
 			"title": "Модуль «Био-лаб» (6×6 м)",
 			"category": "Модули",
 			"placement": "module",

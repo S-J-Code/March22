@@ -30,6 +30,12 @@
 					"item_id": "bat_echo_gland",
 					"max": 1.0,
 					"min": 1.0
+				},
+				{
+					"chance": 0.55,
+					"item_id": "bat_meat",
+					"max": 1.0,
+					"min": 1.0
 				}
 			],
 			"lose_range": 28.0,
@@ -75,6 +81,12 @@
 					"chance": 0.3,
 					"item_id": "mite_venom",
 					"max": 1.0,
+					"min": 1.0
+				},
+				{
+					"chance": 0.6,
+					"item_id": "mite_meat",
+					"max": 2.0,
 					"min": 1.0
 				}
 			],

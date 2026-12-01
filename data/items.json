@@ -14,6 +14,20 @@
 			"usage_hint": "Компонент для инъектора «Био-эхолокатор».",
 			"weight": 0.1
 		},
+		"bat_meat": {
+			"can_drop": true,
+			"detailed_description": "Плотные грудные мышцы пещерного нетопыря. После термической обработки на верстаке дают сразу двойную порцию пайка.",
+			"display_name": "Филе нетопыря",
+			"icon_color": "#9e3b46",
+			"item_type": "MONSTER_LOOT",
+			"max_capacity": 100.0,
+			"max_charge": 100.0,
+			"max_stack": 16.0,
+			"short_description": "Питательное сырое мясо летучей твари.",
+			"short_label": "BMT",
+			"usage_hint": "Используется на Верстаке для приготовления сухпайков.",
+			"weight": 0.12
+		},
 		"bat_wing": {
 			"can_drop": true,
 			"detailed_description": "Тонкая, но герметичная ткань, способная удерживать перепад давления.",
@@ -209,6 +223,20 @@
 			"short_label": "LEG",
 			"usage_hint": "Компонент для крафта инъектора «Адреналин».",
 			"weight": 0.08
+		},
+		"mite_meat": {
+			"can_drop": true,
+			"detailed_description": "Волокнистые мягкие ткани из-под хитинового панциря. Сырьё для базовых питательных брикетов.",
+			"display_name": "Мясо клеща",
+			"icon_color": "#b85c44",
+			"item_type": "MONSTER_LOOT",
+			"max_capacity": 100.0,
+			"max_charge": 100.0,
+			"max_stack": 16.0,
+			"short_description": "Сырое мясо пещерного клеща.",
+			"short_label": "MMT",
+			"usage_hint": "Используется на Верстаке для приготовления сухпайков.",
+			"weight": 0.14
 		},
 		"mite_venom": {
 			"can_drop": true,
