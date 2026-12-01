@@ -190,9 +190,10 @@ func _ready() -> void:
 	build_toggle_btn.visible = false
 	build_toggle_btn.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	build_toggle_btn.offset_left = 18.0
-	build_toggle_btn.offset_top = -56.0
+	# Выше панели O2/INT/BAT/H2O (зазор 10 px).
+	build_toggle_btn.offset_top = -201.0
 	build_toggle_btn.offset_right = 140.0
-	build_toggle_btn.offset_bottom = -20.0
+	build_toggle_btn.offset_bottom = -165.0
 	build_toggle_btn.pressed.connect(toggle_build_mode)
 	ui_layer.add_child(build_toggle_btn)
 

@@ -154,26 +154,22 @@ static func get_repair_cost(slot: Dictionary) -> Array[Dictionary]:
 	if ratio >= 0.999:
 		return []
 
-	var missing_ratio: float = clampf(1.0 - ratio, 0.01, 1.0)
-	var out: Array[Dictionary] = []
+	var m: Dictionary = slot.get("meta", {}) as Dictionary
+	var max_d: float = maxf(float(m.get("max_durability", DEFAULT_MAX_DURABILITY)), 1.0)
+	var cur_d: float = float(m.get("durability", max_d))
+	var missing: float = clampf(max_d - cur_d, 0.0, max_d)
+	var korit_cnt: int = maxi(1, ceili(missing / 10.0))
+	var out: Array[Dictionary] = [{"item_id": "ore_korit", "count": korit_cnt}]
 
 	match it.item_type:
-		ItemDataGd.ItemType.TOOL_DRILL, ItemDataGd.ItemType.LASER_PISTOL:
-			out.append({"item_id": "ore_lumit", "count": maxi(1, ceili(missing_ratio * 4.0))})
-			if missing_ratio > 0.45:
-				out.append({"item_id": "ore_vyaznik", "count": maxi(1, ceili(missing_ratio * 2.0))})
-		ItemDataGd.ItemType.FLAMETHROWER:
-			out.append({"item_id": "ore_vyaznik", "count": maxi(1, ceili(missing_ratio * 4.0))})
-			if missing_ratio > 0.45:
-				out.append({"item_id": "ore_lumit", "count": maxi(1, ceili(missing_ratio * 2.0))})
-		ItemDataGd.ItemType.BATTERY:
-			out.append({"item_id": "ore_lumit", "count": maxi(1, ceili(missing_ratio * 3.0))})
-		ItemDataGd.ItemType.O2_TANK, ItemDataGd.ItemType.ORE_CANISTER, ItemDataGd.ItemType.SLAG_CANISTER:
-			out.append({"item_id": "ore_vyaznik", "count": maxi(1, ceili(missing_ratio * 3.0))})
-		ItemDataGd.ItemType.MELEE_PICKAXE, ItemDataGd.ItemType.BACKPACK:
-			out.append({"item_id": "ore_vyaznik", "count": maxi(1, ceili(missing_ratio * 2.0))})
+		ItemDataGd.ItemType.TOOL_DRILL, ItemDataGd.ItemType.LASER_PISTOL, \
+		ItemDataGd.ItemType.FLAMETHROWER, ItemDataGd.ItemType.MELEE_PICKAXE:
+			out.append({"item_id": "ore_lumit", "count": maxi(1, ceili(missing / 25.0))})
+		ItemDataGd.ItemType.O2_TANK, ItemDataGd.ItemType.ORE_CANISTER, \
+		ItemDataGd.ItemType.SLAG_CANISTER, ItemDataGd.ItemType.BACKPACK:
+			out.append({"item_id": "ore_vyaznik", "count": maxi(1, ceili(missing / 25.0))})
 		_:
-			out.append({"item_id": "ore_vyaznik", "count": 1})
+			out.append({"item_id": "ore_lumit", "count": maxi(1, ceili(missing / 30.0))})
 
 	return out
 

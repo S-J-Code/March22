@@ -53,7 +53,12 @@
 				}
 			],
 			"tier_ore": "ore_korit",
-			"water_threshold": 0.48
+			"water_threshold": 0.48,
+			"main_ores": [
+				"ore_korit",
+				"ore_vyaznik"
+			],
+			"prev_tier_ores": []
 		},
 		"2": {
 			"allow_singulit": false,
@@ -79,7 +84,15 @@
 				}
 			],
 			"tier_ore": "ore_valf",
-			"water_threshold": 0.42
+			"water_threshold": 0.42,
+			"main_ores": [
+				"ore_valf",
+				"ore_lumit"
+			],
+			"prev_tier_ores": [
+				"ore_korit",
+				"ore_vyaznik"
+			]
 		},
 		"3": {
 			"allow_singulit": false,
@@ -105,7 +118,15 @@
 				}
 			],
 			"tier_ore": "ore_piroklast",
-			"water_threshold": 0.4
+			"water_threshold": 0.4,
+			"main_ores": [
+				"ore_piroklast",
+				"ore_aurit"
+			],
+			"prev_tier_ores": [
+				"ore_valf",
+				"ore_lumit"
+			]
 		},
 		"4": {
 			"allow_singulit": true,
@@ -131,7 +152,14 @@
 				}
 			],
 			"tier_ore": "ore_kriolit",
-			"water_threshold": 0.46
+			"water_threshold": 0.46,
+			"main_ores": [
+				"ore_kriolit",
+				"ore_aurit"
+			],
+			"prev_tier_ores": [
+				"ore_piroklast"
+			]
 		},
 		"5": {
 			"allow_singulit": true,
@@ -144,7 +172,7 @@
 			"hard_rock_bias": 0.2,
 			"hard_rock_color": "#2e1a29",
 			"lava_threshold": 0.44,
-			"next_tier_ore": "ore_singulit",
+			"next_tier_ore": "",
 			"rock_color": "#4d2938",
 			"spawn_table": [
 				{
@@ -157,7 +185,14 @@
 				}
 			],
 			"tier_ore": "ore_nekrit",
-			"water_threshold": 0.54
+			"water_threshold": 0.54,
+			"main_ores": [
+				"ore_nekrit",
+				"ore_singulit"
+			],
+			"prev_tier_ores": [
+				"ore_kriolit"
+			]
 		}
 	}
 }

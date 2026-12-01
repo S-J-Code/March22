@@ -95,7 +95,7 @@
 		},
 		{
 			"id": "bp_solar_array",
-			"title": "Солнечный массив",
+			"title": "Фотомассив",
 			"category": "Снаружи",
 			"placement": "outdoor",
 			"footprint": [3, 2],

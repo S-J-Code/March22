@@ -519,7 +519,7 @@ class RationFabricatorStation extends BaseStation:
 
 
 class SolarArrayStation extends BaseStation:
-	# Наружный солнечный массив: пассивно заряжает батареи в 2 слотах без топлива.
+	# Наружный фотомассив: пассивно заряжает батареи в 2 слотах без топлива.
 	signal state_changed()
 	signal open_ui_requested(station)
 
@@ -530,7 +530,7 @@ class SolarArrayStation extends BaseStation:
 
 	func _init() -> void:
 		station_id = "solar_array"
-		display_name = "Солнечный массив"
+		display_name = "Фотомассив"
 		box_size = Vector3(2.6, 0.45, 1.6)
 		box_color = Color(0.20, 0.30, 0.55)
 		slots.resize(CHARGE_SLOTS)
@@ -1002,7 +1002,7 @@ class BatteryChargerStation extends BaseStation:
 class WorkbenchStation extends BaseStation:
 	# Универсальный Верстак: крафт, ремонт, улучшения + фоновые процессы
 	# (заправка O2 с ускорением рудой 1 тира и медленный сбор росы).
-	# Слоты: 0..1 = баллоны O2 | 2 = руда-ускоритель | 3..6 = выходной лоток.
+	# Слоты: 0..1 = баллоны O2 | 2 = руда-ускоритель | 3..6 = выходной лоток | 7 = ячейка ремонта.
 	signal state_changed()
 	signal open_ui_requested(station: WorkbenchStation)
 
@@ -1010,7 +1010,8 @@ class WorkbenchStation extends BaseStation:
 	const BOOST_SLOT_IDX: int = 2
 	const OUT_START_IDX: int = 3
 	const OUT_SLOTS: int = 4
-	const TOTAL_SLOTS: int = 7
+	const REPAIR_SLOT_IDX: int = 7
+	const TOTAL_SLOTS: int = 8
 
 	var slots: Array[Dictionary] = []
 	var boost_o2_left: float = 0.0
@@ -1144,7 +1145,7 @@ class WorkbenchStation extends BaseStation:
 		return bs.get("item") != null and int(bs.get("count", 0)) > 0
 
 	func has_ready_output() -> bool:
-		for i in range(OUT_START_IDX, TOTAL_SLOTS):
+		for i in range(OUT_START_IDX, OUT_START_IDX + OUT_SLOTS):
 			if slots[i].get("item") != null:
 				return true
 		return false
@@ -1160,7 +1161,7 @@ class WorkbenchStation extends BaseStation:
 				var m: Dictionary = sd.get("meta", {})
 				if float(m.get("charge", 0.0)) < _max_charge_of(sd) - 0.05:
 					n += 1
-		for i in range(OUT_START_IDX, TOTAL_SLOTS):
+		for i in range(OUT_START_IDX, OUT_START_IDX + OUT_SLOTS):
 			if slots[i].get("item") != null:
 				n += 1
 		return n
@@ -1169,7 +1170,7 @@ class WorkbenchStation extends BaseStation:
 		if inv == null:
 			return 0
 		var moved: int = 0
-		for i in range(OUT_START_IDX, TOTAL_SLOTS):
+		for i in range(OUT_START_IDX, OUT_START_IDX + OUT_SLOTS):
 			var sd: Dictionary = slots[i]
 			var it: ItemData = sd.get("item") as ItemData
 			if it == null:
@@ -1199,7 +1200,7 @@ class WorkbenchStation extends BaseStation:
 		return true
 
 	func _can_fit_output(item_id: String) -> bool:
-		for i in range(OUT_START_IDX, TOTAL_SLOTS):
+		for i in range(OUT_START_IDX, OUT_START_IDX + OUT_SLOTS):
 			var s: Dictionary = slots[i]
 			if s.get("item") == null:
 				return true
@@ -1222,7 +1223,7 @@ class WorkbenchStation extends BaseStation:
 			it.short_label = "H2O"
 			it.icon_color = Color(0.3, 0.6, 0.9)
 		var rem: int = amount
-		for i in range(OUT_START_IDX, TOTAL_SLOTS):
+		for i in range(OUT_START_IDX, OUT_START_IDX + OUT_SLOTS):
 			var s: Dictionary = slots[i]
 			if s.get("item") != null and (s["item"] as ItemData).id == it.id:
 				var add: int = mini(rem, it.max_stack - int(s.get("count", 0)))
@@ -1231,7 +1232,7 @@ class WorkbenchStation extends BaseStation:
 					rem -= add
 					if rem <= 0:
 						return
-		for i in range(OUT_START_IDX, TOTAL_SLOTS):
+		for i in range(OUT_START_IDX, OUT_START_IDX + OUT_SLOTS):
 			if slots[i].get("item") == null:
 				var add: int = mini(rem, it.max_stack)
 				slots[i] = {"item": it, "count": add, "meta": {}}
@@ -1269,7 +1270,33 @@ class WorkbenchStation extends BaseStation:
 		if idx == BOOST_SLOT_IDX:
 			var allowed: Array = _cfg_o2().get("boost_ores", ["ore_korit", "ore_vyaznik"])
 			return allowed.has(item.id)
+		if idx == REPAIR_SLOT_IDX:
+			return item.item_type != null and InventoryComponent.has_durability_type(item.item_type)
 		return false  # выходной лоток только на выдачу
+
+	# Ремонт предмета из ячейки REPAIR_SLOT_IDX: цена из InventoryComponent.get_repair_cost,
+	# ресурсы списываются из инвентаря игрока и сундука базы.
+	func repair_item_in_repair_slot(inv: InventoryComponent, chest: BaseStationsImpl.BaseChest) -> String:
+		if inv == null:
+			return ""
+		var sd: Dictionary = slots[REPAIR_SLOT_IDX]
+		var it: ItemData = sd.get("item") as ItemData
+		if it == null:
+			return "Положите предмет в ячейку ремонта"
+		if InventoryComponent.get_durability_ratio(sd) >= 0.999:
+			return "%s уже в полном порядке" % it.display_name
+		var cost: Array[Dictionary] = InventoryComponent.get_repair_cost(sd)
+		for ing in cost:
+			if CraftRecipes.count_item_available(str(ing["item_id"]), inv, chest) < int(ing["count"]):
+				return "Недостаточно ресурсов для ремонта %s" % it.display_name
+		for ing in cost:
+			CraftRecipes.consume_item(str(ing["item_id"]), int(ing["count"]), inv, chest)
+		var m: Dictionary = (sd.get("meta", {}) as Dictionary).duplicate(true)
+		m["durability"] = m.get("max_durability", InventoryComponent.DEFAULT_MAX_DURABILITY)
+		sd["meta"] = m
+		slots[REPAIR_SLOT_IDX] = sd
+		state_changed.emit()
+		return "%s отремонтирован до 100%%" % it.display_name
 
 	func _refresh_indicator(working: bool) -> void:
 		if _indicator_mat == null:

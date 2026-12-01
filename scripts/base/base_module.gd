@@ -19,6 +19,8 @@ var _roof_trim_mat: ShaderMaterial
 var _roof_tween: Tween
 var _player_inside: bool = false
 var _build_mode_forced: bool = false
+# Стены по сторонам света: "north"/"south"/"west"/"east" → Array[StaticBody3D].
+var _walls: Dictionary = {}
 
 signal player_occupancy_changed(module: BaseModule, inside: bool)
 
@@ -92,20 +94,30 @@ func _build_walls() -> void:
 	var t: float = wall_thickness
 
 	# Север (глухая), запад, восток.
-	_add_wall(Vector3(module_size.x, wall_height, t), Vector3(0.0, wall_height * 0.5, -hd), wall_mat)
-	_add_wall(Vector3(t, wall_height, module_size.y), Vector3(-hw, wall_height * 0.5, 0.0), wall_mat)
-	_add_wall(Vector3(t, wall_height, module_size.y), Vector3(hw, wall_height * 0.5, 0.0), wall_mat)
+	_add_wall("north", Vector3(module_size.x, wall_height, t), Vector3(0.0, wall_height * 0.5, -hd), wall_mat)
+	_add_wall("west", Vector3(t, wall_height, module_size.y), Vector3(-hw, wall_height * 0.5, 0.0), wall_mat)
+	_add_wall("east", Vector3(t, wall_height, module_size.y), Vector3(hw, wall_height * 0.5, 0.0), wall_mat)
 
 	if not open_south:
-		_add_wall(Vector3(module_size.x, wall_height, t), Vector3(0.0, wall_height * 0.5, hd), wall_mat)
+		_add_wall("south", Vector3(module_size.x, wall_height, t), Vector3(0.0, wall_height * 0.5, hd), wall_mat)
 	else:
 		# Юг с проёмом под шлюз.
 		var side_w: float = maxf((module_size.x - door_width) * 0.5, 0.4)
-		_add_wall(Vector3(side_w, wall_height, t), Vector3(-hw + side_w * 0.5, wall_height * 0.5, hd), wall_mat)
-		_add_wall(Vector3(side_w, wall_height, t), Vector3(hw - side_w * 0.5, wall_height * 0.5, hd), wall_mat)
+		_add_wall("south", Vector3(side_w, wall_height, t), Vector3(-hw + side_w * 0.5, wall_height * 0.5, hd), wall_mat)
+		_add_wall("south", Vector3(side_w, wall_height, t), Vector3(hw - side_w * 0.5, wall_height * 0.5, hd), wall_mat)
 
 
-func _add_wall(sz: Vector3, pos: Vector3, mat: Material) -> void:
+# Снести стену(ы) стороны side ("north"/"south"/"west"/"east"), чтобы открыть проход.
+func open_doorway(side: String) -> void:
+	if not _walls.has(side):
+		return
+	for n in (_walls[side] as Array):
+		if is_instance_valid(n):
+			(n as Node).queue_free()
+	_walls.erase(side)
+
+
+func _add_wall(side: String, sz: Vector3, pos: Vector3, mat: Material) -> void:
 	var body := StaticBody3D.new()
 	body.name = "ModuleWall"
 	body.collision_layer = 1  # WorldWalls
@@ -118,14 +130,27 @@ func _add_wall(sz: Vector3, pos: Vector3, mat: Material) -> void:
 	col.shape = shape
 	body.add_child(col)
 
-	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = sz
+
+	# Видимая стена (dither) — не отбрасывает тень.
+	var mi := MeshInstance3D.new()
 	mi.mesh = bm
 	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	body.add_child(mi)
 
+	# shadow_proxy: двойник той же формы, только для теней.
+	var shadow_mi := MeshInstance3D.new()
+	shadow_mi.name = "ShadowProxy"
+	shadow_mi.mesh = bm
+	shadow_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	body.add_child(shadow_mi)
+
 	add_child(body)
+	if not _walls.has(side):
+		_walls[side] = []
+	(_walls[side] as Array).append(body)
 
 
 func _build_roof() -> void:
@@ -162,6 +187,15 @@ func _build_roof() -> void:
 	# Тень от растворённой крыши осталась бы висеть в воздухе — отключаем.
 	roof_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(roof_mi)
+
+	# shadow_proxy: невидимый двойник крыши только для теней. При растворении
+	# крыши через discard свет больше не заливает интерьер Хаба.
+	var roof_shadow := MeshInstance3D.new()
+	roof_shadow.name = "ModuleRoofShadow"
+	roof_shadow.mesh = roof_mesh
+	roof_shadow.position = roof_mi.position
+	roof_shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	add_child(roof_shadow)
 
 	# Светящаяся рамка по краю крыши: растворяется тем же roof_dissolve,
 	# чтобы над интерьером не оставалось непрозрачной «крышки».

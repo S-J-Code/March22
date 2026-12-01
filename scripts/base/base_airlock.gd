@@ -23,8 +23,8 @@ func _ready() -> void:
 
 func get_hover_title() -> String:
 	if _is_cycling:
-		return "Шлюз (цикл...)"
-	return "Шлюз"
+		return "Шлюз «Горло» (цикл...)"
+	return "Шлюз «Горло»"
 
 
 func is_cycling() -> bool:

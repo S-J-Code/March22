@@ -20,6 +20,8 @@ var lava_threshold: float = 2.0
 
 var tier_ore: int = ChunkData.MaterialType.ORE_KORIT
 var next_tier_ore: int = ChunkData.MaterialType.ORE_VALF
+var main_ores: Array[int] = []
+var prev_tier_ores: Array[int] = []
 var allow_singulit: bool = false
 
 var hard_rock_bias: float = 0.0
@@ -40,6 +42,17 @@ static func _resolve_ore_mat(db: Variant, ore_id: String, fallback: int) -> int:
 	if d.has("material_id"):
 		return int(d["material_id"])
 	return fallback
+
+
+static func _resolve_ore_list(db: Variant, ids: Variant, fallback: Array[int]) -> Array[int]:
+	if not (ids is Array):
+		return fallback
+	var out: Array[int] = []
+	for id in ids:
+		var mat: int = _resolve_ore_mat(db, str(id), -1)
+		if mat >= 0:
+			out.append(mat)
+	return out if not out.is_empty() else fallback
 
 
 static func for_level(lvl: int) -> BiomeConfig:
@@ -131,7 +144,9 @@ static func for_level(lvl: int) -> BiomeConfig:
 			cfg.water_threshold = float(d.get("water_threshold", cfg.water_threshold))
 			cfg.lava_threshold = float(d.get("lava_threshold", cfg.lava_threshold))
 			cfg.tier_ore = _resolve_ore_mat(db, str(d.get("tier_ore", "")), cfg.tier_ore)
-			cfg.next_tier_ore = _resolve_ore_mat(db, str(d.get("next_tier_ore", "")), cfg.next_tier_ore)
+			cfg.next_tier_ore = _resolve_ore_mat(db, str(d.get("next_tier_ore", "")), cfg.next_tier_ore) if str(d.get("next_tier_ore", "")) != "" else -1
+			cfg.main_ores = _resolve_ore_list(db, d.get("main_ores", []), cfg.main_ores)
+			cfg.prev_tier_ores = _resolve_ore_list(db, d.get("prev_tier_ores", []), cfg.prev_tier_ores)
 			cfg.allow_singulit = bool(d.get("allow_singulit", cfg.allow_singulit))
 			cfg.hard_rock_bias = float(d.get("hard_rock_bias", cfg.hard_rock_bias))
 			cfg.cave_openness = float(d.get("cave_openness", cfg.cave_openness))

@@ -53,6 +53,11 @@ var _out_slot_uis: Array[InventorySlotUI] = []
 var _o2_slot_uis: Array[InventorySlotUI] = []
 var _o2_state_lbls: Array[Label] = []
 var _boost_slot_ui: InventorySlotUI
+var _repair_slot_ui: InventorySlotUI
+var _repair_cell_name_lbl: Label
+var _repair_cell_bar: ProgressBar
+var _repair_cell_sub_lbl: Label
+var _repair_cell_btn: Button
 var _o2_speed_lbl: Label
 var _dew_queue_lbl: Label
 var _dew_start_btn: Button
@@ -372,6 +377,9 @@ func _rebind_slots() -> void:
 	if _boost_slot_ui != null:
 		_boost_slot_ui.inventory = _inv
 		_boost_slot_ui.loot_owner = _station
+	if _repair_slot_ui != null:
+		_repair_slot_ui.inventory = _inv
+		_repair_slot_ui.loot_owner = _station
 	for s in _out_slot_uis:
 		s.inventory = _inv
 		s.loot_owner = _station
@@ -400,6 +408,7 @@ func _refresh_processes_only() -> void:
 		_boost_slot_ui.refresh()
 	for s in _out_slot_uis:
 		s.refresh()
+	_refresh_repair_cell()
 
 	if _station == null or not is_instance_valid(_station):
 		for i in range(_proc_o2_rows.size()):
@@ -875,64 +884,6 @@ func _on_repair_suit() -> void:
 	refresh()
 
 
-func _all_player_weapon_slots() -> Array[Dictionary]:
-	var out: Array[Dictionary] = []
-	if _inv == null:
-		return out
-	out.append(_inv.hand_right_slot)
-	out.append(_inv.hand_left_slot)
-	out.append_array(_inv.chest_slots)
-	out.append_array(_inv.belt_slots)
-	out.append_array(_inv.backpack_slots)
-	return out
-
-
-# Вязник ×1 — заправка огнемёта до 100%; Люмит ×1 — зарядка лазерного пистолета до 100%.
-func _on_service_weapon() -> void:
-	if _inv == null:
-		return
-	_play_battery_click()
-	# Обслуживаем любой слот, где лежит оружие: руки, карманы, пояс, рюкзак
-	var slots: Array[Dictionary] = _all_player_weapon_slots()
-	for slot_ref in slots:
-		var it: ItemData = slot_ref.get("item") as ItemData
-		if it == null or it.item_type != ItemData.ItemType.FLAMETHROWER:
-			continue
-		var meta: Dictionary = slot_ref.get("meta", {})
-		var max_fuel: float = float(meta.get("max_charge", 100.0))
-		if float(meta.get("charge", 0.0)) >= max_fuel - 0.1:
-			continue
-		if not CraftRecipes.consume_item("ore_vyaznik", 1, _inv, _chest):
-			_status_lbl.text = "Нужен Вязник ×1, чтобы заправить огнемёт"
-			return
-		meta["charge"] = max_fuel
-		slot_ref["meta"] = meta
-		_inv.inventory_changed.emit()
-		_status_lbl.text = "Огнемёт заправлен до 100% (Вязник: -1)"
-		refresh()
-		return
-
-	for slot_ref2 in slots:
-		var it2: ItemData = slot_ref2.get("item") as ItemData
-		if it2 == null or it2.item_type != ItemData.ItemType.LASER_PISTOL:
-			continue
-		var meta2: Dictionary = slot_ref2.get("meta", {})
-		var max_ch: float = float(meta2.get("max_charge", 100.0))
-		if float(meta2.get("charge", 0.0)) >= max_ch - 0.1:
-			continue
-		if not CraftRecipes.consume_item("ore_lumit", 1, _inv, _chest):
-			_status_lbl.text = "Нужен Люмит ×1, чтобы зарядить лазерный пистолет"
-			return
-		meta2["charge"] = max_ch
-		slot_ref2["meta"] = meta2
-		_inv.inventory_changed.emit()
-		_status_lbl.text = "Лазерный пистолет заряжен до 100% (Люмит: -1)"
-		refresh()
-		return
-
-	_status_lbl.text = "Нет оружия, требующего обслуживания (огнемёт и пистолет уже полны)"
-
-
 # ── Вкладка «Ремонт»: восстановление прочности снаряжения ─────
 
 func _render_repair_list(target: VBoxContainer = null) -> void:
@@ -946,7 +897,7 @@ func _render_repair_list(target: VBoxContainer = null) -> void:
 		return
 
 	target.add_child(_make_suit_repair_card())
-	target.add_child(_make_weapon_service_card())
+	target.add_child(_make_repair_cell_card())
 	target.add_child(HSeparator.new())
 
 	var damaged: Array[Dictionary] = _inv.get_damaged_items()
@@ -1048,6 +999,102 @@ func _make_service_card(title_text: String, desc: String, btn_text: String) -> D
 	return {"card": card, "vb": vb, "btn": btn}
 
 
+func _make_repair_cell_card() -> PanelContainer:
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", UITheme.make_box(UITheme.COL_BG_CARD, UITheme.COL_BORDER, 1, 6, 10, 8))
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 10)
+	card.add_child(hb)
+
+	_repair_slot_ui = _make_slot_ui(BaseStationsImpl.WorkbenchStation.REPAIR_SLOT_IDX)
+	hb.add_child(_repair_slot_ui)
+
+	var vb := VBoxContainer.new()
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_theme_constant_override("separation", 3)
+	hb.add_child(vb)
+
+	var title := Label.new()
+	title.text = "Ячейка ремонта снаряжения"
+	title.add_theme_font_size_override("font_size", 13)
+	vb.add_child(title)
+
+	_repair_cell_name_lbl = Label.new()
+	_repair_cell_name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_repair_cell_name_lbl.add_theme_font_size_override("font_size", 12)
+	vb.add_child(_repair_cell_name_lbl)
+
+	_repair_cell_bar = ProgressBar.new()
+	_repair_cell_bar.custom_minimum_size = Vector2(0, 8)
+	_repair_cell_bar.max_value = 100.0
+	_repair_cell_bar.show_percentage = false
+	vb.add_child(_repair_cell_bar)
+
+	_repair_cell_sub_lbl = Label.new()
+	_repair_cell_sub_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_repair_cell_sub_lbl.add_theme_font_size_override("font_size", 11)
+	vb.add_child(_repair_cell_sub_lbl)
+
+	_repair_cell_btn = Button.new()
+	_repair_cell_btn.text = "Починить"
+	_repair_cell_btn.custom_minimum_size = Vector2(120, 36)
+	_repair_cell_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_repair_cell_btn.focus_mode = Control.FOCUS_NONE
+	_repair_cell_btn.pressed.connect(_on_repair_cell_pressed)
+	hb.add_child(_repair_cell_btn)
+
+	_refresh_repair_cell()
+	return card
+
+
+func _refresh_repair_cell() -> void:
+	if _repair_cell_name_lbl == null or not is_instance_valid(_repair_cell_name_lbl):
+		return
+	if _repair_slot_ui != null:
+		_repair_slot_ui.refresh()
+	var sd: Dictionary = {}
+	if _station != null and is_instance_valid(_station):
+		sd = _station.get_loot_slot(BaseStationsImpl.WorkbenchStation.REPAIR_SLOT_IDX)
+	var it: ItemData = sd.get("item") as ItemData
+	if it == null:
+		_repair_cell_name_lbl.text = "Перетащите сюда баллон, аккумулятор, оружие, канистру или рюкзак"
+		_repair_cell_name_lbl.modulate = UITheme.COL_TEXT_MUTED
+		_repair_cell_bar.visible = false
+		_repair_cell_sub_lbl.text = ""
+		_repair_cell_btn.disabled = true
+		return
+	var ratio: float = InventoryComponent.get_durability_ratio(sd)
+	var eff: float = InventoryComponent.get_efficiency_mult(sd)
+	var cost: Array = InventoryComponent.get_repair_cost(sd)
+	_repair_cell_name_lbl.text = it.display_name
+	_repair_cell_name_lbl.modulate = UITheme.COL_TEXT
+	_repair_cell_bar.visible = true
+	_repair_cell_bar.value = ratio * 100.0
+	_repair_cell_bar.modulate = UITheme.COL_GOOD if ratio > 0.55 else (UITheme.COL_WARN if ratio > 0.25 else UITheme.COL_DANGER)
+	if cost.is_empty():
+		_repair_cell_sub_lbl.text = "Прочность: %d%%  |  Эффективность: %d%%  |  Ремонт не требуется" % [
+			roundi(ratio * 100.0), roundi(eff * 100.0)]
+		_repair_cell_sub_lbl.modulate = UITheme.COL_TEXT_MUTED
+		_repair_cell_btn.disabled = true
+		return
+	var affordable: bool = _can_afford_cost(cost)
+	_repair_cell_sub_lbl.text = "Прочность: %d%%  |  Эффективность: %d%%  |  Цена: %s" % [
+		roundi(ratio * 100.0), roundi(eff * 100.0), _format_repair_cost(cost)]
+	_repair_cell_sub_lbl.modulate = UITheme.COL_TEXT_MUTED if affordable else UITheme.COL_DANGER
+	_repair_cell_btn.disabled = not affordable
+
+
+func _on_repair_cell_pressed() -> void:
+	if _station == null or not is_instance_valid(_station) or _inv == null:
+		return
+	_play_battery_click()
+	var msg: String = _station.repair_item_in_repair_slot(_inv, _chest)
+	if _status_lbl != null:
+		_status_lbl.text = msg
+	_refresh_repair_cell()
+	refresh()
+
+
 func _make_suit_repair_card() -> PanelContainer:
 	var c: Dictionary = _make_service_card(
 		"Полный ремонт скафандра",
@@ -1075,16 +1122,6 @@ func _make_suit_repair_card() -> PanelContainer:
 	var btn: Button = c["btn"]
 	btn.disabled = not enough or full
 	btn.pressed.connect(_on_repair_suit)
-	return c["card"] as PanelContainer
-
-
-func _make_weapon_service_card() -> PanelContainer:
-	var c: Dictionary = _make_service_card(
-		"Обслуживание и заправка оружия",
-		"Заправляет Огнемёт до 100% (Вязник ×1) или заряжает Лазерный пистолет до 100% (Люмит ×1) в любом слоте игрока.",
-		"Обслужить"
-	)
-	(c["btn"] as Button).pressed.connect(_on_service_weapon)
 	return c["card"] as PanelContainer
 
 

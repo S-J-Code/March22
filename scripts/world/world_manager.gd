@@ -401,30 +401,30 @@ func _pick_rock_or_ore(wx: float, wz: float, ring: int, g: Dictionary = {}) -> i
 		if n_ore > ore_threshold:
 			var kind_val: float = _ore_sector_hash(wx, wz, 91, sector_size)
 
+			# Прошлые тиры: ~15% жил на уровнях 2–5 (редкий вкрап дешёвых руд).
+			if current_level >= 2 and not biome.prev_tier_ores.is_empty() and kind_val < 0.15:
+				var pick: int = floori(_ore_sector_hash(wx, wz, 133, sector_size) * biome.prev_tier_ores.size())
+				return biome.prev_tier_ores[clampi(pick, 0, biome.prev_tier_ores.size() - 1)]
+
 			if ring == 2:
 				if biome.allow_singulit and kind_val > 0.95:
 					return ChunkData.MaterialType.ORE_SINGULIT
-				if kind_val > 0.80:
+				# Дальнее кольцо: ~22% жил — следующий тир.
+				if kind_val >= 0.15 and kind_val < 0.37 and biome.next_tier_ore >= 0:
 					return biome.next_tier_ore
 
-			if ring == 0:
-				if kind_val < 0.36:
-					return ChunkData.MaterialType.ORE_LUMIT
-				elif kind_val < 0.68:
+			# Основные руды уровня (остаток распределения).
+			if current_level == 1:
+				if kind_val < 0.45:
+					return ChunkData.MaterialType.ORE_KORIT
+				elif kind_val < 0.80:
 					return ChunkData.MaterialType.ORE_VYAZNIK
-				elif kind_val < 0.92:
-					return biome.tier_ore
 				else:
-					return ChunkData.MaterialType.ORE_AURIT
-			else:
-				if kind_val < 0.24:
 					return ChunkData.MaterialType.ORE_LUMIT
-				elif kind_val < 0.46:
-					return ChunkData.MaterialType.ORE_VYAZNIK
-				elif kind_val < 0.64:
-					return ChunkData.MaterialType.ORE_AURIT
-				else:
-					return biome.tier_ore
+			if not biome.main_ores.is_empty():
+				var mi: int = floori(_ore_sector_hash(wx, wz, 137, sector_size) * biome.main_ores.size())
+				return biome.main_ores[clampi(mi, 0, biome.main_ores.size() - 1)]
+			return biome.tier_ore
 
 	var hard_thresh: float = 0.32 - biome.hard_rock_bias - float(ring) * 0.12
 	if _hard_noise.get_noise_2d(wx, wz) > hard_thresh:
