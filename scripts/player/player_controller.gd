@@ -51,7 +51,11 @@ var _pickaxe_stamina_cost: float = 10.0
 var _pickaxe_dig_radius: float = 0.95
 var _pickaxe_dig_strength: float = 42.0
 var _pickaxe_dig_range: float = 1.55
-var _pickaxe_allowed_mats: Array = [1, 5]
+var _pickaxe_allowed_mats: Array[int] = [1, 5]
+var _pickaxe_allowed_ore_mats: Array[int] = [3, 7, 9]
+var _pickaxe_ore_dig_mult: float = 0.35
+var _pickaxe_ore_drop_threshold: float = 180.0
+var _pickaxe_ore_accum: Dictionary = {}
 var _pickaxe_particles_timer: float = 0.0
 
 @export var flame_range: float = 5.5
@@ -383,8 +387,18 @@ func _apply_db_config() -> void:
 		_pickaxe_dig_radius = float(px.get("dig_radius", _pickaxe_dig_radius))
 		_pickaxe_dig_strength = float(px.get("dig_strength", _pickaxe_dig_strength))
 		_pickaxe_dig_range = float(px.get("dig_range", _pickaxe_dig_range))
-		if px.get("allowed_materials") is Array:
-			_pickaxe_allowed_mats = px["allowed_materials"]
+		_pickaxe_ore_dig_mult = float(px.get("ore_dig_mult", _pickaxe_ore_dig_mult))
+		_pickaxe_ore_drop_threshold = maxf(0.001, float(px.get("ore_drop_threshold", _pickaxe_ore_drop_threshold)))
+		_pickaxe_allowed_mats.clear()
+		var raw_allowed: Variant = px.get("allowed_materials", [1, 5])
+		if raw_allowed is Array:
+			for raw_mat in raw_allowed:
+				_pickaxe_allowed_mats.append(int(raw_mat))
+		_pickaxe_allowed_ore_mats.clear()
+		var raw_allowed_ore: Variant = px.get("allowed_ore_materials", [3, 7, 9])
+		if raw_allowed_ore is Array:
+			for raw_mat in raw_allowed_ore:
+				_pickaxe_allowed_ore_mats.append(int(raw_mat))
 
 
 func _input(event: InputEvent) -> void:
@@ -1320,33 +1334,43 @@ func _try_swing_pickaxe() -> void:
 			SoundManager.instance.play_3d("pickaxe_hit_flesh", global_position + forward * 1.0, -3.0, 0.10, 120)
 		return
 
-	# Если по врагу не попали — пробуем медленно сколоть простую породу (ROCK / SLAG)
 	if world_manager == null:
 		return
 	var dig_pos: Vector3 = global_position + forward * _pickaxe_dig_range
 	dig_pos.y = 0.0
-	var mat_id: int = world_manager.get_material_at(dig_pos)
-	if mat_id == ChunkData.MaterialType.EMPTY:
-		return
-
-	var allowed: bool = false
-	for m in _pickaxe_allowed_mats:
-		if int(m) == mat_id:
-			allowed = true
+	var strike_distances: Array[float] = [0.85, 1.20, _pickaxe_dig_range]
+	for strike_distance in strike_distances:
+		var candidate := global_position + forward * strike_distance
+		candidate.y = 0.0
+		if world_manager.get_material_at(candidate) != ChunkData.MaterialType.EMPTY:
+			dig_pos = candidate
 			break
 
-	if allowed:
-		# Белый список материалов: кисть не тронет ни руду, ни HARD_ROCK/BASALT
-		var res: Dictionary = world_manager.apply_brush(dig_pos, _pickaxe_dig_radius, -_pickaxe_dig_strength * pick_eff, -1, true, false, true, -1.0, _pickaxe_allowed_mats)
-		if float(res.get("rock_removed", 0.0)) > 0.0:
-			_award_dig_xp(float(res.get("rock_removed", 0.0)), {})
-			inventory.damage_item_durability("hotbar", inventory.selected_index, 1.8)
-			_dig_particles.global_position = Vector3(dig_pos.x, 0.7, dig_pos.z)
-			_dig_particles.emitting = true
-			_pickaxe_particles_timer = 0.16
-			if SoundManager.instance != null:
-				SoundManager.instance.play_3d("pickaxe_hit_rock", dig_pos, -4.0, 0.10, 120)
-	else:
+	var all_allowed: Array[int] = []
+	all_allowed.append_array(_pickaxe_allowed_mats)
+	all_allowed.append_array(_pickaxe_allowed_ore_mats)
+	var res: Dictionary = world_manager.apply_brush(
+		dig_pos, _pickaxe_dig_radius, -_pickaxe_dig_strength * pick_eff,
+		-1, true, true, true, -1.0, all_allowed, _pickaxe_ore_dig_mult
+	)
+	var rock_removed: float = float(res.get("rock_removed", 0.0))
+	var ore_collected: Dictionary = res.get("ore_collected", {}) as Dictionary
+	if rock_removed > 0.0 or not ore_collected.is_empty():
+		_award_dig_xp(rock_removed, ore_collected)
+		inventory.damage_item_durability("hotbar", inventory.selected_index, 1.8)
+		_dig_particles.global_position = Vector3(dig_pos.x, 0.7, dig_pos.z)
+		_dig_particles.emitting = true
+		_pickaxe_particles_timer = 0.16
+		if SoundManager.instance != null:
+			SoundManager.instance.play_3d("pickaxe_hit_rock", dig_pos, -4.0, 0.10, 120)
+		for raw_mat_id in ore_collected.keys():
+			var mat_id: int = int(raw_mat_id)
+			_pickaxe_ore_accum[mat_id] = float(_pickaxe_ore_accum.get(mat_id, 0.0)) + float(ore_collected[raw_mat_id])
+			while float(_pickaxe_ore_accum[mat_id]) >= _pickaxe_ore_drop_threshold:
+				if world_manager.spawn_ore_chip_pickup(dig_pos, mat_id, -forward) == null:
+					break
+				_pickaxe_ore_accum[mat_id] = float(_pickaxe_ore_accum[mat_id]) - _pickaxe_ore_drop_threshold
+	elif bool(res.get("hit_hard_rock", false)):
 		if SoundManager.instance != null:
 			SoundManager.instance.play_3d("pickaxe_clang", dig_pos, -4.0, 0.08, 120)
 		if Time.get_ticks_msec() - _last_warning_time > 1500:

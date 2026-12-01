@@ -91,6 +91,12 @@ var _slag_label: Label
 var _vignette: ColorRect
 var _vignette_mat: ShaderMaterial = null
 var _vignette_intensity: float = 0.0
+var _anim_t: float = 0.0
+var _vig_target_base: float = 0.0
+var _vig_pulse_amp: float = 0.0
+var _vig_pulse_speed: float = 6.0
+var _vig_tint: Color = Color(0.92, 0.14, 0.12, 1.0)
+var _o2_alert_tier: int = 0  # 0 = норма, 1 = <=30%, 2 = <=15%
 var _alert_stack: VBoxContainer = null
 var _alert_o2_pill: PanelContainer = null
 var _alert_o2_lbl: Label = null
@@ -592,6 +598,29 @@ void fragment() {
 	vb_c.add_child(h_slag)
 
 
+func _process(delta: float) -> void:
+	_anim_t += delta
+
+	if _o2_bar:
+		if _o2_alert_tier == 2:
+			var p: float = 0.5 + 0.5 * sin(_anim_t * 11.0)
+			_o2_bar.modulate = Color(1.0, 0.20, 0.18).lerp(Color(1.0, 0.58, 0.48), p)
+		elif _o2_alert_tier == 1:
+			var p: float = 0.5 + 0.5 * sin(_anim_t * 4.5)
+			_o2_bar.modulate = Color(1.0, 0.72, 0.18).lerp(Color(1.0, 0.90, 0.48), p)
+		else:
+			_o2_bar.modulate = Color(0.3, 0.85, 1.0)
+
+	if _alert_o2_pill and _alert_o2_pill.visible:
+		_alert_o2_pill.modulate.a = 0.72 + 0.28 * sin(_anim_t * 8.0)
+
+	if _vignette_mat:
+		var target: float = _vig_target_base + (_vig_pulse_amp * sin(_anim_t * _vig_pulse_speed) if _vig_pulse_amp > 0.0 else 0.0)
+		_vignette_intensity = lerpf(_vignette_intensity, maxf(0.0, target), clampf(delta * 8.0, 0.0, 1.0))
+		_vignette_mat.set_shader_parameter("tint_color", _vig_tint)
+		_vignette_mat.set_shader_parameter("intensity", _vignette_intensity)
+
+
 func _on_slot_clicked(idx: int) -> void:
 	if inventory:
 		inventory.select_slot(idx)
@@ -714,16 +743,18 @@ func _update_canisters(ore_fill: Vector2, slag_fill: Vector2) -> void:
 func _refresh_survival_hud() -> void:
 	if not survival:
 		return
+	var o2_pct: float = survival.oxygen / maxf(survival.max_oxygen, 1.0)
 	if _o2_bar:
 		_o2_bar.max_value = maxf(survival.max_oxygen, 1.0)
 		_o2_bar.value = survival.oxygen
-		var o2_pct_h: float = survival.oxygen / maxf(survival.max_oxygen, 1.0)
-		if not survival.safe_zone and o2_pct_h <= 0.15:
-			_o2_bar.modulate = Color(1.0, 0.15, 0.15) if int(Time.get_ticks_msec() / 500) % 2 == 0 else Color(0.3, 0.85, 1.0)
-		elif not survival.safe_zone and o2_pct_h <= 0.30:
-			_o2_bar.modulate = Color(1.0, 0.72, 0.18)
-		else:
-			_o2_bar.modulate = Color(0.3, 0.85, 1.0)
+	if survival.safe_zone or survival.is_dead:
+		_o2_alert_tier = 0
+	elif o2_pct <= 0.15:
+		_o2_alert_tier = 2
+	elif o2_pct <= 0.30:
+		_o2_alert_tier = 1
+	else:
+		_o2_alert_tier = 0
 	if _o2_no_tank:
 		_o2_no_tank.visible = (inventory != null and inventory.o2_tank_slot.get("item") == null)
 	if _integrity_bar:
@@ -870,7 +901,6 @@ func _update_critical_alerts_and_vignette(o2_pct: float) -> void:
 		_alert_o2_pill.visible = show_o2_alert
 		if show_o2_alert:
 			_alert_o2_lbl.text = "⚠ НЕТ БАЛЛОНА КИСЛОРОДА" if no_o2_tank else "⚠ КРИТИЧЕСКИЙ O2: %d%% — ЗАМЕНИТЕ БАЛЛОН" % roundi(o2_pct * 100.0)
-			_alert_o2_pill.modulate.a = 0.72 + 0.28 * sin(Time.get_ticks_msec() * 0.008)
 
 	var show_suit_alert: bool = (not survival.is_dead) and (survival.breaches > 0 or int_pct <= 0.25)
 	if _alert_suit_pill and _alert_suit_lbl:
@@ -888,23 +918,27 @@ func _update_critical_alerts_and_vignette(o2_pct: float) -> void:
 			_alert_bat_lbl.text = "⚠ НИЗКИЙ ЗАРЯД АККУМУЛЯТОРА: %d%%" % roundi(bat_pct * 100.0)
 
 	# Периферийная виньетка: только края/углы, центр экрана остаётся чистым
-	var target_vig: float = 0.0
-	var tint: Color = Color(0.92, 0.14, 0.12, 1.0)
+	_vig_target_base = 0.0
+	_vig_pulse_amp = 0.0
+	_vig_pulse_speed = 6.0
+	_vig_tint = Color(0.92, 0.14, 0.12, 1.0)
 	if not in_safe and not survival.is_dead:
 		if survival.oxygen <= 0.0:
-			target_vig = 0.42 + 0.12 * sin(Time.get_ticks_msec() * 0.011)
-			tint = Color(0.85, 0.08, 0.12, 1.0)
+			_vig_target_base = 0.42
+			_vig_pulse_amp = 0.12
+			_vig_pulse_speed = 11.0
+			_vig_tint = Color(0.85, 0.08, 0.12, 1.0)
 		elif o2_pct <= 0.15:
 			var severity: float = clampf((0.15 - o2_pct) / 0.15, 0.0, 1.0)
-			target_vig = lerpf(0.18, 0.34, severity) + 0.07 * sin(Time.get_ticks_msec() * 0.006)
-			tint = Color(0.88, 0.14, 0.18, 1.0)
+			_vig_target_base = lerpf(0.18, 0.34, severity)
+			_vig_pulse_amp = 0.07
+			_vig_pulse_speed = 6.0
+			_vig_tint = Color(0.88, 0.14, 0.18, 1.0)
 	if survival.breaches > 0 and not survival.is_dead:
-		target_vig = maxf(target_vig, 0.14 + 0.05 * sin(Time.get_ticks_msec() * 0.008))
-
-	_vignette_intensity = lerpf(_vignette_intensity, target_vig, 0.18)
-	if _vignette_mat:
-		_vignette_mat.set_shader_parameter("tint_color", tint)
-		_vignette_mat.set_shader_parameter("intensity", _vignette_intensity)
+		if 0.14 > _vig_target_base:
+			_vig_target_base = 0.14
+			_vig_pulse_amp = 0.05
+			_vig_pulse_speed = 8.0
 
 
 func _update_breaches(count: int) -> void:

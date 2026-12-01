@@ -31,7 +31,16 @@ var _level_deltas: Array = []
 var _deltas_by_chunk: Dictionary = {}
 
 var _rebuild_list: Array[Vector2i] = []
-const _MAX_REBUILD_PER_FRAME: int = 3
+const _MAX_REBUILD_PER_FRAME: int = 2
+
+var _load_queue: Array[Vector2i] = []
+var _load_queue_set: Dictionary = {}
+var _last_single_chunk: Vector2i = Vector2i(999999, 999999)
+var _last_focus_chunk: Vector2i = Vector2i.ZERO
+const _MAX_LOAD_PER_FRAME: int = 1
+
+var _pathfinds_this_tick: int = 0
+const MAX_PATHFINDS_PER_TICK: int = 2
 
 # ─── Фолбэк-константы (переопределяются из GameDB) ────────────
 const ORE_SECTOR_SIZE: float = 14.0
@@ -99,6 +108,9 @@ func _ready() -> void:
 
 
 func set_level_and_seed(lvl: int, seed_val: int) -> void:
+	_load_queue.clear()
+	_load_queue_set.clear()
+	_last_single_chunk = Vector2i(999999, 999999)
 	current_level = clampi(lvl, 1, 5)
 	world_seed = seed_val
 	_configure_noise()
@@ -204,7 +216,29 @@ func _configure_noise() -> void:
 	_lava_noise.fractal_octaves = 2
 
 
+func _physics_process(_delta: float) -> void:
+	_pathfinds_this_tick = 0
+
+
 func _process(delta: float) -> void:
+	var loaded_this_frame: int = 0
+	while loaded_this_frame < _MAX_LOAD_PER_FRAME and not _load_queue.is_empty():
+		var best_i: int = 0
+		var best_d: int = 1 << 30
+		for i in range(_load_queue.size()):
+			var c: Vector2i = _load_queue[i]
+			var d: int = (c.x - _last_focus_chunk.x) * (c.x - _last_focus_chunk.x) \
+				+ (c.y - _last_focus_chunk.y) * (c.y - _last_focus_chunk.y)
+			if d < best_d:
+				best_d = d
+				best_i = i
+		var next_coord: Vector2i = _load_queue[best_i]
+		_load_queue.remove_at(best_i)
+		_load_queue_set.erase(next_coord)
+		if not active_chunks.has(next_coord):
+			_load_chunk(next_coord)
+			loaded_this_frame += 1
+
 	_liquid_tick_accum += delta
 	if _liquid_tick_accum >= LIQUID_TICK_INTERVAL:
 		_liquid_tick_accum = 0.0
@@ -217,8 +251,9 @@ func _process(delta: float) -> void:
 			_rebuild_list.append(coord)
 
 	var rebuilt: int = 0
+	var max_rebuilds: int = 1 if loaded_this_frame > 0 else _MAX_REBUILD_PER_FRAME
 	for coord: Vector2i in _rebuild_list:
-		if rebuilt >= _MAX_REBUILD_PER_FRAME:
+		if rebuilt >= max_rebuilds:
 			break
 		var node: ChunkNode = active_chunks.get(coord) as ChunkNode
 		var data: ChunkData = chunk_data_map.get(coord) as ChunkData
@@ -241,9 +276,23 @@ func _process(delta: float) -> void:
 				liq_rebuilt += 1
 
 
-func update_chunks_around(positions) -> void:
-	if not positions.is_empty():
-		update_floor_follow(positions[0] as Vector3)
+func update_chunks_around(positions, immediate: bool = false) -> void:
+	if positions.is_empty():
+		return
+	var first_pos: Vector3 = positions[0] as Vector3
+	update_floor_follow(first_pos)
+
+	var focus_cx: int = floori(first_pos.x / float(ChunkData.CHUNK_SIZE))
+	var focus_cz: int = floori(first_pos.z / float(ChunkData.CHUNK_SIZE))
+	_last_focus_chunk = Vector2i(focus_cx, focus_cz)
+
+	# Быстрый выход: один игрок не сменил чанк и очередь загрузки пуста.
+	if not immediate and positions.size() == 1 and _last_focus_chunk == _last_single_chunk and _load_queue.is_empty():
+		return
+	if positions.size() == 1:
+		_last_single_chunk = _last_focus_chunk
+	else:
+		_last_single_chunk = Vector2i(999999, 999999)
 
 	var needed: Dictionary = {}
 	for pos: Vector3 in positions:
@@ -253,13 +302,32 @@ func update_chunks_around(positions) -> void:
 			for dx in range(-active_radius, active_radius + 1):
 				needed[Vector2i(cx + dx, cz + dz)] = true
 
-	for key: Vector2i in needed:
-		if not active_chunks.has(key):
-			_load_chunk(key)
-
 	for key: Vector2i in active_chunks.keys():
 		if not needed.has(key):
 			_unload_chunk(key)
+
+	if not _load_queue.is_empty():
+		var kept: Array[Vector2i] = []
+		for q: Vector2i in _load_queue:
+			if needed.has(q) and not active_chunks.has(q):
+				kept.append(q)
+			else:
+				_load_queue_set.erase(q)
+		_load_queue = kept
+
+	for key: Vector2i in needed:
+		if active_chunks.has(key):
+			continue
+		if immediate:
+			_load_queue_set.erase(key)
+			_load_chunk(key)
+		elif not _load_queue_set.has(key):
+			_load_queue_set[key] = true
+			_load_queue.append(key)
+
+	if immediate:
+		_load_queue.clear()
+		_load_queue_set.clear()
 
 
 func _load_chunk(coord: Vector2i) -> void:
@@ -682,7 +750,7 @@ func _cleanup_needles(
 	can_dig_rock: bool,
 	can_dig_ore: bool,
 	ore_collected: Dictionary,
-	material_whitelist: Array = []
+	allowed_materials: Dictionary = {}
 ) -> int:
 	var extra_rock: int = 0
 	for _pass in range(2):
@@ -707,7 +775,7 @@ func _cleanup_needles(
 					continue
 				if not is_ore and not can_dig_rock:
 					continue
-				if not material_whitelist.is_empty() and not (mat in material_whitelist):
+				if not allowed_materials.is_empty() and not allowed_materials.has(mat):
 					continue
 
 				var n: int = 0
@@ -740,8 +808,12 @@ func apply_brush(
 	can_dig_ore: bool = true,
 	record_delta: bool = true,
 	rock_hardness_mult: float = -1.0,
-	material_whitelist: Array = []
+	material_whitelist: Array = [],
+	ore_strength_mult: float = 1.0
 ) -> Dictionary:
+	var allowed_materials: Dictionary = {}
+	for raw_mat in material_whitelist:
+		allowed_materials[int(raw_mat)] = true
 	var eff_rock_mult: float = rock_hardness_mult
 	if eff_rock_mult < 0.0:
 		eff_rock_mult = PLAIN_ROCK_HARDNESS_MULT
@@ -765,6 +837,8 @@ func apply_brush(
 	var blocked_rock: bool = false
 	var blocked_ore: bool = false
 	var changed_any: bool = false
+	var had_solid_unallowed: bool = false
+	var had_solid_allowed: bool = false
 
 	for gx in range(min_gx, max_gx + 1):
 		for gz in range(min_gz, max_gz + 1):
@@ -794,6 +868,12 @@ func apply_brush(
 			if delta_strength < 0.0:
 				if current_density <= 0:
 					continue
+				var is_solid: bool = current_density >= ChunkData.ISO_LEVEL
+				if is_solid and not allowed_materials.is_empty():
+					if allowed_materials.has(current_mat):
+						had_solid_allowed = true
+					else:
+						had_solid_unallowed = true
 				if current_mat == ChunkData.MaterialType.BEDROCK:
 					continue
 
@@ -801,7 +881,6 @@ func apply_brush(
 				# ещё хранится, но это пустота, а не руда. Иначе бур продолжал бы
 				# начислять руду в канистру при исчезнувших кристаллах и слал бы
 				# цветные частицы дезинтегратора по пустой породе.
-				var is_solid: bool = current_density >= ChunkData.ISO_LEVEL
 				var is_ore: bool = is_solid and _is_ore_material(current_mat)
 				if is_ore and not can_dig_ore:
 					blocked_ore = true
@@ -813,13 +892,14 @@ func apply_brush(
 						blocked_rock = true
 					continue
 				# Ограничение по списку материалов (кирка скалывает только мягкую породу)
-				if not material_whitelist.is_empty() and not (current_mat in material_whitelist):
+				if not allowed_materials.is_empty() and not allowed_materials.has(current_mat):
 					continue
 
+				var node_delta_strength: float = delta_strength * (ore_strength_mult if is_ore else 1.0)
 				var hardness: float = _hardness(current_mat)
 				if not is_ore:
 					hardness *= eff_rock_mult
-				var change: float = absf(delta_strength) * falloff / maxf(hardness, 0.05)
+				var change: float = absf(node_delta_strength) * falloff / maxf(hardness, 0.05)
 				var whole: int = int(floorf(change))
 				var step: int = whole + (1 if randf() < (change - float(whole)) else 0)
 				if step <= 0:
@@ -872,7 +952,7 @@ func apply_brush(
 			can_dig_rock,
 			can_dig_ore,
 			ore_collected,
-			material_whitelist
+			allowed_materials
 		)
 		if rock_removed > 0 or not ore_collected.is_empty():
 			changed_any = true
@@ -886,6 +966,7 @@ func apply_brush(
 		"ore_collected": ore_collected,
 		"blocked_rock": blocked_rock,
 		"blocked_ore": blocked_ore,
+		"hit_hard_rock": had_solid_unallowed and not had_solid_allowed,
 	}
 
 
@@ -1134,6 +1215,42 @@ func spawn_pickup(item, count: int, spawn_pos: Vector3, throw_velocity: Vector3,
 	pickup.linear_velocity = throw_velocity
 	pickup.angular_velocity = Vector3(randf_range(-6, 6), randf_range(-6, 6), randf_range(-6, 6))
 	add_child(pickup)
+
+
+func spawn_ore_chip_pickup(world_pos: Vector3, mat_id: int, push_dir: Vector3) -> WorldPickup:
+	var item: ItemData = OreCatalog.make_ore_item(mat_id)
+	var direction := Vector3(push_dir.x, 0.0, push_dir.z).normalized()
+	var spawn_pos := world_pos + direction * 0.45
+	spawn_pos.y = 0.55
+	var found_free: bool = false
+	for distance in [0.45, 0.8, 1.2, 1.6, 2.0, 2.4]:
+		var candidate := world_pos + direction * float(distance)
+		candidate.y = 0.55
+		if get_material_at(candidate) == ChunkData.MaterialType.EMPTY:
+			spawn_pos = candidate
+			found_free = true
+			break
+	if not found_free:
+		for distance in [0.5, 1.0, 1.5, 2.0, 2.5, 3.0]:
+			for i in range(8):
+				var angle: float = TAU * float(i) / 8.0
+				var candidate := Vector3(world_pos.x + cos(angle) * float(distance), 0.55, world_pos.z + sin(angle) * float(distance))
+				if get_material_at(candidate) == ChunkData.MaterialType.EMPTY:
+					spawn_pos = candidate
+					found_free = true
+					break
+			if found_free:
+				break
+	if not found_free:
+		return null
+	var pickup := WorldPickup.new() as WorldPickup
+	pickup.item_data = item
+	pickup.count = 1
+	add_child(pickup)
+	pickup.global_position = spawn_pos
+	pickup.linear_velocity = Vector3(direction.x * 1.4, 2.2, direction.z * 1.4)
+	pickup.angular_velocity = Vector3(randf_range(-3, 3), randf_range(-3, 3), randf_range(-3, 3))
+	return pickup
 
 
 # ─── Клетки, затронутые копанием/шлаком ───────────────────────
@@ -1475,10 +1592,13 @@ func is_cell_walkable_cached(gx: int, gz: int, flying: bool = false) -> bool:
 
 func find_path(from_pos: Vector3, to_pos: Vector3, flying: bool = false) -> PackedVector3Array:
 	var result := PackedVector3Array()
+	if _pathfinds_this_tick >= MAX_PATHFINDS_PER_TICK:
+		return result
+	_pathfinds_this_tick += 1
 	var s := Vector2i(roundi(from_pos.x), roundi(from_pos.z))
 	var t := Vector2i(roundi(to_pos.x), roundi(to_pos.z))
-	const MARGIN: int = 6
-	const MAX_SPAN: int = 72
+	const MARGIN: int = 4
+	const MAX_SPAN: int = 44
 	var min_p := Vector2i(mini(s.x, t.x) - MARGIN, mini(s.y, t.y) - MARGIN)
 	var max_p := Vector2i(maxi(s.x, t.x) + MARGIN, maxi(s.y, t.y) + MARGIN)
 	var size: Vector2i = max_p - min_p + Vector2i.ONE
@@ -1496,7 +1616,7 @@ func find_path(from_pos: Vector3, to_pos: Vector3, flying: bool = false) -> Pack
 	for gz in range(min_p.y, max_p.y + 1):
 		for gx in range(min_p.x, max_p.x + 1):
 			var cell := Vector2i(gx, gz)
-			if cell != s and cell != t and not is_cell_walkable(gx, gz, flying):
+			if cell != s and cell != t and not is_cell_walkable_cached(gx, gz, flying):
 				astar.set_point_solid(cell, true)
 
 	for pt in astar.get_point_path(s, t):

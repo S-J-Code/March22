@@ -32,7 +32,7 @@ func _ready() -> void:
 	# Предмет на полу = та же процедурная модель, что в иконке и в осмотре
 	var built: Node3D = ItemIconBaker.build_item_model(item_data.id) if item_data != null else null
 	if built != null:
-		built.scale = Vector3.ONE * 1.15
+		built.scale = Vector3.ONE * 0.85
 		add_child(built)
 	else:
 		var mi := MeshInstance3D.new()

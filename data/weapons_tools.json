@@ -62,16 +62,19 @@
 	},
 	"pickaxe_hatchet": {
 		"allowed_materials": [
-			1.0,
-			5.0
+			1,
+			5
 		],
+		"allowed_ore_materials": [3, 7, 9],
+		"ore_dig_mult": 0.35,
+		"ore_drop_threshold": 180.0,
 		"arc_half_angle_deg": 50.0,
 		"cooldown": 0.55,
 		"damage": 7.0,
 		"damage_per_upgrade": 1.5,
-		"dig_radius": 0.95,
-		"dig_range": 1.55,
-		"dig_strength": 50.0,
+		"dig_radius": 1.05,
+		"dig_range": 1.45,
+		"dig_strength": 52.0,
 		"exhausted_cooldown_mult": 1.35,
 		"exhausted_damage_mult": 0.65,
 		"knockback": 4.2,

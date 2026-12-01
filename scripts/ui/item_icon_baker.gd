@@ -69,6 +69,8 @@ func _bake_all_async() -> void:
 		"backpack_basic", "backpack_tactical", "backpack_heavy",
 		"injector_adrenaline", "injector_coagulant", "injector_echolocator",
 		"pickaxe_hatchet",
+		"ore_lumit", "ore_vyaznik", "ore_aurit", "ore_korit", "ore_valf",
+		"ore_piroklast", "ore_kriolit", "ore_nekrit", "ore_singulit",
 		"mite_chitin", "mite_legs", "mite_venom", "bat_wing", "bat_echo_gland",
 		"mite_meat", "bat_meat", "ration", "water_pack"
 	]
@@ -78,7 +80,7 @@ func _bake_all_async() -> void:
 			ch.queue_free()
 		await get_tree().process_frame
 
-		var model: Node3D = build_preview_model(item_id)
+		var model: Node3D = build_item_model(item_id)
 		if model == null:
 			continue
 		holder.add_child(model)
@@ -119,9 +121,23 @@ static func _cyl(p: Node3D, rt: float, rb: float, h: float, pos: Vector3, m: Mat
 	p.add_child(mi)
 
 
-# Процедурная 3D-модель предмета: единый генератор для запекания иконки,
-# живого превью в окне осмотра и выброшенных на пол предметов.
+static func _is_ore_chunk_id(item_id: String) -> bool:
+	for definition in OreCatalog.ORE_DEFS.values():
+		if str(definition.get("id", "")) == item_id:
+			return true
+	return false
+
+
+static func _ore_chunk_color(item_id: String) -> Color:
+	for definition in OreCatalog.ORE_DEFS.values():
+		if str(definition.get("id", "")) == item_id:
+			return definition.get("color", Color.WHITE) as Color
+	return Color.WHITE
+
+
 static func build_item_model(item_id: String) -> Node3D:
+	if _is_ore_chunk_id(item_id):
+		return build_ore_chunk_model(item_id, _ore_chunk_color(item_id))
 	var r := Node3D.new()
 	var dark := _mat(Color(0.18, 0.20, 0.24), 0.7, 0.2)
 	var metal := _mat(Color(0.50, 0.54, 0.60), 0.35, 0.65)
@@ -278,8 +294,61 @@ static func build_item_model(item_id: String) -> Node3D:
 			_box(r, Vector3(0.16, 0.18, 0.11), Vector3(0.0, -0.03, 0.0), h2o_m)
 			_cyl(r, 0.035, 0.038, 0.06, Vector3(0.0, 0.16, 0.0), metal)
 		_:
+			r.free()
 			return null
 	return r
+
+
+static func build_ore_chunk_model(item_id: String, ore_color: Color) -> Node3D:
+	var root_node := Node3D.new()
+	if item_id in ["ore_lumit", "ore_kriolit", "ore_singulit"]:
+		_box(root_node, Vector3(0.28, 0.12, 0.25), Vector3.ZERO, _mat(Color(0.12, 0.14, 0.19), 0.82, 0.18), Vector3(12.0, 18.0, -8.0))
+		var glow: float = 0.78
+		if item_id == "ore_kriolit": glow = 0.72
+		if item_id == "ore_singulit": glow = 0.92
+		var crystal_mat := _mat(ore_color, 0.20, 0.08, glow)
+		for i in range(4):
+			var crystal := MeshInstance3D.new()
+			var mesh := CylinderMesh.new()
+			mesh.radial_segments = 5
+			mesh.top_radius = 0.01
+			mesh.bottom_radius = 0.045 if i == 0 else 0.034
+			mesh.height = 0.25 if i == 0 else 0.19
+			crystal.mesh = mesh
+			crystal.material_override = crystal_mat
+			var angle: float = float(i) * TAU / 4.0
+			crystal.position = Vector3(cos(angle) * 0.065, 0.15, sin(angle) * 0.065)
+			crystal.rotation_degrees = Vector3(8.0 + float(i % 2) * 12.0, float(i) * 45.0, (float(i) - 1.5) * 14.0)
+			root_node.add_child(crystal)
+	elif item_id in ["ore_vyaznik", "ore_nekrit"]:
+		var material := _mat(ore_color, 0.18, 0.12, 0.45)
+		for i in range(4):
+			var deposit := MeshInstance3D.new()
+			var mesh := SphereMesh.new()
+			mesh.radial_segments = 8
+			mesh.rings = 5
+			mesh.radius = 0.09 if i == 0 else 0.065
+			mesh.height = mesh.radius * 2.0
+			deposit.scale.y = 0.5
+			deposit.mesh = mesh
+			deposit.material_override = material
+			deposit.position = Vector3(float(i - 1) * 0.055, 0.0 if i == 0 else 0.035, float(i % 2) * 0.07 - 0.035)
+			deposit.rotation_degrees = Vector3(float(i) * 11.0, float(i) * 37.0, float(i) * 17.0)
+			root_node.add_child(deposit)
+	else:
+		var metal := _mat(ore_color, 0.28, 0.82)
+		if item_id == "ore_piroklast":
+			_box(root_node, Vector3(0.25, 0.14, 0.24), Vector3.ZERO, _mat(Color(0.16, 0.11, 0.09), 0.72, 0.38), Vector3(12.0, 18.0, -12.0))
+			_box(root_node, Vector3(0.15, 0.045, 0.13), Vector3(0.0, 0.045, 0.0), _mat(Color(1.0, 0.28, 0.045), 0.25, 0.25, 0.85), Vector3(8.0, 28.0, -8.0))
+		elif item_id == "ore_aurit":
+			_box(root_node, Vector3(0.23, 0.13, 0.22), Vector3.ZERO, _mat(Color(0.16, 0.17, 0.19), 0.76, 0.3), Vector3(10.0, 20.0, -8.0))
+			_box(root_node, Vector3(0.13, 0.055, 0.12), Vector3(-0.015, 0.065, 0.0), metal, Vector3(18.0, -16.0, 12.0))
+			_box(root_node, Vector3(0.17, 0.05, 0.09), Vector3(0.025, 0.025, 0.015), metal, Vector3(-12.0, 34.0, -22.0))
+		else:
+			_box(root_node, Vector3(0.23, 0.13, 0.22), Vector3.ZERO, metal, Vector3(10.0, 20.0, -8.0))
+			_box(root_node, Vector3(0.13, 0.055, 0.12), Vector3(-0.015, 0.065, 0.0), metal, Vector3(18.0, -16.0, 12.0))
+			_box(root_node, Vector3(0.17, 0.05, 0.09), Vector3(0.025, 0.025, 0.015), metal, Vector3(-12.0, 34.0, -22.0))
+	return root_node
 
 
 static func build_preview_model(item_id: String) -> Node3D:

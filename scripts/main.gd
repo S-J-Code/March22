@@ -667,7 +667,7 @@ func _load_mine_level(level_num: int) -> void:
 		if player.survival:
 			player.survival.safe_zone = false
 		player.global_position = mine_level.get_spawn_position()
-		world_manager.update_chunks_around([player.global_position])
+		world_manager.update_chunks_around([player.global_position], true)
 		player.status_message.emit("Уровень %d (сид %d)" % [level_num, lvl_seed], 2.2)
 
 
