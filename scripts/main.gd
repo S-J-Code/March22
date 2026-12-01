@@ -347,6 +347,7 @@ func _save_all_state() -> void:
 		save_manager.capture_progression(progression)
 	if base_world and is_instance_valid(base_world):
 		save_manager.capture_base_stations(base_world)
+		save_manager.capture_base_corpses(base_world)
 	if current_level > 0 and world_manager and is_instance_valid(world_manager):
 		save_manager.capture_level_flares(current_level, world_manager)
 		save_manager.capture_level_entities(current_level, world_manager)
@@ -590,6 +591,7 @@ func _load_base_world() -> void:
 		_on_base_station_spawned(st)
 
 	save_manager.restore_base_stations(base_world)
+	_spawn_base_corpses()
 	base_world.apply_resonance(save_manager.get_resonance())
 	if _pending_wake_fx:
 		_pending_wake_fx = false
@@ -785,6 +787,12 @@ func _input(event: InputEvent) -> void:
 	if _is_player_dead:
 		return
 	if event is InputEventKey and event.pressed and not event.echo \
+		and (event as InputEventKey).physical_keycode == KEY_L:
+		if (save_menu == null or not save_menu.visible) and notification_feed != null:
+			notification_feed.toggle_expanded()
+			get_viewport().set_input_as_handled()
+		return
+	if event is InputEventKey and event.pressed and not event.echo \
 		and (event as InputEventKey).physical_keycode == KEY_B:
 		if save_menu == null or not save_menu.visible:
 			toggle_build_mode()
@@ -908,16 +916,40 @@ func _finalize_mine_death(death_pos: Vector3) -> void:
 	var lvl: int = current_level
 	var inv: InventoryComponent = player.inventory
 
+	if lvl == 0:
+		# Смерть снаружи ХАБа на поверхности: обычный облутаемый труп без зомби и без Резонанса.
+		if base_world and is_instance_valid(base_world):
+			save_manager.capture_base_corpses(base_world)
+		var base_slots: Array[Dictionary] = _build_zombie_loot(inv, 1.0, true)
+		save_manager.add_base_corpse(death_pos, base_slots)
+		inv.clear_all_slots()
+		_grant_respawn_kit(inv)
+		player.revive_player()
+		if player.survival:
+			player.survival.safe_zone = true
+			player.survival.reset_suit()
+		return
+
+	# Смерть в шахте (lvl > 0):
 	# 1. Предметы из рук падают на землю рядом с трупом и попадают в сейв уровня.
 	_spawn_hand_drops(inv, death_pos)
 	if world_manager and is_instance_valid(world_manager):
 		save_manager.capture_level_entities(lvl, world_manager)
 
-	# 2. Остальной лут (50–75%) уходит двойнику по гуманоидной карте слотов.
-	var keep_ratio: float = randf_range(0.50, 0.75)
-	var zombie_slots: Array[Dictionary] = _build_zombie_loot(inv, keep_ratio)
+	# 2. Если уже был старый живой двойник — архивируем его как постоянный труп
+	#    ПОСЛЕ capture_level_entities, чтобы не затереть запись.
+	if save_manager.has_doppelganger():
+		var live_pos: Vector3 = Vector3.INF
+		if _live_doppelganger != null and is_instance_valid(_live_doppelganger):
+			live_pos = _live_doppelganger.global_position
+		save_manager.archive_doppelganger_as_corpse(live_pos)
+		_live_doppelganger = null
 
-	# 3. Очищаем инвентарь, выдаём аварийный минимум (кирка + баллон O2) и воскрешаем костюм.
+	# 3. Остальной лут (50–75%) уходит новому двойнику; баллон O2 испорчен до 2–4%.
+	var keep_ratio: float = randf_range(0.50, 0.75)
+	var zombie_slots: Array[Dictionary] = _build_zombie_loot(inv, keep_ratio, false)
+
+	# 4. Очищаем инвентарь, выдаём аварийный минимум и воскрешаем костюм.
 	inv.clear_all_slots()
 	_grant_respawn_kit(inv)
 	player.revive_player()
@@ -925,8 +957,14 @@ func _finalize_mine_death(death_pos: Vector3) -> void:
 		player.survival.safe_zone = true
 		player.survival.reset_suit()
 
-	if Vector2(death_pos.x, death_pos.z).length() > 4.0:
-		save_manager.set_doppelganger(lvl, death_pos, zombie_slots)
+	# Если умер прямо на лифте (< 4 м от центра), слегка смещаем спавн двойника на 4.5 м, чтобы лут не пропал.
+	var spawn_pos: Vector3 = death_pos
+	var xz := Vector2(spawn_pos.x, spawn_pos.z)
+	if xz.length() < 4.0:
+		var dir2: Vector2 = xz.normalized() if xz.length() > 0.05 else Vector2(1.0, 0.0)
+		spawn_pos = Vector3(dir2.x * 4.5, 0.0, dir2.y * 4.5)
+
+	save_manager.set_doppelganger(lvl, spawn_pos, zombie_slots)
 	save_manager.add_resonance(1)
 
 
@@ -1016,7 +1054,7 @@ func _spawn_hand_drops(inv: InventoryComponent, death_pos: Vector3) -> void:
 	inv.inventory_changed.emit()
 
 
-func _build_zombie_loot(inv: InventoryComponent, keep_ratio: float) -> Array[Dictionary]:
+func _build_zombie_loot(inv: InventoryComponent, keep_ratio: float, include_hands: bool = false) -> Array[Dictionary]:
 	if inv == null:
 		return PlayerZombie.make_empty_loot_slots(0)
 	var bp_cap: int = inv.get_backpack_capacity()
@@ -1026,6 +1064,21 @@ func _build_zombie_loot(inv: InventoryComponent, keep_ratio: float) -> Array[Dic
 	slots[PlayerZombie.SLOT_SLAG] = _copy_loot_slot(inv.slag_canister_slot)
 	slots[PlayerZombie.SLOT_O2] = _copy_loot_slot(inv.o2_tank_slot)
 	slots[PlayerZombie.SLOT_BATTERY] = _copy_loot_slot(inv.battery_slot)
+
+	# Баллон O2 всегда испорчен: заряд 2–4% от максимума.
+	var o2_sd: Dictionary = slots[PlayerZombie.SLOT_O2]
+	if o2_sd.get("item") != null:
+		var o2_item: ItemData = o2_sd["item"] as ItemData
+		var o2_meta: Dictionary = (o2_sd.get("meta", {}) as Dictionary).duplicate(true)
+		var max_ch: float = float(o2_meta.get("max_charge", o2_item.max_charge if o2_item else 100.0))
+		o2_meta["max_charge"] = max_ch
+		o2_meta["charge"] = snappedf(max_ch * randf_range(0.02, 0.04), 0.1)
+		o2_sd["meta"] = o2_meta
+		slots[PlayerZombie.SLOT_O2] = o2_sd
+
+	if include_hands:
+		slots[PlayerZombie.SLOT_HAND_RIGHT] = _copy_loot_slot(inv.hand_right_slot)
+		slots[PlayerZombie.SLOT_HAND_LEFT] = _copy_loot_slot(inv.hand_left_slot)
 
 	# Рюкзак-контейнер сохраняем на трупе, но его содержимое лежит отдельными слотами.
 	var bp_sd: Dictionary = _copy_loot_slot(inv.backpack_equip_slot)
@@ -1043,6 +1096,10 @@ func _build_zombie_loot(inv: InventoryComponent, keep_ratio: float) -> Array[Dic
 		var idx: int = PlayerZombie.SLOT_BP_START + i
 		if idx < slots.size():
 			slots[idx] = _copy_loot_slot(inv.backpack_slots[i])
+
+	# На базе труп содержит весь лут (keep_ratio = 1.0): без случайной потери вещей.
+	if keep_ratio >= 0.999:
+		return slots
 
 	# Оставляем случайные 50–75% непустых слотов (кроме рюкзака и рук).
 	var candidates: Array[int] = []
@@ -1068,6 +1125,27 @@ func _build_zombie_loot(inv: InventoryComponent, keep_ratio: float) -> Array[Dic
 			sd["count"] = maxi(1, roundi(float(int(sd["count"])) * keep_ratio))
 			slots[idx] = sd
 	return slots
+
+
+# Труп базы: восстанавливает сохранённые трупы поверхности (в т.ч. игрока) после загрузки.
+func _spawn_base_corpses() -> void:
+	if base_world == null or not is_instance_valid(base_world) or save_manager == null:
+		return
+	for c_raw in save_manager.get_base_corpses():
+		if typeof(c_raw) != TYPE_DICTIONARY:
+			continue
+		var cd: Dictionary = c_raw
+		var corpse := PlayerZombie.new()
+		corpse.spawn_key = str(cd.get("spawn_key", SaveManager.make_corpse_uid()))
+		corpse.corpse_display_name = "Твой труп"
+		base_world.add_child(corpse)
+		var cpos := Vector3(float(cd.get("x", 0.0)), float(cd.get("y", 0.0)), float(cd.get("z", 0.0)))
+		var raw_slots: Variant = cd.get("slots", [])
+		var slot_count: int = PlayerZombie.SLOT_BP_START
+		if raw_slots is Array:
+			slot_count = maxi(slot_count, (raw_slots as Array).size())
+		var slots: Array[Dictionary] = SaveManager.deserialize_slot_array(raw_slots, slot_count)
+		corpse.restore_as_corpse(cpos, float(cd.get("ry", 0.0)), slots)
 
 
 func _copy_loot_slot(sd: Dictionary) -> Dictionary:
@@ -1108,7 +1186,8 @@ func _spawn_doppelganger(level_num: int) -> void:
 	if int(rec.get("level", 0)) != level_num:
 		return
 	var pos := Vector3(float(rec.get("x", 0.0)), 0.0, float(rec.get("z", 0.0)))
-	var z: PlayerZombie = world_manager.spawn_enemy_at(pos, "", "player_zombie") as PlayerZombie
+	var key: String = str(rec.get("spawn_key", SaveManager.make_corpse_uid()))
+	var z: PlayerZombie = world_manager.spawn_enemy_at(pos, key, "player_zombie") as PlayerZombie
 	if z == null:
 		return
 	var raw_slots: Variant = rec.get("slots", [])
@@ -1127,6 +1206,8 @@ func _on_doppelganger_killed(_level_num: int) -> void:
 	_live_doppelganger = null
 	save_manager.clear_doppelganger()
 	save_manager.add_resonance(-1)
+	if current_level > 0 and world_manager and is_instance_valid(world_manager):
+		save_manager.capture_level_entities(current_level, world_manager)
 	save_manager.save_game()
 	if player:
 		player.status_message.emit("Двойник уничтожен. Резонанс Сущности ослаб.", 3.0)

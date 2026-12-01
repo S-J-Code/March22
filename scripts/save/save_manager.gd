@@ -41,6 +41,7 @@ func create_new_game(slot: String, base_seed: int = 0) -> Dictionary:
 		"progression": {},
 		"entity_resonance": 0,
 		"doppelganger": {},
+		"base_corpses": [],
 		"base_stations": {},
 	}
 
@@ -87,6 +88,8 @@ func load_game(slot: String) -> bool:
 		data["entity_resonance"] = 0
 	if not data.has("doppelganger"):
 		data["doppelganger"] = {}
+	if not data.has("base_corpses"):
+		data["base_corpses"] = []
 	return true
 
 
@@ -519,13 +522,95 @@ func get_doppelganger() -> Dictionary:
 	return data.get("doppelganger", {})
 
 
+static func make_corpse_uid() -> String:
+	return "player_corpse_%d_%d" % [Time.get_ticks_usec(), randi() % 10000]
+
+
 func set_doppelganger(level_num: int, death_pos: Vector3, slots: Array[Dictionary]) -> void:
 	data["doppelganger"] = {
 		"level": level_num,
+		"spawn_key": make_corpse_uid(),
 		"x": snappedf(death_pos.x, 0.05),
 		"z": snappedf(death_pos.z, 0.05),
 		"slots": serialize_slot_array(slots),
 	}
+
+
+# Переводит текущего живого двойника в постоянный труп в level_entities[old_level],
+# чтобы многократные смерти никогда не удаляли предыдущие тела.
+func archive_doppelganger_as_corpse(override_pos: Vector3 = Vector3.INF) -> void:
+	if not has_doppelganger():
+		return
+	var rec: Dictionary = get_doppelganger()
+	var lvl: int = int(rec.get("level", 0))
+	if lvl <= 0:
+		clear_doppelganger()
+		return
+	var lkey: String = str(clampi(lvl, 1, MAX_MINE_LEVEL))
+	var all_ent: Dictionary = data.get("level_entities", {})
+	var ent: Dictionary = all_ent.get(lkey, {"dead_spawns": [], "corpses": [], "pickups": []})
+	var corpses: Array = ent.get("corpses", [])
+	var px: float = override_pos.x if override_pos.is_finite() else float(rec.get("x", 0.0))
+	var pz: float = override_pos.z if override_pos.is_finite() else float(rec.get("z", 0.0))
+	corpses.append({
+		"enemy_id": "player_zombie",
+		"spawn_key": str(rec.get("spawn_key", make_corpse_uid())),
+		"x": snappedf(px, 0.02),
+		"y": 0.0,
+		"z": snappedf(pz, 0.02),
+		"ry": 0.0,
+		"slots": rec.get("slots", []),
+	})
+	ent["corpses"] = corpses
+	all_ent[lkey] = ent
+	data["level_entities"] = all_ent
+	clear_doppelganger()
+
+
+func add_base_corpse(death_pos: Vector3, slots: Array[Dictionary]) -> void:
+	var list: Array = data.get("base_corpses", [])
+	list.append({
+		"enemy_id": "player_zombie",
+		"spawn_key": make_corpse_uid(),
+		"x": snappedf(death_pos.x, 0.02),
+		"y": 0.0,
+		"z": snappedf(death_pos.z, 0.02),
+		"ry": 0.0,
+		"slots": serialize_slot_array(slots),
+	})
+	data["base_corpses"] = list
+
+
+func get_base_corpses() -> Array:
+	return data.get("base_corpses", []) as Array
+
+
+func capture_base_corpses(base_world: BaseWorld) -> void:
+	if base_world == null or not is_instance_valid(base_world):
+		return
+	var out: Array = []
+	for node in get_tree().get_nodes_in_group("lootable_corpses"):
+		if not is_instance_valid(node) or not base_world.is_ancestor_of(node):
+			continue
+		var n3 := node as Node3D
+		var slots_raw: Array[Dictionary] = []
+		var raw_slots: Variant = node.get("loot_slots")
+		if raw_slots is Array:
+			slots_raw.assign(raw_slots)
+		var key: String = str(node.get("spawn_key"))
+		if key.is_empty():
+			key = make_corpse_uid()
+			node.set("spawn_key", key)
+		out.append({
+			"enemy_id": str(node.get("enemy_id")),
+			"spawn_key": key,
+			"x": snappedf(n3.global_position.x, 0.02),
+			"y": snappedf(n3.global_position.y, 0.02),
+			"z": snappedf(n3.global_position.z, 0.02),
+			"ry": snappedf(n3.global_rotation.y, 0.02),
+			"slots": serialize_slot_array(slots_raw),
+		})
+	data["base_corpses"] = out
 
 
 func clear_doppelganger() -> void:

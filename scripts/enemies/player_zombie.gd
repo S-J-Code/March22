@@ -364,8 +364,10 @@ func set_loot_slot(idx: int, data: Dictionary) -> void:
 
 # Страховка от «висящих в пустоте» вещей, если рюкзак забрали не через окно обыска.
 func _drop_orphan_backpack_items() -> void:
-	if world_manager == null or not is_instance_valid(world_manager):
+	var spawn_parent: Node = world_manager if (world_manager != null and is_instance_valid(world_manager)) else get_parent()
+	if spawn_parent == null:
 		return
+	var WorldPickupCls = load("res://scripts/items/world_pickup.gd")
 	var any: bool = false
 	for i in range(SLOT_BP_START, loot_slots.size()):
 		var sd: Dictionary = loot_slots[i]
@@ -375,13 +377,17 @@ func _drop_orphan_backpack_items() -> void:
 		var ang: float = randf() * TAU
 		var r: float = randf_range(0.4, 0.9)
 		var pos: Vector3 = global_position + Vector3(cos(ang) * r, 0.35, sin(ang) * r)
-		world_manager.spawn_pickup(
-			item,
-			int(sd.get("count", 1)),
-			pos,
-			Vector3(0.0, 1.2, 0.0),
-			(sd.get("meta", {}) as Dictionary).duplicate(true)
-		)
+		var meta_copy: Dictionary = (sd.get("meta", {}) as Dictionary).duplicate(true)
+		if world_manager != null and is_instance_valid(world_manager):
+			world_manager.spawn_pickup(item, int(sd.get("count", 1)), pos, Vector3(0.0, 1.2, 0.0), meta_copy)
+		else:
+			var p = WorldPickupCls.new()
+			p.item_data = item
+			p.count = int(sd.get("count", 1))
+			p.meta_data = meta_copy
+			p.position = pos
+			p.linear_velocity = Vector3(0.0, 1.2, 0.0)
+			spawn_parent.add_child(p)
 		loot_slots[i] = {"item": null, "count": 0, "meta": {}}
 		any = true
 	if any:
@@ -456,6 +462,20 @@ func _process(delta: float) -> void:
 							p.inventory.drain_equipped_o2(drain)
 						p.survival.oxygen = maxf(0.0, p.survival.oxygen - drain)
 						p.survival.stats_changed.emit()
+
+
+func restore_as_corpse(pos: Vector3, yaw: float, slots: Array[Dictionary]) -> void:
+	_zone_active = false
+	if _flash:
+		_flash.visible = false
+	if _gas_particles:
+		_gas_particles.emitting = false
+		_gas_particles.visible = false
+	if _zone_decal:
+		_zone_decal.visible = false
+	set_carried_loot(slots)
+	super.restore_as_corpse(pos, yaw, loot_slots)
+	_sync_back_gear_visuals()
 
 
 func _on_died() -> void:

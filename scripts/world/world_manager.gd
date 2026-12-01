@@ -1351,13 +1351,12 @@ func _capture_corpse_records(coord: Vector2i) -> void:
 	for e in _chunk_enemies[coord]:
 		if not is_instance_valid(e):
 			continue
-		var key: String = str(e.get("spawn_key"))
-		if key.is_empty() or not e.has_method("has_any_loot"):
+		if not (e is EnemyBase) or not (e as EnemyBase).is_dead():
 			continue
-		if bool(e.call("has_any_loot")):
-			_corpse_records[key] = _make_corpse_record(e)
-		else:
-			_corpse_records.erase(key)
+		var key: String = str(e.get("spawn_key"))
+		if key.is_empty():
+			continue
+		_corpse_records[key] = _make_corpse_record(e)
 
 
 func export_level_entities() -> Dictionary:
@@ -1367,11 +1366,10 @@ func export_level_entities() -> Dictionary:
 	for node in get_tree().get_nodes_in_group("lootable_corpses"):
 		if not is_instance_valid(node) or not is_ancestor_of(node):
 			continue
-		if not node.has_method("has_any_loot") or not bool(node.call("has_any_loot")):
-			continue
 		var key: String = str(node.get("spawn_key"))
 		if key.is_empty():
-			continue
+			key = SaveManager.make_corpse_uid()
+			node.set("spawn_key", key)
 		corpses_by_key[key] = _make_corpse_record(node)
 
 	var pickups: Array = []
@@ -1413,7 +1411,11 @@ func restore_level_entities(ent_data: Dictionary) -> void:
 		var enemy: EnemyBase = spawn_enemy_at(cpos, key, eid)
 		if enemy == null:
 			continue
-		var slots: Array[Dictionary] = SaveManager.deserialize_slot_array(cd.get("slots", []), EnemyBase.LOOT_SLOT_COUNT)
+		var raw_slots: Variant = cd.get("slots", [])
+		var slot_count: int = PlayerZombie.SLOT_BP_START if eid == "player_zombie" else EnemyBase.LOOT_SLOT_COUNT
+		if raw_slots is Array:
+			slot_count = maxi(slot_count, (raw_slots as Array).size())
+		var slots: Array[Dictionary] = SaveManager.deserialize_slot_array(raw_slots, slot_count)
 		enemy.restore_as_corpse(cpos, float(cd.get("ry", 0.0)), slots)
 		if not key.is_empty():
 			_active_spawn_keys.erase(key)

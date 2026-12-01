@@ -89,7 +89,18 @@ var _ore_label: Label
 var _slag_label: Label
 
 var _vignette: ColorRect
-
+var _vignette_mat: ShaderMaterial = null
+var _vignette_intensity: float = 0.0
+var _alert_stack: VBoxContainer = null
+var _alert_o2_pill: PanelContainer = null
+var _alert_o2_lbl: Label = null
+var _alert_suit_pill: PanelContainer = null
+var _alert_suit_lbl: Label = null
+var _alert_bat_pill: PanelContainer = null
+var _alert_bat_lbl: Label = null
+var _o2_warn30_sent: bool = false
+var _o2_warn15_sent: bool = false
+var _bat_warn15_sent: bool = false
 
 func _make_panel_style(bg: Color, border: Color = Color(0.3, 0.35, 0.45, 0.7), radius: int = 6) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
@@ -152,6 +163,26 @@ func _ready() -> void:
 	_vignette.color = Color(0.8, 0.0, 0.0, 0.0)
 	_vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_vignette)
+
+	var vig_shader := Shader.new()
+	vig_shader.code = """
+shader_type canvas_item;
+uniform vec4 tint_color : source_color = vec4(0.92, 0.14, 0.12, 1.0);
+uniform float intensity : hint_range(0.0, 1.0) = 0.0;
+void fragment() {
+	vec2 uv = UV * 2.0 - 1.0;
+	float dist = length(uv * vec2(0.84, 1.0));
+	float edge = smoothstep(0.58, 1.30, dist);
+	COLOR = vec4(tint_color.rgb, edge * intensity);
+}
+"""
+	_vignette_mat = ShaderMaterial.new()
+	_vignette_mat.shader = vig_shader
+	_vignette_mat.set_shader_parameter("intensity", 0.0)
+	_vignette.color = Color.WHITE
+	_vignette.material = _vignette_mat
+
+	_build_critical_alerts()
 
 	# ═══════════════════════════════════════════
 	#  ЗОНА А — Левый нижний угол (выживание)
@@ -686,8 +717,11 @@ func _refresh_survival_hud() -> void:
 	if _o2_bar:
 		_o2_bar.max_value = maxf(survival.max_oxygen, 1.0)
 		_o2_bar.value = survival.oxygen
-		if survival.oxygen < 0.2 * survival.max_oxygen:
+		var o2_pct_h: float = survival.oxygen / maxf(survival.max_oxygen, 1.0)
+		if not survival.safe_zone and o2_pct_h <= 0.15:
 			_o2_bar.modulate = Color(1.0, 0.15, 0.15) if int(Time.get_ticks_msec() / 500) % 2 == 0 else Color(0.3, 0.85, 1.0)
+		elif not survival.safe_zone and o2_pct_h <= 0.30:
+			_o2_bar.modulate = Color(1.0, 0.72, 0.18)
 		else:
 			_o2_bar.modulate = Color(0.3, 0.85, 1.0)
 	if _o2_no_tank:
@@ -738,41 +772,155 @@ func _refresh_survival_hud() -> void:
 	if _water_bar:
 		_water_bar.max_value = maxf(survival.max_stamina_food, 1.0)
 		_water_bar.value = survival.water
-	if _vignette:
-		var a: float = 0.0
-		# Экран краснеет только на 10% O2 и заметно мягче (пик ~0.10 вместо ~0.20)
-		if survival.oxygen < 0.10 * survival.max_oxygen:
-			a = maxf(a, 0.07 + sin(Time.get_ticks_msec() * 0.005) * 0.025)
-		if survival.breaches > 0:
-			a = maxf(a, 0.05 + sin(Time.get_ticks_msec() * 0.008) * 0.03)
-		_vignette.color.a = lerpf(_vignette.color.a, a, 0.1)
+	_update_critical_alerts_and_vignette(survival.oxygen / maxf(survival.max_oxygen, 1.0))
+
+
+func _build_critical_alerts() -> void:
+	_alert_stack = VBoxContainer.new()
+	_alert_stack.name = "CriticalAlertStack"
+	_alert_stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_alert_stack.alignment = BoxContainer.ALIGNMENT_BEGIN
+	_alert_stack.add_theme_constant_override("separation", 4)
+	_alert_stack.anchor_left = 0.5
+	_alert_stack.anchor_right = 0.5
+	_alert_stack.anchor_top = 0.0
+	_alert_stack.anchor_bottom = 0.0
+	_alert_stack.offset_left = -220.0
+	_alert_stack.offset_right = 220.0
+	_alert_stack.offset_top = 52.0
+	_alert_stack.offset_bottom = 148.0
+	_root.add_child(_alert_stack)
+
+	var o2_pair: Array = _make_alert_pill(Color(1.0, 0.24, 0.20))
+	_alert_o2_pill = o2_pair[0] as PanelContainer
+	_alert_o2_lbl = o2_pair[1] as Label
+	_alert_stack.add_child(_alert_o2_pill)
+
+	var suit_pair: Array = _make_alert_pill(Color(0.98, 0.42, 0.18))
+	_alert_suit_pill = suit_pair[0] as PanelContainer
+	_alert_suit_lbl = suit_pair[1] as Label
+	_alert_stack.add_child(_alert_suit_pill)
+
+	var bat_pair: Array = _make_alert_pill(Color(1.0, 0.78, 0.20))
+	_alert_bat_pill = bat_pair[0] as PanelContainer
+	_alert_bat_lbl = bat_pair[1] as Label
+	_alert_stack.add_child(_alert_bat_pill)
+
+
+func _make_alert_pill(accent: Color) -> Array:
+	var p := PanelContainer.new()
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	p.visible = false
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.08, 0.04, 0.05, 0.80)
+	st.border_color = Color(accent.r, accent.g, accent.b, 0.85)
+	st.border_width_left = 3
+	st.border_width_top = 1
+	st.border_width_right = 1
+	st.border_width_bottom = 1
+	st.set_corner_radius_all(5)
+	st.content_margin_left = 12
+	st.content_margin_right = 12
+	st.content_margin_top = 4
+	st.content_margin_bottom = 4
+	p.add_theme_stylebox_override("panel", st)
+
+	var lbl := Label.new()
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.add_theme_font_size_override("font_size", 13)
+	lbl.modulate = accent.lightened(0.25)
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_child(lbl)
+	return [p, lbl]
+
+
+func _update_critical_alerts_and_vignette(o2_pct: float) -> void:
+
+	if survival == null:
+		return
+
+	var in_safe: bool = survival.safe_zone
+	var bat_pct: float = survival.battery / maxf(survival.max_battery, 1.0)
+	var int_pct: float = survival.integrity / maxf(survival.max_integrity, 1.0)
+	var no_o2_tank: bool = (inventory != null and inventory.o2_tank_slot.get("item") == null)
+
+	# Сброс гистерезиса: предупреждения снова срабатывают после восстановления
+	if in_safe or o2_pct > 0.35:
+		_o2_warn30_sent = false
+	if in_safe or o2_pct > 0.20:
+		_o2_warn15_sent = false
+	if in_safe or bat_pct > 0.22:
+		_bat_warn15_sent = false
+
+	if not in_safe and not survival.is_dead and status_feed != null:
+		if o2_pct <= 0.30 and o2_pct > 0.15 and not _o2_warn30_sent:
+			_o2_warn30_sent = true
+			status_feed.push_message("[O2] Кислород ниже 30% — проверьте запасной баллон", 9.0, Color(1.0, 0.78, 0.25))
+		if o2_pct <= 0.15 and o2_pct > 0.0 and not _o2_warn15_sent:
+			_o2_warn15_sent = true
+			status_feed.push_message("[O2] КРИТИЧЕСКИЙ O2 (%d%%)! Срочно замените баллон!" % roundi(o2_pct * 100.0), 11.0, Color(1.0, 0.30, 0.26))
+		if bat_pct <= 0.15 and not _bat_warn15_sent:
+			_bat_warn15_sent = true
+			status_feed.push_message("Низкий заряд батареи (%d%%)" % roundi(bat_pct * 100.0), 8.0, Color(1.0, 0.80, 0.28))
+
+	# Стек критических плашек под полосой баффов
+	var show_o2_alert: bool = (not in_safe) and (not survival.is_dead) and (survival.oxygen > 0.0) and (no_o2_tank or o2_pct <= 0.15)
+	if _alert_o2_pill and _alert_o2_lbl:
+		_alert_o2_pill.visible = show_o2_alert
+		if show_o2_alert:
+			_alert_o2_lbl.text = "⚠ НЕТ БАЛЛОНА КИСЛОРОДА" if no_o2_tank else "⚠ КРИТИЧЕСКИЙ O2: %d%% — ЗАМЕНИТЕ БАЛЛОН" % roundi(o2_pct * 100.0)
+			_alert_o2_pill.modulate.a = 0.72 + 0.28 * sin(Time.get_ticks_msec() * 0.008)
+
+	var show_suit_alert: bool = (not survival.is_dead) and (survival.breaches > 0 or int_pct <= 0.25)
+	if _alert_suit_pill and _alert_suit_lbl:
+		_alert_suit_pill.visible = show_suit_alert
+		if show_suit_alert:
+			if survival.breaches > 0:
+				_alert_suit_lbl.text = "⚠ РАЗГЕРМЕТИЗАЦИЯ: ПРОБОИНЫ ×%d (ЗАКЛЕЙТЕ ЗАПЛАТКОЙ)" % survival.breaches
+			else:
+				_alert_suit_lbl.text = "⚠ КРИТИЧЕСКАЯ ЦЕЛОСТНОСТЬ КОСТЮМА: %d%%" % roundi(int_pct * 100.0)
+
+	var show_bat_alert: bool = (not in_safe) and (not survival.is_dead) and (bat_pct <= 0.15)
+	if _alert_bat_pill and _alert_bat_lbl:
+		_alert_bat_pill.visible = show_bat_alert
+		if show_bat_alert:
+			_alert_bat_lbl.text = "⚠ НИЗКИЙ ЗАРЯД АККУМУЛЯТОРА: %d%%" % roundi(bat_pct * 100.0)
+
+	# Периферийная виньетка: только края/углы, центр экрана остаётся чистым
+	var target_vig: float = 0.0
+	var tint: Color = Color(0.92, 0.14, 0.12, 1.0)
+	if not in_safe and not survival.is_dead:
+		if survival.oxygen <= 0.0:
+			target_vig = 0.42 + 0.12 * sin(Time.get_ticks_msec() * 0.011)
+			tint = Color(0.85, 0.08, 0.12, 1.0)
+		elif o2_pct <= 0.15:
+			var severity: float = clampf((0.15 - o2_pct) / 0.15, 0.0, 1.0)
+			target_vig = lerpf(0.18, 0.34, severity) + 0.07 * sin(Time.get_ticks_msec() * 0.006)
+			tint = Color(0.88, 0.14, 0.18, 1.0)
+	if survival.breaches > 0 and not survival.is_dead:
+		target_vig = maxf(target_vig, 0.14 + 0.05 * sin(Time.get_ticks_msec() * 0.008))
+
+	_vignette_intensity = lerpf(_vignette_intensity, target_vig, 0.18)
+	if _vignette_mat:
+		_vignette_mat.set_shader_parameter("tint_color", tint)
+		_vignette_mat.set_shader_parameter("intensity", _vignette_intensity)
 
 
 func _update_breaches(count: int) -> void:
+	# Пробоины теперь в стеке тревог и полосе баффов — Zone A не дублирует
 	if _breach_label:
 		_breach_label.text = "ПРОБОИН: " + str(count) if count > 0 else ""
-		_breach_label.visible = count > 0
+		_breach_label.visible = false
 
 
 func _update_buffs(buffs: Dictionary) -> void:
+	# Баффы выводятся в TopBuffBarUI — здесь скрываем дубль в Zone A
 	if not _buffs_label:
 		return
-	if buffs.is_empty():
-		_buffs_label.text = ""
-		_buffs_label.visible = false
-		return
-	var parts: PackedStringArray = []
-	for b in buffs:
-		var s: int = ceili(buffs[b])
-		match b:
-			"adrenaline":
-				parts.append("[АДРЕНАЛИН " + str(s) + "с]")
-			"coagulant":
-				parts.append("[КОАГУЛЯНТ " + str(s) + "с]")
-			_:
-				parts.append("[" + str(b) + " " + str(s) + "с]")
-	_buffs_label.text = " ".join(parts)
-	_buffs_label.visible = true
+	_buffs_label.text = ""
+	_buffs_label.visible = false
+
 
 
 func show_cast_progress(progress: float, label: String) -> void:

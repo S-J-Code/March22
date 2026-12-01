@@ -103,8 +103,8 @@
 	},
 	"sprint_and_dodge": {
 		"dodge_cooldown": 0.95,
-		"dodge_duration": 0.3,
-		"dodge_speed": 12.2,
+		"dodge_duration": 0.34,
+		"dodge_speed": 15.5,
 		"dodge_stamina_cost": 22.0,
 		"exhaust_recover_ratio": 0.2,
 		"sprint_food_water_mult": 2.5,

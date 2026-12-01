@@ -200,11 +200,9 @@ func _process(delta: float) -> void:
 	if SoundManager.instance != null:
 		var sm: SoundManager = SoundManager.instance
 		sm.set_loop_active("hiss", breaches > 0, clampf(0.6 + 0.15 * float(breaches), 0.15, 1.5))
-		# Предупреждающий вдох включается только на 5% O2 (было 28 единиц).
-		# Пустой/отсутствующий баллон (O2 = 0) — тишина: свиста воздуха быть не должно.
-		var o2_warn_thr: float = 0.05 * maxf(max_oxygen, 1.0)
-		var breath_on: bool = oxygen > 0.0 and oxygen < o2_warn_thr
-		sm.set_loop_active("breath", breath_on, clampf(1.0 + (o2_warn_thr - oxygen) / maxf(o2_warn_thr, 0.001), 0.15, 1.5))
+		var o2_warn_thr: float = 0.15 * maxf(max_oxygen, 1.0)
+		var breath_on: bool = (not safe_zone) and oxygen > 0.0 and oxygen < o2_warn_thr
+		sm.set_loop_active("breath", breath_on, clampf(0.85 + (o2_warn_thr - oxygen) / maxf(o2_warn_thr, 0.001) * 0.65, 0.15, 1.5))
 
 
 func consume_stamina(amount: float) -> void:

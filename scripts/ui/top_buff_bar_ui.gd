@@ -1,6 +1,6 @@
 class_name TopBuffBarUI extends HBoxContainer
-# Верхняя строка баффов (зелёно-бирюзовые) и дебаффов (красно-оранжевые) на главном HUD.
-# Отдельная от CharacterWindowUI: баффы всегда на виду, прокачка статов — во второй вкладке окна.
+# Верхняя строка баффов и дебаффов. Кеширует сигнатуру: плашки пересоздаются
+# только при изменении содержимого, поэтому тултипы при наведении не сбрасываются.
 
 var survival: SuitSurvivalComponent = null
 var inventory: InventoryComponent = null
@@ -9,6 +9,7 @@ var _refresh_accum: float = 0.0
 
 var _last_buff_count: int = 0
 var _last_debuff_count: int = 0
+var _last_signature: String = ""
 
 
 func _init() -> void:
@@ -27,6 +28,7 @@ func bind_sources(surv: SuitSurvivalComponent, inv: InventoryComponent, st: Play
 	survival = surv
 	inventory = inv
 	stats = st
+	_last_signature = ""
 	refresh()
 
 
@@ -40,15 +42,12 @@ func get_debuff_count() -> int:
 
 func _process(delta: float) -> void:
 	_refresh_accum += delta
-	if _refresh_accum >= 0.2:
+	if _refresh_accum >= 0.25:
 		_refresh_accum = 0.0
 		refresh()
 
 
 func refresh() -> void:
-	for ch in get_children():
-		ch.queue_free()
-
 	var buffs: Array[Dictionary] = []
 	var debuffs: Array[Dictionary] = []
 
@@ -59,26 +58,41 @@ func refresh() -> void:
 				continue
 			match str(bid):
 				"adrenaline":
-					buffs.append({"text": "АДРЕНАЛИН %dс" % ceili(left), "tip": "+30% скорость, +35% бур (повышен расход O2)", "col": Color(0.28, 0.88, 0.62)})
+					buffs.append({"text": "⚡ АДРЕНАЛИН %dс" % ceili(left), "tip": "+30% скорость, +35% бур (+25% расход O2)", "col": Color(0.28, 0.88, 0.62)})
 				"coagulant":
-					buffs.append({"text": "КОАГУЛЯНТ %dс" % ceili(left), "tip": "-60% утечка O2 от пробоин, защита от спор", "col": Color(0.25, 0.82, 0.96)})
+					buffs.append({"text": "🛡 КОАГУЛЯНТ %dс" % ceili(left), "tip": "-60% утечка O2 от пробоин, защита от спор", "col": Color(0.25, 0.82, 0.96)})
 				_:
-					buffs.append({"text": "%s %dс" % [str(bid).to_upper(), ceili(left)], "tip": "Активный бафф", "col": Color(0.35, 0.90, 0.55)})
+					buffs.append({"text": "✦ %s %dс" % [str(bid).to_upper(), ceili(left)], "tip": "Активный бафф", "col": Color(0.35, 0.90, 0.55)})
+
+		if not survival.safe_zone:
+			var o2_pct: float = survival.oxygen / maxf(survival.max_oxygen, 1.0)
+			if inventory != null and inventory.o2_tank_slot.get("item") == null:
+				debuffs.append({"text": "⚠ НЕТ БАЛЛОНА O2", "tip": "Установите баллон O2 в слот костюма!", "col": Color(1.0, 0.22, 0.20)})
+			elif o2_pct <= 0.15:
+				debuffs.append({"text": "⚠ O2 КРИТИЧНО %d%%" % roundi(o2_pct * 100.0), "tip": "Запас кислорода почти на нуле! Срочно замените баллон.", "col": Color(1.0, 0.22, 0.20)})
+			elif o2_pct <= 0.30:
+				debuffs.append({"text": "💨 O2 НИЗКИЙ %d%%" % roundi(o2_pct * 100.0), "tip": "Запас кислорода ниже 30%. Подготовьте запасной баллон.", "col": Color(1.0, 0.72, 0.18)})
+
+			var bat_pct: float = survival.battery / maxf(survival.max_battery, 1.0)
+			if inventory != null and inventory.battery_slot.get("item") == null:
+				debuffs.append({"text": "🔋 НЕТ БАТАРЕИ", "tip": "Нет аккумулятора: бур и фонарик не работают.", "col": Color(0.95, 0.52, 0.18)})
+			elif bat_pct <= 0.15:
+				debuffs.append({"text": "🔋 ЗАРЯД %d%%" % roundi(bat_pct * 100.0), "tip": "Низкий заряд аккумулятора.", "col": Color(1.0, 0.74, 0.20)})
 
 		if survival.breaches > 0:
-			debuffs.append({"text": "ПРОБОИНЫ ×%d" % survival.breaches, "tip": "Утечка O2 и шум! Заклейте заплаткой.", "col": Color(0.96, 0.26, 0.22)})
+			debuffs.append({"text": "⚠ ПРОБОИНЫ ×%d" % survival.breaches, "tip": "Утечка O2 и шум! Заклейте заплаткой.", "col": Color(0.98, 0.26, 0.22)})
 		if survival.food < 20.0:
-			debuffs.append({"text": "ГОЛОД", "tip": "Низкая сытость: штраф к скорости и расходу O2.", "col": Color(0.95, 0.58, 0.18)})
+			debuffs.append({"text": "🍖 ГОЛОД", "tip": "Низкая сытость: штраф к скорости и расходу O2.", "col": Color(0.95, 0.58, 0.18)})
 		if survival.water < 20.0:
-			debuffs.append({"text": "ЖАЖДА", "tip": "Обезвоживание: штраф к скорости и расходу O2.", "col": Color(0.95, 0.48, 0.20)})
+			debuffs.append({"text": "💧 ЖАЖДА", "tip": "Обезвоживание: штраф к скорости и расходу O2.", "col": Color(0.95, 0.48, 0.20)})
 		if survival.is_exhausted:
-			debuffs.append({"text": "ИСТОЩЕНИЕ", "tip": "Стамина на нуле — бег недоступен до восстановления 20%.", "col": Color(0.92, 0.38, 0.25)})
+			debuffs.append({"text": "😮‍💨 ИСТОЩЕНИЕ", "tip": "Стамина на нуле — бег недоступен до восстановления 20%.", "col": Color(0.92, 0.38, 0.25)})
 
 	if inventory and stats:
 		var enc: Dictionary = stats.get_encumbrance_info(inventory.get_total_weight())
 		if int(enc.get("tier", 0)) >= 2:
 			debuffs.append({
-				"text": str(enc["name"]).to_upper(),
+				"text": "⚖ %s" % str(enc["name"]).to_upper(),
 				"tip": str(enc["tooltip"]),
 				"col": enc["color"] as Color,
 			})
@@ -86,7 +100,19 @@ func refresh() -> void:
 	_last_buff_count = buffs.size()
 	_last_debuff_count = debuffs.size()
 
-	# Сначала баффы (зелёно-бирюзовые), затем разделитель (если есть оба), затем дебаффы (красно-оранжевые)
+	var sig_parts: PackedStringArray = []
+	for b in buffs:
+		sig_parts.append("B:" + str(b["text"]))
+	for d in debuffs:
+		sig_parts.append("D:" + str(d["text"]))
+	var sig: String = "|".join(sig_parts)
+	if sig == _last_signature:
+		return
+	_last_signature = sig
+
+	for ch in get_children():
+		ch.queue_free()
+
 	for b in buffs:
 		add_child(_make_badge(b["text"], b["tip"], b["col"], true))
 
@@ -103,12 +129,12 @@ func _make_badge(label_text: String, tip: String, accent: Color, is_buff: bool) 
 	var p := PanelContainer.new()
 	p.tooltip_text = tip
 	p.mouse_filter = Control.MOUSE_FILTER_PASS
-	var bg: Color = Color(0.06, 0.14, 0.12, 0.88) if is_buff else Color(0.18, 0.06, 0.06, 0.88)
+	var bg: Color = Color(0.05, 0.14, 0.12, 0.88) if is_buff else Color(0.18, 0.06, 0.06, 0.88)
 	p.add_theme_stylebox_override("panel", UITheme.make_box(bg, accent, 1, 5, 10, 4))
 
 	var lbl := Label.new()
 	lbl.text = label_text
-	lbl.modulate = accent.lightened(0.25)
+	lbl.modulate = accent.lightened(0.22)
 	lbl.add_theme_font_size_override("font_size", 12)
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.add_child(lbl)

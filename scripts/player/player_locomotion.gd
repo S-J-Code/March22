@@ -5,8 +5,8 @@ class_name PlayerLocomotion extends RefCounted
 const BASE_ACCEL: float = 16.0
 const BASE_FRICTION: float = 18.0
 
-const DODGE_SPEED: float = 11.2
-const DODGE_DURATION: float = 0.30
+const DODGE_SPEED: float = 15.5
+const DODGE_DURATION: float = 0.34
 const DODGE_COOLDOWN: float = 0.95
 const DODGE_STAMINA_COST: float = 22.0
 
@@ -83,7 +83,8 @@ func compute_horizontal_velocity(
 		var d_spd: float = float(sd.get("dodge_speed", DODGE_SPEED))
 		dodge_timer = maxf(0.0, dodge_timer - delta)
 		var t: float = clampf(dodge_timer / dur, 0.0, 1.0)
-		var speed: float = lerpf(target_speed * 0.85, d_spd, t)
+		var ease_t: float = clampf(t / 0.25, 0.0, 1.0)
+		var speed: float = lerpf(target_speed * 0.9, d_spd, ease_t)
 		return dodge_dir * speed
 
 	# 2. Множители инерции от веса и жидкости под ногами
