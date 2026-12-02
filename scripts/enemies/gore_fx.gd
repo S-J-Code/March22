@@ -9,6 +9,9 @@ const CHUNK_MIN: float = 0.07
 const CHUNK_MAX: float = 0.14
 
 static var _active_splats: Array[Node3D] = []
+static var _warmed_up: bool = false
+static var _cached_splat_mesh: PlaneMesh = null
+static var _cached_drop_mesh: SphereMesh = null
 
 
 static func default_gore_spec() -> Dictionary:
@@ -19,6 +22,99 @@ static func default_gore_spec() -> Dictionary:
 		"flesh_color": Color(0.35, 0.12, 0.12),
 		"chunk_count": 3,
 	}
+
+
+static func _get_splat_mesh() -> PlaneMesh:
+	if _cached_splat_mesh == null:
+		_cached_splat_mesh = PlaneMesh.new()
+		_cached_splat_mesh.orientation = PlaneMesh.FACE_Y
+		_cached_splat_mesh.size = Vector2(1.0, 1.0)
+	return _cached_splat_mesh
+
+
+static func _get_drop_mesh() -> SphereMesh:
+	if _cached_drop_mesh == null:
+		_cached_drop_mesh = SphereMesh.new()
+		_cached_drop_mesh.radius = 0.045
+		_cached_drop_mesh.height = 0.09
+		_cached_drop_mesh.radial_segments = 6
+		_cached_drop_mesh.rings = 4
+	return _cached_drop_mesh
+
+
+# Статический прогрев шейдера луж и обоих пайплайнов GPUParticles3D (с emission и
+# без), пока экран загрузки ещё закрывает картинку. Убирает микрофриз на первом
+# расчленении: Vulkan компилирует PSO заранее, а не в кадре убийства.
+static func warmup(host: Node, camera: Camera3D = null) -> void:
+	if _warmed_up or host == null or not is_instance_valid(host):
+		return
+	if DisplayServer.get_name() == "headless":
+		return
+	var tree: SceneTree = host.get_tree()
+	if tree == null:
+		return
+	_warmed_up = true
+
+	var root := Node3D.new()
+	root.name = "GoreWarmup"
+	host.add_child(root)
+
+	# Ставим перед камерой в микро-масштабе: глазом не видно, но PSO компилируется.
+	if camera != null and is_instance_valid(camera):
+		root.global_position = camera.global_position - camera.global_transform.basis.z * 2.5
+	else:
+		root.global_position = Vector3(0.0, 1.0, 0.0)
+	root.scale = Vector3.ONE * 0.002
+
+	# 1. Шейдер луж (gore_splat.gdshader)
+	var splat_mi := MeshInstance3D.new()
+	splat_mi.mesh = _get_splat_mesh()
+	splat_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	splat_mi.extra_cull_margin = 16384.0
+	var smat := ShaderMaterial.new()
+	smat.shader = SPLAT_SHADER
+	smat.set_shader_parameter("splat_color", Color(0.3, 0.8, 0.2))
+	smat.set_shader_parameter("emit_color", Color(0.3, 0.8, 0.2))
+	smat.set_shader_parameter("emit_energy", 0.45)
+	smat.set_shader_parameter("fade", 1.0)
+	splat_mi.material_override = smat
+	root.add_child(splat_mi)
+
+	# 2. Оба варианта GPUParticles3D (кровь без emission, кислота/фиолетовая с ним)
+	for use_emit in [false, true]:
+		var gp := GPUParticles3D.new()
+		gp.one_shot = true
+		gp.explosiveness = 1.0
+		gp.amount = 1
+		gp.lifetime = 0.08
+		gp.local_coords = false
+		gp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		gp.extra_cull_margin = 16384.0
+
+		var pm := ParticleProcessMaterial.new()
+		pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+		pm.emission_sphere_radius = 0.16
+		pm.gravity = Vector3(0.0, -14.5, 0.0)
+		gp.process_material = pm
+
+		var dm := _get_drop_mesh().duplicate() as SphereMesh
+		var dmat := StandardMaterial3D.new()
+		dmat.albedo_color = Color(0.5, 0.1, 0.15)
+		dmat.roughness = 0.12
+		dmat.emission_enabled = use_emit
+		if use_emit:
+			dmat.emission = Color(0.3, 0.8, 0.2)
+			dmat.emission_energy_multiplier = 0.45
+		dm.material = dmat
+		gp.draw_pass_1 = dm
+
+		root.add_child(gp)
+		gp.emitting = true
+
+	tree.create_timer(0.18, true, false, true).timeout.connect(func() -> void:
+		if is_instance_valid(root):
+			root.queue_free()
+	)
 
 
 static func spawn_dismemberment(
@@ -147,11 +243,8 @@ static func _spawn_fountain(parent: Node, origin: Vector3, dir: Vector3, spec: D
 	pm.scale_max = 1.6
 	fx.process_material = pm
 
-	var mesh := SphereMesh.new()
-	mesh.radius = 0.045
-	mesh.height = 0.09
-	mesh.radial_segments = 6
-	mesh.rings = 4
+	# Кэшированный меш дублируем только ради материала: геометрия переиспользуется.
+	var mesh := _get_drop_mesh().duplicate() as SphereMesh
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = blood_col
 	mat.roughness = 0.12
@@ -180,10 +273,8 @@ static func spawn_splat_decal(parent: Node, pos: Vector3, spec: Dictionary, radi
 	var emit_e: float = float(spec.get("emit_energy", 0.0))
 
 	var mi := MeshInstance3D.new()
-	var quad := QuadMesh.new()
-	quad.orientation = PlaneMesh.FACE_Y
-	quad.size = Vector2(radius * 2.0, radius * 2.0)
-	mi.mesh = quad
+	# Один кэшированный меш на все лужи: размер задаётся через scale (ниже).
+	mi.mesh = _get_splat_mesh()
 	var mat := ShaderMaterial.new()
 	mat.shader = SPLAT_SHADER
 	mat.set_shader_parameter("splat_color", Vector3(blood_col.r, blood_col.g, blood_col.b))
@@ -194,7 +285,7 @@ static func spawn_splat_decal(parent: Node, pos: Vector3, spec: Dictionary, radi
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.position = Vector3(pos.x, 0.032, pos.z)
-	mi.scale = Vector3(0.18, 1.0, 0.18)
+	mi.scale = Vector3(0.18 * radius * 2.0, 1.0, 0.18 * radius * 2.0)
 	parent.add_child(mi)
 
 	_active_splats.append(mi)
@@ -210,4 +301,5 @@ static func spawn_splat_decal(parent: Node, pos: Vector3, spec: Dictionary, radi
 			old.queue_free()
 
 	var tw := mi.create_tween()
-	tw.tween_property(mi, "scale", Vector3.ONE, 0.26).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	var full_scale := Vector3.ONE * radius * 2.0
+	tw.tween_property(mi, "scale", full_scale, 0.26).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)

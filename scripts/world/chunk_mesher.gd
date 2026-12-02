@@ -7,9 +7,9 @@ const LAYER_Y: PackedFloat32Array = [0.0, 0.75, 1.75, 2.6]
 const LAYER_STRENGTH: PackedFloat32Array = [0.10, 0.32, 0.28, 0.30]
 const CAP_Y: float = 2.6
 
-const MAX_FLOOR_ROCKS: int = 16
-const MAX_FLOOR_DUST: int = 10
-const MAX_FLOOR_DETAILS: int = 6
+const MAX_FLOOR_ROCKS: int = 38
+const MAX_FLOOR_DUST: int = 22
+const MAX_FLOOR_DETAILS: int = 16
 
 const MAT_COLOR_ROCK: Color = Color(0.42, 0.35, 0.28)
 const MAT_COLOR_HARD_ROCK: Color = Color(0.28, 0.31, 0.38)
@@ -156,7 +156,7 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 				var wx_i: int = int(chunk_origin.x) + cx
 				var wz_i: int = int(chunk_origin.z) + cz
 				var r_gate: float = _decor_hash(wx_i, wz_i, 11)
-				if r_gate >= 0.16:
+				if r_gate >= 0.28:
 					continue
 				if Vector2(float(wx_i) + 0.5, float(wz_i) + 0.5).length() <= 3.6:
 					continue
@@ -164,7 +164,7 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 					continue
 
 				var near_wall: bool = _is_adjacent_to_wall(data, cx, cz)
-				if not near_wall and r_gate >= 0.045:
+				if not near_wall and r_gate >= 0.10:
 					continue
 
 				var r_kind: float = _decor_hash(wx_i, wz_i, 29)
@@ -215,7 +215,10 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 
 				var hint_liq: int = _get_nearby_liquid_hint(data, cx, cz)
 				if hint_liq == ChunkData.LiquidType.WATER:
-					c_base = c_base.lerp(Color(0.14, 0.34, 0.48), 0.35)
+					# За стеной колодец под давлением — стена «мокрая» вдвое сильнее,
+					# чтобы игрок видел, куда бить, и понимал, что его ждёт.
+					var wet_t: float = 0.52 if _is_near_pressurized_water(data, cx, cz) else 0.35
+					c_base = c_base.lerp(Color(0.10, 0.44, 0.62) if wet_t > 0.4 else Color(0.14, 0.34, 0.48), wet_t)
 				elif hint_liq == ChunkData.LiquidType.LAVA:
 					c_base = c_base.lerp(Color(0.85, 0.28, 0.06), 0.42)
 
@@ -474,40 +477,47 @@ static func build_liquid_mesh(data: ChunkData) -> ArrayMesh:
 			if l00 < 5 and l10 < 5 and l11 < 5 and l01 < 5:
 				continue
 
-			var t00: int = data.get_liquid_type(cx,     cz    )
-			var t10: int = data.get_liquid_type(cx + 1, cz    )
-			var t11: int = data.get_liquid_type(cx + 1, cz + 1)
-			var t01: int = data.get_liquid_type(cx,     cz + 1)
+			# Клетка, целиком зарытая в скалу, воды не содержит: её квадрат дал бы
+			# прямоугольный «язык» воды поверх камня. Пропускаем целиком.
+			if not _cell_has_open_liquid(data, cx, cz):
+				continue
 
-			var is_lava: float = 1.0 if (
-				t00 == ChunkData.LiquidType.LAVA or
-				t10 == ChunkData.LiquidType.LAVA or
-				t11 == ChunkData.LiquidType.LAVA or
-				t01 == ChunkData.LiquidType.LAVA
-			) else 0.0
+			# Угол берёт уровень и высоту из своих клеток: стена наследует высоту
+			# соседней воды, поэтому поверхность колодца примыкает к скале ровно.
+			var s00: Vector3 = _corner_liquid_sample(data, cx,     cz    )
+			var s10: Vector3 = _corner_liquid_sample(data, cx + 1, cz    )
+			var s11: Vector3 = _corner_liquid_sample(data, cx + 1, cz + 1)
+			var s01: Vector3 = _corner_liquid_sample(data, cx,     cz + 1)
 
-			var n00: float = float(l00) / 255.0
-			var n10: float = float(l10) / 255.0
-			var n11: float = float(l11) / 255.0
-			var n01: float = float(l01) / 255.0
+			var v0 := Vector3(cx,     s00.y, cz    )
+			var v1 := Vector3(cx + 1, s10.y, cz    )
+			var v2 := Vector3(cx + 1, s11.y, cz + 1)
+			var v3 := Vector3(cx,     s01.y, cz + 1)
 
-			const LIQUID_Y: float = 0.07
-			var v0 := Vector3(cx,     LIQUID_Y, cz    )
-			var v1 := Vector3(cx + 1, LIQUID_Y, cz    )
-			var v2 := Vector3(cx + 1, LIQUID_Y, cz + 1)
-			var v3 := Vector3(cx,     LIQUID_Y, cz + 1)
+			var c0 := Color(s00.z, s00.x, 0.0, 1.0)
+			var c1 := Color(s10.z, s10.x, 0.0, 1.0)
+			var c2 := Color(s11.z, s11.x, 0.0, 1.0)
+			var c3 := Color(s01.z, s01.x, 0.0, 1.0)
 
-			var c0 := Color(is_lava, n00, 0.0, 1.0)
-			var c1 := Color(is_lava, n10, 0.0, 1.0)
-			var c2 := Color(is_lava, n11, 0.0, 1.0)
-			var c3 := Color(is_lava, n01, 0.0, 1.0)
+			# Нормаль по фактической высоте: у высокой воды в колодце она плоская,
+			# у наклонного берега — чуть наклонена, поэтому блик читает склон.
+			var n_a: Vector3 = (v2 - v0).cross(v1 - v0).normalized()
+			var n_b: Vector3 = (v3 - v0).cross(v2 - v0).normalized()
+			if n_a.y < 0.0:
+				n_a = -n_a
+			if n_b.y < 0.0:
+				n_b = -n_b
+			if n_a.length_squared() < 0.5:
+				n_a = Vector3.UP
+			if n_b.length_squared() < 0.5:
+				n_b = Vector3.UP
 
 			vertices.append(v0); vertices.append(v1); vertices.append(v2)
-			normals.append(Vector3.UP); normals.append(Vector3.UP); normals.append(Vector3.UP)
+			normals.append(n_a); normals.append(n_a); normals.append(n_a)
 			colors.append(c0); colors.append(c1); colors.append(c2)
 
 			vertices.append(v0); vertices.append(v2); vertices.append(v3)
-			normals.append(Vector3.UP); normals.append(Vector3.UP); normals.append(Vector3.UP)
+			normals.append(n_b); normals.append(n_b); normals.append(n_b)
 			colors.append(c0); colors.append(c2); colors.append(c3)
 
 	var mesh := ArrayMesh.new()
@@ -521,6 +531,112 @@ static func build_liquid_mesh(data: ChunkData) -> ArrayMesh:
 	arrays[Mesh.ARRAY_COLOR] = colors
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return mesh
+
+
+# Уровень воды в клетке -> высота поверхности, в метрах.
+# Реки/озёра (<= 145) лежат на 0.07..0.24 м; вода под давлением в зашитом
+# колодце (145..255) поднимается до ~1.15 м — заметно ниже верхней кромки
+# стены (2.6 м), чтобы под углом не читаться «парящим листом».
+static func liquid_surface_y(lvl: int) -> float:
+	if lvl < 5:
+		return 0.02
+	if lvl <= 145:
+		return 0.07 + (float(lvl) / 145.0) * 0.17
+	return 0.24 + pow(float(lvl - 145) / 110.0, 1.15) * 0.91
+
+
+# Есть ли в клетке (cx, cz) открытая жидкость хотя бы в одном углу.
+# Углы берутся так же, как в build_liquid_mesh, чтобы стена под краем чаши
+# получала поверхность, а полностью зарытая в скалу клетка — нет.
+static func _cell_has_open_liquid(data: ChunkData, cx: int, cz: int) -> bool:
+	for dz in range(2):
+		for dx in range(2):
+			var x: int = cx + dx
+			var z: int = cz + dz
+			if not data.is_valid(x, z):
+				continue
+			if data.get_liquid_level(x, z) < 5:
+				continue
+			if data.get_density(x, z) < ISO_LEVEL:
+				return true
+	return false
+
+
+# Возвращает Vector3(level_0_1, y_height, is_lava_0_1) для угла сетки.
+# Угол — это узел между четырьмя клетками: берём среднее по обводнённым,
+# чтобы берег сходился плавно, а не ступенькой. Если воды рядом нет, но узел
+# зарыт в камень — наследуем только высоту соседней ОТКРЫТОЙ воды: иначе
+# поверхность колодца нырнула бы в пол у самой скалы и по краю пошла бы щель.
+static func _corner_liquid_sample(data: ChunkData, gx: int, gz: int) -> Vector3:
+	var sum_lvl: float = 0.0
+	var sum_y: float = 0.0
+	var wet: int = 0
+	var lava: int = 0
+	for dz in range(-1, 1):
+		for dx in range(-1, 1):
+			var x: int = gx + dx
+			var z: int = gz + dz
+			if not data.is_valid(x, z):
+				continue
+			var lvl: int = data.get_liquid_level(x, z)
+			if lvl < 5:
+				continue
+			wet += 1
+			sum_lvl += float(lvl)
+			sum_y += liquid_surface_y(lvl)
+			if data.get_liquid_type(x, z) == ChunkData.LiquidType.LAVA:
+				lava += 1
+	if wet == 0 and data.is_valid(gx, gz) and data.get_density(gx, gz) >= ISO_LEVEL:
+		# Узел внутри скалы у края воды: высоту берём только у ОТКРЫТОЙ воды
+		# вокруг, чтобы за стену не протекал уровень из соседней камеры.
+		var best_lvl: int = 0
+		for dz in range(-1, 1):
+			for dx in range(-1, 1):
+				var x: int = gx + dx
+				var z: int = gz + dz
+				if not data.is_valid(x, z):
+					continue
+				if data.get_density(x, z) >= ISO_LEVEL:
+					continue
+				var lvl_open: int = data.get_liquid_level(x, z)
+				if lvl_open < 5:
+					continue
+				best_lvl = maxi(best_lvl, lvl_open)
+				if data.get_liquid_type(x, z) == ChunkData.LiquidType.LAVA:
+					lava = 1
+		if best_lvl >= 5:
+			wet = 1
+			sum_lvl = float(best_lvl)
+			sum_y = liquid_surface_y(best_lvl)
+	if wet == 0:
+		return Vector3(0.0, 0.02, 0.0)
+	var n: float = sum_lvl / float(wet) / 255.0
+	var y: float = sum_y / float(wet)
+	return Vector3(n, y, 1.0 if lava > 0 else 0.0)
+
+
+static func _corner_is_lava(data: ChunkData, gx: int, gz: int) -> bool:
+	for dz in range(-1, 1):
+		for dx in range(-1, 1):
+			var x: int = gx + dx
+			var z: int = gz + dz
+			if data.is_valid(x, z) and data.get_liquid_level(x, z) >= 5 \
+				and data.get_liquid_type(x, z) == ChunkData.LiquidType.LAVA:
+				return true
+	return false
+
+
+static func _is_near_pressurized_water(data: ChunkData, cx: int, cz: int) -> bool:
+	for dz in range(-1, 3):
+		for dx in range(-1, 3):
+			var gx: int = cx + dx
+			var gz: int = cz + dz
+			if not data.is_valid(gx, gz):
+				continue
+			if data.get_liquid_type(gx, gz) == ChunkData.LiquidType.WATER \
+				and data.get_liquid_level(gx, gz) >= 190:
+				return true
+	return false
 
 
 static func _get_nearby_liquid_hint(data: ChunkData, cx: int, cz: int) -> int:

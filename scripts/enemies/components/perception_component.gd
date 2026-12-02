@@ -45,7 +45,14 @@ func update(delta: float) -> bool:
 
 
 func should_aggro() -> bool:
-	return distance <= aggro_range and (has_los or distance <= close_sense_range)
+	if target == null:
+		return false
+	# Скрытность и выключенный фонарь урезают и зрение, и чутьё сквозь стены.
+	var aggro_m: float = target.get_stealth_aggro_mult() if target.has_method("get_stealth_aggro_mult") else 1.0
+	var close_m: float = target.get_stealth_close_sense_mult() if target.has_method("get_stealth_close_sense_mult") else 1.0
+	var eff_aggro: float = aggro_range * aggro_m
+	var eff_close: float = close_sense_range * close_m
+	return distance <= eff_aggro and (has_los or distance <= eff_close)
 
 
 func is_lost() -> bool:

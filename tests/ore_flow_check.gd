@@ -110,6 +110,44 @@ func _initialize() -> void:
 		"порода снимается вдвое медленнее (%d против %d за тот же удар)" % [rock_slow, rock_fast])
 	ck(ore_slow > 0, "руда продолжает добываться (%d за удар)" % ore_slow)
 
+	# ── Независимость контейнеров: can_mine_rock() только от бака шлака,
+	#    can_mine_ore() только от канистры руды ──
+	var ore_saved: Dictionary = inv.ore_canister_slot
+	var slag_saved: Dictionary = inv.slag_canister_slot
+	inv.ore_canister_slot = inv._empty_slot()
+	inv.slag_canister_slot = inv._empty_slot()
+	ck(not inv.can_mine_rock(), "нет бака шлака -> can_mine_rock() = false")
+	ck(not inv.can_mine_ore(), "нет канистры руды -> can_mine_ore() = false")
+	ck(inv.add_slag(10.0) == 0.0, "add_slag() без бака возвращает 0.0")
+	ck(inv.add_ore(CD.MaterialType.ORE_LUMIT, 10.0) == 0.0, "add_ore() без канистры возвращает 0.0")
+
+	inv.slag_canister_slot = slag_saved
+	inv.slag_canister_slot["meta"] = {
+		"capacity": 100.0, "slag": 0.0, "max_durability": 100.0, "durability": 100.0,
+	}
+	inv.ore_canister_slot = inv._empty_slot()
+	ck(inv.can_mine_rock(), "есть бак шлака, нет руды -> can_mine_rock() = true")
+	ck(not inv.can_mine_ore(), "есть бак шлака, нет руды -> can_mine_ore() = false")
+
+	inv.ore_canister_slot = ore_saved
+	inv.ore_canister_slot["meta"] = {
+		"capacity": 100.0, "total": 0.0, "ores": {}, "max_durability": 100.0, "durability": 100.0,
+	}
+	inv.slag_canister_slot = inv._empty_slot()
+	ck(inv.can_mine_ore(), "есть канистра руды, нет шлака -> can_mine_ore() = true")
+	ck(not inv.can_mine_rock(), "есть канистра руды, нет шлака -> can_mine_rock() = false")
+
+	# Полный бак/канистра: соответствующий can_mine_* выключается, соседний остаётся.
+	inv.slag_canister_slot = slag_saved
+	inv.slag_canister_slot["meta"] = {
+		"capacity": 100.0, "slag": 100.0, "max_durability": 100.0, "durability": 100.0,
+	}
+	inv.ore_canister_slot["meta"]["total"] = 100.0
+	ck(not inv.can_mine_rock(), "полный бак шлака -> can_mine_rock() = false")
+	ck(not inv.can_mine_ore(), "полная канистра -> can_mine_ore() = false")
+	inv.ore_canister_slot["meta"]["total"] = 0.0
+	ck(inv.can_mine_ore(), "полный бак не блокирует канистру руды")
+
 	print("RESULT checks=%d fails=%d" % [checks, fails])
 	quit()
 

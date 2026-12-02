@@ -325,6 +325,16 @@ func patch_breach() -> bool:
 	return true
 
 
+# Полный ремонт костюма на базе: целостность + герметизация всех пробоин.
+# breaches_changed обязателен — по нему гасятся частицы/звук утечки в PlayerController.
+func repair_suit_full() -> void:
+	integrity = max_integrity
+	breaches = 0
+	suffocation_timer = 0.0
+	breaches_changed.emit(0)
+	stats_changed.emit()
+
+
 func refill_oxygen(amount: float) -> float:
 	if inventory:
 		var of: Vector2 = inventory.get_o2_fill()

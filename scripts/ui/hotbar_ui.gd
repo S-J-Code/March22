@@ -76,6 +76,9 @@ var _breach_label: Label
 var _buffs_label: Label
 var _o2_no_tank: Label
 var _battery_no_tank: Label
+var _sneak_badge: Label
+var _sneak_state: bool = false
+var _sneak_dark: bool = false
 
 var status_feed: NotificationFeedUI = null
 var _cast_bar: ProgressBar
@@ -400,6 +403,16 @@ void fragment() {
 	_sta_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	sta_row.add_child(_sta_bar)
 
+	# Бейдж скрытности: виден, пока игрок крадётся на Ctrl («(ТЬМА)» — с погашенным фонарём).
+	_sneak_badge = Label.new()
+	_sneak_badge.text = "СКРЫТНОСТЬ"
+	_sneak_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_sneak_badge.add_theme_font_size_override("font_size", 11)
+	_sneak_badge.modulate = Color(0.55, 0.78, 0.92)
+	_sneak_badge.visible = false
+	_sneak_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sta_row.add_child(_sneak_badge)
+
 	var hot_panel := PanelContainer.new()
 	hot_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.08, 0.09, 0.12, 0.82)))
 	hot_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -565,7 +578,7 @@ void fragment() {
 	_ore_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	h_ore.add_child(_ore_bar)
 	_ore_label = Label.new()
-	_ore_label.custom_minimum_size = Vector2(55, 0)
+	_ore_label.custom_minimum_size = Vector2(110, 0)
 	_ore_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_ore_label.modulate = Color(0.7, 0.9, 1.0)
 	_ore_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -590,7 +603,7 @@ void fragment() {
 	_slag_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	h_slag.add_child(_slag_bar)
 	_slag_label = Label.new()
-	_slag_label.custom_minimum_size = Vector2(55, 0)
+	_slag_label.custom_minimum_size = Vector2(110, 0)
 	_slag_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_slag_label.modulate = Color(1.0, 0.75, 0.35)
 	_slag_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -600,6 +613,11 @@ void fragment() {
 
 func _process(delta: float) -> void:
 	_anim_t += delta
+
+	if _sneak_badge != null and is_inside_tree():
+		var pc := get_tree().get_first_node_in_group("player") as PlayerController
+		if pc != null:
+			update_sneak_state(pc.is_sneaking, not pc.is_flashlight_on)
 
 	if _o2_bar:
 		if _o2_alert_tier == 2:
@@ -734,10 +752,48 @@ func _update_canisters(ore_fill: Vector2, slag_fill: Vector2) -> void:
 	if _slag_bar:
 		_slag_bar.max_value = maxf(slag_fill.y, 1.0)
 		_slag_bar.value = slag_fill.x
+	var has_ore: bool = inventory != null and inventory.ore_canister_slot.get("item") != null
+	var has_slag: bool = inventory != null and inventory.slag_canister_slot.get("item") != null
 	if _ore_label:
-		_ore_label.text = (str(int(ore_fill.x)) + "/" + str(int(ore_fill.y))) if (inventory and inventory.ore_canister_slot.get("item")) else "НЕТ"
+		_ore_label.text = _canister_state_text("РУДА", ore_fill, has_ore)
+		_ore_label.modulate = _canister_state_color(ore_fill, has_ore, Color(0.7, 0.9, 1.0))
 	if _slag_label:
-		_slag_label.text = (str(int(slag_fill.x)) + "/" + str(int(slag_fill.y))) if (inventory and inventory.slag_canister_slot.get("item")) else "НЕТ"
+		_slag_label.text = _canister_state_text("ШЛАК", slag_fill, has_slag)
+		_slag_label.modulate = _canister_state_color(slag_fill, has_slag, Color(1.0, 0.75, 0.35))
+
+
+# Подпись полоски контейнера: различаем «не установлен» и «полон», иначе — заполнение.
+func _canister_state_text(prefix: String, fill: Vector2, equipped: bool) -> String:
+	if not equipped:
+		return prefix + (": НЕТ КАНИСТРЫ" if prefix == "РУДА" else ": НЕТ БАКА")
+	var cap: float = maxf(fill.y, 1.0)
+	if fill.x >= cap * 0.995:
+		return prefix + (": ПОЛНА" if prefix == "РУДА" else ": ПОЛОН")
+	return "%d/%d" % [int(fill.x), int(fill.y)]
+
+
+func _canister_state_color(fill: Vector2, equipped: bool, base: Color) -> Color:
+	if not equipped:
+		return Color(0.55, 0.42, 0.42)
+	if fill.x >= maxf(fill.y, 1.0) * 0.995:
+		return Color(1.0, 0.62, 0.18)
+	return base
+
+
+func update_sneak_state(sneaking: bool, dark: bool) -> void:
+	_sneak_state = sneaking
+	_sneak_dark = dark
+	if _sneak_badge == null:
+		return
+	_sneak_badge.visible = sneaking
+	if not sneaking:
+		return
+	if dark:
+		_sneak_badge.text = "СКРЫТНОСТЬ (ТЬМА)"
+		_sneak_badge.modulate = Color(0.45, 0.90, 0.72)
+	else:
+		_sneak_badge.text = "СКРЫТНОСТЬ"
+		_sneak_badge.modulate = Color(0.55, 0.78, 0.92)
 
 
 func _refresh_survival_hud() -> void:

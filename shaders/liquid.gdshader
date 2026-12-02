@@ -38,6 +38,15 @@ float fbm(vec2 p) {
 	return v;
 }
 
+// Высота ряби воды — для процедурных нормалей, на которых «ломаются»
+// SSR-отражения фонарика и светящихся жил. Стоячая пещерная вода:
+// медленные, тяжёлые волны, а не бурный порог.
+float water_wave_h(vec2 p) {
+	float a = fbm(p * 0.95 + vec2(TIME * 0.07, TIME * 0.045));
+	float b = fbm(p * 1.70 - vec2(TIME * 0.05, -TIME * 0.06));
+	return (a + b) * 0.5;
+}
+
 void vertex() {
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
@@ -45,11 +54,6 @@ void vertex() {
 void fragment() {
 	float is_lava = COLOR.r;
 	float level = COLOR.g;
-
-	float edge_mask = smoothstep(0.08, 0.42, level);
-	if (edge_mask < 0.01) {
-		discard;
-	}
 
 	float vis_lit  = fog_visibility(world_pos.xz, fog_start, fog_end);
 	float vis_lava = fog_visibility(world_pos.xz, lava_fog_start, lava_fog_end);
@@ -60,16 +64,57 @@ void fragment() {
 
 	vec2 uv = world_pos.xz;
 
-	// ── Вода ──
-	float w1 = fbm(uv * 1.4 + vec2(TIME * 0.35, TIME * 0.22));
-	float w2 = fbm(uv * 2.6 - vec2(TIME * 0.25, -TIME * 0.30));
+	// ── Рябь: нужна и нормалям, и границе берега ──
+	float w1 = fbm(uv * 0.95 + vec2(TIME * 0.07, TIME * 0.045));
+	float w2 = fbm(uv * 1.70 - vec2(TIME * 0.05, -TIME * 0.06));
 	float ripple = (w1 + w2) * 0.5;
-	vec3 water_deep = vec3(0.04, 0.22, 0.36);
-	vec3 water_shallow = vec3(0.14, 0.48, 0.64);
-	vec3 water_col = mix(water_shallow, water_deep, clamp(level * 1.1, 0.0, 1.0));
-	float foam = smoothstep(0.45, 0.12, level) * smoothstep(0.38, 0.68, ripple);
-	water_col = mix(water_col, vec3(0.75, 0.92, 1.0), foam * 0.55);
-	water_col += vec3(0.07, 0.12, 0.16) * smoothstep(0.58, 0.80, ripple);
+
+	// ── Органический берег: шум съедает квадратную границу клетки 1×1 м ──
+	// Колодцы под давлением (level > 0.65) остаются ровными: у них стенка из скалы.
+	float shore_amp = 0.26 * (1.0 - smoothstep(0.45, 0.70, level));
+	float shore_noise = (fbm(uv * 1.15 + vec2(3.7, -2.1)) - 0.5) * shore_amp;
+	float eff_level = clamp(level + shore_noise, 0.0, 1.0);
+	float edge_mask = smoothstep(0.10, 0.34, eff_level);
+	if (edge_mask < 0.01) {
+		discard;
+	}
+
+	// ── Рябь нормалей воды: SSR-отражения и блики фонаря переливаются на волнах ──
+	// Амплитуда маленькая: ровная тяжёлая гладь. В колодце под давлением
+	// вода всё же взволнована — там слегка поднимаем отклонение.
+	float rip_amp = mix(0.045, 0.07, smoothstep(0.60, 0.95, level));
+	if (is_lava < 0.5 && fog_vis > 0.02) {
+		float eps = 0.06;
+		float h0 = water_wave_h(uv);
+		float dhx = (water_wave_h(uv + vec2(eps, 0.0)) - h0) / eps;
+		float dhz = (water_wave_h(uv + vec2(0.0, eps)) - h0) / eps;
+		vec3 n_base = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+		vec3 n_rip = normalize(n_base + vec3(-dhx * rip_amp, 0.0, -dhz * rip_amp));
+		NORMAL = normalize((VIEW_MATRIX * vec4(n_rip, 0.0)).xyz);
+	}
+
+	// ── Вода ──
+	// Уровень приходит из меша в 0..1: реки/озёра дают максимум ~0.57,
+	// вода под давлением в колодце — до 1.0. Поэтому «глубина» и «напор»
+	// считаются по своим порогам, а не по общему level.
+	float deep_t = smoothstep(0.18, 0.85, eff_level);
+	float pressure_t = smoothstep(0.62, 0.96, eff_level);
+	vec3 water_shallow = vec3(0.07, 0.24, 0.34);
+	vec3 water_deep = vec3(0.015, 0.08, 0.14);
+	vec3 water_col = mix(water_shallow, water_deep, deep_t);
+	// Тонкая тихая кромка у берега вместо бурной пены (в стоячей воде её почти нет)
+	// + слабые буруны только на воде под давлением в колодце.
+	float shore_foam = smoothstep(0.30, 0.10, eff_level) * smoothstep(0.42, 0.72, ripple);
+	float well_foam = pressure_t * smoothstep(0.60, 0.82, ripple) * 0.30;
+	float foam = clamp(shore_foam + well_foam, 0.0, 1.0);
+	water_col = mix(water_col, vec3(0.52, 0.68, 0.76), foam * 0.26);
+	// Френель по углу взгляда: гладь ловит холодный глянцевый отблеск фонарика
+	// и файеров, поэтому чётко отделяется от плит пола.
+	float fres = pow(1.0 - clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0), 3.0);
+	water_col += vec3(0.05, 0.09, 0.12) * fres;
+	// Вода не светится сама: в темноте вне луча фонарика/файера она чёрная.
+	vec3 water_em = vec3(0.0);
+
 
 	// ── Лава (тёмная корка + светящиеся трещины магмы) ──
 	vec2 warp = vec2(
@@ -90,14 +135,18 @@ void fragment() {
 	vec3 lava_em = lava_col * (crack * 1.35 + hot_core * 1.1) * (fog_vis * fog_vis);
 
 	vec3 final_albedo = mix(water_col, lava_col, is_lava);
-	vec3 final_emission = mix(vec3(0.0), lava_em, is_lava);
-	float water_alpha = clamp((0.48 + level * 0.38 + foam * 0.20) * edge_mask, 0.0, 0.88);
+	vec3 final_emission = mix(water_em, lava_em, is_lava);
+	// Берег полупрозрачный (сквозь него видно каменный пол), к центру вода
+	// темнеет и плотнеет — плоский меш читается как «утопленная чаша».
+	// Плотность высокая: тонкая плёнка просвечивала плитами и «пропадала».
+	float water_alpha = clamp((0.68 + deep_t * 0.24 + fres * 0.12) * edge_mask, 0.0, 0.94);
 	float lava_alpha = clamp(edge_mask * 1.15, 0.0, 1.0);
 	float final_alpha = mix(water_alpha, lava_alpha, is_lava) * smoothstep(0.0, 0.25, fog_vis);
 
 	ALBEDO = final_albedo * fog_vis;
 	EMISSION = final_emission;
 	ALPHA = final_alpha;
-	ROUGHNESS = mix(0.14, 0.65, is_lava);
+	ROUGHNESS = mix(0.06, 0.65, is_lava);
 	METALLIC = mix(0.12, 0.02, is_lava);
+	SPECULAR = mix(0.92, 0.25, is_lava);
 }

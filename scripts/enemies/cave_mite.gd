@@ -182,6 +182,7 @@ enum LeapPhase { NONE, WINDUP, AIR, RECOVERY }
 var _leap_phase: LeapPhase = LeapPhase.NONE
 var _leap_timer: float = 0.0
 var _leap_cd: float = 1.2
+var _step_sfx_timer: float = 0.0
 var _leap_dir: Vector3 = Vector3.ZERO
 var _leap_speed: float = 14.0
 var _leap_hit_done: bool = false
@@ -198,6 +199,18 @@ func _physics_process(delta: float) -> void:
 		return
 
 	super._physics_process(delta)
+
+	# Тихий хитиновый перебор лапок по полу: чаще в погоне, реже при блуждании
+	var horiz_spd: float = Vector2(velocity.x, velocity.z).length()
+	if horiz_spd > 0.45:
+		_step_sfx_timer -= delta
+		if _step_sfx_timer <= 0.0:
+			var cadence: float = clampf(0.42 / maxf(horiz_spd * 0.55, 1.0), 0.14, 0.28)
+			_step_sfx_timer = cadence * randf_range(0.88, 1.15)
+			if SoundManager.instance != null:
+				SoundManager.instance.play_3d("mite_step", global_position, -18.0, 0.16, 120, true)
+	else:
+		_step_sfx_timer = minf(_step_sfx_timer, 0.06)
 
 	if state == State.CHASE and _leap_cd <= 0.0:
 		var target: PlayerController = _get_target_player()

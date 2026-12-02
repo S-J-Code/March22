@@ -39,6 +39,7 @@ var window_stack: WindowStackManager
 
 var save_manager: SaveManager
 var sound_manager: SoundManager
+var atmosphere: AtmosphereController
 var save_menu: SaveMenuUI
 var elevator_panel: ElevatorPanelUI
 var loading_screen: LoadingScreenUI
@@ -76,6 +77,11 @@ func _ready() -> void:
 	sound_manager = SoundManager.new()
 	sound_manager.name = "SoundManager"
 	add_child(sound_manager)
+
+	atmosphere = AtmosphereController.new()
+	atmosphere.name = "AtmosphereController"
+	add_child(atmosphere)
+	atmosphere.setup(get_node_or_null("WorldEnvironment") as WorldEnvironment, player)
 
 	progression = ProgressionManager.new()
 	progression.name = "ProgressionManager"
@@ -610,6 +616,8 @@ func _load_base_world() -> void:
 		if player.survival:
 			player.survival.safe_zone = true
 		player.status_message.emit("Вы на базе", 1.8)
+	if atmosphere:
+		atmosphere.apply_level(0)
 
 
 # Атмосфера базы: снаружи ХАБа костюм снова расходует O2, внутри — нет.
@@ -663,7 +671,12 @@ func _load_mine_level(level_num: int) -> void:
 			player.survival.safe_zone = false
 		player.global_position = mine_level.get_spawn_position()
 		world_manager.update_chunks_around([player.global_position], true)
+		# Компилируем шейдер луж и оба пайплайна GPUParticles3D под экраном загрузки
+		var cam: Camera3D = player.get_node_or_null("CameraPivot/Camera3D") as Camera3D
+		GoreFX.warmup(world_manager, cam)
 		player.status_message.emit("Уровень %d (сид %d)" % [level_num, lvl_seed], 2.2)
+	if atmosphere:
+		atmosphere.apply_level(level_num)
 
 
 # ─── Бур-лифт ─────────────────────────────────────────────────

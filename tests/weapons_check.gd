@@ -154,8 +154,14 @@ func _physics_process(_delta: float) -> bool:
 		if dyn2 != null:
 			dyn2.freeze = true
 			dyn2.explode()
-		ck(is_equal_approx(player.survival.integrity, 100.0 - 25.0),
-			"игрок в 1.5 м получил 25 урона по костюму (целостность %.0f)" % player.survival.integrity)
+		# Самоповреждение берётся из data/weapons_tools.json -> dynamite.self_damage
+		# (world_manager.spawn_dynamite перекрывает @export значением из конфига).
+		var self_dmg: float = 25.0
+		var db_node: Node = root.get_node_or_null("GameDB")
+		if db_node != null:
+			self_dmg = float(db_node.get_weapon("dynamite").get("self_damage", self_dmg))
+		ck(is_equal_approx(player.survival.integrity, 100.0 - self_dmg),
+			"игрок в 1.5 м получил %.0f урона по костюму (целостность %.0f)" % [self_dmg, player.survival.integrity])
 
 		# ══════════ C. Огнемёт ══════════
 		var fl_rec := _recipe("craft_flamethrower")
@@ -204,8 +210,8 @@ func _physics_process(_delta: float) -> bool:
 		inv.backpack_slots[fl_idx]["meta"]["charge"] = 10.0
 		inv.add_item(OC.make_ore_item(CD.MaterialType.ORE_VYAZNIK), 1, {})
 		var vyaz_before: int = CraftRecipes.count_item_available("ore_vyaznik", inv, null)
-		player._reload_flamethrower()
-		_finish_timed_action(player)
+		main.player._reload_flamethrower()
+		_finish_timed_action(main.player)
 		var expect_fuel: float = 10.0 + player.flame_refuel_amount
 		ck(is_equal_approx(float(inv.backpack_slots[fl_idx]["meta"].get("charge", 0.0)), expect_fuel),
 			"Вязник заправил огнемёт 10%% -> %.0f%% (refuel_amount из weapons_tools.json)" % expect_fuel)
@@ -326,8 +332,10 @@ func _physics_process(_delta: float) -> bool:
 		wb._craft_recipe(fl_rec)
 		ck(CraftRecipes.count_item_available("flamethrower", inv, chest) == fl_before + 1, "скрафчен огнемёт")
 
-		# обслуживание: у скрафченного огнемёта заряд 100, разряжаем и заправляем
-		# берём ПЕРВЫЙ огнемёт: верстак обслуживает именно его
+		# обслуживание: после крафта разряжаем огнемёт и заправляем его Вязником.
+		# WorkbenchWindowUI._on_service_weapon() больше нет: заправка живёт в
+		# PlayerController._reload_flamethrower() -> таймед-экшн "reload_flamer"
+		# (+flame_refuel_amount за 1 Вязник ИЗ ИНВЕНТАРЯ, не из сундука).
 		var idx: int = -1
 		for i in range(inv.backpack_slots.size()):
 			var s: Dictionary = inv.backpack_slots[i]
@@ -336,12 +344,18 @@ func _physics_process(_delta: float) -> bool:
 				break
 		ck(idx != -1, "огнемёт в рюкзаке найден (слот %d)" % idx)
 		inv.backpack_slots[idx]["meta"]["charge"] = 12.0
-		chest._add_to_chest(OC.make_ore_item(CD.MaterialType.ORE_VYAZNIK), 1, {})
-		var vyaz_total: int = CraftRecipes.count_item_available("ore_vyaznik", inv, chest)
-		wb._on_service_weapon()
-		ck(is_equal_approx(float(inv.backpack_slots[idx]["meta"].get("charge", 0.0)), 100.0),
-			"верстак заправил огнемёт до 100%% (было 12%%)")
-		ck(CraftRecipes.count_item_available("ore_vyaznik", inv, chest) == vyaz_total - 1, "на заправку ушёл 1 Вязник")
+		inv.add_item(OC.make_ore_item(CD.MaterialType.ORE_VYAZNIK), 1, {})
+		var vyaz_before: int = inv.count_item_id("ore_vyaznik")
+		inv.set_hotbar_link(4, idx)
+		inv.select_slot(4)
+		main.player._reload_flamethrower()
+		ck(main.player._action_timer > 0.0, "заправка запустила таймед-экшн (%.1f с)" % main.player._action_timer)
+		_finish_timed_action(main.player)
+		var refuel: float = main.player.flame_refuel_amount
+		ck(is_equal_approx(float(inv.backpack_slots[idx]["meta"].get("charge", 0.0)), minf(100.0, 12.0 + refuel)),
+			"заправка огнемёта Вязником: 12%% -> %.0f%% (+%.0f за 1 Вязник)"
+				% [float(inv.backpack_slots[idx]["meta"].get("charge", 0.0)), refuel])
+		ck(inv.count_item_id("ore_vyaznik") == vyaz_before - 1, "на заправку ушёл 1 Вязник")
 
 		# фильтр категорий
 		wb._on_filter_pressed("Оружие")

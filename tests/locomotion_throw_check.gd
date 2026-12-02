@@ -1,6 +1,6 @@
 
 extends SceneTree
-# Проверка мувмента и иконок: инерция веса, тактический отскок, дальность броска
+# Проверка мувмента и иконок: инерция веса, скрытный шаг, дальность броска
 # от Силы и массы, разделение таза/торса в модели, запекание 3D-иконок и fallback слотов.
 # Запуск: godot --headless --path <proj> --script res://tests/locomotion_throw_check.gd
 
@@ -105,44 +105,36 @@ func _locomotion_checks() -> void:
 	ck(v4.length() < v0.length(), "tier 4 разгоняется медленнее tier 0 (%.2f vs %.2f)" % [v4.length(), v0.length()])
 
 
-# ── Тактический отскок ────────────────────────────────────────
+# ── Скрытный шаг (Ctrl заменил тактический отскок) ────────────
 func _dodge_checks() -> void:
-	var dt: float = 1.0 / 60.0
-	_surv.stamina = 100.0
-	_surv.is_exhausted = false
-
 	var loc := PlayerLocomotion.new()
-	ck(loc.try_start_dodge(Vector3.FORWARD, Vector3.FORWARD, _surv, true), "отскок стартует при полной стамине")
-	ck(loc.is_dodging(), "фаза отскока активна")
-	ck(absf(_surv.stamina - 78.0) < 0.01, "отскок стоит 22 стамины (осталось %.1f)" % _surv.stamina)
-	ck(not loc.try_start_dodge(Vector3.FORWARD, Vector3.FORWARD, _surv, true), "повторный отскок заблокирован кулдауном")
+	ck(not loc.is_dodging(), "тактический рывок вырезан из локомотива")
+	ck(not loc.has_method("try_start_dodge"), "метод try_start_dodge удалён — Ctrl больше не отскок")
 
-	var dv: Vector3 = loc.compute_horizontal_velocity(Vector3.ZERO, Vector3.ZERO, 5.0, 0, 0, dt)
-	ck(dv.length() > 5.0, "во время отскока скорость выше обычной (%.1f)" % dv.length())
-	ck(dv.dot(Vector3.FORWARD) > 0.9, "отскок направлен по вектору движения")
+	var dt: float = 1.0 / 60.0
+	# Скрытный шаг: та же инерция разгона, но остаточная скорость гасится в 1.35 раза быстрее.
+	var v_walk := Vector3(5.0, 0.0, 0.0)
+	var v_sneak := Vector3(5.0, 0.0, 0.0)
+	var walk_stop: int = -1
+	var sneak_stop: int = -1
+	for i in range(12):
+		v_walk = loc.compute_horizontal_velocity(v_walk, Vector3.ZERO, 5.0, 0, 0, dt, false)
+		v_sneak = loc.compute_horizontal_velocity(v_sneak, Vector3.ZERO, 5.0, 0, 0, dt, true)
+		if walk_stop < 0 and v_walk.length() < 0.01:
+			walk_stop = i + 1
+		if sneak_stop < 0 and v_sneak.length() < 0.01:
+			sneak_stop = i + 1
+	ck(sneak_stop > 0 and walk_stop > sneak_stop,
+		"крадучись гасит инерцию резче: стоп за %d кадр(ов) против %d" % [sneak_stop, walk_stop])
 
-	for i in range(30):
-		loc.compute_horizontal_velocity(Vector3.ZERO, Vector3.ZERO, 5.0, 0, 0, dt)
-	ck(not loc.is_dodging(), "через 0.2 с фаза отскока заканчивается")
-	_surv.stamina = 100.0
-	ck(not loc.try_start_dodge(Vector3.FORWARD, Vector3.FORWARD, _surv, true), "кулдаун 0.95 с ещё держит отскок")
-
-	var loc2 := PlayerLocomotion.new()
-	_surv.stamina = 100.0
-	_surv.is_exhausted = false
-	ck(not loc2.try_start_dodge(Vector3.FORWARD, Vector3.FORWARD, _surv, false), "тяжёлый перегруз (tier >= 3) запрещает отскок")
-
-	_surv.stamina = 10.0
-	ck(not loc2.try_start_dodge(Vector3.FORWARD, Vector3.FORWARD, _surv, true), "нехватка стамины запрещает отскок")
-
-	_surv.stamina = 100.0
-	_surv.is_exhausted = true
-	ck(not loc2.try_start_dodge(Vector3.FORWARD, Vector3.FORWARD, _surv, true), "истощение запрещает отскок")
-	_surv.is_exhausted = false
-
-	ck(loc2.try_start_dodge(Vector3.ZERO, Vector3.FORWARD, _surv, true), "без ввода отскок всё равно доступен")
-	ck(loc2.dodge_dir.dot(Vector3.FORWARD) < -0.9, "без ввода отскок уводит назад от прицела")
-	ck(loc2.try_start_dodge(Vector3.FORWARD, Vector3.FORWARD, null, true) == false, "без компонента выживания отскок невозможен")
+	# Разгон на 0.52× цели выходит на 0.52× скорости обычного шага.
+	var v_slow := Vector3.ZERO
+	var v_fast := Vector3.ZERO
+	for i in range(120):
+		v_slow = loc.compute_horizontal_velocity(v_slow, Vector3.FORWARD, 3.5 * 0.52, 0, 0, dt, true)
+		v_fast = loc.compute_horizontal_velocity(v_fast, Vector3.FORWARD, 3.5, 0, 0, dt, false)
+	ck(absf(v_slow.length() / maxf(v_fast.length(), 0.001) - 0.52) < 0.02,
+		"скрытная скорость = 0.52× обычной (%.2f / %.2f)" % [v_slow.length(), v_fast.length()])
 
 
 # ── Дальность броска от Силы и массы ──────────────────────────
@@ -224,8 +216,8 @@ func _rig_checks() -> void:
 
 	for i in range(45):
 		_rig.update_animation_v2(dt, Vector3.ZERO, aim, false, true, 0.0, false, false, true)
-	ck(absf(_rig._hips.position.y - 0.70) < 0.03, "в отскоке таз приседает (%.2f)" % _rig._hips.position.y)
-	ck(_rig._torso.rotation.x < -0.25, "в отскоке корпус наклонён вперёд (%.2f)" % _rig._torso.rotation.x)
+	ck(absf(_rig._hips.position.y - 0.64) < 0.03, "в приседе таз опускается на 0.14 (%.2f)" % _rig._hips.position.y)
+	ck(_rig._torso.rotation.x > 0.15, "в приседе корпус наклонён вперёд (%.2f)" % _rig._torso.rotation.x)
 
 	for i in range(90):
 		_rig.update_animation_v2(dt, Vector3.ZERO, aim, false, true, 0.0, false, false, false, true)
@@ -270,7 +262,7 @@ func _icon_checks() -> void:
 func _player_checks() -> void:
 	ck(_player.locomotion != null, "у игрока есть PlayerLocomotion")
 	ck(is_zero_approx(_player.wall_min_slide_angle), "wall_min_slide_angle = 0 (скольжение по стенам)")
-	ck(InputMap.has_action("action_dodge"), "действие отскока зарегистрировано")
+	ck(InputMap.has_action("move_sneak"), "действие скрытности зарегистрировано на Ctrl")
 	ck(InputMap.has_action("move_jump"), "прыжок на Space сохранён")
 
 	_inv.select_slot(0)

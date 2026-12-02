@@ -15,7 +15,7 @@ const GROUP: String = "noise_listeners"
 const BASE_RADII: Dictionary = {
 	"step_walk": 2.5,
 	"step_sprint": 9.0,
-	"dodge": 7.0,
+	"step_sneak": 0.8,
 	"drill_idle": 5.0,
 	"drill_rock": 12.0,
 	"drill_ore": 14.0,

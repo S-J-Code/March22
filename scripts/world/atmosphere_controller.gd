@@ -1,0 +1,278 @@
+class_name AtmosphereController extends Node3D
+# ПК-атмосфера (Forward+): тонмаппинг AgX, SSAO, SSIL, объёмный туман по биомам,
+# процедурная линза-проектор для фонарика и биомная взвесь в воздухе вокруг игрока.
+
+var _env: Environment = null
+var _player: Node3D = null
+var _air_particles: GPUParticles3D = null
+var _air_proc: ParticleProcessMaterial = null
+var _air_mat: StandardMaterial3D = null
+var _current_level: int = -1
+
+
+func setup(world_env: WorldEnvironment, player_node: Node3D) -> void:
+	_player = player_node
+	# Сцена может дать общий ресурс Environment — работаем на копии, чтобы не портить .tscn.
+	if world_env != null and world_env.environment != null:
+		var src: Environment = world_env.environment
+		if src.resource_local_to_scene or src.get_local_scene() != null:
+			_env = src
+		else:
+			_env = src.duplicate(true) as Environment
+		world_env.environment = _env
+		_configure_base_postprocess()
+	if DisplayServer.get_name() != "headless":
+		_apply_flashlight_projector(_player)
+		_build_air_particles()
+	apply_level(0)
+
+
+func _configure_base_postprocess() -> void:
+	if _env == null:
+		return
+	# Киношный тонмаппинг AgX: яркие кристаллы, лава и огонь не выгорают в кислотный белый.
+	_env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	_env.tonemap_exposure = 1.05
+	_env.tonemap_white = 6.0
+
+	# Реальные контактные тени в углах тоннелей, под камнями и ногами (SSAO).
+	_env.ssao_enabled = true
+	_env.ssao_radius = 1.15
+	_env.ssao_intensity = 1.85
+	_env.ssao_power = 1.5
+	_env.ssao_detail = 0.65
+	_env.ssao_horizon = 0.08
+	_env.ssao_sharpness = 0.96
+
+	# Мягкий отражённый свет от рудных жил, файеров, лавы и взрывов (SSIL).
+	_env.ssil_enabled = true
+	_env.ssil_radius = 3.2
+	_env.ssil_intensity = 0.85
+	_env.ssil_sharpness = 0.92
+
+	# Отражения в воде, слизи, лужах жижи и на мокром камне (SSR).
+	_env.ssr_enabled = true
+	_env.ssr_max_steps = 48
+	_env.ssr_fade_in = 0.15
+	_env.ssr_fade_out = 1.8
+	_env.ssr_depth_tolerance = 0.25
+
+	# Аккуратный HDR-блум (работает только на свечении > 1.0).
+	_env.glow_enabled = true
+	_env.glow_normalized = false
+	_env.glow_intensity = 0.55
+	_env.glow_strength = 0.82
+	_env.glow_bloom = 0.12
+	_env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
+	_env.glow_hdr_threshold = 1.05
+
+	# Лёгкая коррекция контраста.
+	_env.adjustment_enabled = true
+	_env.adjustment_contrast = 1.06
+	_env.adjustment_saturation = 1.04
+
+
+func apply_level(level_num: int) -> void:
+	_current_level = level_num
+	if _env != null:
+		if level_num <= 0:
+			# База на поверхности: чистый холодный воздух без плотного тумана.
+			_env.ambient_light_color = Color(0.10, 0.13, 0.18, 1.0)
+			_env.ambient_light_energy = 0.55
+			_env.volumetric_fog_enabled = true
+			_env.volumetric_fog_density = 0.008
+			_env.volumetric_fog_albedo = Color(0.55, 0.65, 0.82, 1.0)
+			_env.volumetric_fog_emission = Color(0.0, 0.0, 0.0, 1.0)
+			_env.volumetric_fog_emission_energy = 0.0
+			_env.volumetric_fog_anisotropy = 0.35
+			_env.volumetric_fog_length = 42.0
+		else:
+			# Шахта: объёмный туман, в котором физически «режется» луч фонарика и файеров.
+			var preset: Dictionary = _mine_preset(level_num)
+			_env.ambient_light_color = preset["ambient"] as Color
+			_env.ambient_light_energy = float(preset["ambient_energy"])
+			_env.volumetric_fog_enabled = true
+			_env.volumetric_fog_density = float(preset["fog_density"])
+			_env.volumetric_fog_albedo = preset["fog_albedo"] as Color
+			_env.volumetric_fog_emission = preset["fog_emission"] as Color
+			_env.volumetric_fog_emission_energy = float(preset["fog_emit_energy"])
+			_env.volumetric_fog_anisotropy = 0.62
+			_env.volumetric_fog_length = 34.0
+			_env.volumetric_fog_detail_spread = 1.6
+
+	_update_air_particles_for_level(level_num)
+
+
+func _mine_preset(lvl: int) -> Dictionary:
+	match lvl:
+		1:
+			return {
+				"ambient": Color(0.055, 0.062, 0.082),
+				"ambient_energy": 0.62,
+				"fog_density": 0.032,
+				"fog_albedo": Color(0.42, 0.45, 0.50),
+				"fog_emission": Color(0.015, 0.018, 0.025),
+				"fog_emit_energy": 0.12,
+				"part_color": Color(0.75, 0.72, 0.66, 0.55),
+				"part_emit": Color(0.0, 0.0, 0.0),
+				"part_emit_e": 0.0,
+				"part_grav": Vector3(0.0, -0.06, 0.0),
+				"part_vel": Vector2(0.08, 0.24),
+			}
+		2:
+			return {
+				"ambient": Color(0.045, 0.075, 0.062),
+				"ambient_energy": 0.65,
+				"fog_density": 0.038,
+				"fog_albedo": Color(0.32, 0.52, 0.38),
+				"fog_emission": Color(0.02, 0.05, 0.03),
+				"fog_emit_energy": 0.16,
+				"part_color": Color(0.45, 0.92, 0.42, 0.72),
+				"part_emit": Color(0.35, 0.88, 0.32),
+				"part_emit_e": 0.75,
+				"part_grav": Vector3(0.0, 0.05, 0.0),
+				"part_vel": Vector2(0.10, 0.30),
+			}
+		3:
+			return {
+				"ambient": Color(0.085, 0.042, 0.032),
+				"ambient_energy": 0.68,
+				"fog_density": 0.036,
+				"fog_albedo": Color(0.55, 0.32, 0.22),
+				"fog_emission": Color(0.08, 0.022, 0.008),
+				"fog_emit_energy": 0.22,
+				"part_color": Color(1.0, 0.48, 0.14, 0.85),
+				"part_emit": Color(1.0, 0.42, 0.10),
+				"part_emit_e": 1.6,
+				"part_grav": Vector3(0.0, 0.22, 0.0),
+				"part_vel": Vector2(0.18, 0.55),
+			}
+		4:
+			return {
+				"ambient": Color(0.048, 0.055, 0.095),
+				"ambient_energy": 0.66,
+				"fog_density": 0.034,
+				"fog_albedo": Color(0.42, 0.48, 0.72),
+				"fog_emission": Color(0.025, 0.035, 0.08),
+				"fog_emit_energy": 0.18,
+				"part_color": Color(0.76, 0.86, 1.0, 0.75),
+				"part_emit": Color(0.55, 0.72, 1.0),
+				"part_emit_e": 0.85,
+				"part_grav": Vector3(0.0, -0.14, 0.0),
+				"part_vel": Vector2(0.10, 0.28),
+			}
+		_:
+			return {
+				"ambient": Color(0.075, 0.032, 0.068),
+				"ambient_energy": 0.64,
+				"fog_density": 0.042,
+				"fog_albedo": Color(0.48, 0.24, 0.52),
+				"fog_emission": Color(0.07, 0.015, 0.08),
+				"fog_emit_energy": 0.24,
+				"part_color": Color(0.85, 0.32, 0.95, 0.80),
+				"part_emit": Color(0.78, 0.22, 0.95),
+				"part_emit_e": 1.35,
+				"part_grav": Vector3(0.0, 0.12, 0.0),
+				"part_vel": Vector2(0.14, 0.42),
+			}
+
+
+func _apply_flashlight_projector(player_node: Node3D) -> void:
+	if player_node == null or not is_instance_valid(player_node):
+		return
+	var main_light := player_node.get_node_or_null("Visuals/Flashlight") as SpotLight3D
+	var spill_light := player_node.get_node_or_null("Visuals/FlashlightSpill") as SpotLight3D
+	var amb_fill := player_node.get_node_or_null("Visuals/AmbientFill") as OmniLight3D
+
+	if main_light != null:
+		main_light.light_volumetric_fog_energy = 1.9
+		main_light.light_projector = _build_lens_projector_texture()
+	if spill_light != null:
+		spill_light.light_volumetric_fog_energy = 0.45
+	if amb_fill != null:
+		amb_fill.light_volumetric_fog_energy = 0.08
+
+
+static func _build_lens_projector_texture() -> ImageTexture:
+	# Процедурная линза фонарика: яркое ядро, мягкие концентрические кольца и лёгкая фактура стекла.
+	const SZ: int = 128
+	var img := Image.create(SZ, SZ, false, Image.FORMAT_RGB8)
+	var half: float = float(SZ) * 0.5
+	for y in range(SZ):
+		for x in range(SZ):
+			var nx: float = (float(x) + 0.5 - half) / half
+			var ny: float = (float(y) + 0.5 - half) / half
+			var r: float = sqrt(nx * nx + ny * ny)
+			if r >= 1.0:
+				img.set_pixel(x, y, Color(0.0, 0.0, 0.0))
+				continue
+			var core: float = 1.0 - smoothstep(0.0, 0.92, r)
+			var ring1: float = 0.08 * exp(-pow((r - 0.52) / 0.07, 2.0))
+			var ring2: float = 0.05 * exp(-pow((r - 0.78) / 0.05, 2.0))
+			var smudge: float = 0.94 + 0.06 * sin(nx * 11.0 + ny * 7.0) * cos(nx * 5.0 - ny * 13.0)
+			var v: float = clampf((core * 0.96 + ring1 + ring2) * smudge, 0.0, 1.0)
+			# Лёгкий тёплый центр и чуть более холодная кромка линзы
+			var c := Color(v, v * lerpf(0.99, 0.95, r), v * lerpf(0.95, 1.0, r))
+			img.set_pixel(x, y, c)
+	return ImageTexture.create_from_image(img)
+
+
+func _build_air_particles() -> void:
+	_air_particles = GPUParticles3D.new()
+	_air_particles.name = "BiomeAirParticles"
+	_air_particles.amount = 110
+	_air_particles.lifetime = 4.5
+	_air_particles.preprocess = 2.0
+	_air_particles.local_coords = false
+	_air_particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_air_particles.visibility_aabb = AABB(Vector3(-12, -3, -12), Vector3(24, 8, 24))
+
+	_air_proc = ParticleProcessMaterial.new()
+	_air_proc.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	_air_proc.emission_box_extents = Vector3(8.5, 1.8, 8.5)
+	_air_proc.direction = Vector3(0.0, 1.0, 0.0)
+	_air_proc.spread = 180.0
+	_air_proc.initial_velocity_min = 0.08
+	_air_proc.initial_velocity_max = 0.25
+	_air_proc.gravity = Vector3(0.0, -0.05, 0.0)
+	_air_proc.scale_min = 0.5
+	_air_proc.scale_max = 1.35
+	_air_particles.process_material = _air_proc
+
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.032, 0.032, 0.032)
+	_air_mat = StandardMaterial3D.new()
+	_air_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_air_mat.roughness = 0.8
+	_air_mat.albedo_color = Color(0.75, 0.72, 0.66, 0.55)
+	bm.material = _air_mat
+	_air_particles.draw_pass_1 = bm
+
+	add_child(_air_particles)
+
+
+func _update_air_particles_for_level(level_num: int) -> void:
+	if _air_particles == null or _air_proc == null or _air_mat == null:
+		return
+	if level_num <= 0:
+		_air_particles.emitting = false
+		_air_particles.visible = false
+		return
+	var p: Dictionary = _mine_preset(level_num)
+	_air_mat.albedo_color = p["part_color"] as Color
+	var em_e: float = float(p["part_emit_e"])
+	_air_mat.emission_enabled = em_e > 0.01
+	if _air_mat.emission_enabled:
+		_air_mat.emission = p["part_emit"] as Color
+		_air_mat.emission_energy_multiplier = em_e
+	_air_proc.gravity = p["part_grav"] as Vector3
+	var v: Vector2 = p["part_vel"] as Vector2
+	_air_proc.initial_velocity_min = v.x
+	_air_proc.initial_velocity_max = v.y
+	_air_particles.visible = true
+	_air_particles.emitting = true
+
+
+func _process(_delta: float) -> void:
+	if _air_particles != null and _air_particles.visible and _player != null and is_instance_valid(_player):
+		_air_particles.global_position = Vector3(_player.global_position.x, 1.45, _player.global_position.z)

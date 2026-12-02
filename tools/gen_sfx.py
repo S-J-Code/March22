@@ -209,10 +209,38 @@ def gen_all() -> None:
     s = [0.35 * math.sin(2 * math.pi * 880 * i / SR) * (env_ad(i, n, 0.002) ** 2.0) for i in range(n)]
     write_wav("ui_click", s)
 
-    # 23. Кристаллический отклик руды при добыче (0.14 с)
+    # 23. ore_ping: мягкий, тёплый, приглушённый отклик сбора руды (0.14 с)
     n = int(SR * 0.14)
-    s = [(0.35 * math.sin(2 * math.pi * 1180 * i / SR) + 0.2 * math.sin(2 * math.pi * 1770 * i / SR)) * env_ad(i, n, 0.005) for i in range(n)]
-    write_wav("ore_ping", s)
+    s = []
+    for i in range(n):
+        t = i / n
+        # Плавная атака 8 мс + мягкий экспоненциальный спад
+        attack = min(1.0, (i / SR) / 0.008)
+        env = attack * ((1.0 - t) ** 2.6)
+        # Мягкая квинта (587 Гц + 880 Гц) с низкой амплитудой, без жёстких верхних гармоник
+        tone = (
+            0.34 * math.sin(2.0 * math.pi * 587.3 * (i / SR))
+            + 0.18 * math.sin(2.0 * math.pi * 880.0 * (i / SR))
+            + 0.08 * math.sin(2.0 * math.pi * 1174.6 * (i / SR))
+        )
+        s.append(tone * env)
+    write_wav("ore_ping", lowpass(s, 2100))
+
+    # 24. mite_step: слабый, не шумный хитиновый бег клеща по полу (0.085 с)
+    n = int(SR * 0.085)
+    s = [0.0] * n
+    # 2 коротких сухих микро-клика лапок внутри одного шага
+    for start_t, dur_t, amp in [(0.004, 0.022, 0.34), (0.038, 0.024, 0.26)]:
+        st = int(start_t * SR)
+        ln = int(dur_t * SR)
+        for k in range(ln):
+            idx = st + k
+            if idx < n:
+                u = k / max(ln, 1)
+                env = math.sin(math.pi * u) * ((1.0 - u) ** 1.6)
+                click = rng.uniform(-1.0, 1.0) * 0.75 + math.sin(2.0 * math.pi * 1650.0 * (k / SR)) * 0.25
+                s[idx] += click * amp * env
+    write_wav("mite_step", highpass(lowpass(s, 3100), 850))
 
     # 24. Запуск бур-лифта (0.55 с)
     n = int(SR * 0.55)

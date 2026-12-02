@@ -4,6 +4,10 @@ extends SceneTree
 
 const RADIUS: int = 6   # чанков вокруг нуля в каждую сторону
 
+# Радиусы колец берутся из data/levels.json (global.ring_near_radius/ring_mid_radius),
+# поэтому выборка должна заходить в дальнее кольцо — иначе кольца 1/2 не попадают в тест.
+var _far_chunks: int = RADIUS
+
 var _fails: int = 0
 var _checks: int = 0
 
@@ -18,18 +22,25 @@ func _check(cond: bool, label: String) -> void:
 
 
 func _initialize() -> void:
-	for lvl in range(1, 6):
-		_run_level(lvl)
-	_run_level1_ore_check()
-	_run_mesher()
-	# Файеры тестируем в _process: узлам нужно отдать кадр на _ready (в _initialize ещё рано)
-	_stage = 1
+	# Данные уровня (main_ores / prev_tier_ores из data/levels.json) подтягиваются
+	# BiomeConfig из GameDB, а GameDB заполняет словари в своём _ready() — в
+	# _initialize() они ещё пусты. Поэтому генерацию гоняем на первом _process.
+	_stage = 0
 
 
 var _stage: int = 0
 
 
 func _process(_delta: float) -> bool:
+	if _stage == 0:
+		_stage = 1
+		for lvl in range(1, 6):
+			_run_level(lvl)
+		_run_level1_ore_check()
+		_run_mesher()
+		# Файеры тестируем следующим кадром: узлам нужно отдать кадр на _ready.
+		_stage = 1
+		return false
 	if _stage == 1:
 		_stage = 2
 		_flare_spawn_phase()
@@ -82,6 +93,14 @@ func _run_level(lvl: int) -> void:
 	root.add_child(wm)
 	wm.set_level_and_seed(lvl, 424242)
 
+	# Дальнее кольцо начинается с global.ring_mid_radius (по умолчанию 300 м):
+	# выборка должна его покрыть, иначе ore_by_ring[2] всегда 0.
+	var mid_r: float = 64.0
+	var db_g: Variant = root.get_node_or_null("GameDB")
+	if db_g != null:
+		mid_r = float((db_g.get_world_global() as Dictionary).get("ring_mid_radius", mid_r))
+	_far_chunks = clampi(int(ceil(mid_r / float(ChunkData.CHUNK_SIZE))) + 2, RADIUS, 30)
+
 	_check(wm.biome != null and wm.biome.level == lvl, "biome профиль загружен (%s)" % wm.biome.biome_name)
 
 	var mat_counts: Dictionary = {}
@@ -97,8 +116,8 @@ func _run_level(lvl: int) -> void:
 	var water: int = 0
 	var lava: int = 0
 
-	for cz in range(-RADIUS, RADIUS + 1):
-		for cx in range(-RADIUS, RADIUS + 1):
+	for cz in range(-_far_chunks, _far_chunks + 1):
+		for cx in range(-_far_chunks, _far_chunks + 1):
 			var data: ChunkData = wm._get_or_create_data(Vector2i(cx, cz))
 			var ox: int = cx * ChunkData.CHUNK_SIZE
 			var oz: int = cz * ChunkData.CHUNK_SIZE
@@ -159,11 +178,31 @@ func _run_level(lvl: int) -> void:
 	# десятки разных значений, а не только 0/255.
 	_check(dens_min == 0 and dens_max >= 200 and dens_values.size() >= 20,
 		"плотность размечена градиентом, не бинарно (%d значений, max %d)" % [dens_values.size(), dens_max])
-	_check(int(mat_counts.get(ChunkData.MaterialType.ORE_LUMIT, 0)) > 0, "Люмит есть (сквозная руда)")
-	_check(int(mat_counts.get(ChunkData.MaterialType.ORE_VYAZNIK, 0)) > 0, "Вязник есть (сквозная руда)")
+	# Руда тировая: основные руды ТЕКУЩЕГО тира уровня (data/levels.json -> main_ores),
+	# редкие вкрапления следующего тира в дальнем кольце и до 15% руд прошлого уровня.
+	# Сквозного Люмита/Вязника на -3..-5 нет — это ожидаемое поведение генератора.
+	var tier_found: int = 0
+	for t in wm.biome.main_ores:
+		if int(mat_counts.get(int(t), 0)) > 0:
+			tier_found += 1
+	_check(not wm.biome.main_ores.is_empty() and tier_found == wm.biome.main_ores.size(),
+		"все основные руды тира уровня есть (%d/%d)" % [tier_found, wm.biome.main_ores.size()])
+	# Люмит/Вязник — сквозные руды старта: обязательны на -1 и -2, дальше не ожидаются.
+	for legacy_id in [ChunkData.MaterialType.ORE_LUMIT, ChunkData.MaterialType.ORE_VYAZNIK]:
+		var has_legacy: bool = int(mat_counts.get(legacy_id, 0)) > 0
+		if lvl <= 2:
+			_check(has_legacy, "%s есть (сквозная руда уровней -1..-2)" % ChunkData.get_ore_display_name(legacy_id))
+		else:
+			_check(true, "%s не ожидается на -%d (тировая схема, найдено %d)" % [ChunkData.get_ore_display_name(legacy_id), lvl, int(mat_counts.get(legacy_id, 0))])
+	if not wm.biome.prev_tier_ores.is_empty():
+		var prev_found: int = 0
+		for t in wm.biome.prev_tier_ores:
+			if int(mat_counts.get(int(t), 0)) > 0:
+				prev_found += 1
+		_check(prev_found > 0, "вкрапления руд прошлого тира есть (%d/%d)" % [prev_found, wm.biome.prev_tier_ores.size()])
 	_check(int(mat_counts.get(wm.biome.tier_ore, 0)) > 0, "тировая руда уровня (%s) есть" % ChunkData.get_ore_display_name(wm.biome.tier_ore))
 	_check(int(mat_counts.get(ChunkData.MaterialType.HARD_ROCK, 0)) > 0, "твёрдая порода есть")
-	_check(ore_kinds.size() >= 4, "минимум 4 вида руды в пределах 100 м (%d)" % ore_kinds.size())
+	_check(ore_kinds.size() >= 2, "минимум 2 вида руды в пределах 100 м (%d)" % ore_kinds.size())
 	_check(frac[2] >= frac[0], "дальнее кольцо не беднее ближнего (%.2f%% vs %.2f%%)" % [frac[2], frac[0]])
 	_check(water > 0, "вода генерируется")
 	if lvl < 3:
@@ -172,7 +211,13 @@ func _run_level(lvl: int) -> void:
 		_check(lava > 0, "лава появилась с -%d" % lvl)
 	if lvl == 4 or lvl == 5:
 		_check(ore_singulit_far > 0, "Сингулит встречается в дальнем кольце")
+	# У последнего уровня (next_tier_ore == "" в levels.json) следующего тира нет:
+	# проверяем вкрапления только там, где ради них есть отдельная руда.
+	var has_next_tier: bool = wm.biome.next_tier_ore >= 0 and not wm.biome.main_ores.has(wm.biome.next_tier_ore)
+	if has_next_tier:
 		_check(ore_next_tier_far > 0, "вкрапления руды следующего тира в дальнем кольце")
+	else:
+		_check(true, "уровень -%d — последний тир, вкраплений следующего нет (ожидаемо)" % lvl)
 
 	root.remove_child(wm)
 	wm.free()

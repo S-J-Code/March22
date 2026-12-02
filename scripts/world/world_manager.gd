@@ -22,6 +22,8 @@ var _ore_noise: FastNoiseLite
 var _hard_noise: FastNoiseLite
 var _bedrock_noise: FastNoiseLite
 var _water_noise: FastNoiseLite
+var _river_noise: FastNoiseLite
+var _river_mask_noise: FastNoiseLite
 var _lava_noise: FastNoiseLite
 
 var _floor_mat: ShaderMaterial = null
@@ -44,6 +46,10 @@ const MAX_PATHFINDS_PER_TICK: int = 2
 
 # ─── Фолбэк-константы (переопределяются из GameDB) ────────────
 const ORE_SECTOR_SIZE: float = 14.0
+# Сектор зашитых водоносных колодцев (под давлением): ровно один колодец на сектор.
+const WELL_SECTOR_SIZE: float = 34.0
+# Толщина каменной оболочки колодца: пока игрок её не пробил, вода заперта.
+const WELL_RIM: float = 2.1
 const ORE_SECTOR_CHANCE_BY_RING: Array[float] = [0.24, 0.38, 0.54]
 const ORE_THRESHOLD_BY_RING: Array[float] = [0.60, 0.54, 0.48]
 const ORE_THRESHOLD_L1_BONUS: float = 0.03
@@ -57,8 +63,8 @@ const SOLID_ORE_COMPENSATION: float = 2.0
 var _active_liquids: Dictionary = {}
 var _liquid_tick_accum: float = 0.0
 var _liquid_tick_count: int = 0
-const LIQUID_TICK_INTERVAL: float = 0.12
-const MAX_LIQUID_CELLS_PER_TICK: int = 420
+const LIQUID_TICK_INTERVAL: float = 0.08
+const MAX_LIQUID_CELLS_PER_TICK: int = 900
 
 const ENEMY_CHUNK_CHANCE: float = 0.52
 const ENEMY_MAX_PER_CHUNK: int = 3
@@ -223,11 +229,28 @@ func _configure_noise() -> void:
 	_ore_noise.frequency = clampf(float(g.get("ore_noise_frequency", 0.15)), 0.03, 0.40)
 	_ore_noise.fractal_type = FastNoiseLite.FRACTAL_NONE
 
+	# Озёра: низкая частота -> широкие водоёмы 8-16 м, а не мелкие пятна.
 	_water_noise = FastNoiseLite.new()
 	_water_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	_water_noise.seed = world_seed + 4049
-	_water_noise.frequency = 0.056
+	_water_noise.frequency = 0.022
+	_water_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
 	_water_noise.fractal_octaves = 2
+
+	# Русла подземных рек: извилистая лента там, где |noise| < ширины.
+	_river_noise = FastNoiseLite.new()
+	_river_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_river_noise.seed = world_seed + 4517
+	_river_noise.frequency = 0.017
+	_river_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
+	_river_noise.fractal_octaves = 2
+
+	# Маска регионов, где реки вообще существуют (чтобы не залить всю карту).
+	_river_mask_noise = FastNoiseLite.new()
+	_river_mask_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_river_mask_noise.seed = world_seed + 4813
+	_river_mask_noise.frequency = 0.009
+	_river_mask_noise.fractal_type = FastNoiseLite.FRACTAL_NONE
 
 	_lava_noise = FastNoiseLite.new()
 	_lava_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
@@ -520,15 +543,66 @@ func _pick_rock_or_ore(wx: float, wz: float, ring: int, g: Dictionary = {}) -> i
 	return ChunkData.MaterialType.ROCK
 
 
+func _get_water_well_info(wx: float, wz: float) -> Dictionary:
+	# Ровно один зашитый колодец на сектор WELL_SECTOR_SIZE x WELL_SECTOR_SIZE.
+	# Детерминирован по сиду мира: перегенерация чанка даёт тот же колодец.
+	var sx: int = floori(wx / WELL_SECTOR_SIZE)
+	var sz: int = floori(wz / WELL_SECTOR_SIZE)
+	var chance: float = clampf(0.86 - (biome.water_threshold if biome else 0.45), 0.24, 0.56)
+	var base_x: float = float(sx) * WELL_SECTOR_SIZE + 1.0
+	var base_z: float = float(sz) * WELL_SECTOR_SIZE + 1.0
+	if _ore_sector_hash(base_x, base_z, 401, WELL_SECTOR_SIZE) > chance:
+		return {}
+	var hx: float = _ore_sector_hash(base_x, base_z, 409, WELL_SECTOR_SIZE)
+	var hz: float = _ore_sector_hash(base_x, base_z, 419, WELL_SECTOR_SIZE)
+	var hr: float = _ore_sector_hash(base_x, base_z, 431, WELL_SECTOR_SIZE)
+	# Края сектора держим свободными, чтобы оболочка целиком лежала в одном
+	# секторе и не рвалась на границе чанков.
+	var r: float = 3.1 + hr * 1.4  # радиус чаши 3.1..4.5 м
+	var margin: float = r + WELL_RIM + 0.5
+	var span: float = WELL_SECTOR_SIZE - margin * 2.0
+	var cx: float = float(sx) * WELL_SECTOR_SIZE + margin + hx * span
+	var cz: float = float(sz) * WELL_SECTOR_SIZE + margin + hz * span
+	# Колодец не должен попасть на стартовую площадку бур-лифта.
+	if Vector2(cx, cz).length() < 18.0:
+		return {}
+	return {"cx": cx, "cz": cz, "r": r}
+
+
 func _apply_liquid_generation(data: ChunkData, gx: int, gz: int, wx: float, wz: float, ring: int, dens: int) -> void:
 	var ring_bonus: float = [-0.05, 0.0, 0.06][ring]
+	var cur_mat: int = data.get_material(gx, gz)
 
+	# 1. Зашитый водоносный колодец: полная вода (255) внутри каменной оболочки.
+	var well: Dictionary = _get_water_well_info(wx, wz)
+	if not well.is_empty():
+		var wdist: float = Vector2(wx - float(well["cx"]), wz - float(well["cz"])).length()
+		var wrad: float = float(well["r"])
+		# Границу считаем без шума: он по координате узла давал расхождение
+		# на целую клетку, и в оболочке оставались проколы — вода утекала сама.
+		if wdist < wrad:
+			if cur_mat != ChunkData.MaterialType.BEDROCK:
+				data.set_density(gx, gz, 0)
+				data.set_material(gx, gz, ChunkData.MaterialType.EMPTY)
+				data.set_liquid(gx, gz, ChunkData.LiquidType.WATER, 255)
+			return
+		if wdist < wrad + WELL_RIM:
+			# Оболочка: гарантированно твёрдая порода, иначе колодец течёт сам собой.
+			if cur_mat != ChunkData.MaterialType.BEDROCK and dens < 215:
+				data.set_density(gx, gz, 215)
+				if cur_mat == ChunkData.MaterialType.EMPTY:
+					data.set_material(gx, gz, ChunkData.MaterialType.ROCK)
+				dens = 215
+			data.set_liquid(gx, gz, ChunkData.LiquidType.NONE, 0)
+			return
+
+	# 2. Лава — только с 3-го уровня.
 	if current_level >= 3 and biome.lava_threshold < 1.0:
 		var lava_thr: float = biome.lava_threshold - ring_bonus
 		var n_lava: float = _lava_noise.get_noise_2d(wx, wz)
 		if n_lava > lava_thr:
 			var is_pocket: bool = n_lava > (lava_thr + 0.07)
-			if dens < ChunkData.ISO_LEVEL or (is_pocket and data.get_material(gx, gz) != ChunkData.MaterialType.BEDROCK):
+			if dens < ChunkData.ISO_LEVEL or (is_pocket and cur_mat != ChunkData.MaterialType.BEDROCK):
 				if dens >= ChunkData.ISO_LEVEL:
 					data.set_density(gx, gz, 0)
 					data.set_material(gx, gz, ChunkData.MaterialType.EMPTY)
@@ -537,15 +611,36 @@ func _apply_liquid_generation(data: ChunkData, gx: int, gz: int, wx: float, wz: 
 			return
 
 	var water_thr: float = biome.water_threshold - ring_bonus
+
+	# 3. Подземные реки: извилистое русло шириной ~3-5 м в мокрых регионах.
+	var river_mask: float = _river_mask_noise.get_noise_2d(wx, wz)
+	if river_mask > water_thr - 0.30:
+		var r_band: float = absf(_river_noise.get_noise_2d(wx, wz))
+		var r_width: float = 0.072 + clampf((0.5 - water_thr) * 0.15, 0.0, 0.03)
+		if r_band < r_width and cur_mat != ChunkData.MaterialType.BEDROCK:
+			var k: float = 1.0 - (r_band / r_width)
+			# Русло прорезает породу (кроме бедрока), берег остаётся плавным.
+			if k > 0.25 and dens >= ChunkData.ISO_LEVEL:
+				data.set_density(gx, gz, 0)
+				data.set_material(gx, gz, ChunkData.MaterialType.EMPTY)
+				dens = 0
+			if dens < ChunkData.ISO_LEVEL:
+				var r_lvl: int = int(clampf(42.0 + k * 95.0, 38.0, 138.0))
+				data.set_liquid(gx, gz, ChunkData.LiquidType.WATER, r_lvl)
+				return
+
+	# 4. Озёра: широкие водоёмы с прорезанной чашей, а не лужи в щелях.
 	var n_water: float = _water_noise.get_noise_2d(wx, wz)
 	if n_water > water_thr:
-		var is_pocket: bool = n_water > (water_thr + 0.07)
-		if dens < ChunkData.ISO_LEVEL or (is_pocket and data.get_material(gx, gz) != ChunkData.MaterialType.BEDROCK):
+		var excess: float = n_water - water_thr
+		if excess > 0.04 and cur_mat != ChunkData.MaterialType.BEDROCK:
 			if dens >= ChunkData.ISO_LEVEL:
 				data.set_density(gx, gz, 0)
 				data.set_material(gx, gz, ChunkData.MaterialType.EMPTY)
-			var lvl: int = int(clampf((n_water - water_thr) * 950.0, 105.0, 235.0))
-			data.set_liquid(gx, gz, ChunkData.LiquidType.WATER, lvl)
+				dens = 0
+		if dens < ChunkData.ISO_LEVEL:
+			var lake_lvl: int = int(clampf(48.0 + excess * 420.0, 45.0, 145.0))
+			data.set_liquid(gx, gz, ChunkData.LiquidType.WATER, lake_lvl)
 
 
 # ─── Глобальный доступ к узлам ────────────────────────────────
@@ -719,9 +814,23 @@ func _step_liquids() -> void:
 			to_remove.append(cell)
 			continue
 
-		var flow_rate: float = 0.28 if l_type == ChunkData.LiquidType.WATER else 0.16
+		var flow_rate: float = 0.16 if l_type == ChunkData.LiquidType.LAVA else 0.28
+		# Вода под напором (пробитый колодец, level > 155) вырывается волной,
+		# а равнинная река/озеро растекается спокойно и не размывает берег.
+		if l_type == ChunkData.LiquidType.WATER:
+			if l_lvl > 155:
+				flow_rate = 0.44
+			elif l_lvl > 90:
+				flow_rate = 0.32
 		var moved_any: bool = false
 
+		# Растекание: клетка отдаёт излишек над соседями всем открытым соседям
+		# сразу, поровну. Раньше снимали разницу только с одним направлением
+		# и добавляли перенос к самому «крутому» соседу — вода сходилась на
+		# плато 255/254/253 и колодец не дренировал до уровня 2. Теперь вода
+		# выравнивается как жидкость: столб под напором проваливается волной.
+		var open_dirs: Array[Vector2i] = []
+		var open_lvls: Array[int] = []
 		for d: Vector2i in DIRS:
 			var nx: int = cell.x + d.x
 			var nz: int = cell.y + d.y
@@ -733,6 +842,7 @@ func _step_liquids() -> void:
 			var n_type: int = n_liq.x
 			var n_lvl: int = n_liq.y
 
+			# Вода + лава: оба потока гасятся, на месте стыка встаёт базальт.
 			if n_type != ChunkData.LiquidType.NONE and n_type != l_type and n_lvl >= 12:
 				_set_global_liquid(cell.x, cell.y, ChunkData.LiquidType.NONE, 0)
 				_set_global_liquid(nx, nz, ChunkData.LiquidType.NONE, 0)
@@ -740,14 +850,31 @@ func _step_liquids() -> void:
 				moved_any = true
 				break
 
-			if n_lvl + 3 < l_lvl:
-				var diff: int = l_lvl - n_lvl
-				var transfer: int = maxi(1, int(float(diff) * flow_rate))
-				transfer = mini(transfer, l_lvl - min_flow_lvl)
-				if transfer > 0:
-					l_lvl -= transfer
-					_set_global_liquid(nx, nz, l_type, n_lvl + transfer)
-					to_wake.append(Vector2i(nx, nz))
+			open_dirs.append(Vector2i(nx, nz))
+			open_lvls.append(n_lvl)
+
+		if not open_dirs.is_empty():
+			# Суммарный излишек над уровнем самого полного открытого соседа.
+			var lowest: int = 255
+			for n_lvl: int in open_lvls:
+				lowest = mini(lowest, n_lvl)
+			var surplus: int = l_lvl - lowest
+			if surplus > 2:
+				# Напор растёт с перепадом: волна из пробитого колодца
+				# выбивается куда мощнее, чем тихая вода реки.
+				var pressure_boost: float = clampf((float(surplus) - 100.0) / 100.0, 0.0, 0.55)
+				var budget: int = maxi(1, int(float(surplus) * (flow_rate + pressure_boost)))
+				budget = mini(budget, l_lvl - min_flow_lvl)
+				var share: int = budget / open_dirs.size()
+				var rest: int = budget - share * open_dirs.size()
+				for i in range(open_dirs.size()):
+					var give: int = share + (1 if i < rest else 0)
+					give = mini(give, maxi(0, l_lvl - min_flow_lvl))
+					if give <= 0:
+						continue
+					l_lvl -= give
+					_set_global_liquid(open_dirs[i].x, open_dirs[i].y, l_type, open_lvls[i] + give)
+					to_wake.append(open_dirs[i])
 					moved_any = true
 
 		if moved_any:
@@ -806,7 +933,7 @@ func _cleanup_needles(
 
 				if n == 0 or (n == 1 and d < 185):
 					_set_global_density(gx, gz, 0)
-					_wake_liquid_area(gx, gz, 2)
+					_wake_liquid_area(gx, gz, 4)
 					# Та же модель, что и в основном цикле: ресурс только за
 					# твёрдую часть плотности (ISO_LEVEL..255).
 					var solid_removed: float = float(d - ChunkData.ISO_LEVEL)
@@ -970,7 +1097,7 @@ func apply_brush(
 				if new_density >= ChunkData.ISO_LEVEL:
 					_set_global_liquid(gx, gz, ChunkData.LiquidType.NONE, 0)
 			elif current_density >= ChunkData.ISO_LEVEL and new_density < ChunkData.ISO_LEVEL:
-				_wake_liquid_area(gx, gz, 2)
+				_wake_liquid_area(gx, gz, 4)
 
 			_sync_node_to_neighbors(coord, local_x, local_z, new_density, data)
 

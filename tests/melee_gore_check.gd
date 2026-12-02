@@ -113,6 +113,14 @@ func _initialize() -> void:
 	ck(freed_left == 0, "в _active_gibs нет освобождённых объектов (got %d)" % freed_left)
 	ck(GIB._active_gibs.size() <= GIB.MAX_ACTIVE_GIBS, "_active_gibs в пределах лимита после prune")
 
+	# ── 6. GoreFX.warmup() в headless ───────────────────────────
+	# В headless прогрев обязан выйти сразу: без частиц, без узла GoreWarmup и без ошибок.
+	var GORE = preload("res://scripts/enemies/gore_fx.gd")
+	GORE.warmup(holder, null)
+	await process_frame
+	ck(holder.get_node_or_null("GoreWarmup") == null, "GoreFX.warmup() в headless не создаёт узлов")
+	ck(GORE._warmed_up == false, "GoreFX.warmup() в headless не включает флаг (нет компиляции)")
+
 	_finish()
 
 

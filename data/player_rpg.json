@@ -101,11 +101,15 @@
 		"upgrade_cost_growth": 1.5,
 		"weight_per_str": 1.5
 	},
+	"sneak": {
+		"speed_mult": 0.52,
+		"aggro_range_mult": 0.65,
+		"close_sense_mult": 0.40,
+		"flashlight_off_aggro_mult": 0.75,
+		"footstep_db_offset": -8.0,
+		"step_cadence_mult": 1.45
+	},
 	"sprint_and_dodge": {
-		"dodge_cooldown": 0.95,
-		"dodge_duration": 0.34,
-		"dodge_speed": 10.85,
-		"dodge_stamina_cost": 22.0,
 		"exhaust_recover_ratio": 0.2,
 		"sprint_food_water_mult": 2.5,
 		"sprint_o2_mult": 2.0,

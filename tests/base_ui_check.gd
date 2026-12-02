@@ -12,6 +12,7 @@ var checks: int = 0
 var fails: int = 0
 var phase: String = ""
 var started_ms: int = 0
+var breach_signal_last: int = -1
 
 const TEST_SLOT: String = "__ui_test"
 
@@ -130,11 +131,14 @@ func _physics_process(_delta: float) -> bool:
 		var surv = main.player.survival
 		surv.integrity = 41.0
 		surv.breaches = 3
+		surv.breaches_changed.connect(func(count: int) -> void: breach_signal_last = count)
 		chest._add_to_chest(OC.make_ore_item(CD.MaterialType.ORE_KORIT), 2, {})
 		chest._add_to_chest(_loot("mite_chitin", "Хитин клеща"), 1, {})
 		main.workbench_window._on_repair_suit()
 		ck(is_equal_approx(surv.integrity, surv.max_integrity), "костюм восстановлен до %.0f%%" % surv.integrity)
 		ck(surv.breaches == 0, "пробоины заделаны (0)")
+		ck(breach_signal_last == 0,
+			"ремонт эмитит breaches_changed(0) — гасит частицы утечки (got %d)" % breach_signal_last)
 		ck(CraftRecipes.count_item_available("ore_korit", inv, chest) == 0, "Корит израсходован на ремонт")
 		ck(CraftRecipes.count_item_available("mite_chitin", inv, chest) == 0, "Хитин израсходован на ремонт")
 

@@ -68,7 +68,7 @@ static func for_level(lvl: int) -> BiomeConfig:
 			cfg.floor_primary = Color(0.22, 0.19, 0.16)
 			cfg.floor_secondary = Color(0.13, 0.14, 0.15)
 			cfg.floor_accent = Color(0.10, 0.18, 0.20)
-			cfg.water_threshold = 0.48
+			cfg.water_threshold = 0.42
 			cfg.lava_threshold = 2.0
 			cfg.tier_ore = ChunkData.MaterialType.ORE_KORIT
 			cfg.next_tier_ore = ChunkData.MaterialType.ORE_VALF
@@ -81,7 +81,7 @@ static func for_level(lvl: int) -> BiomeConfig:
 			cfg.floor_primary = Color(0.15, 0.19, 0.16)
 			cfg.floor_secondary = Color(0.10, 0.13, 0.16)
 			cfg.floor_accent = Color(0.16, 0.34, 0.22)
-			cfg.water_threshold = 0.42
+			cfg.water_threshold = 0.34
 			cfg.lava_threshold = 2.0
 			cfg.tier_ore = ChunkData.MaterialType.ORE_VALF
 			cfg.next_tier_ore = ChunkData.MaterialType.ORE_PIROKLAST
@@ -107,7 +107,7 @@ static func for_level(lvl: int) -> BiomeConfig:
 			cfg.floor_primary = Color(0.14, 0.14, 0.21)
 			cfg.floor_secondary = Color(0.09, 0.11, 0.18)
 			cfg.floor_accent = Color(0.24, 0.22, 0.42)
-			cfg.water_threshold = 0.46
+			cfg.water_threshold = 0.40
 			cfg.lava_threshold = 0.50
 			cfg.tier_ore = ChunkData.MaterialType.ORE_KRIOLIT
 			cfg.next_tier_ore = ChunkData.MaterialType.ORE_NEKRIT
@@ -121,7 +121,7 @@ static func for_level(lvl: int) -> BiomeConfig:
 			cfg.floor_primary = Color(0.16, 0.09, 0.12)
 			cfg.floor_secondary = Color(0.10, 0.06, 0.09)
 			cfg.floor_accent = Color(0.42, 0.08, 0.18)
-			cfg.water_threshold = 0.54
+			cfg.water_threshold = 0.48
 			cfg.lava_threshold = 0.44
 			cfg.tier_ore = ChunkData.MaterialType.ORE_NEKRIT
 			cfg.next_tier_ore = ChunkData.MaterialType.ORE_SINGULIT

@@ -180,10 +180,10 @@ func _preload_sfx() -> void:
 	var ids: Array[String] = [
 		"drill_loop", "flamer_loop", "suit_hiss_loop", "o2_breath_loop", "cave_ambient_loop",
 		"laser_shot", "dynamite_fuse", "dynamite_boom", "flare_ignite",
-		"step_rock", "step_water", "dodge_whoosh",
+		"step_rock", "step_water",
 		"pickaxe_swing", "pickaxe_hit_flesh", "pickaxe_hit_rock", "pickaxe_clang",
 		"suit_hit", "suit_breach", "patch_apply", "injector_use",
-		"mite_leap", "mite_die", "bat_chirp", "bat_die",
+		"mite_leap", "mite_die", "mite_step", "bat_chirp", "bat_die",
 		"pickup", "ui_click", "ore_ping", "elevator_hum",
 		# Покрытия под ногами (шаги) и падение предметов
 		"step_dirt", "step_slime", "step_lava",

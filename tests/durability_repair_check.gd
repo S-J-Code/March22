@@ -207,14 +207,20 @@ func _run() -> void:
 	# ── 6. Ремонт: списание ресурсов + восстановление ───────
 	var db: Node = _db()
 	if db != null and laser != null:
-		var lumit: ItemData = db.call("make_item_data", "ore_lumit")
-		var vyaznik: ItemData = db.call("make_item_data", "ore_vyaznik")
-		if lumit != null:
-			inv.add_item(lumit, 10, {})
-		if vyaznik != null:
-			inv.add_item(vyaznik, 10, {})
-
+		# Стоимость ремонта — ore_korit (база) + ore_lumit (инструменты/оружие).
+		# Добираем по актуальной формуле get_repair_cost(), а не фиксированным числом.
 		var laser_cost: Array = InventoryComponent.get_repair_cost(inv.get_slot("hand_left", 0))
+		var need: Dictionary = {}
+		for ing in laser_cost:
+			need[str(ing["item_id"])] = int(ing["count"])
+		for item_id in ["ore_lumit", "ore_vyaznik", "ore_korit"]:
+			var have_n: int = inv.count_item_id(item_id)
+			var want_n: int = int(need.get(item_id, 0)) + 10
+			if want_n > have_n:
+				var stack: ItemData = db.call("make_item_data", item_id)
+				if stack != null:
+					inv.add_item(stack, want_n - have_n, {})
+
 		var affordable: bool = true
 		for ing in laser_cost:
 			if inv.count_item_id(str(ing["item_id"])) < int(ing["count"]):

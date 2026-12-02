@@ -14,6 +14,8 @@ uniform float base_ao_height = 0.85;
 uniform float base_ao_strength = 0.72;
 // 0 — «гладкий» рубленый камень, 1 — полный процедурный микро-рельеф.
 uniform float strata_strength = 1.0;
+// Сила процедурного 3D-рельефа боковых стен (нормали, не цвет).
+uniform float wall_bump_strength = 0.28;
 
 varying vec3 world_pos;
 varying vec3 world_normal;
@@ -29,6 +31,40 @@ float bayer4x4(vec2 pos) {
 		15.0/16.0, 7.0/16.0, 13.0/16.0,  5.0/16.0
 	);
 	return m[index];
+}
+
+float _whash31(vec3 p) {
+	p = fract(p * vec3(127.1, 311.7, 74.7));
+	p += dot(p, p.yzx + 19.19);
+	return fract((p.x + p.y) * p.z);
+}
+
+float _wnoise3(vec3 p) {
+	vec3 i = floor(p);
+	vec3 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	float n000 = _whash31(i + vec3(0.0, 0.0, 0.0));
+	float n100 = _whash31(i + vec3(1.0, 0.0, 0.0));
+	float n010 = _whash31(i + vec3(0.0, 1.0, 0.0));
+	float n110 = _whash31(i + vec3(1.0, 1.0, 0.0));
+	float n001 = _whash31(i + vec3(0.0, 0.0, 1.0));
+	float n101 = _whash31(i + vec3(1.0, 0.0, 1.0));
+	float n011 = _whash31(i + vec3(0.0, 1.0, 1.0));
+	float n111 = _whash31(i + vec3(1.0, 1.0, 1.0));
+	return mix(
+		mix(mix(n000, n100, f.x), mix(n010, n110, f.x), f.y),
+		mix(mix(n001, n101, f.x), mix(n011, n111, f.x), f.y),
+		f.z
+	);
+}
+
+// 3D-высота камня в мировых координатах: без UV и тангентов, поэтому работает
+// на любой грани Marching Squares под любым углом.
+float wall_rock_height(vec3 p) {
+	// Горизонтальная слоистость осадочной породы + мелкие сколы камня
+	float strata = sin(p.y * 7.5 + _wnoise3(p * 0.75) * 3.2) * 0.35;
+	float chips = _wnoise3(p * 3.2) * 0.50 + _wnoise3(p * 7.8) * 0.25;
+	return strata + chips;
 }
 
 void vertex() {
@@ -87,9 +123,26 @@ void fragment() {
 
 	col = mix(col, vec3(0.0), blackout);
 
+	// 6. Процедурный 3D-рельеф породы: отклоняем нормаль боковых стен по
+	//    мировому градиенту высоты. «Шапка» массива (is_cap) не трогается.
+	if (world_pos.y < 2.50 && fog_vis > 0.02 && wall_bump_strength > 0.001) {
+		float eps = 0.04;
+		float h0 = wall_rock_height(world_pos);
+		vec3 grad = vec3(
+			(wall_rock_height(world_pos + vec3(eps, 0.0, 0.0)) - h0) / eps,
+			(wall_rock_height(world_pos + vec3(0.0, eps, 0.0)) - h0) / eps,
+			(wall_rock_height(world_pos + vec3(0.0, 0.0, eps)) - h0) / eps
+		);
+		vec3 n_w = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+		// Проецируем градиент на касательную плоскость грани и отклоняем нормаль
+		vec3 grad_t = grad - n_w * dot(grad, n_w);
+		vec3 n_bumped = normalize(n_w - grad_t * (wall_bump_strength * 0.16 * fog_vis));
+		NORMAL = normalize((VIEW_MATRIX * vec4(n_bumped, 0.0)).xyz);
+	}
+
 	ALBEDO = col;
 	EMISSION = vec3(0.0);
-	// 6. Раскалённые края стен после взрыва динамита (blast_0/blast_1 из ExplosionFX).
+	// 7. Раскалённые края стен после взрыва динамита (blast_0/blast_1 из ExplosionFX).
 	//    Только боковые стены: «шапка» породы остаётся чёрной (blackout).
 	float blast_heat = 0.0;
 	if (blast_0.w > 0.001 && blast_0.z > 0.01) {

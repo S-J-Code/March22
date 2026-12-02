@@ -11,6 +11,7 @@ uniform vec3 color_dust : source_color = vec3(0.20, 0.17, 0.15);
 uniform vec3 color_pebble : source_color = vec3(0.26, 0.24, 0.27);
 uniform float noise_scale = 0.9;
 uniform float pebble_scale = 4.2;
+uniform float bump_strength = 0.34;
 
 // Биомная палитра пола (задаётся WorldManager._apply_floor_biome_colors)
 uniform vec3 color_primary : source_color = vec3(0.22, 0.19, 0.16);
@@ -93,6 +94,14 @@ vec2 voronoi_stone(vec2 x) {
 	return vec2(edge, cell_id);
 }
 
+// Процедурная высота рельефа пола: каменные плиты, трещины и щебень.
+float floor_height(vec2 p) {
+	vec2 st = voronoi_stone(p * 0.85);
+	float crack = 1.0 - smoothstep(0.02, 0.11, st.x);
+	float grit = value_noise(p * 4.5) * 0.55 + value_noise(p * 11.0) * 0.45;
+	return grit * 0.42 - crack * 0.58;
+}
+
 void vertex() {
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
@@ -151,11 +160,23 @@ void fragment() {
 	float fog_vis = fog_visibility(world_pos.xz, fog_start, fog_end);
 	float spec_fade = smoothstep(0.0, 0.25, fog_vis);
 
+	// ── Процедурный 3D-рельеф: боковой свет фонарика ловит плиты, трещины и щебень.
+	//    На слизи рельеф сглаживается (гладкое мокрое SSR-отражение), в тумане гаснет.
+	float b_amp = bump_strength * (1.0 - slime_mask * 0.80) * (1.0 - dust_mask * 0.35) * fog_vis;
+	if (b_amp > 0.005) {
+		float eps = 0.045;
+		float h0 = floor_height(wp);
+		float dhx = (floor_height(wp + vec2(eps, 0.0)) - h0) / eps;
+		float dhz = (floor_height(wp + vec2(0.0, eps)) - h0) / eps;
+		vec3 n_w = normalize(vec3(-dhx * b_amp, 1.0, -dhz * b_amp));
+		NORMAL = normalize((VIEW_MATRIX * vec4(n_w, 0.0)).xyz);
+	}
+
 	ALBEDO = col * fog_vis;
 	EMISSION = emit * fog_vis;
 
 	float wet = (biome_level <= 2) ? accent_mask * 0.35 : 0.0;
-	ROUGHNESS = mix(1.0, clamp(0.88 - wet + slab_crack * 0.12 - micro_grit * 0.08 + dust_mask * 0.06 - slime_mask * 0.30, 0.32, 0.96), spec_fade);
+	ROUGHNESS = mix(1.0, clamp(0.88 - wet + slab_crack * 0.12 - micro_grit * 0.08 + dust_mask * 0.06 - slime_mask * 0.30, 0.18, 0.96), spec_fade);
 	METALLIC = (biome_level == 4) ? 0.15 : 0.04;
 	SPECULAR = spec_fade;
 }

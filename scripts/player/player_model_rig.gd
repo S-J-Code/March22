@@ -1,7 +1,7 @@
 
 class_name PlayerModelRig extends Node3D
 # Процедурная 3D-модель шахтёра-диггера с разделением таза и торса (Aim-Strafe),
-# стойками (бег, бур, пистолет, огнемёт, отскок, усталость) и моделями оружия в руках.
+# стойками (бег, бур, пистолет, огнемёт, присед, усталость) и моделями оружия в руках.
 # Ориентация корня: лицо/прицел смотрит в -Z. Точка опоры (0, 0, 0) — под подошвами.
 
 enum EquippedTool { NONE, DRILL, PISTOL, FLAMETHROWER, PICKAXE }
@@ -866,7 +866,7 @@ func update_animation(delta: float, horiz_speed: float, is_sprinting: bool, on_f
 
 
 # ═══════════════════════════════════════════════════════════════
-#  Новая процедурная анимация: Aim-Strafe + стойки + отскок
+#  Новая процедурная анимация: Aim-Strafe + стойки + присед
 # ═══════════════════════════════════════════════════════════════
 func update_animation_v2(
 	delta: float,
@@ -877,7 +877,7 @@ func update_animation_v2(
 	vel_y: float,
 	is_drilling: bool = false,
 	is_firing_flamer: bool = false,
-	is_dodging: bool = false,
+	is_sneaking: bool = false,
 	is_exhausted: bool = false
 ) -> void:
 	if _hips == null:
@@ -942,14 +942,27 @@ func update_animation_v2(
 	var counter_torso_yaw: float = -_hips.rotation.y * 0.85
 
 	# ── 2. Ноги и корпус ──
-	if is_dodging:
-		_hips.position.y = lerpf(_hips.position.y, 0.70, blend)
-		_torso.rotation.x = lerpf(_torso.rotation.x, -0.34, blend)
+	if is_sneaking:
+		# Присед: таз ниже на 0.14, корпус наклонён вперёд, шаг короткий и полусогнутый.
+		var crouch_lean: float = 0.24 + _land_dip
+		_torso.rotation.x = lerpf(_torso.rotation.x, crouch_lean, blend)
 		_torso.rotation.y = lerpf(_torso.rotation.y, counter_torso_yaw, blend)
-		_leg_l.rotation.x = lerpf(_leg_l.rotation.x, 0.65, blend)
-		_leg_r.rotation.x = lerpf(_leg_r.rotation.x, -0.55, blend)
-		_shin_l.rotation.x = lerpf(_shin_l.rotation.x, -0.55, blend)
-		_shin_r.rotation.x = lerpf(_shin_r.rotation.x, -0.35, blend)
+		if horiz_speed > 0.25:
+			_walk_phase += delta * 7.8 * 0.65 * stride_sign
+			var ss: float = sin(_walk_phase)
+			var cc: float = cos(_walk_phase)
+			var sbob: float = absf(ss) * 0.018
+			_hips.position.y = lerpf(_hips.position.y, 0.78 - 0.14 - sbob - _land_dip, blend)
+			_leg_l.rotation.x = lerpf(_leg_l.rotation.x, 0.18 + ss * 0.50 * 0.60, blend)
+			_leg_r.rotation.x = lerpf(_leg_r.rotation.x, 0.18 - ss * 0.50 * 0.60, blend)
+			_shin_l.rotation.x = lerpf(_shin_l.rotation.x, -0.30 - maxf(0.0, cc * stride_sign) * 0.42 * 0.60, blend)
+			_shin_r.rotation.x = lerpf(_shin_r.rotation.x, -0.30 - maxf(0.0, -cc * stride_sign) * 0.42 * 0.60, blend)
+		else:
+			_hips.position.y = lerpf(_hips.position.y, 0.78 - 0.14 - _land_dip, blend)
+			_leg_l.rotation.x = lerpf(_leg_l.rotation.x, 0.18, blend)
+			_leg_r.rotation.x = lerpf(_leg_r.rotation.x, 0.18, blend)
+			_shin_l.rotation.x = lerpf(_shin_l.rotation.x, -0.30, blend)
+			_shin_r.rotation.x = lerpf(_shin_r.rotation.x, -0.30, blend)
 	elif not on_floor:
 		var rise: float = clampf(vel_y / 6.0, -1.0, 1.0)
 		_hips.position.y = lerpf(_hips.position.y, 0.80, blend)
@@ -1055,8 +1068,17 @@ func update_animation_v2(
 			_animate_free_left_arm(horiz_speed, is_sprinting, blend)
 
 		_:
-			_animate_free_left_arm(horiz_speed, is_sprinting, blend)
-			_animate_free_right_arm(horiz_speed, is_sprinting, blend)
+			if is_sneaking:
+				# Крадучись — прижатая стойка: свободные руки компактно у корпуса, без размаха.
+				_arm_l.rotation.x = lerpf(_arm_l.rotation.x, 0.42, blend)
+				_arm_l.rotation.z = lerpf(_arm_l.rotation.z, 0.18, blend)
+				_forearm_l.rotation.x = lerpf(_forearm_l.rotation.x, 0.78, blend)
+				_arm_r.rotation.x = lerpf(_arm_r.rotation.x, 0.42, blend)
+				_arm_r.rotation.z = lerpf(_arm_r.rotation.z, -0.18, blend)
+				_forearm_r.rotation.x = lerpf(_forearm_r.rotation.x, 0.78, blend)
+			else:
+				_animate_free_left_arm(horiz_speed, is_sprinting, blend)
+				_animate_free_right_arm(horiz_speed, is_sprinting, blend)
 
 
 func _animate_free_left_arm(horiz_speed: float, is_sprinting: bool, blend: float) -> void:

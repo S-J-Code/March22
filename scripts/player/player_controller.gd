@@ -13,6 +13,8 @@ class_name PlayerController extends CharacterBody3D
 @export var dig_strength: float = 220.0
 @export var dig_range: float = 1.6
 const ORE_INTAKE_RATE: float = 0.02
+# Троттлинг подсказок «контейнер не установлен / полон» при бурении.
+const DIG_WARN_THROTTLE_MS: int = 1750
 const STEP_VOLUME_DB: float = -15.0
 
 @export var slag_radius: float = 1.2
@@ -21,11 +23,17 @@ const STEP_VOLUME_DB: float = -15.0
 @export var slag_fill_mult: float = 0.012
 @export var slag_dump_speed: float = 50.0
 
-@export var zoom_min: float = 7.5
+@export var zoom_min: float = 3.8
 @export var zoom_max: float = 22.0
 const BUILD_ZOOM_EXTRA: float = 3.5  # отдаление камеры в режиме строительства
-@export var zoom_step: float = 1.6
+@export var zoom_step: float = 1.25
 @export var zoom_smooth: float = 10.0
+# Динамический наклон: вблизи камера спускается за спину и смотрит вглубь тоннеля,
+# издалека поднимается в тактический вид сверху.
+@export var zoom_pitch_close_deg: float = 28.0   # угол при максимальном приближении
+@export var zoom_pitch_far_deg: float = 52.0     # угол при отдалении
+@export var cam_look_height_close: float = 1.15  # точка фокуса на уровне плеч вблизи
+@export var cam_look_height_far: float = 0.25    # точка фокуса ближе к полу издалека
 
 @export var min_throw_distance: float = 0.8
 @export var max_throw_distance: float = 6.4
@@ -104,11 +112,11 @@ var _cam_shake_max_offset: float = 0.48
 var build_mode_active: bool = false   # режим строительства глушит ЛКМ-инструменты
 var _build_zoom_extra: float = 0.0
 var _current_zoom: float = 0.0
-var _cam_dir: Vector3
 var _aim_world_pos: Vector3 = Vector3.ZERO
 var is_inventory_open: bool = false
 var is_dead: bool = false
 var is_flashlight_on: bool = true
+var is_sneaking: bool = false
 var _base_flash_energy: float = 5.5
 var _base_spill_energy: float = 1.5
 var _action_timer: float = 0.0
@@ -132,6 +140,12 @@ var _laser_damage: float = 10.0
 var _flame_light_energy: float = 4.5
 var _rock_density_per_xp: float = 200.0
 var _flare_throw_weight: float = FLARE_THROW_WEIGHT
+var _sneak_speed_mult: float = 0.52
+var _sneak_aggro_mult: float = 0.65
+var _sneak_close_sense_mult: float = 0.40
+var _sneak_dark_aggro_mult: float = 0.75
+var _sneak_footstep_db: float = -8.0
+var _sneak_step_cadence_mult: float = 1.45
 
 signal inventory_toggled(is_open: bool)
 signal status_message(text: String, duration: float)
@@ -307,11 +321,15 @@ func _ready() -> void:
 	leak_mat.transparency = StandardMaterial3D.TRANSPARENCY_ALPHA
 	sphere.surface_set_material(0, leak_mat)
 	_leak_particles.draw_pass_1 = sphere
+	# Стартовое состояние берём из survival: сигнал мог прийти раньше создания частиц.
+	_leak_particles.emitting = survival.breaches > 0
 	_visuals.add_child(_leak_particles)
 
-	_cam_dir = _camera.position.normalized()
+	# Стартовое расстояние берём из позиции камеры в player.tscn (~15.6 м), ближайший
+	# ракурс целиком задаётся zoom_min / углами наклона.
 	_target_zoom = clampf(_camera.position.length(), zoom_min, zoom_max)
 	_current_zoom = _target_zoom
+	_update_camera_transform()
 
 	var flash_node := _visuals.get_node_or_null("Flashlight") as SpotLight3D
 	if flash_node:
@@ -352,6 +370,13 @@ func _apply_db_config() -> void:
 
 	var sd: Dictionary = db.get_rpg_section("sprint_and_dodge")
 	sprint_multiplier = 1.0 + float(sd.get("sprint_speed_bonus", 0.55))
+	var sneak: Dictionary = db.get_rpg_section("sneak")
+	_sneak_speed_mult = float(sneak.get("speed_mult", _sneak_speed_mult))
+	_sneak_aggro_mult = float(sneak.get("aggro_range_mult", _sneak_aggro_mult))
+	_sneak_close_sense_mult = float(sneak.get("close_sense_mult", _sneak_close_sense_mult))
+	_sneak_dark_aggro_mult = float(sneak.get("flashlight_off_aggro_mult", _sneak_dark_aggro_mult))
+	_sneak_footstep_db = float(sneak.get("footstep_db_offset", _sneak_footstep_db))
+	_sneak_step_cadence_mult = float(sneak.get("step_cadence_mult", _sneak_step_cadence_mult))
 
 	var tb: Dictionary = db.get_rpg_section("throw_ballistics")
 	min_throw_distance = float(tb.get("min_throw_distance", min_throw_distance))
@@ -733,6 +758,20 @@ func get_camera() -> Camera3D:
 	return _camera
 
 
+# ── Скрытность: множители для PerceptionComponent ──────────────
+# Крадущегося видно с 0.65 дистанции, а без фонаря — ещё в 0.75 раза (0.4875).
+func get_stealth_aggro_mult() -> float:
+	var m: float = _sneak_aggro_mult if is_sneaking else 1.0
+	if not is_flashlight_on:
+		m *= _sneak_dark_aggro_mult
+	return m
+
+
+# Чутьё сквозь стены (close_sense_range) при приседе падает на 60%.
+func get_stealth_close_sense_mult() -> float:
+	return _sneak_close_sense_mult if is_sneaking else 1.0
+
+
 # Режим строительства: отдалить камеру на +3.5 м и заглушить ЛКМ-инструменты.
 func set_build_zoom(active: bool) -> void:
 	build_mode_active = active
@@ -747,7 +786,7 @@ func set_build_zoom(active: bool) -> void:
 func _process(delta: float) -> void:
 	RenderingServer.global_shader_parameter_set("player_world_pos", global_position)
 	_current_zoom = lerpf(_current_zoom, _target_zoom, clampf(zoom_smooth * delta, 0.0, 1.0))
-	_camera.position = _cam_dir * _current_zoom
+	_update_camera_transform()
 	if _camera:
 		if _cam_shake_trauma > 0.0:
 			_cam_shake_trauma = maxf(_cam_shake_trauma - _cam_shake_decay * delta, 0.0)
@@ -757,6 +796,24 @@ func _process(delta: float) -> void:
 		elif _camera.h_offset != 0.0 or _camera.v_offset != 0.0:
 			_camera.h_offset = 0.0
 			_camera.v_offset = 0.0
+
+
+# Ставит камеру по текущей дистанции зума: чем ближе, тем ниже наклон и выше точка
+# фокуса (взгляд на уровне плеч), чем дальше — тем выше тактический вид сверху.
+# Тряска (h_offset/v_offset) накатывается отдельно в _process и с этим не конфликтует.
+func _update_camera_transform() -> void:
+	if _camera == null:
+		return
+	var z_t: float = clampf((_current_zoom - zoom_min) / maxf(zoom_max - zoom_min, 0.01), 0.0, 1.0)
+	# Плавная кривая: вблизи угол быстрее уходит в горизонтальный «коридорный» ракурс.
+	var pitch_t: float = pow(z_t, 0.72)
+	var pitch_rad: float = deg_to_rad(lerpf(zoom_pitch_close_deg, zoom_pitch_far_deg, pitch_t))
+	var focus_y: float = lerpf(cam_look_height_close, cam_look_height_far, pitch_t)
+
+	var horiz: float = cos(pitch_rad) * _current_zoom
+	var vert: float = sin(pitch_rad) * _current_zoom
+	_camera.position = Vector3(0.0, focus_y + vert, horiz)
+	_camera.rotation = Vector3(-pitch_rad, 0.0, 0.0)
 
 
 # Внешний импульс тряски (взрыв динамита): trauma копится до 1.2, затухает за duration.
@@ -782,6 +839,11 @@ func _physics_process(delta: float) -> void:
 	var sprint_intent: bool = not is_inventory_open and Input.is_action_pressed("move_sprint") \
 		and input_dir.length_squared() > 0.01 and _action_timer <= 0.0
 
+	# Скрытность на Ctrl: спринт выводит из приседа, в воздухе присед не активен.
+	var sneak_pressed: bool = not is_inventory_open and not build_mode_active \
+		and Input.is_action_pressed("move_sneak")
+	is_sneaking = sneak_pressed and not sprint_intent and is_on_floor()
+
 	var horiz_speed: float = Vector2(velocity.x, velocity.z).length()
 	var weight_ratio: float = _weight_ratio()
 	if survival:
@@ -800,6 +862,9 @@ func _physics_process(delta: float) -> void:
 		effective_speed *= sprint_multiplier
 	if _action_timer > 0.0:
 		effective_speed *= float(mov_cfg.get("patch_walk_speed_mult", 0.78))
+	if is_sneaking:
+		# Тяжёлый скафандр: тихий шаг вдвое медленнее, стамину не тратит.
+		effective_speed *= _sneak_speed_mult
 
 	_in_water_with_breach = false
 	_liquid_type = 0
@@ -837,21 +902,13 @@ func _physics_process(delta: float) -> void:
 
 	var enc: Dictionary = stats.get_encumbrance_info(inventory.get_total_weight()) if (stats and inventory) else {}
 	var enc_tier: int = int(enc.get("tier", 0))
-	var enc_can_sprint: bool = bool(enc.get("can_sprint", true)) if not enc.is_empty() else true
-	if Input.is_action_just_pressed("action_dodge") and not is_inventory_open and _action_timer <= 0.0:
-		if locomotion.try_start_dodge(direction, -_visuals.global_transform.basis.z, survival, enc_can_sprint):
-			status_message.emit("Рывок!", 0.8)
-			if SoundManager.instance != null:
-				SoundManager.instance.play_2d("dodge_whoosh", -6.0, 0.08, 120)
-			if world_manager != null:
-				NoiseBus.emit_noise(global_position, "dodge", 1.0, self)
 
 	var horiz_vel: Vector3 = locomotion.compute_horizontal_velocity(
-		velocity, direction, effective_speed, enc_tier, _liquid_type, delta)
+		velocity, direction, effective_speed, enc_tier, _liquid_type, delta, is_sneaking)
 	if _knockback.length_squared() < 0.001:
 		_loco_vel = Vector3(velocity.x, 0.0, velocity.z)
 	_loco_vel = locomotion.compute_horizontal_velocity(
-		_loco_vel, direction, effective_speed, enc_tier, _liquid_type, delta)
+		_loco_vel, direction, effective_speed, enc_tier, _liquid_type, delta, is_sneaking)
 	velocity.x = _loco_vel.x + _knockback.x
 	velocity.z = _loco_vel.z + _knockback.z
 	move_and_slide()
@@ -911,46 +968,59 @@ func _physics_process(delta: float) -> void:
 			_dig_particles.emitting = false
 		else:
 			var dig_target: Vector3 = _get_dig_target()
-			var can_rock = inventory.can_mine_rock()
-			var can_ore = inventory.can_mine_ore()
-			var dig_power: float = -dig_strength * drill_eff * delta
-			if survival:
-				dig_power *= survival.get_dig_multiplier() * _drill_speed_mult()
-			var result: Dictionary = world_manager.apply_brush(dig_target, dig_radius, dig_power, -1, can_rock, can_ore)
-			inventory.damage_item_durability("hotbar", inventory.selected_index, 0.55 * delta)
-			var rock_amt = result.get("rock_removed", 0) * slag_fill_mult
-			var ore_d = result.get("ore_collected", {})
-			_award_dig_xp(result.get("rock_removed", 0), ore_d)
-			if rock_amt > 0:
-				inventory.add_slag(rock_amt)
-			for k in ore_d:
-				if inventory.can_mine_ore():
-					inventory.add_ore(k, ore_d[k] * _ore_intake_rate)
-			if not ore_d.is_empty() and SoundManager.instance != null:
-				SoundManager.instance.play_2d("ore_ping", -10.0, 0.14, 180)
-			# Бур гудит на весь тоннель: непрерывный шум (троттлится в NoiseBus).
-			if world_manager != null:
-				var drill_noise: String = "drill_ore" if not ore_d.is_empty() else "drill_rock"
-				if rock_amt <= 0.0 and ore_d.is_empty():
-					drill_noise = "drill_idle"
-				NoiseBus.emit_continuous("player_drill", dig_target, drill_noise, 1.0)
-			if result.get("blocked_rock", false) and Time.get_ticks_msec() - _last_warning_time > 1500:
-				status_message.emit("Бак шлака полон или не установлен!", 2.0)
-				_last_warning_time = Time.get_ticks_msec()
-			if result.get("blocked_ore", false) and Time.get_ticks_msec() - _last_warning_time > 1500:
-				status_message.emit("Канистра руды полна или не установлена!", 2.0)
-				_last_warning_time = Time.get_ticks_msec()
-			if rock_amt > 0 or ore_d.size() > 0:
-				_dig_particles.global_position = Vector3(dig_target.x, 0.7, dig_target.z)
-				_dig_particles.emitting = true
+			var can_rock: bool = inventory.can_mine_rock()
+			var can_ore: bool = inventory.can_mine_ore()
+			var has_ore: bool = inventory.ore_canister_slot.get("item") != null
+			var has_slag: bool = inventory.slag_canister_slot.get("item") != null
+			# Бур блокируется целиком, только если недоступны ОБА контейнера.
+			if not can_rock and not can_ore:
+				if Time.get_ticks_msec() - _last_warning_time > DIG_WARN_THROTTLE_MS:
+					status_message.emit(_disintegrator_blocked_text(has_ore, has_slag), 2.0)
+					_last_warning_time = Time.get_ticks_msec()
+				_dig_particles.emitting = false
+			else:
+				var dig_power: float = -dig_strength * drill_eff * delta
+				if survival:
+					dig_power *= survival.get_dig_multiplier() * _drill_speed_mult()
+				var result: Dictionary = world_manager.apply_brush(dig_target, dig_radius, dig_power, -1, can_rock, can_ore)
+				inventory.damage_item_durability("hotbar", inventory.selected_index, 0.275 * delta)
+				var rock_units: float = float(result.get("rock_removed", 0))
+				var rock_amt: float = rock_units * slag_fill_mult if can_rock else 0.0
+				var ore_d: Dictionary = result.get("ore_collected", {}) if can_ore else {}
+				_award_dig_xp(result.get("rock_removed", 0), ore_d)
+				if rock_amt > 0.0:
+					inventory.add_slag(rock_amt)
 				if not ore_d.is_empty():
-					_disin_is_ore = true
-					_disin_color = _dig_chunk_color(ore_d)
-				elif not _disin_active:
-					_disin_is_ore = false
-					_disin_color = _dig_chunk_color({})
-			_disin_active = true
-			_disin_pos = dig_target
+					for k in ore_d:
+						inventory.add_ore(k, ore_d[k] * _ore_intake_rate)
+				if not ore_d.is_empty() and SoundManager.instance != null:
+					SoundManager.instance.play_2d("ore_ping", -16.0, 0.10, 260)
+				# Бур гудит на весь тоннель: непрерывный шум (троттлится в NoiseBus).
+				if world_manager != null:
+					var drill_noise: String = "drill_ore" if not ore_d.is_empty() else "drill_rock"
+					if rock_units <= 0.0 and ore_d.is_empty():
+						drill_noise = "drill_idle"
+					NoiseBus.emit_continuous("player_drill", dig_target, drill_noise, 1.0)
+				# Подсказка — только когда бур реально упёрся в заблокированный
+				# материал. На стыке породы и жилы что-то одно копается — молчим.
+				if rock_units <= 0.0 and ore_d.is_empty() \
+						and (result.get("blocked_ore", false) or result.get("blocked_rock", false)) \
+						and Time.get_ticks_msec() - _last_warning_time > DIG_WARN_THROTTLE_MS:
+					status_message.emit(_disintegrator_blocked_text(
+						has_ore, has_slag,
+						result.get("blocked_ore", false), result.get("blocked_rock", false)), 2.0)
+					_last_warning_time = Time.get_ticks_msec()
+				if rock_units > 0.0 or ore_d.size() > 0:
+					_dig_particles.global_position = Vector3(dig_target.x, 0.7, dig_target.z)
+					_dig_particles.emitting = true
+					if not ore_d.is_empty():
+						_disin_is_ore = true
+						_disin_color = _dig_chunk_color(ore_d)
+					elif rock_units > 0.0:
+						_disin_is_ore = false
+						_disin_color = _dig_chunk_color({})
+				_disin_active = rock_units > 0.0 or not ore_d.is_empty()
+				_disin_pos = dig_target
 
 	elif is_slagging:
 		var slag_target: Vector3 = _get_dig_target()
@@ -1021,7 +1091,7 @@ func _physics_process(delta: float) -> void:
 			velocity.y,
 			is_digging,
 			_flame_particles != null and _flame_particles.emitting,
-			locomotion.is_dodging(),
+			is_sneaking,
 			survival.is_exhausted if survival else false
 		)
 
@@ -1061,15 +1131,25 @@ func _update_footsteps(delta: float) -> void:
 	if _step_timer > 0.0:
 		return
 	var sprinting: bool = survival.is_sprinting if survival else false
-	_step_timer = 0.23 if sprinting else 0.34
+	var cadence: float = _sneak_step_cadence_mult if is_sneaking and not sprinting else 1.0
+	_step_timer = (0.23 if sprinting else 0.34) * cadence
 	var surf: GroundSurface.SurfaceType = GroundSurface.detect_surface(global_position, world_manager)
+	# Крадучись — шаг приглушён и в 3 раза тише по шине слуха.
+	var step_db: float = STEP_VOLUME_DB
+	if is_sneaking and not sprinting:
+		step_db += _sneak_footstep_db
 	SoundManager.instance.play_3d(
-		GroundSurface.get_step_sound_id(surf), global_position, STEP_VOLUME_DB, 0.08, 120, world_manager != null)
+		GroundSurface.get_step_sound_id(surf), global_position, step_db, 0.08, 120, world_manager != null)
 	# Тот же событый шаг — в шину шума: бег на воде слышно с 12+ м, шаг по пыли — с 2 м.
 	if world_manager != null:
+		var noise_id: String = "step_walk"
+		if sprinting:
+			noise_id = "step_sprint"
+		elif is_sneaking:
+			noise_id = "step_sneak"
 		NoiseBus.emit_surface_noise(
 			global_position,
-			"step_sprint" if sprinting else "step_walk",
+			noise_id,
 			int(surf),
 			_encumbrance_tier(),
 			self
@@ -1112,6 +1192,7 @@ func _update_world_hover() -> void:
 		return
 	if get_viewport().gui_get_hovered_control() != null:
 		if _hovered_world_target != null:
+			_release_hover_highlight()
 			_hovered_world_target = null
 			_hovered_in_range = false
 			world_hover_changed.emit(null, false)
@@ -1140,9 +1221,24 @@ func _update_world_hover() -> void:
 				max_dist = maxf(max_dist, float(found.interact_range))
 			in_range = dist <= max_dist
 
+	if found != _hovered_world_target:
+		if _hovered_world_target != null and is_instance_valid(_hovered_world_target) and _hovered_world_target.has_method("set_hover_state"):
+			_hovered_world_target.call("set_hover_state", false, false)
+		if found != null and found.has_method("set_hover_state"):
+			found.call("set_hover_state", true, in_range)
+	elif found != null and in_range != _hovered_in_range and found.has_method("set_hover_state"):
+		# Радиус стал доступен/недоступен, пока курсор стоит на том же предмете.
+		found.call("set_hover_state", true, in_range)
+
 	_hovered_world_target = found
 	_hovered_in_range = in_range
 	world_hover_changed.emit(found, in_range)
+
+
+# Гасим контур на предмете, с которого увели курсор (окно UI перекрыло мир).
+func _release_hover_highlight() -> void:
+	if _hovered_world_target != null and is_instance_valid(_hovered_world_target) and _hovered_world_target.has_method("set_hover_state"):
+		_hovered_world_target.call("set_hover_state", false, false)
 
 
 func _get_dig_target() -> Vector3:
@@ -1276,10 +1372,10 @@ func _try_fire_laser() -> void:
 	bolt.is_crit = is_crit
 	world_manager.add_child(bolt)
 	bolt.launch(muzzle, muzzle, shot_dir)
-	inventory.damage_item_durability(tc, ti, 1.0)
+	inventory.damage_item_durability(tc, ti, 0.5)
 	if SoundManager.instance != null:
-		SoundManager.instance.play_3d("laser_shot", muzzle, -4.0)
-		NoiseBus.emit_noise(muzzle, "laser", 1.0, self)
+		SoundManager.instance.play_3d("laser_shot", muzzle, -11.0)
+	NoiseBus.emit_noise(muzzle, "laser", 1.0, self)
 
 
 func _get_aimed_enemy_target() -> Node3D:
@@ -1718,10 +1814,36 @@ func get_camera_yaw() -> float:
 func _on_breaches_changed(count: int) -> void:
 	if _leak_particles:
 		_leak_particles.emitting = count > 0
+	# Шипение утечки живёт в SuitSurvivalComponent._process (set_loop_active("hiss")).
+	# При нуле пробоин гасим явно, не дожидаясь следующего тика компонента.
+	if count <= 0 and SoundManager.instance != null:
+		SoundManager.instance.set_loop_active("hiss", false)
 
 
 func _check_battery_empty() -> void:
 	pass
+
+
+# Подсказка дезинтегратора о контейнерах. blocked_ore/blocked_rock уточняют, во
+# что именно упёрся бур; без них сообщение описывает общую недоступность обеих
+# ёмкостей (нет контейнеров / оба полны / смешанный случай).
+func _disintegrator_blocked_text(has_ore: bool, has_slag: bool,
+		blocked_ore: bool = false, blocked_rock: bool = false) -> String:
+	if blocked_ore or blocked_rock:
+		if blocked_ore and not has_ore:
+			return "Нет канистры руды — дезинтегратор собирает только породу"
+		if blocked_ore:
+			return "Канистра руды полна! Замените её (Tab) или сдайте на базе"
+		if not has_slag:
+			return "Нет бака шлака — дезинтегратор собирает только руду"
+		return "Бак шлака полон! Сбросьте шлак (V / СКМ)"
+	if not has_ore and not has_slag:
+		return "Нет канистры руды и бака шлака — установите контейнеры (Tab)"
+	if has_ore and has_slag:
+		return "Оба контейнера полны! Сбросьте шлак (V) или замените канистру (Tab)"
+	if not has_ore:
+		return "Бак шлака полон (V — сброс), канистры руды нет"
+	return "Канистра руды полна (Tab), бака шлака нет"
 
 
 func _dig_chunk_color(ore_collected: Dictionary) -> Color:
@@ -1856,7 +1978,7 @@ func _ensure_input_actions() -> void:
 		"cam_rotate_right": [["key", KEY_C]],
 		"move_sprint":      [["key", KEY_SHIFT]],
 		"move_jump":        [["key", KEY_SPACE]],
-		"action_dodge":     [["key", KEY_CTRL]],
+		"move_sneak":     [["key", KEY_CTRL]],
 		"cam_rotate_drag":  [["mouse", MOUSE_BUTTON_RIGHT]],
 		"action_dig":       [["mouse", MOUSE_BUTTON_LEFT]],
 		"action_slag":      [["key", KEY_V], ["mouse", MOUSE_BUTTON_MIDDLE]],

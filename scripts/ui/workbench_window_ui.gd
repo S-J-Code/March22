@@ -161,12 +161,15 @@ func _make_hint(text: String) -> Label:
 	return l
 
 
-# Строка процесса на вкладке «Процессы»: прогресс-бар + подпись.
+# Строка процесса на вкладке «Процессы»: иконка + прогресс-бар + подпись.
 func _add_process_row(parent: VBoxContainer, rows: Array[HBoxContainer],
-		bars: Array[ProgressBar], lbls: Array[Label]) -> void:
+		bars: Array[ProgressBar], lbls: Array[Label], icon_id: String = "") -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	parent.add_child(row)
+
+	if not icon_id.is_empty():
+		row.add_child(_make_item_icon(icon_id, 24, 1, _item_display_name(icon_id)))
 
 	var bar := ProgressBar.new()
 	bar.custom_minimum_size = Vector2(0, 18)
@@ -197,20 +200,25 @@ func _build_processes_tab() -> void:
 	proc_card.add_child(proc_box)
 
 	for i in range(BaseStationsImpl.WorkbenchStation.O2_SLOTS):
-		_add_process_row(proc_box, _proc_o2_rows, _proc_o2_bars, _proc_o2_lbls)
+		_add_process_row(proc_box, _proc_o2_rows, _proc_o2_bars, _proc_o2_lbls, "o2_tank")
 	for i in range(BaseStationsImpl.WorkbenchStation.BAT_SLOTS):
-		_add_process_row(proc_box, _proc_bat_rows, _proc_bat_bars, _proc_bat_lbls)
+		_add_process_row(proc_box, _proc_bat_rows, _proc_bat_bars, _proc_bat_lbls, "battery")
+
+	var dew_row := HBoxContainer.new()
+	dew_row.add_theme_constant_override("separation", 8)
+	proc_box.add_child(dew_row)
+	dew_row.add_child(_make_item_icon("water_pack", 24, 1, "Фляга воды"))
 
 	_proc_dew_bar = ProgressBar.new()
 	_proc_dew_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_proc_dew_bar.custom_minimum_size = Vector2(0, 18)
 	_proc_dew_bar.max_value = 100.0
 	_proc_dew_bar.show_percentage = false
-	proc_box.add_child(_proc_dew_bar)
+	dew_row.add_child(_proc_dew_bar)
 
 	_proc_dew_lbl = Label.new()
 	_proc_dew_lbl.add_theme_font_size_override("font_size", 11)
-	proc_box.add_child(_proc_dew_lbl)
+	dew_row.add_child(_proc_dew_lbl)
 
 	_proc_empty_lbl = Label.new()
 	_proc_empty_lbl.text = "Нет активных процессов."
@@ -276,6 +284,7 @@ func _build_food_tab() -> void:
 	var dew_row := HBoxContainer.new()
 	dew_row.add_theme_constant_override("separation", 10)
 	dew_card.add_child(dew_row)
+	dew_row.add_child(_make_item_icon("water_pack", 42, 1, "Фляга воды"))
 	var dew_info := VBoxContainer.new()
 	dew_info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	dew_row.add_child(dew_info)
@@ -474,8 +483,41 @@ func open_workbench(inv: InventoryComponent, surv: SuitSurvivalComponent, chest:
 	_chest = chest
 	_progression = prog
 	_bind_station(station)
+	_bind_icon_baker()
 	refresh()
 	open_window()
+
+
+# Иконки пекутся асинхронно в фоне: если окно открыли в первые секунды,
+# досыпаем готовые текстуры в уже построенные карточки.
+func _bind_icon_baker() -> void:
+	var baker: Node = ItemIconBaker._instance
+	if baker == null or not is_instance_valid(baker):
+		return
+	var cb := Callable(self, "_on_icons_baked")
+	if not baker.is_connected("icons_baked", cb):
+		baker.connect("icons_baked", cb)
+
+
+func _unbind_icon_baker() -> void:
+	var baker: Node = ItemIconBaker._instance
+	if baker == null or not is_instance_valid(baker):
+		return
+	var cb := Callable(self, "_on_icons_baked")
+	if baker.is_connected("icons_baked", cb):
+		baker.disconnect("icons_baked", cb)
+
+
+func _ready() -> void:
+	super._ready()
+	# Окно создаётся в _init, а ItemIconBaker — отдельным узлом позже:
+	# подписываемся ещё раз здесь, чтобы не пропустить завершение запекания.
+	_bind_icon_baker()
+
+
+func _on_icons_baked() -> void:
+	if is_visible_in_tree():
+		refresh()
 
 
 func _bind_station(st: BaseStationsImpl.WorkbenchStation) -> void:
@@ -514,6 +556,7 @@ func close_window() -> void:
 		_station.state_changed.disconnect(_refresh_processes_only)
 	if _station != null and InventorySlotUI.active_loot_owner == _station:
 		InventorySlotUI.active_loot_owner = null
+	_unbind_icon_baker()
 	super.close_window()
 
 
@@ -681,6 +724,140 @@ func _on_out_slot_double_clicked(idx: int) -> void:
 		_station.set_loot_slot(idx, sd)
 
 
+# ── Общие UI-хелперы иконок (все вкладки) ───────────────────
+#
+# Узлы помечены группами: workbench_icon (иконка предмета)
+# и workbench_chip (плашка «есть/нужно» у ингредиента).
+
+# Компактная иконка предмета: запечённая текстура, иначе цветной фолбэк с меткой.
+func _make_item_icon(item_id: String, px: int = 40, badge_count: int = 1, custom_tooltip: String = "") -> Control:
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(px + 4, px + 4)
+	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	panel.mouse_filter = Control.MOUSE_FILTER_PASS
+	panel.add_to_group("workbench_icon")
+	var item_col: Color = ItemData.icon_color_for_id(item_id)
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.07, 0.09, 0.12, 0.95)
+	st.border_color = item_col.darkened(0.45).lerp(item_col, 0.55)
+	st.border_color.a = 0.85
+	st.set_border_width_all(1)
+	st.set_corner_radius_all(4)
+	st.set_content_margin_all(0)
+	panel.add_theme_stylebox_override("panel", st)
+
+	var holder := Control.new()
+	holder.custom_minimum_size = Vector2(px, px)
+	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(holder)
+
+	var baked: Texture2D = ItemIconBaker.get_icon(item_id)
+	if baked != null:
+		var tex := TextureRect.new()
+		tex.texture = baked
+		tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tex.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		holder.add_child(tex)
+	else:
+		var fallback := ColorRect.new()
+		fallback.color = item_col.darkened(0.35)
+		fallback.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		fallback.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		holder.add_child(fallback)
+		var lbl := Label.new()
+		lbl.text = _short_label_for(item_id)
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		lbl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		lbl.add_theme_font_size_override("font_size", 11 if px >= 36 else 10)
+		lbl.add_theme_color_override("font_color", Color(0.06, 0.08, 0.10))
+		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		holder.add_child(lbl)
+
+	if badge_count > 1:
+		var badge := Label.new()
+		badge.text = "×%d" % badge_count
+		badge.add_theme_font_size_override("font_size", 10)
+		badge.add_theme_color_override("font_color", Color(1.0, 0.92, 0.60))
+		badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		badge.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+		badge.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, -2)
+		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		holder.add_child(badge)
+
+	panel.tooltip_text = custom_tooltip if not custom_tooltip.is_empty() else _item_display_name(item_id)
+	return panel
+
+
+# Плашки ингредиентов: [иконка 22×22 + «есть/нужно»] в переносимом ряду.
+func _make_ingredient_chips(ingredients: Array) -> HFlowContainer:
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", 6)
+	flow.add_theme_constant_override("v_separation", 4)
+	flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for ing in ingredients:
+		if not (ing is Dictionary):
+			continue
+		var iid: String = str(ing.get("item_id", ""))
+		var need: int = int(ing.get("count", 1))
+		var have: int = 0
+		if _inv != null:
+			have = CraftRecipes.count_item_available(iid, _inv, _chest)
+		var ok: bool = have >= need
+		var ing_name: String = str(ing.get("name", ""))
+		if ing_name.is_empty():
+			ing_name = _item_display_name(iid)
+
+		var chip := PanelContainer.new()
+		chip.add_to_group("workbench_chip")
+		var st := StyleBoxFlat.new()
+		st.bg_color = Color(0.08, 0.14, 0.10, 0.90) if ok else Color(0.16, 0.08, 0.08, 0.90)
+		st.border_color = Color(0.30, 0.62, 0.34, 0.75) if ok else Color(0.68, 0.30, 0.26, 0.75)
+		st.set_border_width_all(1)
+		st.set_corner_radius_all(3)
+		st.content_margin_left = 3
+		st.content_margin_right = 5
+		st.content_margin_top = 2
+		st.content_margin_bottom = 2
+		chip.add_theme_stylebox_override("panel", st)
+
+		var hb := HBoxContainer.new()
+		hb.add_theme_constant_override("separation", 4)
+		hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		chip.add_child(hb)
+		hb.add_child(_make_item_icon(iid, 22, 1, "%s: %d / %d" % [ing_name, have, need]))
+
+		var cnt := Label.new()
+		cnt.text = "%d/%d" % [have, need]
+		cnt.add_theme_font_size_override("font_size", 11)
+		cnt.add_theme_color_override("font_color", Color(0.68, 0.94, 0.68) if ok else Color(0.92, 0.56, 0.52))
+		cnt.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		hb.add_child(cnt)
+
+		chip.tooltip_text = "%s: %d / %d" % [ing_name, have, need]
+		flow.add_child(chip)
+	return flow
+
+
+# Метка-аббревиатура предмета (2–3 символа) для цветного фолбэка иконки.
+func _short_label_for(item_id: String) -> String:
+	var db: Variant = _db()
+	if db != null:
+		var it: ItemData = db.call("make_item_data", item_id) as ItemData
+		if it != null and not it.short_label.is_empty():
+			return it.short_label
+	return item_id.substr(0, 3).to_upper()
+
+
+func _item_display_name(item_id: String) -> String:
+	var db: Variant = _db()
+	if db != null:
+		return str(db.call("get_item_display_name", item_id))
+	return item_id
+
+
 # ── Карточки крафта ──────────────────────────────────────────
 
 func _render_craft_list(list: VBoxContainer, cat: String, empty_text: String) -> void:
@@ -717,6 +894,19 @@ func _make_craft_card(rec: Dictionary) -> PanelContainer:
 	row.add_theme_constant_override("separation", 8)
 	card.add_child(row)
 
+	# Иконка результата: out_item_id из JSON, иначе берём id из фабрики рецепта.
+	var out_item_id: String = str(rec.get("out_item_id", ""))
+	var out_item: ItemData = null
+	if rec.get("make_item") is Callable:
+		out_item = (rec["make_item"] as Callable).call() as ItemData
+	if out_item_id.is_empty() and out_item != null:
+		out_item_id = out_item.id
+	var out_count: int = int(rec.get("out_count", 1))
+	var out_name: String = str(rec["title"])
+	if out_item != null and not out_item.display_name.is_empty():
+		out_name = out_item.display_name
+	row.add_child(_make_item_icon(out_item_id, 42, out_count, out_name))
+
 	var info := VBoxContainer.new()
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(info)
@@ -726,21 +916,14 @@ func _make_craft_card(rec: Dictionary) -> PanelContainer:
 	title.add_theme_font_size_override("font_size", 13)
 	info.add_child(title)
 
-	var parts: PackedStringArray = []
 	var can_craft: bool = true
 	for ing in rec["ingredients"]:
 		var have: int = CraftRecipes.count_item_available(ing["item_id"], _inv, _chest)
-		var need: int = int(ing["count"])
-		if have < need:
+		if have < int(ing["count"]):
 			can_craft = false
-		parts.append("%s: %d/%d" % [ing["name"], have, need])
-
-	var ing_lbl := Label.new()
-	ing_lbl.text = ", ".join(parts)
-	ing_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	ing_lbl.add_theme_font_size_override("font_size", 11)
-	ing_lbl.modulate = Color(0.65, 0.90, 0.65) if can_craft else Color(0.85, 0.55, 0.50)
-	info.add_child(ing_lbl)
+			break
+	# Иконки ингредиентов с «есть/нужно» вместо длинной текстовой строки.
+	info.add_child(_make_ingredient_chips(rec["ingredients"]))
 
 	var btn := Button.new()
 	btn.text = "Создать"
@@ -754,7 +937,7 @@ func _make_craft_card(rec: Dictionary) -> PanelContainer:
 
 # ── Вкладка «Улучшения»: Бур / Костюм / Сортировщик ──────────
 
-func _make_upgrade_card(title_text: String, bonus_text: String) -> Dictionary:
+func _make_upgrade_card(title_text: String, bonus_text: String, icon_id: String = "") -> Dictionary:
 	var card := PanelContainer.new()
 	var st := StyleBoxFlat.new()
 	st.bg_color = Color(0.11, 0.13, 0.17, 0.95)
@@ -767,6 +950,11 @@ func _make_upgrade_card(title_text: String, bonus_text: String) -> Dictionary:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	card.add_child(row)
+
+	if not icon_id.is_empty():
+		var icon := _make_item_icon(icon_id, 42, 1, title_text)
+		icon.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		row.add_child(icon)
 
 	var info := VBoxContainer.new()
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -784,17 +972,44 @@ func _make_upgrade_card(title_text: String, bonus_text: String) -> Dictionary:
 	bonus.modulate = Color(0.75, 0.85, 0.95)
 	info.add_child(bonus)
 
+	# Контейнер стоимости: строку заменяем плашками ингредиентов, когда состав известен.
+	var ing_row := HBoxContainer.new()
+	ing_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.add_child(ing_row)
 	var ing := Label.new()
 	ing.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ing.add_theme_font_size_override("font_size", 11)
-	info.add_child(ing)
+	ing_row.add_child(ing)
 
 	var btn := Button.new()
 	btn.text = "Улучшить"
 	btn.focus_mode = Control.FOCUS_NONE
 	row.add_child(btn)
 
-	return {"card": card, "ing": ing, "btn": btn, "title": title, "bonus": bonus}
+	return {"card": card, "ing": ing, "ing_row": ing_row, "btn": btn, "title": title, "bonus": bonus}
+
+
+# Меняет текстовую цену апгрейда на плашки вида [иконка 22×22 + есть/нужно].
+func _swap_cost_to_chips(card: Dictionary, ingredients: Array) -> void:
+	var ing: Label = card["ing"]
+	var row: HBoxContainer = card["ing_row"]
+	if ing.get_parent() == row:
+		row.remove_child(ing)
+	row.add_child(_make_ingredient_chips(ingredients))
+
+
+# Оставляет в карточке текстовый статус вместо цены (МАКС / нет предмета).
+func _set_cost_text(card: Dictionary, text: String, col: Color) -> void:
+	var ing: Label = card["ing"]
+	var row: HBoxContainer = card["ing_row"]
+	if ing.get_parent() != row:
+		row.add_child(ing)
+	for ch in row.get_children():
+		if ch != ing:
+			ch.queue_free()
+	ing.text = text
+	ing.modulate = col
+	ing.visible = true
 
 
 func _upgrade_bonus_text(upgrade_id: String) -> String:
@@ -826,34 +1041,27 @@ func _render_upgrades(target: VBoxContainer = null) -> void:
 		return
 
 	var defs: Array = [
-		["drill", "Бур-дезинтегратор"],
-		["suit", "Скафандр диггера"],
-		["sorter", "Рудный сортировщик"],
+		["drill", "Бур-дезинтегратор", "tool_drill"],
+		["suit", "Скафандр диггера", "o2_tank"],
+		["sorter", "Рудный сортировщик", "ore_canister"],
 	]
 	for d in defs:
 		var uid: String = str(d[0])
 		var tier: int = _progression.get_upgrade_tier(uid)
 		var card := _make_upgrade_card(
 			"%s — Тир %d/%d" % [str(d[1]), tier, ProgressionManager.MAX_UPGRADE_TIER],
-			_upgrade_bonus_text(uid)
+			_upgrade_bonus_text(uid),
+			str(d[2])
 		)
-		var ing_lbl: Label = card["ing"]
 		var btn: Button = card["btn"]
 		var rec: Array[Dictionary] = _progression.get_upgrade_recipe(uid)
 		if rec.is_empty():
-			ing_lbl.text = "Максимальный тир достигнут."
-			ing_lbl.modulate = Color(0.75, 0.90, 0.75)
+			_set_cost_text(card, "Максимальный тир достигнут.", Color(0.75, 0.90, 0.75))
 			btn.text = "МАКС"
 			btn.disabled = true
 		else:
-			var parts: PackedStringArray = []
-			for ing in rec:
-				var have: int = CraftRecipes.count_item_available(ing["item_id"], _inv, _chest)
-				var need: int = int(ing["count"])
-				parts.append("%s: %d/%d" % [ing["name"], have, need])
 			var can: bool = _progression.can_buy_upgrade(uid, _inv, _chest)
-			ing_lbl.text = "Следующий тир: " + ", ".join(parts)
-			ing_lbl.modulate = Color(0.65, 0.90, 0.65) if can else Color(0.85, 0.55, 0.50)
+			_swap_cost_to_chips(card, rec)
 			btn.disabled = not can
 			btn.pressed.connect(_on_buy_upgrade.bind(uid))
 		target.add_child(card["card"])
@@ -861,9 +1069,14 @@ func _render_upgrades(target: VBoxContainer = null) -> void:
 	# ── Улучшение надетого рюкзака (+1 ячейка за шаг, макс. +5) ──
 	if _inv != null:
 		var bp_item: ItemData = _inv.backpack_equip_slot.get("item") as ItemData
+		var bp_icon_id: String = bp_item.id if bp_item != null else "backpack_basic"
 		if bp_item == null:
-			var empty_card := _make_upgrade_card("Расширение рюкзака", "Наденьте рюкзак, чтобы добавить ячейки (до +5).")
-			(empty_card["ing"] as Label).text = "Рюкзак не надет."
+			var empty_card := _make_upgrade_card(
+				"Расширение рюкзака",
+				"Наденьте рюкзак, чтобы добавить ячейки (до +5).",
+				bp_icon_id
+			)
+			_set_cost_text(empty_card, "Рюкзак не надет.", Color(0.75, 0.85, 0.95))
 			(empty_card["btn"] as Button).disabled = true
 			target.add_child(empty_card["card"])
 		else:
@@ -871,13 +1084,12 @@ func _render_upgrades(target: VBoxContainer = null) -> void:
 			var cur_cap: int = _inv.get_backpack_capacity()
 			var bp_card := _make_upgrade_card(
 				"Расширение рюкзака (%s) — +%d/%d" % [bp_item.display_name, cur_bonus, InventoryComponent.MAX_BACKPACK_BONUS_SLOTS],
-				"Текущая вместимость: %d ячеек. Каждый шаг добавляет +1 ячейку." % cur_cap
+				"Текущая вместимость: %d ячеек. Каждый шаг добавляет +1 ячейку." % cur_cap,
+				bp_icon_id
 			)
-			var ing_lbl: Label = bp_card["ing"]
 			var btn: Button = bp_card["btn"]
 			if not _inv.can_upgrade_equipped_backpack():
-				ing_lbl.text = "Достигнут максимум расширения (+5 ячеек)."
-				ing_lbl.modulate = Color(0.75, 0.90, 0.75)
+				_set_cost_text(bp_card, "Достигнут максимум расширения (+5 ячеек).", Color(0.75, 0.90, 0.75))
 				btn.text = "МАКС"
 				btn.disabled = true
 			else:
@@ -886,8 +1098,10 @@ func _render_upgrades(target: VBoxContainer = null) -> void:
 				var have_k: int = CraftRecipes.count_item_available("ore_korit", _inv, _chest)
 				var have_c: int = CraftRecipes.count_item_available("mite_chitin", _inv, _chest)
 				var can_bp: bool = have_k >= need_korit and have_c >= need_chitin
-				ing_lbl.text = "Шаг +%d: Корит: %d/%d, Хитин клеща: %d/%d" % [cur_bonus + 1, have_k, need_korit, have_c, need_chitin]
-				ing_lbl.modulate = Color(0.65, 0.90, 0.65) if can_bp else Color(0.85, 0.55, 0.50)
+				_swap_cost_to_chips(bp_card, [
+					{"item_id": "ore_korit", "name": _item_display_name("ore_korit"), "count": need_korit},
+					{"item_id": "mite_chitin", "name": _item_display_name("mite_chitin"), "count": need_chitin},
+				])
 				btn.disabled = not can_bp
 				btn.pressed.connect(func() -> void:
 					if CraftRecipes.consume_item("ore_korit", need_korit, _inv, _chest) \
@@ -908,19 +1122,18 @@ func _render_upgrades(target: VBoxContainer = null) -> void:
 		var pk: Dictionary = _inv.find_upgradable_pickaxe()
 		var pk_card := _make_upgrade_card(
 			"Улучшение кирки-топорика",
-			"Каждый уровень: +урон и −вес кирки (макс. +%d)." % pk_max_tier
+			"Каждый уровень: +урон и −вес кирки (макс. +%d)." % pk_max_tier,
+			"pickaxe_hatchet"
 		)
-		var pk_ing: Label = pk_card["ing"]
 		var pk_btn: Button = pk_card["btn"]
 		if pk.is_empty():
 			# Кирки в инвентаре нет либо уже прокачана до предела — ищем её отдельно,
 			# чтобы дать точный статус вместо общего «не найдена или макс.».
 			var owned_lvl: int = _find_pickaxe_level(db)
 			if owned_lvl < 0:
-				pk_ing.text = "Кирка-топорик не найдена"
+				_set_cost_text(pk_card, "Кирка-топорик не найдена", Color(0.75, 0.90, 0.75))
 			else:
-				pk_ing.text = "Максимальный уровень (+%d) — доступны все тиры руд" % pk_max_tier
-			pk_ing.modulate = Color(0.75, 0.90, 0.75)
+				_set_cost_text(pk_card, "Максимальный уровень (+%d) — доступны все тиры руд" % pk_max_tier, Color(0.75, 0.90, 0.75))
 			pk_btn.text = "МАКС"
 			pk_btn.disabled = true
 		else:
@@ -940,21 +1153,16 @@ func _render_upgrades(target: VBoxContainer = null) -> void:
 			unlock_lbl.modulate = Color(0.74, 0.82, 0.92)
 			var pk_rec: Array[Dictionary] = _get_base_upgrade_recipe("pickaxe_hatchet", next_lvl)
 			if pk_rec.is_empty():
-				pk_ing.text = "Максимальный уровень достигнут."
-				pk_ing.modulate = Color(0.75, 0.90, 0.75)
+				_set_cost_text(pk_card, "Максимальный уровень достигнут.", Color(0.75, 0.90, 0.75))
 				pk_btn.text = "МАКС"
 				pk_btn.disabled = true
 			else:
-				var pk_parts: PackedStringArray = []
 				var pk_can: bool = true
 				for ing in pk_rec:
-					var have: int = CraftRecipes.count_item_available(ing["item_id"], _inv, _chest)
-					var need: int = int(ing["count"])
-					if have < need:
+					if CraftRecipes.count_item_available(ing["item_id"], _inv, _chest) < int(ing["count"]):
 						pk_can = false
-					pk_parts.append("%s: %d/%d" % [ing["name"], have, need])
-				pk_ing.text = "Ур. +%d: " % next_lvl + ", ".join(pk_parts)
-				pk_ing.modulate = Color(0.65, 0.90, 0.65) if pk_can else Color(0.85, 0.55, 0.50)
+						break
+				_swap_cost_to_chips(pk_card, pk_rec)
 				pk_btn.disabled = not pk_can
 				pk_btn.pressed.connect(_on_upgrade_pickaxe.bind(str(pk["container"]), int(pk["index"])))
 		target.add_child(pk_card["card"])
@@ -1075,9 +1283,7 @@ func _on_repair_suit() -> void:
 		return
 	CraftRecipes.consume_item("ore_korit", CraftRecipes.SUIT_REPAIR_KORIT, _inv, _chest)
 	CraftRecipes.consume_item("mite_chitin", CraftRecipes.SUIT_REPAIR_CHITIN, _inv, _chest)
-	_survival.integrity = _survival.max_integrity
-	_survival.breaches = 0
-	_survival.stats_changed.emit()
+	_survival.repair_suit_full()
 	_status_lbl.text = "Костюм полностью восстановлен (100%, пробоин: 0)!"
 	refresh()
 
@@ -1299,9 +1505,10 @@ func _make_suit_repair_card() -> PanelContainer:
 		"Восстанавливает целостность костюма до 100% и полностью герметизирует все пробоины.",
 		"Отремонтировать"
 	)
-	var have_k: int = CraftRecipes.count_item_available("ore_korit", _inv, _chest)
-	var have_c: int = CraftRecipes.count_item_available("mite_chitin", _inv, _chest)
-	var enough: bool = have_k >= CraftRecipes.SUIT_REPAIR_KORIT and have_c >= CraftRecipes.SUIT_REPAIR_CHITIN
+	var vb: VBoxContainer = c["vb"]
+	# Ингредиенты ремонта — иконками, сразу видно, чего не хватает.
+	vb.add_child(_make_ingredient_chips(CraftRecipes.get_suit_repair_ingredients()))
+	var enough: bool = _can_afford_cost(CraftRecipes.get_suit_repair_ingredients())
 	var pct: int = 100
 	var breaches: int = 0
 	var full: bool = true
@@ -1310,13 +1517,11 @@ func _make_suit_repair_card() -> PanelContainer:
 		breaches = int(_survival.breaches)
 		full = pct >= 100 and breaches == 0
 	var st := Label.new()
-	st.text = "Костюм: %d%%, пробоин: %d  |  Цена: Корит %d/%d, Хитин клеща %d/%d" % [
-		pct, breaches, have_k, CraftRecipes.SUIT_REPAIR_KORIT, have_c, CraftRecipes.SUIT_REPAIR_CHITIN
-	]
+	st.text = "Костюм: %d%%, пробоин: %d" % [pct, breaches]
 	st.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	st.add_theme_font_size_override("font_size", 11)
 	st.modulate = UITheme.COL_GOOD if enough else UITheme.COL_DANGER
-	(c["vb"] as VBoxContainer).add_child(st)
+	vb.add_child(st)
 	var btn: Button = c["btn"]
 	btn.disabled = not enough or full
 	btn.pressed.connect(_on_repair_suit)
@@ -1338,11 +1543,7 @@ func _make_repair_card(entry: Dictionary, can_afford: bool) -> PanelContainer:
 	hb.add_theme_constant_override("separation", 10)
 	card.add_child(hb)
 
-	var icon_box := TextureRect.new()
-	icon_box.custom_minimum_size = Vector2(40, 40)
-	icon_box.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	icon_box.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	icon_box.texture = ItemIconBaker.get_icon(item.id)
+	var icon_box := _make_item_icon(item.id, 36, 1, item.display_name)
 	hb.add_child(icon_box)
 
 	var vb := VBoxContainer.new()
@@ -1365,13 +1566,14 @@ func _make_repair_card(entry: Dictionary, can_afford: bool) -> PanelContainer:
 	vb.add_child(bar)
 
 	var sub := Label.new()
-	sub.text = "Прочность: %d%%  |  Эффективность: %d%%  |  Цена: %s" % [
-		roundi(ratio * 100.0), roundi(eff * 100.0), _format_repair_cost(cost)
-	]
+	sub.text = "Прочность: %d%%  |  Эффективность: %d%%" % [roundi(ratio * 100.0), roundi(eff * 100.0)]
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	sub.add_theme_font_size_override("font_size", 11)
-	sub.modulate = UITheme.COL_TEXT_MUTED if can_afford else UITheme.COL_DANGER
+	sub.modulate = UITheme.COL_TEXT_MUTED
 	vb.add_child(sub)
+
+	# Цена ремонта — иконками: видно, что можно позволить, не читая строку.
+	vb.add_child(_make_ingredient_chips(cost))
 
 	var btn := Button.new()
 	btn.text = "Починить"

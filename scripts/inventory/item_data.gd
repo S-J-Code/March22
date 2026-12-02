@@ -40,6 +40,19 @@ enum ItemType {
 @export var model_scene: PackedScene = null
 
 
+# Общая точка истины для цвета предмета по id (icon у UI-хелперов Верстака и др.).
+# Использует GameDB проекта, если он в дереве; иначе возвращает запасной цвет.
+static func icon_color_for_id(item_id: String) -> Color:
+	var loop := Engine.get_main_loop()
+	if loop is SceneTree and (loop as SceneTree).root != null:
+		var db: Node = (loop as SceneTree).root.get_node_or_null("GameDB")
+		if db != null and db.has_method("make_item_data"):
+			var it: ItemData = db.call("make_item_data", item_id) as ItemData
+			if it != null:
+				return it.icon_color
+	return Color(0.72, 0.78, 0.86)
+
+
 func get_type_display_name() -> String:
 	match item_type:
 		ItemType.TOOL_DRILL: return "Инструмент"

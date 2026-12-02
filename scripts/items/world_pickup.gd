@@ -1,5 +1,7 @@
 class_name WorldPickup extends RigidBody3D
 
+const HIGHLIGHT_SHADER: Shader = preload("res://shaders/pickup_highlight.gdshader")
+
 var item_data: ItemData
 var count: int = 1
 var meta_data: Dictionary = {}
@@ -7,6 +9,9 @@ var meta_data: Dictionary = {}
 # Звук первого касания поверхности после броска (не трещит при перекатывании)
 var _was_airborne: bool = false
 var _landing_done: bool = false
+
+# Overlay-материал блика/контура (null в headless либо пока модель не готова)
+var _hl_mat: ShaderMaterial = null
 
 
 func _ready() -> void:
@@ -48,6 +53,40 @@ func _ready() -> void:
 		mat.emission_energy_multiplier = 0.35
 		mi.material_override = mat
 		add_child(mi)
+
+	_apply_highlight_overlay()
+
+
+# ── Подсветка: Fresnel-блик + контур при подходе/наведении ────
+
+func _apply_highlight_overlay() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	_hl_mat = ShaderMaterial.new()
+	_hl_mat.shader = HIGHLIGHT_SHADER
+	var base_col: Color = item_data.icon_color if item_data != null else Color(0.8, 0.85, 0.95)
+	_hl_mat.set_shader_parameter("tint_color", base_col.lerp(Color(0.90, 0.95, 1.0), 0.45))
+	_hl_mat.set_shader_parameter("hover_color", Color(1.0, 0.82, 0.34))
+	_hl_mat.set_shader_parameter("hover_amount", 0.0)
+	_hl_mat.set_shader_parameter("glint_phase", randf_range(0.0, TAU))
+	_set_overlay_recursive(self, _hl_mat)
+
+
+# Overlay вешается и на дочерние меши: у процедурных моделей детали вложены в пивоты.
+func _set_overlay_recursive(node: Node, mat: Material) -> void:
+	for ch in node.get_children():
+		if ch is MeshInstance3D:
+			(ch as MeshInstance3D).material_overlay = mat
+		_set_overlay_recursive(ch, mat)
+
+
+# Наведение курсора (золотой контур) / близость игрока (холодный контур).
+func set_hover_state(hovered: bool, in_range: bool) -> void:
+	if _hl_mat == null:
+		return
+	_hl_mat.set_shader_parameter("hover_amount", 1.0 if hovered else 0.0)
+	var h_col: Color = Color(1.0, 0.84, 0.32) if in_range else Color(0.62, 0.76, 0.94)
+	_hl_mat.set_shader_parameter("hover_color", h_col)
 
 
 func _process(_delta: float) -> void:

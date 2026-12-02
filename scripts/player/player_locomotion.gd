@@ -1,18 +1,12 @@
 class_name PlayerLocomotion extends RefCounted
-# Расчёт горизонтальной скорости с инерцией веса, сопротивлением жидкостей,
-# скольжением вдоль стен и тактическим отскоком (Dodge Step).
+# Расчёт горизонтальной скорости с инерцией веса, сопротивлением жидкостей
+# и скольжением вдоль стен. Скрытный шаг (Ctrl) гасит остаточную инерцию:
+# присед — это точный шаг без «проскальзывания».
 
 const BASE_ACCEL: float = 16.0
 const BASE_FRICTION: float = 18.0
 
-const DODGE_SPEED: float = 10.85
-const DODGE_DURATION: float = 0.34
-const DODGE_COOLDOWN: float = 0.95
-const DODGE_STAMINA_COST: float = 22.0
-
-var dodge_timer: float = 0.0
-var dodge_cd: float = 0.0
-var dodge_dir: Vector3 = Vector3.ZERO
+const SNEAK_FRICTION_MULT: float = 1.35
 
 
 static func _db() -> Variant:
@@ -22,44 +16,9 @@ static func _db() -> Variant:
 	return null
 
 
+# Рывок/отскок вырезан из механики; метод оставлен для внешних вызовов (HUD, тесты).
 func is_dodging() -> bool:
-	return dodge_timer > 0.0
-
-
-func try_start_dodge(
-	wish_dir: Vector3,
-	aim_dir: Vector3,
-	survival: SuitSurvivalComponent,
-	can_sprint: bool
-) -> bool:
-	if dodge_timer > 0.0 or dodge_cd > 0.0 or not can_sprint:
-		return false
-	if survival == null:
-		return false
-
-	var db: Variant = _db()
-	var sd: Dictionary = db.get_rpg_section("sprint_and_dodge") if db != null else {}
-	var cost: float = float(sd.get("dodge_stamina_cost", DODGE_STAMINA_COST))
-	var dur: float = float(sd.get("dodge_duration", DODGE_DURATION))
-	var cd: float = float(sd.get("dodge_cooldown", DODGE_COOLDOWN))
-
-	if ("is_exhausted" in survival and survival.is_exhausted) or ("stamina" in survival and survival.stamina < cost):
-		return false
-
-	var dir: Vector3 = wish_dir if wish_dir.length_squared() > 0.01 else -aim_dir
-	dir.y = 0.0
-	if dir.length_squared() < 0.01:
-		dir = Vector3.BACK
-	dodge_dir = dir.normalized()
-	dodge_timer = dur
-	dodge_cd = cd
-
-	if "stamina" in survival:
-		survival.stamina = maxf(0.0, survival.stamina - cost)
-		if survival.stamina <= 0.1 and "is_exhausted" in survival:
-			survival.is_exhausted = true
-		survival.stats_changed.emit()
-	return true
+	return false
 
 
 func compute_horizontal_velocity(
@@ -68,26 +27,13 @@ func compute_horizontal_velocity(
 	target_speed: float,
 	encumbrance_tier: int,
 	liquid_type: int,
-	delta: float
+	delta: float,
+	is_sneaking: bool = false
 ) -> Vector3:
-	if dodge_cd > 0.0:
-		dodge_cd = maxf(0.0, dodge_cd - delta)
-
 	var db: Variant = _db()
 	var mov: Dictionary = db.get_rpg_section("movement") if db != null else {}
-	var sd: Dictionary = db.get_rpg_section("sprint_and_dodge") if db != null else {}
 
-	# 1. Фаза тактического отскока
-	if dodge_timer > 0.0:
-		var dur: float = maxf(0.01, float(sd.get("dodge_duration", DODGE_DURATION)))
-		var d_spd: float = float(sd.get("dodge_speed", DODGE_SPEED))
-		dodge_timer = maxf(0.0, dodge_timer - delta)
-		var t: float = clampf(dodge_timer / dur, 0.0, 1.0)
-		var ease_t: float = clampf(t / 0.25, 0.0, 1.0)
-		var speed: float = lerpf(target_speed * 0.9, d_spd, ease_t)
-		return dodge_dir * speed
-
-	# 2. Множители инерции от веса и жидкости под ногами
+	# Множители инерции от веса и жидкости под ногами
 	var idx: int = clampi(encumbrance_tier, 0, 4)
 	var weight_inertia: float = [1.0, 0.90, 0.72, 0.55, 0.40][idx]
 	if db != null:
@@ -112,6 +58,9 @@ func compute_horizontal_velocity(
 		horiz = horiz.move_toward(desired, accel * target_speed * delta * 0.35 + accel * delta)
 	else:
 		var fric: float = base_fric * weight_inertia
+		# Крадёмся — гасим остаточную инерцию быстрее, шаг точный без проскальзывания.
+		if is_sneaking:
+			fric *= SNEAK_FRICTION_MULT
 		horiz = horiz.move_toward(Vector3.ZERO, fric * target_speed * delta * 0.30 + fric * delta)
 
 	return horiz

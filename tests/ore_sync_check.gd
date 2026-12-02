@@ -86,6 +86,61 @@ func _initialize() -> void:
 	ck(CM._get_segment_material(md, 0, 0, 0, 1) != CD.MaterialType.ORE_LUMIT,
 		"мягкий рудный угол больше не красит сегмент рудой")
 
+	# ── 4. Независимая работа дезинтегратора без одного из контейнеров ──
+	# Есть бак шлака, нет канистры руды: порода снимается, руда не трогается.
+	var wm3: WorldManager = WM.new()
+	wm3.set_level_and_seed(1, 424242)
+	var data3: ChunkData = wm3._get_or_create_data(Vector2i(0, 0))
+	_fill_rock(data3, 2, 13, CD.MaterialType.ROCK)
+	data3.set_material(6, 6, CD.MaterialType.ORE_LUMIT)
+	var ore_d3: Dictionary = {}
+	var res3a: Dictionary = wm3.apply_brush(Vector3(6.0, 0.0, 6.0), 1.2, -300.0, -1, true, false)
+	ore_d3 = res3a.get("ore_collected", {})
+	ck(int(res3a.get("rock_removed", 0)) > 0,
+		"без канистры руды: порода снимается (rock_removed=%d)" % int(res3a.get("rock_removed", 0)))
+	ck(ore_d3.is_empty(), "без канистры руды: ore_collected пуст %s" % str(ore_d3))
+	ck(bool(res3a.get("blocked_ore", false)), "без канистры руды: blocked_ore = true")
+	ck(not bool(res3a.get("blocked_rock", false)),
+		"без канистры руды: blocked_rock = false (порода копается)")
+	ck(data3.get_material(6, 6) == CD.MaterialType.ORE_LUMIT \
+		and data3.get_density(6, 6) >= ChunkData.ISO_LEVEL,
+		"без канистры руды: узел руды не тронут (density=%d)" % data3.get_density(6, 6))
+	wm3.free()
+
+	# Есть канистра руды, нет бака шлака: руда снимается, порода не трогается.
+	var wm4: WorldManager = WM.new()
+	wm4.set_level_and_seed(1, 424242)
+	var data4: ChunkData = wm4._get_or_create_data(Vector2i(0, 0))
+	_fill_rock(data4, 2, 13, CD.MaterialType.ROCK)
+	data4.set_material(6, 6, CD.MaterialType.ORE_LUMIT)
+	var res4: Dictionary = wm4.apply_brush(Vector3(6.0, 0.0, 6.0), 1.2, -300.0, -1, false, true)
+	var ore_d4: Dictionary = res4.get("ore_collected", {})
+	ck(int(res4.get("rock_removed", 0)) == 0,
+		"без бака шлака: порода не снимается (rock_removed=%d)" % int(res4.get("rock_removed", 0)))
+	ck(float(ore_d4.get(CD.MaterialType.ORE_LUMIT, 0.0)) > 0.0,
+		"без бака шлака: руда добывается %s" % str(ore_d4))
+	ck(bool(res4.get("blocked_rock", false)), "без бака шлака: blocked_rock = true")
+	ck(not bool(res4.get("blocked_ore", false)),
+		"без бака шлака: blocked_ore = false (руда копается)")
+	ck(data4.get_material(6, 5) == CD.MaterialType.ROCK and data4.get_density(6, 5) >= ChunkData.ISO_LEVEL,
+		"без бака шлака: соседняя порода не тронута (density=%d)" % data4.get_density(6, 5))
+	wm4.free()
+
+	# Ни одного контейнера: бур не копает вообще.
+	var wm5: WorldManager = WM.new()
+	wm5.set_level_and_seed(1, 424242)
+	var data5: ChunkData = wm5._get_or_create_data(Vector2i(0, 0))
+	_fill_rock(data5, 2, 13, CD.MaterialType.ROCK)
+	data5.set_material(6, 6, CD.MaterialType.ORE_LUMIT)
+	var res5: Dictionary = wm5.apply_brush(Vector3(6.0, 0.0, 6.0), 1.2, -300.0, -1, false, false)
+	ck(int(res5.get("rock_removed", 0)) == 0 and (res5.get("ore_collected", {}) as Dictionary).is_empty(),
+		"нет обоих контейнеров: ничего не выкопано")
+	ck(bool(res5.get("blocked_rock", false)) and bool(res5.get("blocked_ore", false)),
+		"нет обоих контейнеров: blocked_rock и blocked_ore истинны")
+	ck(data5.get_density(6, 6) >= ChunkData.ISO_LEVEL,
+		"нет обоих контейнеров: плотность не снята (density=%d)" % data5.get_density(6, 6))
+	wm5.free()
+
 	print("RESULT checks=%d fails=%d" % [checks, fails])
 	quit(1 if fails > 0 else 0)
 

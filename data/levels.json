@@ -7,9 +7,9 @@
 		"enemy_safe_radius": 20.0,
 		"enemy_spawn_tries": 36.0,
 		"lift_safe_radius": 5.8,
-		"max_floor_details_per_chunk": 6.0,
-		"max_floor_dust_per_chunk": 10.0,
-		"max_floor_rocks_per_chunk": 16.0,
+		"max_floor_details_per_chunk": 16.0,
+		"max_floor_dust_per_chunk": 22.0,
+		"max_floor_rocks_per_chunk": 38.0,
 		"ore_emission_blobs": 0.34,
 		"ore_emission_crystals": 0.46,
 		"ore_emission_metals": 0.22,
@@ -45,15 +45,15 @@
 			"spawn_table": [
 				{
 					"enemy_id": "cave_mite",
-					"weight": 3.0
+					"weight": 2.0
 				},
 				{
 					"enemy_id": "cave_bat",
-					"weight": 1.0
+					"weight": 1.5
 				}
 			],
 			"tier_ore": "ore_korit",
-			"water_threshold": 0.48,
+			"water_threshold": 0.42,
 			"main_ores": [
 				"ore_korit",
 				"ore_vyaznik"
@@ -84,7 +84,7 @@
 				}
 			],
 			"tier_ore": "ore_valf",
-			"water_threshold": 0.42,
+			"water_threshold": 0.34,
 			"main_ores": [
 				"ore_valf",
 				"ore_lumit"
@@ -118,7 +118,7 @@
 				}
 			],
 			"tier_ore": "ore_piroklast",
-			"water_threshold": 0.4,
+			"water_threshold": 0.35,
 			"main_ores": [
 				"ore_piroklast",
 				"ore_aurit"
@@ -152,7 +152,7 @@
 				}
 			],
 			"tier_ore": "ore_kriolit",
-			"water_threshold": 0.46,
+			"water_threshold": 0.4,
 			"main_ores": [
 				"ore_kriolit",
 				"ore_aurit"
@@ -185,7 +185,7 @@
 				}
 			],
 			"tier_ore": "ore_nekrit",
-			"water_threshold": 0.54,
+			"water_threshold": 0.48,
 			"main_ores": [
 				"ore_nekrit",
 				"ore_singulit"
