@@ -722,7 +722,7 @@ static func compute_item_weight(item, count: int = 1, meta: Dictionary = {}) -> 
 					w += compute_item_weight(s["item"], int(s.get("count", 1)), s.get("meta", {}) as Dictionary)
 	elif item.item_type == ItemData.ItemType.MELEE_PICKAXE:
 		var lvl: int = maxi(0, int(meta.get("upgrade_lvl", 0)))
-		var red: float = 0.25
+		var red: float = 0.20
 		if db != null:
 			var cfg: Dictionary = db.get_weapon("pickaxe_hatchet")
 			red = float(cfg.get("weight_reduction_per_upgrade", red))
@@ -730,12 +730,48 @@ static func compute_item_weight(item, count: int = 1, meta: Dictionary = {}) -> 
 	return maxf(0.05, w)
 
 
+# Материалы, которые кирка-топорик может копать на данном уровне улучшения.
+# Массивы в JSON приходят как float — приводим к int, иначе сравнение id ломается.
+static func get_pickaxe_allowed_materials(upgrade_lvl: int) -> Array[int]:
+	var out: Array[int] = []
+	var lvl: int = clampi(upgrade_lvl, 0, 4)
+	var db: Variant = _db()
+	if db != null:
+		var cfg: Dictionary = db.get_weapon("pickaxe_hatchet")
+		var by_level: Variant = cfg.get("allowed_materials_by_level", {})
+		if by_level is Dictionary:
+			var raw: Variant = (by_level as Dictionary).get(str(lvl), null)
+			if raw is Array:
+				for raw_mat in (raw as Array):
+					out.append(int(raw_mat))
+	if not out.is_empty():
+		return out
+	# Фолбэк для headless/отсутствующего GameDB — та же прогрессия, что в weapons_tools.json.
+	match lvl:
+		0: out = [1, 5, 3, 7, 9]
+		1: out = [1, 5, 3, 7, 9, 6, 10]
+		2: out = [1, 5, 3, 7, 9, 6, 10, 2, 8, 11]
+		3: out = [1, 5, 3, 7, 9, 6, 10, 2, 8, 11, 12]
+		_: out = [1, 5, 3, 7, 9, 6, 10, 2, 8, 11, 12, 13, 14]
+	return out
+
+
+# Что открывает уровень улучшения — строка для тултипа и карточки Верстака.
+static func get_pickaxe_tier_unlock_label(upgrade_lvl: int) -> String:
+	match clampi(upgrade_lvl, 0, 4):
+		0: return "Порода, шлак + руды Тира 1 (Корит, Вязник, Люмит)"
+		1: return "+ Базальт и руды Тира 2 (Вальф)"
+		2: return "+ Твёрдая порода и руды Тира 3 (Пирокласт, Аурит)"
+		3: return "+ Руды Тира 4 (Криолит)"
+		_: return "+ Руды Тира 5 (Некрит, Сингулит)"
+
+
 # Статы кирки-топорика с учётом уровня улучшения (тултип и Верстак)
 static func get_pickaxe_stats(item: ItemData, meta: Dictionary = {}) -> Dictionary:
 	var lvl: int = maxi(0, int(meta.get("upgrade_lvl", 0)))
 	var base_dmg: float = 8.0
 	var dmg_step: float = 1.5
-	var max_tier: int = 3
+	var max_tier: int = 4
 	var db: Variant = _db()
 	if db != null:
 		var cfg: Dictionary = db.get_weapon("pickaxe_hatchet")
@@ -1093,10 +1129,10 @@ func _is_equip_type_item(it_type: int) -> bool:
 # ─── Кирка-топорик: поиск и апгрейд уровня ────────────────────
 
 func find_upgradable_pickaxe() -> Dictionary:
-	var max_tier: int = 3
+	var max_tier: int = 4
 	var db: Variant = _db()
 	if db != null:
-		max_tier = int(db.get_weapon("pickaxe_hatchet").get("max_upgrade_tier", 3))
+		max_tier = int(db.get_weapon("pickaxe_hatchet").get("max_upgrade_tier", 4))
 	for c_id in ["hand_right", "hand_left", "belt", "chest", "backpack"]:
 		if c_id in SINGLE_EQUIP_CONTAINERS:
 			var s: Dictionary = get_slot(c_id, 0)
@@ -1122,10 +1158,10 @@ func upgrade_pickaxe_in_slot(container_id: String, idx: int) -> bool:
 	var it: ItemData = s.get("item") as ItemData
 	if it == null or it.item_type != ItemDataGd.ItemType.MELEE_PICKAXE:
 		return false
-	var max_tier: int = 3
+	var max_tier: int = 4
 	var db: Variant = _db()
 	if db != null:
-		max_tier = int(db.get_weapon("pickaxe_hatchet").get("max_upgrade_tier", 3))
+		max_tier = int(db.get_weapon("pickaxe_hatchet").get("max_upgrade_tier", 4))
 	var meta: Dictionary = (s.get("meta", {}) as Dictionary).duplicate(true)
 	var lvl: int = int(meta.get("upgrade_lvl", 0))
 	if lvl >= max_tier:

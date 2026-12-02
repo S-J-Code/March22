@@ -135,8 +135,6 @@ environment/defaults/default_clear_color=Color(0, 0, 0, 1)
 
 [shader_globals]
 
-player_world_pos/type=5
-player_world_pos/value=Vector3(0, 0, 0)
 player_world_pos={
 "type": "vec3",
 "value": Vector3(0, 0, 0)
@@ -146,6 +144,14 @@ fog_tex={
 "value": ""
 }
 fog_params={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+blast_0={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+blast_1={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)
 }

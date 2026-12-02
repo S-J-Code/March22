@@ -19,6 +19,7 @@
 		"damage": 45.0,
 		"damage_radius": 4.5,
 		"fuse_time": 1.5,
+		"fx_tier": "high",
 		"knockback": 16.0,
 		"self_breach_chance": 0.9,
 		"self_damage": 55.0,
@@ -61,26 +62,28 @@
 		"muzzle_forward": 0.7
 	},
 	"pickaxe_hatchet": {
-		"allowed_materials": [
-			1,
-			5
-		],
-		"allowed_ore_materials": [3, 7, 9],
-		"ore_dig_mult": 0.35,
-		"ore_drop_threshold": 180.0,
-		"arc_half_angle_deg": 50.0,
-		"cooldown": 0.55,
-		"damage": 7.0,
+		"damage": 8.0,
 		"damage_per_upgrade": 1.5,
-		"dig_radius": 1.05,
-		"dig_range": 1.45,
-		"dig_strength": 52.0,
+		"weight_reduction_per_upgrade": 0.20,
+		"max_upgrade_tier": 4,
+		"cooldown": 0.55,
 		"exhausted_cooldown_mult": 1.35,
 		"exhausted_damage_mult": 0.65,
-		"knockback": 4.2,
-		"max_upgrade_tier": 3.0,
 		"range": 1.85,
-		"stamina_cost": 5.0,
-		"weight_reduction_per_upgrade": 0.25
+		"arc_half_angle_deg": 50.0,
+		"knockback": 4.2,
+		"stamina_cost": 10.0,
+		"dig_radius": 1.05,
+		"dig_strength": 52.0,
+		"dig_range": 1.45,
+		"ore_dig_mult": 0.35,
+		"ore_drop_threshold": 180.0,
+		"allowed_materials_by_level": {
+			"0": [1, 5, 3, 7, 9],
+			"1": [1, 5, 3, 7, 9, 6, 10],
+			"2": [1, 5, 3, 7, 9, 6, 10, 2, 8, 11],
+			"3": [1, 5, 3, 7, 9, 6, 10, 2, 8, 11, 12],
+			"4": [1, 5, 3, 7, 9, 6, 10, 2, 8, 11, 12, 13, 14]
+		}
 	}
 }

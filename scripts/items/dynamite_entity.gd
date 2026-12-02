@@ -34,6 +34,7 @@ func _init() -> void:
 
 func _ready() -> void:
 	_fuse_left = fuse_time
+	add_to_group("dynamite_entities")
 
 	contact_monitor = true
 	max_contacts_reported = 2
@@ -61,6 +62,38 @@ func _ready() -> void:
 	_light.omni_range = 4.0
 	_light.shadow_enabled = false
 	add_child(_light)
+
+	if DisplayServer.get_name() != "headless":
+		_spawn_fuse_particles()
+
+
+# Искры фитиля на верхней грани шашки (только на ПК, в headless — без частиц).
+func _spawn_fuse_particles() -> void:
+	var gp := GPUParticles3D.new()
+	gp.position = Vector3(0.0, 0.22, 0.0)
+	gp.amount = 18
+	gp.lifetime = 0.28
+	gp.local_coords = false
+	gp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+	var pm := ParticleProcessMaterial.new()
+	pm.direction = Vector3(0.0, 1.0, 0.0)
+	pm.spread = 55.0
+	pm.initial_velocity_min = 1.5
+	pm.initial_velocity_max = 3.2
+	pm.gravity = Vector3(0.0, -9.0, 0.0)
+	gp.process_material = pm
+
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.025, 0.025, 0.025)
+	var sm := StandardMaterial3D.new()
+	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	sm.albedo_color = Color(2.8, 1.5, 0.3)
+	bm.material = sm
+	gp.draw_pass_1 = bm
+
+	add_child(gp)
+	gp.emitting = true
 
 
 func _on_body_entered(_body: Node) -> void:
@@ -98,8 +131,17 @@ func explode() -> void:
 
 	var blast_pos: Vector3 = global_position
 
+	var brush_res: Dictionary = {}
 	if world_manager != null and is_instance_valid(world_manager):
-		world_manager.apply_brush(blast_pos, blast_radius, -blast_strength, -1, true, true, true, 1.0)
+		brush_res = world_manager.apply_brush(blast_pos, blast_radius, -blast_strength, -1, true, true, true, 1.0)
+	var ore_col: Dictionary = brush_res.get("ore_collected", {})
+	var rock_col: Color = Color(0.45, 0.38, 0.32)
+	if world_manager != null and is_instance_valid(world_manager) and world_manager.biome != null:
+		rock_col = world_manager.biome.rock_color
+	var fx_tier: String = "high"
+	var db: Variant = _db()
+	if db != null:
+		fx_tier = str(db.get_weapon("dynamite").get("fx_tier", "high"))
 
 	for n in get_tree().get_nodes_in_group("enemies"):
 		var e := n as Node3D
@@ -127,45 +169,45 @@ func explode() -> void:
 				var breach: bool = bool(surv.call("roll_breach", self_breach_chance)) if surv.has_method("roll_breach") else (randf() < self_breach_chance)
 				surv.call("take_suit_hit", self_damage, breach)
 
+	# Тряска камеры: сила падает линейно к 18 м от эпицентра.
+	if player != null and is_instance_valid(player) and player.has_method("add_camera_shake"):
+		var dist_p: float = player.global_position.distance_to(blast_pos)
+		if dist_p < 18.0:
+			var intensity: float = clampf(1.0 - (dist_p / 18.0), 0.15, 1.0) * 0.60
+			player.call("add_camera_shake", intensity, 0.48)
+
+	# Разлёт предметов/шашек и цепная детонация соседних фитилей.
+	var push_r: float = damage_radius * 1.25
+	for grp in ["world_pickups", "dynamite_entities"]:
+		for obj in get_tree().get_nodes_in_group(grp):
+			var rb := obj as RigidBody3D
+			if rb == null or rb == self or not is_instance_valid(rb):
+				continue
+			var delta_v: Vector3 = rb.global_position - blast_pos
+			var d: float = delta_v.length()
+			if d > push_r:
+				continue
+			var pdir: Vector3 = Vector3(delta_v.x, 0.0, delta_v.z).normalized() if d > 0.01 else Vector3.FORWARD
+			var k: float = 1.0 - clampf(d / push_r, 0.0, 1.0)
+			rb.freeze = false
+			rb.apply_central_impulse(pdir * (k * 6.5) + Vector3(0.0, 3.6 * k + 1.2, 0.0))
+			if grp == "dynamite_entities" and d <= blast_radius * 1.15 and "_fuse_left" in rb:
+				rb.set("_fuse_left", minf(float(rb.get("_fuse_left")), 0.14))
+
 	if SoundManager.instance != null:
 		SoundManager.instance.play_3d("dynamite_boom", blast_pos, 2.0)
-	_spawn_blast_fx(blast_pos)
+	ExplosionFX.spawn(get_parent(), blast_pos, blast_radius, rock_col, Color(1.0, 0.55, 0.15), world_manager, ore_col, fx_tier)
+	# Вспышка в тумане войны (канал G fog_tex) — короткая подсветка вокруг эпицентра.
+	if world_manager != null and is_instance_valid(world_manager):
+		var fog := world_manager.get_node_or_null("FogVisibility")
+		if fog != null and fog.has_method("add_temp_light"):
+			fog.call("add_temp_light", blast_pos, 15.0, 0.45)
 	exploded.emit(blast_pos)
 	queue_free()
 
 
-func _spawn_blast_fx(blast_pos: Vector3) -> void:
-	var parent: Node = get_parent()
-	if parent == null:
-		return
-	var fx := Node3D.new()
-	fx.name = "BlastFX"
-	parent.add_child(fx)
-	fx.global_position = blast_pos
-
-	var mi := MeshInstance3D.new()
-	var sph := SphereMesh.new()
-	sph.radius = 0.5
-	sph.height = 1.0
-	mi.mesh = sph
-	var m := StandardMaterial3D.new()
-	m.albedo_color = Color(1.0, 0.62, 0.22, 0.55)
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.emission_enabled = true
-	m.emission = Color(1.0, 0.5, 0.15)
-	mi.material_override = m
-	fx.add_child(mi)
-
-	var light := OmniLight3D.new()
-	light.light_color = Color(1.0, 0.6, 0.25)
-	light.light_energy = 7.0
-	light.omni_range = 14.0
-	light.shadow_enabled = false
-	fx.add_child(light)
-
-	var tw := fx.create_tween()
-	tw.set_parallel(true)
-	tw.tween_property(mi, "scale", Vector3.ONE * (blast_radius * 2.0 / 0.5), 0.35)
-	tw.tween_property(m, "albedo_color:a", 0.0, 0.35)
-	tw.tween_property(light, "light_energy", 0.0, 0.35)
-	tw.chain().tween_callback(fx.queue_free)
+static func _db() -> Variant:
+	var loop := Engine.get_main_loop()
+	if loop is SceneTree and (loop as SceneTree).root != null:
+		return (loop as SceneTree).root.get_node_or_null("GameDB")
+	return null

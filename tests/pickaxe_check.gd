@@ -45,12 +45,13 @@ func _initialize() -> void:
 
 	var weapon: Dictionary = db.get_weapon("pickaxe_hatchet")
 	ck(not weapon.is_empty(), "weapons_tools.json содержит секцию pickaxe_hatchet")
-	ck(int(weapon.get("max_upgrade_tier", 0)) == 3, "максимальный уровень кирки = 3")
-	var allowed: Variant = weapon.get("allowed_materials", [])
-	ck(allowed is Array and (allowed as Array).size() == 2 \
-		and int((allowed as Array)[0]) == CD.MaterialType.ROCK \
-		and int((allowed as Array)[1]) == CD.MaterialType.SLAG,
-		"allowed_materials = [ROCK, SLAG] (got %s)" % str(allowed))
+	ck(int(weapon.get("max_upgrade_tier", 0)) == 4, "максимальный уровень кирки = 4")
+	var by_level: Variant = weapon.get("allowed_materials_by_level", {})
+	ck(by_level is Dictionary and (by_level as Dictionary).has("0") and (by_level as Dictionary).has("4"),
+		"allowed_materials_by_level содержит уровни 0..4")
+	var lvl0: Array = (by_level as Dictionary).get("0", []) if by_level is Dictionary else []
+	ck(lvl0.size() == 5 and int(lvl0[0]) == CD.MaterialType.ROCK and int(lvl0[1]) == CD.MaterialType.SLAG,
+		"уровень +0 копает ROCK и SLAG (got %s)" % str(lvl0))
 
 	# Кирку больше не выдают в стартовом поясе (стартовый набор вернули по ТЗ плагина),
 	# поэтому её путь получения — крафт на верстаке.
@@ -77,20 +78,20 @@ func _initialize() -> void:
 		"кирка считается ручным оружием (is_hand_weapon_type)")
 
 	# ── 2. Апгрейд 0..3: урон и вес ─────────────────────────────
-	# Баланс берётся из weapons_tools.json: damage 7.0, damage_per_upgrade 1.5,
-	# weight_reduction_per_upgrade 0.25 (вес 1.60 -> 0.85).
-	var exp_dmg: Array[float] = [7.0, 8.5, 10.0, 11.5]
-	var exp_w: Array[float] = [1.60, 1.35, 1.10, 0.85]
+	# Баланс берётся из weapons_tools.json: damage 8.0, damage_per_upgrade 1.5,
+	# weight_reduction_per_upgrade 0.20 (вес 1.60 -> 0.80).
+	var exp_dmg: Array[float] = [8.0, 9.5, 11.0, 12.5, 14.0]
+	var exp_w: Array[float] = [1.60, 1.40, 1.20, 1.00, 0.80]
 	var stats_ok: bool = true
-	for lvl in range(4):
+	for lvl in range(5):
 		var st: Dictionary = InventoryComponent.get_pickaxe_stats(it, {"upgrade_lvl": lvl})
 		if not is_equal_approx(float(st["damage"]), exp_dmg[lvl]) \
 			or not is_equal_approx(float(st["weight"]), exp_w[lvl]) \
-			or int(st["level"]) != lvl or int(st["max_level"]) != 3:
+			or int(st["level"]) != lvl or int(st["max_level"]) != 4:
 			stats_ok = false
 			print("     lvl %d: урон %.2f (ждём %.2f), вес %.2f (ждём %.2f), max %d"
 				% [lvl, float(st["damage"]), exp_dmg[lvl], float(st["weight"]), exp_w[lvl], int(st["max_level"])])
-	ck(stats_ok, "get_pickaxe_stats: урон 7/8.5/10/11.5 и вес 1.60/1.35/1.10/0.85 на уровнях 0..3")
+	ck(stats_ok, "get_pickaxe_stats: урон 8/9.5/11/12.5/14 и вес 1.60/1.40/1.20/1.00/0.80 на уровнях 0..4")
 
 	var found: Dictionary = inv.find_upgradable_pickaxe()
 	ck(not found.is_empty() and str(found.get("container", "")) == "hand_right",
@@ -100,9 +101,10 @@ func _initialize() -> void:
 		"уровень кирки в руке стал +1")
 	inv.upgrade_pickaxe_in_slot("hand_right", 0)
 	inv.upgrade_pickaxe_in_slot("hand_right", 0)
-	var st3: Dictionary = InventoryComponent.get_pickaxe_stats(hand_item, inv.hand_right_slot.get("meta", {}) as Dictionary)
-	ck(int(st3["level"]) == 3, "кирка доведена до +3 (got %d)" % int(st3["level"]))
-	ck(not inv.upgrade_pickaxe_in_slot("hand_right", 0), "на +3 апгрейд больше не проходит (потолок tier)")
+	inv.upgrade_pickaxe_in_slot("hand_right", 0)
+	var st4: Dictionary = InventoryComponent.get_pickaxe_stats(hand_item, inv.hand_right_slot.get("meta", {}) as Dictionary)
+	ck(int(st4["level"]) == 4, "кирка доведена до +4 (got %d)" % int(st4["level"]))
+	ck(not inv.upgrade_pickaxe_in_slot("hand_right", 0), "на +4 апгрейд больше не проходит (потолок tier)")
 
 	# ── 3. get_material_at по реальному миру ────────────────────
 	# Чанк (0,0) целиком вырезан стартовой площадкой лифта — берём соседний (1,1).

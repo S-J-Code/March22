@@ -15,8 +15,6 @@ static func build(station_id: String, box_size: Vector3, accent_color: Color) ->
 			_build_chest(root, box_size, ind_mat)
 		"ore_sorter":
 			_build_ore_sorter(root, box_size, ind_mat)
-		"battery_charger":
-			_build_battery_charger(root, box_size, ind_mat)
 		"o2_gen":
 			_build_o2_gen(root, box_size, ind_mat)
 		"ration_fab":
@@ -149,22 +147,6 @@ static func _build_ore_sorter(r: Node3D, sz: Vector3, ind_mat: StandardMaterial3
 	_cyl(r, 0.26, 0.26, 0.62, Vector3(0.18, 1.04, -0.05), steel, Vector3(0.0, 0.0, 90.0))
 	# Верхняя полоса-индикатор работы
 	_box(r, Vector3(0.76, 0.05, 0.16), Vector3(0.20, 1.31, 0.28), ind_mat)
-
-
-# ── 4. Зарядник аккумуляторов (1.4 × 1.3 × 1.1) ──
-static func _build_battery_charger(r: Node3D, sz: Vector3, ind_mat: StandardMaterial3D) -> void:
-	var hull := _mat(Color(0.26, 0.24, 0.20), 0.65, 0.40)
-	var amber := _mat(Color(0.86, 0.64, 0.14), 0.48, 0.25)
-	var steel := _mat(Color(0.50, 0.54, 0.60), 0.35, 0.70)
-
-	_box(r, Vector3(sz.x, 0.88, sz.z), Vector3(0.0, 0.44, 0.0), hull)
-	_box(r, Vector3(sz.x * 0.96, 0.08, sz.z * 0.96), Vector3(0.0, 0.92, 0.0), amber)
-	# 4 вертикальные ячейки-доки сверху
-	for i in range(4):
-		var x: float = -0.45 + float(i) * 0.30
-		_box(r, Vector3(0.20, 0.24, 0.32), Vector3(x, 1.08, -0.14), steel)
-	# Светящаяся шина заряда спереди сверху
-	_box(r, Vector3(sz.x * 0.80, 0.06, 0.18), Vector3(0.0, 1.02, 0.26), ind_mat)
 
 
 # ── 5. Генератор O2 (1.2 × 1.3 × 1.0) ──

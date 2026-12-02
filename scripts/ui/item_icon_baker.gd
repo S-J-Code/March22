@@ -302,26 +302,49 @@ static func build_item_model(item_id: String) -> Node3D:
 static func build_ore_chunk_model(item_id: String, ore_color: Color) -> Node3D:
 	var root_node := Node3D.new()
 	if item_id in ["ore_lumit", "ore_kriolit", "ore_singulit"]:
+		# Кристалл: тёмная подложка + друза острых гранёных шпилей (5 сторон)
 		_box(root_node, Vector3(0.28, 0.12, 0.25), Vector3.ZERO, _mat(Color(0.12, 0.14, 0.19), 0.82, 0.18), Vector3(12.0, 18.0, -8.0))
 		var glow: float = 0.78
-		if item_id == "ore_kriolit": glow = 0.72
-		if item_id == "ore_singulit": glow = 0.92
+		var crystal_count: int = 3
+		var spike_radius: float = 0.065
+		var spike_height: float = 0.25
+		if item_id == "ore_kriolit":
+			# Пучок из 4 тонких вытянутых игл
+			glow = 0.72
+			crystal_count = 4
+			spike_radius = 0.048
+			spike_height = 0.30
+		if item_id == "ore_singulit":
+			# Двойной симметричный кристалл с двумя спутниками
+			glow = 0.92
+			crystal_count = 4
+			spike_radius = 0.060
+			spike_height = 0.27
 		var crystal_mat := _mat(ore_color, 0.20, 0.08, glow)
-		for i in range(4):
+		for i in range(crystal_count):
 			var crystal := MeshInstance3D.new()
 			var mesh := CylinderMesh.new()
 			mesh.radial_segments = 5
 			mesh.top_radius = 0.01
-			mesh.bottom_radius = 0.045 if i == 0 else 0.034
-			mesh.height = 0.25 if i == 0 else 0.19
+			var is_main: bool = i == 0
+			mesh.bottom_radius = spike_radius if is_main else spike_radius * 0.75
+			mesh.height = spike_height if is_main else spike_height * 0.72
 			crystal.mesh = mesh
 			crystal.material_override = crystal_mat
-			var angle: float = float(i) * TAU / 4.0
-			crystal.position = Vector3(cos(angle) * 0.065, 0.15, sin(angle) * 0.065)
-			crystal.rotation_degrees = Vector3(8.0 + float(i % 2) * 12.0, float(i) * 45.0, (float(i) - 1.5) * 14.0)
+			var angle: float = float(i) * TAU / float(maxi(crystal_count - 1, 1))
+			crystal.position = Vector3(cos(angle) * 0.055, mesh.height * 0.5 + 0.03, sin(angle) * 0.055)
+			if item_id == "ore_singulit" and not is_main:
+				# Спутники наклонены симметрично наружу от главного кристалла
+				var side: float = -1.0 if i % 2 == 1 else 1.0
+				crystal.rotation_degrees = Vector3(side * 26.0, 0.0, 0.0)
+			else:
+				crystal.rotation_degrees = Vector3(8.0 + float(i % 2) * 12.0, float(i) * 45.0, (float(i) - 1.5) * 14.0)
 			root_node.add_child(crystal)
 	elif item_id in ["ore_vyaznik", "ore_nekrit"]:
-		var material := _mat(ore_color, 0.18, 0.12, 0.45)
+		# Натёк: кластер приплюснутых глянцевых капель разного размера
+		var roughness: float = 0.16 if item_id == "ore_vyaznik" else 0.20
+		var emission: float = 0.40 if item_id == "ore_vyaznik" else 0.50
+		var material := _mat(ore_color, roughness, 0.12, emission)
 		for i in range(4):
 			var deposit := MeshInstance3D.new()
 			var mesh := SphereMesh.new()
@@ -329,22 +352,58 @@ static func build_ore_chunk_model(item_id: String, ore_color: Color) -> Node3D:
 			mesh.rings = 5
 			mesh.radius = 0.09 if i == 0 else 0.065
 			mesh.height = mesh.radius * 2.0
-			deposit.scale.y = 0.5
 			deposit.mesh = mesh
+			# Приплюснутая капля: масштаб задаётся после присвоения mesh, иначе сбрасывается
+			deposit.scale = Vector3(1.0, 0.5, 1.0)
 			deposit.material_override = material
 			deposit.position = Vector3(float(i - 1) * 0.055, 0.0 if i == 0 else 0.035, float(i % 2) * 0.07 - 0.035)
 			deposit.rotation_degrees = Vector3(float(i) * 11.0, float(i) * 37.0, float(i) * 17.0)
 			root_node.add_child(deposit)
+		if item_id == "ore_nekrit":
+			# Тёмные шипы по краям органического узла
+			var spike_mat := _mat(Color(0.20, 0.05, 0.10), 0.55, 0.25)
+			for i in range(3):
+				var spike := MeshInstance3D.new()
+				var spike_mesh := CylinderMesh.new()
+				spike_mesh.radial_segments = 5
+				spike_mesh.top_radius = 0.004
+				spike_mesh.bottom_radius = 0.026
+				spike_mesh.height = 0.13
+				spike.mesh = spike_mesh
+				spike.material_override = spike_mat
+				var spike_angle: float = float(i) * TAU / 3.0
+				spike.position = Vector3(cos(spike_angle) * 0.105, 0.015, sin(spike_angle) * 0.105)
+				spike.rotation_degrees = Vector3(sin(spike_angle) * 62.0, 0.0, -cos(spike_angle) * 62.0)
+				root_node.add_child(spike)
 	else:
-		var metal := _mat(ore_color, 0.28, 0.82)
+		# Металл: пересекающиеся угловатые бруски самородка / слитка
+		var roughness: float = 0.28
+		var emission: float = 0.0
+		if item_id == "ore_korit":
+			roughness = 0.28
+		elif item_id == "ore_valf":
+			roughness = 0.24
+		elif item_id == "ore_aurit":
+			roughness = 0.26
+			emission = 0.18
+		elif item_id == "ore_piroklast":
+			roughness = 0.32
+			emission = 0.55
+		var metal := _mat(ore_color, roughness, 0.82, emission)
 		if item_id == "ore_piroklast":
+			# Тёмная магматическая глыба с раскалёнными оранжевыми гранями
 			_box(root_node, Vector3(0.25, 0.14, 0.24), Vector3.ZERO, _mat(Color(0.16, 0.11, 0.09), 0.72, 0.38), Vector3(12.0, 18.0, -12.0))
 			_box(root_node, Vector3(0.15, 0.045, 0.13), Vector3(0.0, 0.045, 0.0), _mat(Color(1.0, 0.28, 0.045), 0.25, 0.25, 0.85), Vector3(8.0, 28.0, -8.0))
+			_box(root_node, Vector3(0.10, 0.035, 0.09), Vector3(0.055, -0.035, 0.045), _mat(Color(1.0, 0.34, 0.06), 0.30, 0.25, 0.70), Vector3(-14.0, 12.0, 20.0))
+			_box(root_node, Vector3(0.19, 0.10, 0.18), Vector3(-0.035, 0.005, 0.045), metal, Vector3(-8.0, 26.0, 14.0))
 		elif item_id == "ore_aurit":
+			# Тёмная порода + золотые жилы
 			_box(root_node, Vector3(0.23, 0.13, 0.22), Vector3.ZERO, _mat(Color(0.16, 0.17, 0.19), 0.76, 0.3), Vector3(10.0, 20.0, -8.0))
 			_box(root_node, Vector3(0.13, 0.055, 0.12), Vector3(-0.015, 0.065, 0.0), metal, Vector3(18.0, -16.0, 12.0))
 			_box(root_node, Vector3(0.17, 0.05, 0.09), Vector3(0.025, 0.025, 0.015), metal, Vector3(-12.0, 34.0, -22.0))
+			_box(root_node, Vector3(0.09, 0.04, 0.16), Vector3(0.02, -0.03, -0.02), metal, Vector3(6.0, -40.0, -8.0))
 		else:
+			# Самородок (korit) / гранёный слиток (valf) из 3 скошенных брусков
 			_box(root_node, Vector3(0.23, 0.13, 0.22), Vector3.ZERO, metal, Vector3(10.0, 20.0, -8.0))
 			_box(root_node, Vector3(0.13, 0.055, 0.12), Vector3(-0.015, 0.065, 0.0), metal, Vector3(18.0, -16.0, 12.0))
 			_box(root_node, Vector3(0.17, 0.05, 0.09), Vector3(0.025, 0.025, 0.015), metal, Vector3(-12.0, 34.0, -22.0))

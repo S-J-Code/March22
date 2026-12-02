@@ -464,6 +464,65 @@ func _process(delta: float) -> void:
 						p.survival.stats_changed.emit()
 
 
+func get_gore_spec() -> Dictionary:
+	return {
+		"blood_color": Color(0.46, 0.12, 0.68),
+		"emit_color": Color(0.58, 0.20, 0.88),
+		"emit_energy": 0.55,
+		"flesh_color": Color(0.20, 0.13, 0.26),
+		"chunk_count": 4,
+	}
+
+
+# Зомби: 1 рука + 1–2 био-нароста (при крите ещё и голова). Оригиналы на _rig
+# прячутся (не null → анимация не падает), визуальные копии летят в EnemyGib.
+func detach_limbs_for_gib(is_crit: bool) -> Array[Node3D]:
+	var out: Array[Node3D] = []
+	if _rig == null:
+		return out
+	var parts: Array[Node3D] = _rig.get_dismemberable_parts()
+	if parts.is_empty():
+		return out
+	var arms: Array[Node3D] = []
+	var growths: Array[Node3D] = []
+	var heads: Array[Node3D] = []
+	for p in parts:
+		if p == _rig._arm_l or p == _rig._arm_r:
+			arms.append(p)
+		elif p == _rig._head:
+			heads.append(p)
+		else:
+			growths.append(p)
+	var picks: Array[Node3D] = []
+	if not arms.is_empty():
+		picks.append(arms.pick_random())
+	growths.shuffle()
+	for i in range(mini(randi_range(1, 2), growths.size())):
+		picks.append(growths[i])
+	if is_crit and not heads.is_empty():
+		picks.append(heads[0])
+	for part in picks:
+		if not part.visible:
+			continue
+		var copy := part.duplicate() as Node3D
+		copy.visible = true
+		copy.set_meta("world_xform", part.global_transform)
+		part.visible = false
+		out.append(copy)
+	_sync_back_gear_visuals()
+	return out
+
+
+# После перезагрузки уровня: скрываем отцепленные части на рига трупа,
+# чтобы зомби не выглядел целым (визуал восстанавливается из is_dismembered).
+func apply_dismembered_corpse_visuals() -> void:
+	if _rig == null:
+		return
+	for p in _rig.get_dismemberable_parts():
+		p.visible = false
+	_sync_back_gear_visuals()
+
+
 func restore_as_corpse(pos: Vector3, yaw: float, slots: Array[Dictionary]) -> void:
 	_zone_active = false
 	if _flash:

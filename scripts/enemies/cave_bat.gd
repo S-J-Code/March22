@@ -26,6 +26,16 @@ func _build_collision() -> void:
 	_add_capsule_collision(0.35, 0.9, 0.0)
 
 
+func get_gore_spec() -> Dictionary:
+	return {
+		"blood_color": Color(0.58, 0.07, 0.14),
+		"emit_color": Color.BLACK,
+		"emit_energy": 0.0,
+		"flesh_color": Color(0.32, 0.22, 0.36),
+		"chunk_count": 3,
+	}
+
+
 func _build_model(root: Node3D) -> void:
 	_flap_t = randf() * TAU
 	var mat := StandardMaterial3D.new()
@@ -66,9 +76,11 @@ func _build_model(root: Node3D) -> void:
 	wing_mesh.size = Vector3(0.55, 0.02, 0.32)
 	_wing_l = Node3D.new()
 	_wing_l.position = Vector3(-0.12, 0.05, 0.0)
+	_wing_l.set_meta("detachable_limb", true)
 	root.add_child(_wing_l)
 	_wing_r = Node3D.new()
 	_wing_r.position = Vector3(0.12, 0.05, 0.0)
+	_wing_r.set_meta("detachable_limb", true)
 	root.add_child(_wing_r)
 	for pair in [[_wing_l, -0.28], [_wing_r, 0.28]]:
 		var w := MeshInstance3D.new()

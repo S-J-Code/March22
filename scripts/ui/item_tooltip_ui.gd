@@ -93,6 +93,7 @@ func show_for_slot(slot_data: Dictionary, is_loot_slot: bool = false) -> void:
 			float(pickaxe["damage"]), float(pickaxe["weight"]),
 			int(pickaxe["level"]), int(pickaxe["max_level"])
 		])
+		lines.append("Добыча: %s" % InventoryComponent.get_pickaxe_tier_unlock_label(int(pickaxe["level"])))
 	if item.max_stack > 1:
 		lines.append("Количество: %d / %d" % [count, item.max_stack])
 	if InventoryComponent.has_durability_type(item.item_type) or meta.has("durability"):

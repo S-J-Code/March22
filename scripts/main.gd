@@ -24,7 +24,6 @@ var inspect_windows: Array[ItemInspectWindowUI] = []
 const MAX_INSPECT_WINDOWS: int = 4
 var chest_window: BaseChestWindowUI
 var sorter_window: OreSorterWindowUI
-var charger_window: BatteryChargerWindowUI
 var workbench_window: WorkbenchWindowUI
 var o2_window: O2GeneratorWindowUI
 var ration_window: RationFabricatorWindowUI
@@ -161,10 +160,6 @@ func _ready() -> void:
 	ui_layer.add_child(sorter_window)
 	sorter_window.bind_player_inventory(inv)
 
-	charger_window = BatteryChargerWindowUI.new()
-	charger_window.name = "BatteryChargerWindowUI"
-	ui_layer.add_child(charger_window)
-	charger_window.bind_player_inventory(inv)
 
 	workbench_window = WorkbenchWindowUI.new()
 	workbench_window.name = "WorkbenchWindowUI"
@@ -251,11 +246,11 @@ func _ready() -> void:
 	ui_layer.add_child(pause_input)
 
 	window_stack = WindowStackManager.new()
-	for win in [character_window, loot_window, humanoid_loot_window, chest_window, sorter_window, charger_window, workbench_window, o2_window, ration_window]:
+	for win in [character_window, loot_window, humanoid_loot_window, chest_window, sorter_window, workbench_window, o2_window, ration_window]:
 		win.window_opened.connect(window_stack.register_opened.bind(win))
 		win.window_closed.connect(window_stack.register_closed.bind(win))
 
-	for win in [character_window, loot_window, humanoid_loot_window, chest_window, sorter_window, charger_window, workbench_window, o2_window, ration_window]:
+	for win in [character_window, loot_window, humanoid_loot_window, chest_window, sorter_window, workbench_window, o2_window, ration_window]:
 		win.slot_hovered.connect(tooltip_ui.show_for_slot)
 		win.slot_unhovered.connect(tooltip_ui.hide_tooltip)
 		win.slot_context_requested.connect(context_menu_ui.open_for_slot)
@@ -301,7 +296,7 @@ func _status_message_color(text: String) -> Color:
 
 
 func _on_icons_baked() -> void:
-	for w in [hotbar, character_window, loot_window, humanoid_loot_window, chest_window, sorter_window, charger_window, workbench_window, o2_window, ration_window]:
+	for w in [hotbar, character_window, loot_window, humanoid_loot_window, chest_window, sorter_window, workbench_window, o2_window, ration_window]:
 		if w == null or not is_instance_valid(w):
 			continue
 		if w.has_method("_refresh_all"):
@@ -527,7 +522,7 @@ func _unload_current_location() -> void:
 		loot_window.close_window()
 	if humanoid_loot_window != null and humanoid_loot_window.visible:
 		humanoid_loot_window.close_window()
-	for win in [chest_window, sorter_window, charger_window, workbench_window, o2_window, ration_window]:
+	for win in [chest_window, sorter_window, workbench_window, o2_window, ration_window]:
 		if win != null and win.visible:
 			win.close_window()
 	if tooltip_ui != null:
@@ -844,12 +839,6 @@ func _on_base_station_spawned(st: BaseStation) -> void:
 				sorter_window.open_for_sorter(sr)
 				character_window.open_window()
 			)
-		"battery_charger":
-			var charger_st := st as BaseStationsImpl.BatteryChargerStation
-			charger_st.open_ui_requested.connect(func(bg):
-				charger_window.open_for_charger(bg)
-				character_window.open_window()
-			)
 		"workbench":
 			var bench_st := st as BaseStationsImpl.WorkbenchStation
 			bench_st.open_ui_requested.connect(func(_wb):
@@ -898,7 +887,7 @@ func _on_player_died_in_mine(death_pos: Vector3) -> void:
 	_pending_death_pos = death_pos
 
 	# Закрываем все открытые окна поверх экрана смерти
-	for win in [character_window, loot_window, humanoid_loot_window, chest_window, sorter_window, charger_window, workbench_window, o2_window, ration_window]:
+	for win in [character_window, loot_window, humanoid_loot_window, chest_window, sorter_window, workbench_window, o2_window, ration_window]:
 		if win != null and win.visible:
 			win.close_window()
 	if tooltip_ui:

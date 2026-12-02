@@ -1,19 +1,6 @@
 {
 	"blueprints": [
 		{
-			"id": "bp_battery_charger",
-			"title": "Зарядник батарей",
-			"category": "Станки",
-			"placement": "indoor",
-			"footprint": [2, 1],
-			"build_time": 3.0,
-			"station_class": "BatteryChargerStation",
-			"ingredients": [
-				{ "item_id": "ore_korit", "count": 6 },
-				{ "item_id": "ore_lumit", "count": 4 }
-			]
-		},
-		{
 			"id": "bp_o2_gen",
 			"title": "Генератор O2",
 			"category": "Станки",

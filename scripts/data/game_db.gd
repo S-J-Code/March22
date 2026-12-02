@@ -296,7 +296,7 @@ func validate_all() -> PackedStringArray:
 				errors.append("Уровень %s: неизвестный враг '%s'" % [lk, eid])
 		for ore_field in ["tier_ore", "next_tier_ore"]:
 			var oid: String = str(ld.get(ore_field, ""))
-			if not valid_items.has(oid):
+			if not oid.is_empty() and not valid_items.has(oid):
 				errors.append("Уровень %s: неизвестная руда %s='%s'" % [lk, ore_field, oid])
 
 	return errors

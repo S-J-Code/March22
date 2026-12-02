@@ -17,7 +17,7 @@ const LOOT_SLOT_COUNT: int = 8
 @export var corpse_display_name: String = "Труп существа"
 @export var match_player_speed: bool = true
 @export var move_speed_factor: float = 1.0
-@export var base_move_speed: float = 5.0
+@export var base_move_speed: float = 3.5
 @export var direct_chase_range: float = 7.0
 @export var hit_knockback: float = 3.0
 @export var center_offset: float = 0.35
@@ -61,6 +61,12 @@ var _flee_left: float = 0.0
 var _burn_left: float = 0.0
 var _burn_dps: float = 0.0
 var _burn_tick: float = 0.0
+# Расчленение: данные последнего удара (для ветки MELEE в _on_died)
+var _last_damage_type: int = HealthComponent.DamageType.GENERIC
+var _last_hit_dir: Vector3 = Vector3.ZERO
+var _last_hit_pos: Vector3 = Vector3.ZERO
+var _last_hit_crit: bool = false
+var is_dismembered: bool = false
 const BURN_TICK_INTERVAL: float = 0.5
 
 var _idle_action: IdleAction = IdleAction.STAND
@@ -711,6 +717,10 @@ func _on_attack_finished() -> void:
 
 
 func _on_damaged(amount: float, dir: Vector3, hit_pos: Vector3, type: int, crit: bool = false) -> void:
+	_last_damage_type = type
+	_last_hit_dir = dir
+	_last_hit_pos = hit_pos
+	_last_hit_crit = crit
 	_spawn_damage_number(amount, hit_pos, type, crit)
 	if health.is_dead:
 		return
@@ -780,6 +790,8 @@ func restore_as_corpse(pos: Vector3, yaw: float, saved_slots: Array[Dictionary])
 	_extinguish_corpse_glow(_model)
 	global_position = Vector3(pos.x, 0.18, pos.z)
 	rotation = Vector3(0.0, yaw, deg_to_rad(88.0))
+	if is_dismembered:
+		apply_dismembered_corpse_visuals()
 	loot_slots = saved_slots
 	loot_changed.emit()
 
@@ -808,3 +820,84 @@ func _on_died() -> void:
 	died.emit(spawn_key)
 	_play_death_fx()
 	_extinguish_corpse_glow(_model)
+	if _last_damage_type == HealthComponent.DamageType.MELEE:
+		is_dismembered = true
+		_trigger_melee_dismemberment()
+	elif _last_damage_type == HealthComponent.DamageType.EXPLOSION:
+		# Взрыв отрывает части так же, как кирка, но всегда по «критическому» шаблону.
+		is_dismembered = true
+		_trigger_melee_dismemberment(true)
+
+
+# ═══════════════════════════════════════════════════════════════
+#  Расчленение киркой (MELEE): части тела + фонтан + лужи, тушка остаётся лутом
+# ═══════════════════════════════════════════════════════════════
+# Виртуальный: спец брызг/жижи конкретного моба (переопределяется в наследниках).
+func get_gore_spec() -> Dictionary:
+	return GoreFX.default_gore_spec()
+
+
+# Отцепляет части с метой detachable_limb: оригинал прячется на трупе, возвращается
+# визуальная копия (duplicate) для EnemyGib. Без меты — пустой массив.
+func detach_limbs_for_gib(is_crit: bool) -> Array[Node3D]:
+	var out: Array[Node3D] = []
+	if _model == null:
+		return out
+	var candidates: Array[Node3D] = []
+	_collect_detachable(_model, candidates)
+	if candidates.is_empty():
+		return out
+	candidates.shuffle()
+	var want: int = 3 if is_crit else 2
+	for i in range(mini(want, candidates.size())):
+		var part: Node3D = candidates[i]
+		var copy := part.duplicate() as Node3D
+		part.visible = false
+		out.append(copy)
+	return out
+
+
+func _collect_detachable(node: Node, acc: Array[Node3D]) -> void:
+	if node is Node3D and node.has_meta("detachable_limb") and (node as Node3D).visible:
+		acc.append(node as Node3D)
+	for ch in node.get_children():
+		_collect_detachable(ch, acc)
+
+
+# Скрывает detachable_limb узлы на трупе (после расчленения или restore_as_corpse).
+func apply_dismembered_corpse_visuals() -> void:
+	if _model == null:
+		return
+	_hide_detachable(_model)
+
+
+func _hide_detachable(node: Node) -> void:
+	if node is Node3D and node.has_meta("detachable_limb"):
+		(node as Node3D).visible = false
+	for ch in node.get_children():
+		_hide_detachable(ch)
+
+
+func _trigger_melee_dismemberment(force_crit: bool = false) -> void:
+	var is_crit: bool = _last_hit_crit or force_crit
+	var limbs: Array[Node3D] = detach_limbs_for_gib(is_crit)
+	var fx_parent: Node = world_manager if (world_manager != null and is_instance_valid(world_manager)) else get_parent()
+	if fx_parent != null:
+		GoreFX.spawn_dismemberment(fx_parent, global_position, _last_hit_dir, get_gore_spec(), limbs, is_crit)
+	if SoundManager.instance != null:
+		SoundManager.instance.play_3d("pickaxe_hit_flesh", global_position, 0.0, 0.18, 80)
+	# Сочный рывок тушки: короткий наклон + сдвиг по удару, только если впереди нет стены
+	var push: Vector3 = Vector3(_last_hit_dir.x, 0.0, _last_hit_dir.z)
+	if push.length_squared() > 0.0001 and _is_clear_ahead(push.normalized(), 0.25):
+		var tw := create_tween()
+		tw.tween_property(self, "global_position", global_position + push.normalized() * 0.25, 0.22) \
+			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+
+
+func _is_clear_ahead(dir: Vector3, dist: float) -> bool:
+	var space := get_world_3d().direct_space_state
+	if space == null:
+		return true
+	var q := PhysicsRayQueryParameters3D.create(global_position + Vector3(0, 0.2, 0), global_position + Vector3(0, 0.2, 0) + dir * (dist + 0.2), 1)
+	q.exclude = [get_rid()]
+	return space.intersect_ray(q).is_empty()

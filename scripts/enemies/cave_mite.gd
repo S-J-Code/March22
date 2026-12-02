@@ -69,6 +69,7 @@ func _build_model(root: Node3D) -> void:
 			leg.material_override = _body_mat
 			leg.position = Vector3(side * 0.28, 0.16, -0.22 + i * 0.22)
 			leg.rotation.z = -side * 0.6
+			leg.set_meta("detachable_limb", true)
 			root.add_child(leg)
 
 
@@ -124,6 +125,16 @@ func _play_strike_fx(hit: bool) -> void:
 func _play_cancel_fx() -> void:
 	_body_mat.emission_enabled = false
 	super()
+
+
+func get_gore_spec() -> Dictionary:
+	return {
+		"blood_color": Color(0.28, 0.86, 0.20),
+		"emit_color": Color(0.25, 0.85, 0.18),
+		"emit_energy": 0.45,
+		"flesh_color": Color(0.45, 0.34, 0.22),
+		"chunk_count": 4,
+	}
 
 
 func get_loot_table() -> Array[Dictionary]:

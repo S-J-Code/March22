@@ -6,7 +6,6 @@ class_name BaseWorld extends Node3D
 
 var chest: BaseStationsImpl.BaseChest
 var ore_sorter: BaseStationsImpl.OreSorterStation
-var battery_charger: BaseStationsImpl.BatteryChargerStation
 var workbench: BaseStationsImpl.WorkbenchStation
 var elevator_pad: BaseStationsImpl.DrillElevatorPad
 var o2_gen: BaseStationsImpl.OxygenGeneratorStation
@@ -221,9 +220,6 @@ func _build_stations() -> void:
 	purifier.position = Vector3(4.0, 0.0, 1.0)
 	_register_station(purifier)
 
-	var charger := BaseStationsImpl.BatteryChargerStation.new()
-	charger.position = Vector3(1.8, 0.0, 2.2)
-	_register_station(charger)
 
 
 # ─── Дорожка огней и ажурная вышка ───────────────────────────
@@ -333,8 +329,6 @@ func _register_station(st: BaseStation) -> void:
 			chest = st as BaseStationsImpl.BaseChest
 		"ore_sorter":
 			ore_sorter = st as BaseStationsImpl.OreSorterStation
-		"battery_charger":
-			battery_charger = st as BaseStationsImpl.BatteryChargerStation
 		"workbench":
 			workbench = st as BaseStationsImpl.WorkbenchStation
 		"o2_gen":
@@ -389,8 +383,6 @@ func get_blueprint(bp_id: String) -> Dictionary:
 
 func _make_station_by_class(class_name_str: String) -> BaseStation:
 	match class_name_str:
-		"BatteryChargerStation":
-			return BaseStationsImpl.BatteryChargerStation.new()
 		"OxygenGeneratorStation":
 			return BaseStationsImpl.OxygenGeneratorStation.new()
 		"WorkbenchStation":

@@ -72,7 +72,7 @@
 		"jump_velocity": 5.6,
 		"lava_speed_mult": 0.52,
 		"lava_walk_speed_mult": 0.6,
-		"move_speed": 5.0,
+		"move_speed": 3.5,
 		"patch_walk_speed_mult": 0.5,
 		"water_breach_speed_mult": 0.52,
 		"water_no_breach_speed_mult": 0.7,
@@ -104,7 +104,7 @@
 	"sprint_and_dodge": {
 		"dodge_cooldown": 0.95,
 		"dodge_duration": 0.34,
-		"dodge_speed": 15.5,
+		"dodge_speed": 10.85,
 		"dodge_stamina_cost": 22.0,
 		"exhaust_recover_ratio": 0.2,
 		"sprint_food_water_mult": 2.5,

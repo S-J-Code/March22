@@ -234,6 +234,7 @@ func inspect_slot(slot_data: Dictionary) -> void:
 			float(pickaxe_stats["damage"]), float(pickaxe_stats["weight"]),
 			int(pickaxe_stats["level"]), int(pickaxe_stats["max_level"])
 		]
+		text += "• Добыча: %s\n" % InventoryComponent.get_pickaxe_tier_unlock_label(int(pickaxe_stats["level"]))
 
 	_body_rich.text = text
 	_current_item = item

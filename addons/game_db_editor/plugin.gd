@@ -143,7 +143,7 @@ const FIELD_HINTS: Dictionary = {
 	"item_type": "Тип предмета: TOOL_DRILL, LASER_PISTOL, FLAMETHROWER, DYNAMITE, FLARE, PATCH_KIT, BATTERY, O2_TANK, ORE_CANISTER, SLAG_CANISTER, RATION, WATER_PACK, INJECTOR_ADRENALINE, INJECTOR_COAGULANT, MONSTER_LOOT, ORE_CHUNK.",
 	"ore_dig_mult": "Дополнительный множитель скорости кирки при добыче руды (0.35 = втрое медленнее).",
 	"ore_drop_threshold": "Количество собранной твёрдой руды для выпадения одного обработанного куска.",
-	"allowed_ore_materials": "Список ID руд, которые кирка может скалывать и собирать.",
+	"allowed_materials_by_level": "JSON-объект уровней кирки (\"0\"..\"4\") -> массив ID материалов ChunkData.MaterialType, которые кирка может копать. Каждый уровень добавляет тир руд.",
 	"short_label": "Короткая 3-буквенная метка на иконке (например BUR, FLR, PAT).",
 	"icon_color": "Базовый цвет иконки и подсветки названия в тултипе.",
 	"max_stack": "Максимум штук в одном слоте рюкзака или сундука.",

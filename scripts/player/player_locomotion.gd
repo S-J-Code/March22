@@ -5,7 +5,7 @@ class_name PlayerLocomotion extends RefCounted
 const BASE_ACCEL: float = 16.0
 const BASE_FRICTION: float = 18.0
 
-const DODGE_SPEED: float = 15.5
+const DODGE_SPEED: float = 10.85
 const DODGE_DURATION: float = 0.34
 const DODGE_COOLDOWN: float = 0.95
 const DODGE_STAMINA_COST: float = 22.0

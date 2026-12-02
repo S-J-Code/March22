@@ -348,6 +348,18 @@ func _build_single_canister(node_name: String, pos: Vector3, fill_col: Color, is
 
 
 # Связка с инвентарём: колбы видны только при надетой канистре/баке
+func get_dismemberable_parts() -> Array[Node3D]:
+	# Только конечности/наросты. Торс, рюкзак и канистры на спине не трогаем.
+	var out: Array[Node3D] = []
+	for p in [_arm_l, _arm_r, _head]:
+		if p != null and is_instance_valid(p):
+			out.append(p)
+	for g in _bio_growths:
+		if g != null and is_instance_valid(g):
+			out.append(g)
+	return out
+
+
 func set_back_containers(
 	has_ore: bool,
 	ore_ratio: float,

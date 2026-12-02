@@ -202,6 +202,16 @@ func _build_processes_tab() -> void:
 	_proc_empty_lbl.modulate = Color(0.6, 0.65, 0.7)
 	proc_box.add_child(_proc_empty_lbl)
 
+	proc_box.add_child(_make_hint("Подзарядка аккумуляторов (с Люмитом — быстрее):"))
+	var bat_row := HBoxContainer.new()
+	bat_row.add_theme_constant_override("separation", 6)
+	proc_box.add_child(bat_row)
+	for i in range(BaseStationsImpl.WorkbenchStation.BAT_SLOTS):
+		var bat_ui := _make_slot_ui(BaseStationsImpl.WorkbenchStation.BAT_SLOTS_START + i)
+		bat_row.add_child(bat_ui)
+	var bat_boost_ui := _make_slot_ui(BaseStationsImpl.WorkbenchStation.BAT_BOOST_IDX)
+	bat_row.add_child(bat_boost_ui)
+
 	box.add_child(_make_hint("Готовые предметы (двойной клик — забрать в рюкзак):"))
 	var out_card := PanelContainer.new()
 	out_card.add_theme_stylebox_override("panel", UITheme.make_box(UITheme.COL_BG_CARD, UITheme.COL_BORDER, 1, 6, 12, 10))
@@ -633,7 +643,7 @@ func _make_upgrade_card(title_text: String, bonus_text: String) -> Dictionary:
 	btn.focus_mode = Control.FOCUS_NONE
 	row.add_child(btn)
 
-	return {"card": card, "ing": ing, "btn": btn, "title": title}
+	return {"card": card, "ing": ing, "btn": btn, "title": title, "bonus": bonus}
 
 
 func _upgrade_bonus_text(upgrade_id: String) -> String:
@@ -738,12 +748,12 @@ func _render_upgrades(target: VBoxContainer = null) -> void:
 				)
 			target.add_child(bp_card["card"])
 
-	# ── Улучшение кирки-топорика (+1 уровень за шаг, макс. +3) ──
+	# ── Улучшение кирки-топорика (+1 уровень за шаг, макс. +4) ──
 	if _inv != null:
-		var pk_max_tier: int = 3
+		var pk_max_tier: int = 4
 		var db: Variant = _db()
 		if db != null:
-			pk_max_tier = int(db.get_weapon("pickaxe_hatchet").get("max_upgrade_tier", 3))
+			pk_max_tier = int(db.get_weapon("pickaxe_hatchet").get("max_upgrade_tier", 4))
 		var pk: Dictionary = _inv.find_upgradable_pickaxe()
 		var pk_card := _make_upgrade_card(
 			"Улучшение кирки-топорика",
@@ -752,14 +762,32 @@ func _render_upgrades(target: VBoxContainer = null) -> void:
 		var pk_ing: Label = pk_card["ing"]
 		var pk_btn: Button = pk_card["btn"]
 		if pk.is_empty():
-			pk_ing.text = "Кирка не найдена или макс. уровень (+%d)." % pk_max_tier
+			# Кирки в инвентаре нет либо уже прокачана до предела — ищем её отдельно,
+			# чтобы дать точный статус вместо общего «не найдена или макс.».
+			var owned_lvl: int = _find_pickaxe_level(db)
+			if owned_lvl < 0:
+				pk_ing.text = "Кирка-топорик не найдена"
+			else:
+				pk_ing.text = "Максимальный уровень (+%d) — доступны все тиры руд" % pk_max_tier
 			pk_ing.modulate = Color(0.75, 0.90, 0.75)
 			pk_btn.text = "МАКС"
 			pk_btn.disabled = true
 		else:
 			var pk_lvl: int = int(pk["level"])
-			(pk_card["title"] as Label).text = "Улучшение кирки-топорика — +%d/%d" % [pk_lvl, int(pk["max_level"])]
-			var pk_rec: Array[Dictionary] = _get_base_upgrade_recipe("pickaxe_hatchet", pk_lvl + 1)
+			var next_lvl: int = pk_lvl + 1
+			var pk_item: ItemData = _inv.get_slot(str(pk["container"]), int(pk["index"])).get("item") as ItemData
+			var cur_stats: Dictionary = InventoryComponent.get_pickaxe_stats(pk_item, {"upgrade_lvl": pk_lvl})
+			var next_stats: Dictionary = InventoryComponent.get_pickaxe_stats(pk_item, {"upgrade_lvl": next_lvl})
+			(pk_card["title"] as Label).text = "Улучшение кирки-топорика — +%d -> +%d" % [pk_lvl, next_lvl]
+			# Что даёт следующий уровень: урон, вес и новые тиры добычи.
+			var unlock_lbl: Label = pk_card["bonus"]
+			unlock_lbl.text = "Урон: %.1f -> %.1f  |  Вес: %.2f -> %.2f кг\nОткроется: %s" % [
+				float(cur_stats["damage"]), float(next_stats["damage"]),
+				float(cur_stats["weight"]), float(next_stats["weight"]),
+				InventoryComponent.get_pickaxe_tier_unlock_label(next_lvl)
+			]
+			unlock_lbl.modulate = Color(0.74, 0.82, 0.92)
+			var pk_rec: Array[Dictionary] = _get_base_upgrade_recipe("pickaxe_hatchet", next_lvl)
 			if pk_rec.is_empty():
 				pk_ing.text = "Максимальный уровень достигнут."
 				pk_ing.modulate = Color(0.75, 0.90, 0.75)
@@ -774,11 +802,30 @@ func _render_upgrades(target: VBoxContainer = null) -> void:
 					if have < need:
 						pk_can = false
 					pk_parts.append("%s: %d/%d" % [ing["name"], have, need])
-				pk_ing.text = "Ур. +%d: " % [pk_lvl + 1] + ", ".join(pk_parts)
+				pk_ing.text = "Ур. +%d: " % next_lvl + ", ".join(pk_parts)
 				pk_ing.modulate = Color(0.65, 0.90, 0.65) if pk_can else Color(0.85, 0.55, 0.50)
 				pk_btn.disabled = not pk_can
 				pk_btn.pressed.connect(_on_upgrade_pickaxe.bind(str(pk["container"]), int(pk["index"])))
 		target.add_child(pk_card["card"])
+
+
+# Уровень кирки в инвентаре независимо от того, можно ли её ещё улучшать (-1 = нет кирки).
+func _find_pickaxe_level(db: Variant) -> int:
+	if _inv == null:
+		return -1
+	for c_id in ["hand_right", "hand_left", "belt", "chest", "backpack"]:
+		var slots: Array = []
+		if c_id in InventoryComponent.SINGLE_EQUIP_CONTAINERS:
+			slots = [_inv.get_slot(c_id, 0)]
+		else:
+			slots = _inv._get_array_for_container(c_id)
+		for s in slots:
+			if not (s is Dictionary):
+				continue
+			var it: ItemData = s.get("item") as ItemData
+			if it != null and it.item_type == ItemData.ItemType.MELEE_PICKAXE:
+				return int((s.get("meta", {}) as Dictionary).get("upgrade_lvl", 0))
+	return -1
 
 
 # Рецепт постоянного апгрейда из GameDB: {item_id, name, count}
@@ -804,10 +851,10 @@ func _get_base_upgrade_recipe(upgrade_id: String, tier: int) -> Array[Dictionary
 func _on_upgrade_pickaxe(container_id: String, idx: int) -> void:
 	if _inv == null:
 		return
-	var pk_max_tier: int = 3
+	var pk_max_tier: int = 4
 	var db: Variant = _db()
 	if db != null:
-		pk_max_tier = int(db.get_weapon("pickaxe_hatchet").get("max_upgrade_tier", 3))
+		pk_max_tier = int(db.get_weapon("pickaxe_hatchet").get("max_upgrade_tier", 4))
 	var lvl: int = int((_inv.get_slot(container_id, idx).get("meta", {}) as Dictionary).get("upgrade_lvl", 0))
 	if lvl >= pk_max_tier:
 		_status_lbl.text = "Достигнут максимальный уровень кирки (+%d)." % pk_max_tier

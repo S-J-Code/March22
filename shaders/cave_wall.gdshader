@@ -3,6 +3,9 @@ render_mode diffuse_burley, specular_schlick_ggx;
 
 #include "res://shaders/fog.gdshaderinc"
 
+global uniform vec4 blast_0;
+global uniform vec4 blast_1;
+
 uniform float fog_start = 13.0;
 uniform float fog_end = 20.0;
 
@@ -86,6 +89,21 @@ void fragment() {
 
 	ALBEDO = col;
 	EMISSION = vec3(0.0);
+	// 6. Раскалённые края стен после взрыва динамита (blast_0/blast_1 из ExplosionFX).
+	//    Только боковые стены: «шапка» породы остаётся чёрной (blackout).
+	float blast_heat = 0.0;
+	if (blast_0.w > 0.001 && blast_0.z > 0.01) {
+		float bd0 = distance(world_pos.xz, blast_0.xy);
+		blast_heat = max(blast_heat, (1.0 - smoothstep(blast_0.z * 0.35, blast_0.z, bd0)) * blast_0.w);
+	}
+	if (blast_1.w > 0.001 && blast_1.z > 0.01) {
+		float bd1 = distance(world_pos.xz, blast_1.xy);
+		blast_heat = max(blast_heat, (1.0 - smoothstep(blast_1.z * 0.35, blast_1.z, bd1)) * blast_1.w);
+	}
+	if (blast_heat > 0.001 && world_pos.y < 2.52) {
+		vec3 hot_col = mix(vec3(1.0, 0.22, 0.03), vec3(1.0, 0.78, 0.25), blast_heat);
+		EMISSION += hot_col * blast_heat * 2.4 * fog_vis * (1.0 - blackout);
+	}
 	ROUGHNESS = mix(0.88, 1.0, blackout);
 	METALLIC = 0.0;
 	SPECULAR = 1.0 - blackout;

@@ -32,6 +32,8 @@ var _tex: ImageTexture
 var _accum: float = 0.0
 var _cull_accum: float = 0.0
 var culled_hidden: int = 0     # сколько объектов скрыто последним проходом (для тестов)
+# Временные вспышки в тумане войны (взрыв динамита): {pos: Vector3, radius: float, time_left: float}
+var _temp_lights: Array[Dictionary] = []
 
 
 func _ready() -> void:
@@ -84,7 +86,27 @@ func _process(delta: float) -> void:
 		var fp: Vector3 = f.global_position
 		_cast(Vector2(fp.x, fp.z), FLARE_RADIUS, _tgt_lit, k, true)
 
+	# Вспышки взрывов: короткий свет в канал G без учёта стен, но гаснущий по радиусу.
+	for i in range(_temp_lights.size() - 1, -1, -1):
+		var tl: Dictionary = _temp_lights[i]
+		tl["time_left"] = float(tl["time_left"]) - dt
+		if float(tl["time_left"]) <= 0.0:
+			_temp_lights.remove_at(i)
+			continue
+		var tp: Vector3 = tl["pos"]
+		_cast(Vector2(tp.x, tp.z), float(tl["radius"]), _tgt_lit, 1.0, true)
+
 	_blend_and_upload(dt)
+
+
+# Короткая подсветка тумана войны вокруг точки (взрыв динамита, вспышки).
+func add_temp_light(world_pos: Vector3, radius: float, duration: float) -> void:
+	if radius <= 0.0 or duration <= 0.0:
+		return
+	_temp_lights.append({"pos": world_pos, "radius": radius, "time_left": duration})
+	# Страховка от накопления вспышек в одном тике.
+	while _temp_lights.size() > 8:
+		_temp_lights.pop_front()
 
 
 # ─── Отсечение: прячем то, что за глухой стеной или дальше тумана ───

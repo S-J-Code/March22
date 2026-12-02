@@ -627,8 +627,6 @@ func capture_base_stations(base_world: BaseWorld) -> void:
 		st["base_chest"] = base_world.chest.get_save_data()
 	if base_world.ore_sorter:
 		st["ore_sorter"] = base_world.ore_sorter.get_save_data()
-	if base_world.battery_charger:
-		st["battery_charger"] = base_world.battery_charger.get_save_data()
 	# Верстаков на базе может быть несколько (стартовый + построенные игроком):
 	# сохраняем по порядку создания, чтобы при загрузке восстановить тем же порядком.
 	var benches: Array = []
@@ -661,8 +659,6 @@ func restore_base_stations(base_world: BaseWorld) -> void:
 		base_world.chest.load_save_data(st["base_chest"])
 	if base_world.ore_sorter and st.has("ore_sorter"):
 		base_world.ore_sorter.load_save_data(st["ore_sorter"])
-	if base_world.battery_charger and st.has("battery_charger"):
-		base_world.battery_charger.load_save_data(st["battery_charger"])
 	var bench_data: Variant = st.get("workbenches", [])
 	if bench_data is Array:
 		var idx: int = 0

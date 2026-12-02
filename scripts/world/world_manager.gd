@@ -839,6 +839,8 @@ func apply_brush(
 	var changed_any: bool = false
 	var had_solid_unallowed: bool = false
 	var had_solid_allowed: bool = false
+	var hit_hard_rock: bool = false
+	var primary_hit_mat: int = ChunkData.MaterialType.EMPTY
 
 	for gx in range(min_gx, max_gx + 1):
 		for gz in range(min_gz, max_gz + 1):
@@ -891,9 +893,16 @@ func apply_brush(
 					if is_solid:
 						blocked_rock = true
 					continue
-				# Ограничение по списку материалов (кирка скалывает только мягкую породу)
+				# Ограничение по списку материалов (кирка скалывает только разрешённые тиром породы и руды).
+				# Монотонная руда ниже ISO_LEVEL уже пустота — не считаем её упором в твёрдую породу,
+				# иначе кирка «звенела» бы о выкопанную стену.
 				if not allowed_materials.is_empty() and not allowed_materials.has(current_mat):
+					if current_density >= ChunkData.ISO_LEVEL:
+						hit_hard_rock = true
 					continue
+				if is_solid:
+					if primary_hit_mat == ChunkData.MaterialType.EMPTY or ChunkData.is_ore(current_mat):
+						primary_hit_mat = current_mat
 
 				var node_delta_strength: float = delta_strength * (ore_strength_mult if is_ore else 1.0)
 				var hardness: float = _hardness(current_mat)
@@ -966,7 +975,10 @@ func apply_brush(
 		"ore_collected": ore_collected,
 		"blocked_rock": blocked_rock,
 		"blocked_ore": blocked_ore,
-		"hit_hard_rock": had_solid_unallowed and not had_solid_allowed,
+		# Упор в запрещённую тиром породу: только если реально ничего не сняли.
+		"hit_hard_rock": hit_hard_rock and rock_removed <= 0 and ore_collected.is_empty(),
+		# Цвет осколков для частиц: приоритет у руды, иначе — снятая порода.
+		"hit_material": primary_hit_mat,
 	}
 
 
@@ -1188,6 +1200,28 @@ func restore_flare_markers(markers: Array) -> void:
 func spawn_dynamite(spawn_pos: Vector3, throw_velocity: Vector3) -> void:
 	var dyn := DynamiteEntity.new()
 	dyn.world_manager = self
+	# Баланс шашки берём из weapons_tools.json (не хардкодим в сцене/коде).
+	var db: Variant = _db()
+	if db != null:
+		var cfg: Dictionary = db.get_weapon("dynamite")
+		if cfg.has("fuse_time"):
+			dyn.fuse_time = float(cfg["fuse_time"])
+		if cfg.has("blast_radius"):
+			dyn.blast_radius = float(cfg["blast_radius"])
+		if cfg.has("blast_strength"):
+			dyn.blast_strength = float(cfg["blast_strength"])
+		if cfg.has("damage"):
+			dyn.damage = float(cfg["damage"])
+		if cfg.has("damage_radius"):
+			dyn.damage_radius = float(cfg["damage_radius"])
+		if cfg.has("knockback"):
+			dyn.knockback = float(cfg["knockback"])
+		if cfg.has("self_damage"):
+			dyn.self_damage = float(cfg["self_damage"])
+		if cfg.has("self_radius"):
+			dyn.self_radius = float(cfg["self_radius"])
+		if cfg.has("self_breach_chance"):
+			dyn.self_breach_chance = float(cfg["self_breach_chance"])
 	dyn.position = spawn_pos
 	dyn.linear_velocity = throw_velocity
 	dyn.angular_velocity = Vector3(randf_range(-4.0, 4.0), randf_range(-4.0, 4.0), randf_range(-4.0, 4.0))
@@ -1248,7 +1282,11 @@ func spawn_ore_chip_pickup(world_pos: Vector3, mat_id: int, push_dir: Vector3) -
 	pickup.count = 1
 	add_child(pickup)
 	pickup.global_position = spawn_pos
-	pickup.linear_velocity = Vector3(direction.x * 1.4, 2.2, direction.z * 1.4)
+	pickup.linear_velocity = Vector3(
+		direction.x * randf_range(1.1, 1.8) + randf_range(-0.4, 0.4),
+		randf_range(2.0, 2.8),
+		direction.z * randf_range(1.1, 1.8) + randf_range(-0.4, 0.4)
+	)
 	pickup.angular_velocity = Vector3(randf_range(-3, 3), randf_range(-3, 3), randf_range(-3, 3))
 	return pickup
 
@@ -1459,6 +1497,7 @@ func _make_corpse_record(node: Node) -> Dictionary:
 		"z": snappedf(n3.global_position.z, 0.02),
 		"ry": snappedf(n3.global_rotation.y, 0.02),
 		"slots": SaveManager.serialize_slot_array(slots_raw),
+		"dismembered": bool(node.get("is_dismembered")),
 	}
 
 
@@ -1534,6 +1573,9 @@ func restore_level_entities(ent_data: Dictionary) -> void:
 			slot_count = maxi(slot_count, (raw_slots as Array).size())
 		var slots: Array[Dictionary] = SaveManager.deserialize_slot_array(raw_slots, slot_count)
 		enemy.restore_as_corpse(cpos, float(cd.get("ry", 0.0)), slots)
+		if bool(cd.get("dismembered", false)):
+			enemy.is_dismembered = true
+			enemy.apply_dismembered_corpse_visuals()
 		if not key.is_empty():
 			_active_spawn_keys.erase(key)
 

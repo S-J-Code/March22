@@ -900,105 +900,6 @@ class OreSorterStation extends BaseStation:
 		state_changed.emit()
 
 
-class BatteryChargerStation extends BaseStation:
-	# Слоты 0..3: аккумуляторы / лазерный пистолет | Слоты 4..5: топливо (Люмит)
-	const BATTERY_SLOTS: int = 4
-	const FUEL_SLOTS: int = 2
-	const TOTAL_SLOTS: int = BATTERY_SLOTS + FUEL_SLOTS
-	const CHARGE_PER_LUMIT: float = 25.0  # 1 шт. Люмита даёт +25% заряда
-
-	var slots: Array[Dictionary] = []
-
-	signal loot_changed()
-	signal charge_feedback(msg: String)
-	signal open_ui_requested(charger: BatteryChargerStation)
-
-	func _init() -> void:
-		station_id = "battery_charger"
-		display_name = "Зарядник аккумуляторов"
-		box_size = Vector3(1.4, 1.3, 1.1)
-		box_color = Color(0.88, 0.72, 0.16)
-		slots.resize(TOTAL_SLOTS)
-		for i in TOTAL_SLOTS:
-			slots[i] = {"item": null, "count": 0, "meta": {}}
-
-	func _on_interact(_player: Node) -> void:
-		open_ui_requested.emit(self)
-
-	func get_loot_slot_count() -> int:
-		return TOTAL_SLOTS
-
-	func get_loot_slot(idx: int) -> Dictionary:
-		if idx < 0 or idx >= TOTAL_SLOTS:
-			return {"item": null, "count": 0, "meta": {}}
-		return slots[idx]
-
-	func set_loot_slot(idx: int, sd: Dictionary) -> void:
-		if idx < 0 or idx >= TOTAL_SLOTS:
-			return
-		slots[idx] = sd
-		loot_changed.emit()
-
-	func can_accept_loot_slot(idx: int, item: ItemData) -> bool:
-		if item == null:
-			return true
-		if idx < BATTERY_SLOTS:
-			return item.item_type == ItemData.ItemType.BATTERY or item.item_type == ItemData.ItemType.LASER_PISTOL
-		return item.id == "ore_lumit"
-
-	func charge_all_batteries() -> String:
-		var charged_any: bool = false
-		var fuel_used: int = 0
-
-		for i in range(BATTERY_SLOTS):
-			var sd: Dictionary = slots[i]
-			var item: ItemData = sd.get("item") as ItemData
-			if item == null:
-				continue
-			var meta: Dictionary = sd.get("meta", {}) as Dictionary
-			var cur: float = float(meta.get("charge", 0.0))
-			var max_ch: float = float(meta.get("max_charge", item.max_charge))
-			while cur < max_ch - 0.1:
-				if not _consume_one_lumit():
-					if charged_any:
-						loot_changed.emit()
-						var partial_msg: String = "Частично заряжено (израсходован Люмит: %d шт.)" % fuel_used
-						charge_feedback.emit(partial_msg)
-						return partial_msg
-					var no_fuel_msg: String = "Нужен Люмит в ячейке топлива!"
-					charge_feedback.emit(no_fuel_msg)
-					return no_fuel_msg
-				fuel_used += 1
-				cur = minf(max_ch, cur + CHARGE_PER_LUMIT)
-				meta["charge"] = cur
-				sd["meta"] = meta
-				charged_any = true
-
-		loot_changed.emit()
-		var msg: String = ("Зарядка завершена (Люмит: -%d шт.)" % fuel_used) if charged_any else "Нет разряженных аккумуляторов"
-		charge_feedback.emit(msg)
-		return msg
-
-	func _consume_one_lumit() -> bool:
-		for i in range(BATTERY_SLOTS, TOTAL_SLOTS):
-			var s: Dictionary = slots[i]
-			var it: ItemData = s.get("item") as ItemData
-			if it != null and it.id == "ore_lumit" and int(s.get("count", 0)) > 0:
-				s["count"] = int(s["count"]) - 1
-				if int(s["count"]) <= 0:
-					slots[i] = {"item": null, "count": 0, "meta": {}}
-				return true
-		return false
-
-	func get_save_data() -> Dictionary:
-		return {"slots": SaveManager.serialize_slot_array(slots)}
-
-	func load_save_data(d: Dictionary) -> void:
-		slots = SaveManager.deserialize_slot_array(d.get("slots", []), TOTAL_SLOTS)
-		_update_label()
-		loot_changed.emit()
-
-
 class WorkbenchStation extends BaseStation:
 	# Универсальный Верстак: крафт, ремонт, улучшения + фоновые процессы
 	# (заправка O2 с ускорением рудой 1 тира и медленный сбор росы).
@@ -1011,10 +912,14 @@ class WorkbenchStation extends BaseStation:
 	const OUT_START_IDX: int = 3
 	const OUT_SLOTS: int = 4
 	const REPAIR_SLOT_IDX: int = 7
-	const TOTAL_SLOTS: int = 8
+	const BAT_SLOTS_START: int = 8
+	const BAT_SLOTS: int = 2
+	const BAT_BOOST_IDX: int = 10
+	const TOTAL_SLOTS: int = 11
 
 	var slots: Array[Dictionary] = []
 	var boost_o2_left: float = 0.0
+	var boost_bat_left: float = 0.0
 	var dew_queue: int = 0
 	var dew_progress: float = 0.0
 
@@ -1045,6 +950,14 @@ class WorkbenchStation extends BaseStation:
 			if wp.has("o2_refill"):
 				return wp["o2_refill"] as Dictionary
 		return {"base_rate_per_sec": 4.0, "boost_rate_per_sec": 18.0, "boost_ores": ["ore_korit", "ore_vyaznik"], "boost_o2_per_ore": 100.0}
+
+	func _cfg_battery() -> Dictionary:
+		var db: Node = get_node_or_null("/root/GameDB")
+		if db != null and "recipes_db" in db:
+			var wp: Dictionary = db.recipes_db.get("workbench_processes", {})
+			if wp.has("battery_recharge"):
+				return wp["battery_recharge"] as Dictionary
+		return {"base_rate_per_sec": 1.5, "boost_rate_per_sec": 18.0, "boost_bat_per_ore": 100.0, "boost_ores": ["ore_lumit"]}
 
 	func _process(delta: float) -> void:
 		var working: bool = _step_processes(delta)
@@ -1107,7 +1020,58 @@ class WorkbenchStation extends BaseStation:
 				boost_o2_left = maxf(0.0, boost_o2_left - add)
 			working = true
 
+		# 3. Зарядка аккумуляторов (пассивно медленно, с Люмитом — быстро)
+		if _tick_battery_recharge(delta):
+			working = true
+
 		return working
+
+	# Шаг зарядки аккумуляторов (слоты BAT_SLOTS_START..+BAT_SLOTS).
+	# Возвращает true, если хотя бы один аккумулятор заряжался.
+	func _tick_battery_recharge(dt: float) -> bool:
+		var cfg: Dictionary = _cfg_battery()
+		var base_rate: float = float(cfg.get("base_rate_per_sec", 1.5))
+		var boost_rate: float = float(cfg.get("boost_rate_per_sec", 18.0))
+		var per_ore: float = float(cfg.get("boost_bat_per_ore", 100.0))
+		var charged: bool = false
+		for i in range(BAT_SLOTS):
+			var sd: Dictionary = slots[BAT_SLOTS_START + i]
+			var it: ItemData = sd.get("item") as ItemData
+			if it == null or it.item_type != ItemData.ItemType.BATTERY:
+				continue
+			var meta: Dictionary = sd.get("meta", {})
+			var ch: float = float(meta.get("charge", 0.0))
+			var max_ch: float = _max_charge_of(sd)
+			if ch >= max_ch - 0.05:
+				continue
+			if boost_bat_left <= 0.01 and _consume_one_boost_bat_ore(cfg):
+				boost_bat_left += per_ore
+			var boosted: bool = boost_bat_left > 0.01
+			var rate: float = boost_rate if boosted else base_rate
+			var add: float = minf(rate * dt, max_ch - ch)
+			if boosted:
+				add = minf(add, boost_bat_left)
+			if add <= 0.0:
+				continue
+			meta["charge"] = ch + add
+			sd["meta"] = meta
+			if boosted:
+				boost_bat_left = maxf(0.0, boost_bat_left - add)
+			charged = true
+		return charged
+
+	func _consume_one_boost_bat_ore(cfg: Dictionary) -> bool:
+		var bs: Dictionary = slots[BAT_BOOST_IDX]
+		var it: ItemData = bs.get("item") as ItemData
+		if it == null or int(bs.get("count", 0)) <= 0:
+			return false
+		var allowed: Array = cfg.get("boost_ores", ["ore_lumit"])
+		if not allowed.has(it.id):
+			return false
+		bs["count"] = int(bs["count"]) - 1
+		if int(bs["count"]) <= 0:
+			slots[BAT_BOOST_IDX] = {"item": null, "count": 0, "meta": {}}
+		return true
 
 	func _max_charge_of(sd: Dictionary) -> float:
 		var meta: Dictionary = sd.get("meta", {})
@@ -1164,6 +1128,12 @@ class WorkbenchStation extends BaseStation:
 		for i in range(OUT_START_IDX, OUT_START_IDX + OUT_SLOTS):
 			if slots[i].get("item") != null:
 				n += 1
+		for i in range(BAT_SLOTS_START, BAT_SLOTS_START + BAT_SLOTS):
+			var bsd: Dictionary = slots[i]
+			var bit: ItemData = bsd.get("item") as ItemData
+			if bit != null and bit.item_type == ItemData.ItemType.BATTERY:
+				if float((bsd.get("meta", {}) as Dictionary).get("charge", 0.0)) < _max_charge_of(bsd) - 0.05:
+					n += 1
 		return n
 
 	func take_all_output(inv: InventoryComponent) -> int:
@@ -1272,6 +1242,11 @@ class WorkbenchStation extends BaseStation:
 			return allowed.has(item.id)
 		if idx == REPAIR_SLOT_IDX:
 			return item.item_type != null and InventoryComponent.has_durability_type(item.item_type)
+		if idx >= BAT_SLOTS_START and idx < BAT_SLOTS_START + BAT_SLOTS:
+			return item.item_type == ItemData.ItemType.BATTERY
+		if idx == BAT_BOOST_IDX:
+			var allowed_b: Array = _cfg_battery().get("boost_ores", ["ore_lumit"])
+			return allowed_b.has(item.id)
 		return false  # выходной лоток только на выдачу
 
 	# Ремонт предмета из ячейки REPAIR_SLOT_IDX: цена из InventoryComponent.get_repair_cost,
@@ -1316,6 +1291,7 @@ class WorkbenchStation extends BaseStation:
 		return {
 			"slots": SaveManager.serialize_slot_array(slots),
 			"boost_o2_left": boost_o2_left,
+			"boost_bat_left": boost_bat_left,
 			"dew_queue": dew_queue,
 			"dew_progress": dew_progress,
 			"saved_at_unix": Time.get_unix_time_from_system(),
@@ -1324,6 +1300,7 @@ class WorkbenchStation extends BaseStation:
 	func load_save_data(d: Dictionary) -> void:
 		slots = SaveManager.deserialize_slot_array(d.get("slots", []), TOTAL_SLOTS)
 		boost_o2_left = maxf(0.0, float(d.get("boost_o2_left", 0.0)))
+		boost_bat_left = maxf(0.0, float(d.get("boost_bat_left", 0.0)))
 		dew_queue = maxi(0, int(d.get("dew_queue", 0)))
 		dew_progress = maxf(0.0, float(d.get("dew_progress", 0.0)))
 		if d.has("saved_at_unix"):

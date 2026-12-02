@@ -107,6 +107,10 @@
 		"pickaxe_hatchet": {
 			"1": [
 				{
+					"count": 1.0,
+					"item_id": "ore_valf"
+				},
+				{
 					"count": 5.0,
 					"item_id": "ore_korit"
 				},
@@ -117,18 +121,40 @@
 			],
 			"2": [
 				{
+					"count": 1.0,
+					"item_id": "ore_piroklast"
+				},
+				{
 					"count": 6.0,
 					"item_id": "ore_valf"
+				},
+				{
+					"count": 2.0,
+					"item_id": "bat_wing"
+				}
+			],
+			"3": [
+				{
+					"count": 1.0,
+					"item_id": "ore_kriolit"
+				},
+				{
+					"count": 6.0,
+					"item_id": "ore_piroklast"
 				},
 				{
 					"count": 2.0,
 					"item_id": "ore_aurit"
 				}
 			],
-			"3": [
+			"4": [
 				{
-					"count": 6.0,
-					"item_id": "ore_piroklast"
+					"count": 1.0,
+					"item_id": "ore_nekrit"
+				},
+				{
+					"count": 8.0,
+					"item_id": "ore_kriolit"
 				},
 				{
 					"count": 3.0,
@@ -539,6 +565,14 @@
 				"ore_vyaznik"
 			],
 			"boost_o2_per_ore": 100.0
+		},
+		"battery_recharge": {
+			"base_rate_per_sec": 1.5,
+			"boost_rate_per_sec": 18.0,
+			"boost_bat_per_ore": 100.0,
+			"boost_ores": [
+				"ore_lumit"
+			]
 		}
 	}
 }

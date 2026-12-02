@@ -1,7 +1,7 @@
 class_name PlayerController extends CharacterBody3D
 # Управление персонажем: движение, камера 360°, наведение, копание/шлак.
 
-@export var move_speed: float = 5.0
+@export var move_speed: float = 3.5
 @export var sprint_multiplier: float = 1.55
 @export var jump_velocity: float = 5.6
 @export var gravity_force: float = 16.0
@@ -57,6 +57,10 @@ var _pickaxe_ore_dig_mult: float = 0.35
 var _pickaxe_ore_drop_threshold: float = 180.0
 var _pickaxe_ore_accum: Dictionary = {}
 var _pickaxe_particles_timer: float = 0.0
+# Выразительные осколки породы/руды и искры отскока от твёрдой стены.
+var _pickaxe_chip_particles: GPUParticles3D = null
+var _pickaxe_chip_mat: StandardMaterial3D = null
+var _pickaxe_chip_proc: ParticleProcessMaterial = null
 
 @export var flame_range: float = 5.5
 @export var flame_half_angle_deg: float = 15.0
@@ -94,6 +98,9 @@ var _disin_color: Color = Color(0.68, 0.54, 0.38)
 var _disin_is_ore: bool = false
 var _leak_particles: GPUParticles3D
 var _target_zoom: float = 0.0
+var _cam_shake_trauma: float = 0.0
+var _cam_shake_decay: float = 2.2
+var _cam_shake_max_offset: float = 0.48
 var build_mode_active: bool = false   # режим строительства глушит ЛКМ-инструменты
 var _build_zoom_extra: float = 0.0
 var _current_zoom: float = 0.0
@@ -181,6 +188,44 @@ func _ready() -> void:
 	box.surface_set_material(0, box_mat)
 	_dig_particles.draw_pass_1 = box
 	add_child(_dig_particles)
+
+	# Осколки кирки: летят в мировых координатах, без теней и тяжёлых эффектов (Mobile renderer).
+	if DisplayServer.get_name() != "headless":
+		_pickaxe_chip_particles = GPUParticles3D.new()
+		_pickaxe_chip_particles.name = "PickaxeChipParticles"
+		_pickaxe_chip_particles.local_coords = false
+		_pickaxe_chip_particles.one_shot = true
+		_pickaxe_chip_particles.explosiveness = 0.92
+		_pickaxe_chip_particles.amount = 18
+		_pickaxe_chip_particles.lifetime = 0.55
+		_pickaxe_chip_particles.emitting = false
+		_pickaxe_chip_particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+		_pickaxe_chip_proc = ParticleProcessMaterial.new()
+		_pickaxe_chip_proc.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+		_pickaxe_chip_proc.emission_sphere_radius = 0.18
+		_pickaxe_chip_proc.direction = Vector3(0.0, 0.65, 1.0)
+		_pickaxe_chip_proc.spread = 48.0
+		_pickaxe_chip_proc.initial_velocity_min = 2.4
+		_pickaxe_chip_proc.initial_velocity_max = 5.2
+		_pickaxe_chip_proc.gravity = Vector3(0.0, -15.0, 0.0)
+		_pickaxe_chip_proc.angular_velocity_min = -320.0
+		_pickaxe_chip_proc.angular_velocity_max = 320.0
+		_pickaxe_chip_proc.scale_min = 0.55
+		_pickaxe_chip_proc.scale_max = 1.35
+		_pickaxe_chip_proc.damping_min = 0.8
+		_pickaxe_chip_proc.damping_max = 1.6
+		_pickaxe_chip_particles.process_material = _pickaxe_chip_proc
+
+		_pickaxe_chip_mat = StandardMaterial3D.new()
+		_pickaxe_chip_mat.albedo_color = Color(0.55, 0.48, 0.40)
+		_pickaxe_chip_mat.roughness = 0.85
+		_pickaxe_chip_mat.metallic = 0.1
+		var chip_mesh := BoxMesh.new()
+		chip_mesh.size = Vector3(0.085, 0.065, 0.075)
+		chip_mesh.surface_set_material(0, _pickaxe_chip_mat)
+		_pickaxe_chip_particles.draw_pass_1 = chip_mesh
+		add_child(_pickaxe_chip_particles)
 
 	_flame_particles = GPUParticles3D.new()
 	_flame_particles.name = "FlameJet"
@@ -390,14 +435,13 @@ func _apply_db_config() -> void:
 		_pickaxe_ore_dig_mult = float(px.get("ore_dig_mult", _pickaxe_ore_dig_mult))
 		_pickaxe_ore_drop_threshold = maxf(0.001, float(px.get("ore_drop_threshold", _pickaxe_ore_drop_threshold)))
 		_pickaxe_allowed_mats.clear()
-		var raw_allowed: Variant = px.get("allowed_materials", [1, 5])
-		if raw_allowed is Array:
-			for raw_mat in raw_allowed:
-				_pickaxe_allowed_mats.append(int(raw_mat))
+		# Кэш разрешённых материалов для текущего инструмента; реальный набор
+		# пересчитывается по upgrade_lvl в _try_swing_pickaxe().
+		for raw_mat in InventoryComponent.get_pickaxe_allowed_materials(0):
+			_pickaxe_allowed_mats.append(int(raw_mat))
 		_pickaxe_allowed_ore_mats.clear()
-		var raw_allowed_ore: Variant = px.get("allowed_ore_materials", [3, 7, 9])
-		if raw_allowed_ore is Array:
-			for raw_mat in raw_allowed_ore:
+		for raw_mat in _pickaxe_allowed_mats:
+			if ChunkData.is_ore(int(raw_mat)):
 				_pickaxe_allowed_ore_mats.append(int(raw_mat))
 
 
@@ -704,6 +748,21 @@ func _process(delta: float) -> void:
 	RenderingServer.global_shader_parameter_set("player_world_pos", global_position)
 	_current_zoom = lerpf(_current_zoom, _target_zoom, clampf(zoom_smooth * delta, 0.0, 1.0))
 	_camera.position = _cam_dir * _current_zoom
+	if _camera:
+		if _cam_shake_trauma > 0.0:
+			_cam_shake_trauma = maxf(_cam_shake_trauma - _cam_shake_decay * delta, 0.0)
+			var sh: float = _cam_shake_trauma * _cam_shake_trauma * _cam_shake_max_offset
+			_camera.h_offset = randf_range(-sh, sh)
+			_camera.v_offset = randf_range(-sh, sh)
+		elif _camera.h_offset != 0.0 or _camera.v_offset != 0.0:
+			_camera.h_offset = 0.0
+			_camera.v_offset = 0.0
+
+
+# Внешний импульс тряски (взрыв динамита): trauma копится до 1.2, затухает за duration.
+func add_camera_shake(intensity: float, duration: float = 0.45) -> void:
+	_cam_shake_trauma = clampf(maxf(_cam_shake_trauma, intensity), 0.0, 1.2)
+	_cam_shake_decay = maxf(0.8, 1.0 / maxf(duration, 0.1))
 
 
 func _physics_process(delta: float) -> void:
@@ -1338,20 +1397,32 @@ func _try_swing_pickaxe() -> void:
 		return
 	var dig_pos: Vector3 = global_position + forward * _pickaxe_dig_range
 	dig_pos.y = 0.0
-	var strike_distances: Array[float] = [0.85, 1.20, _pickaxe_dig_range]
+	# У Marching Squares точка под ногами часто пуста из-за сглаживания плотности,
+	# поэтому перебираем дистанции и берём первую реально непустую клетку.
+	var strike_distances: Array[float] = [0.85, 1.15, _pickaxe_dig_range]
+	var found_target: bool = false
 	for strike_distance in strike_distances:
 		var candidate := global_position + forward * strike_distance
 		candidate.y = 0.0
 		if world_manager.get_material_at(candidate) != ChunkData.MaterialType.EMPTY:
 			dig_pos = candidate
+			found_target = true
 			break
+	if not found_target:
+		dig_pos = global_position + forward * _pickaxe_dig_range
+		dig_pos.y = 0.0
 
-	var all_allowed: Array[int] = []
-	all_allowed.append_array(_pickaxe_allowed_mats)
-	all_allowed.append_array(_pickaxe_allowed_ore_mats)
+	var allowed_mats: Array[int] = InventoryComponent.get_pickaxe_allowed_materials(upg_lvl)
+	_pickaxe_allowed_mats.clear()
+	_pickaxe_allowed_mats.append_array(allowed_mats)
+	_pickaxe_allowed_ore_mats.clear()
+	for allowed_mat in allowed_mats:
+		if ChunkData.is_ore(allowed_mat):
+			_pickaxe_allowed_ore_mats.append(allowed_mat)
+
 	var res: Dictionary = world_manager.apply_brush(
 		dig_pos, _pickaxe_dig_radius, -_pickaxe_dig_strength * pick_eff,
-		-1, true, true, true, -1.0, all_allowed, _pickaxe_ore_dig_mult
+		-1, true, true, true, -1.0, allowed_mats, _pickaxe_ore_dig_mult
 	)
 	var rock_removed: float = float(res.get("rock_removed", 0.0))
 	var ore_collected: Dictionary = res.get("ore_collected", {}) as Dictionary
@@ -1361,21 +1432,67 @@ func _try_swing_pickaxe() -> void:
 		_dig_particles.global_position = Vector3(dig_pos.x, 0.7, dig_pos.z)
 		_dig_particles.emitting = true
 		_pickaxe_particles_timer = 0.16
+		_emit_pickaxe_chips(dig_pos, -forward, int(res.get("hit_material", ChunkData.MaterialType.ROCK)), false)
 		if SoundManager.instance != null:
 			SoundManager.instance.play_3d("pickaxe_hit_rock", dig_pos, -4.0, 0.10, 120)
 		for raw_mat_id in ore_collected.keys():
 			var mat_id: int = int(raw_mat_id)
-			_pickaxe_ore_accum[mat_id] = float(_pickaxe_ore_accum.get(mat_id, 0.0)) + float(ore_collected[raw_mat_id])
-			while float(_pickaxe_ore_accum[mat_id]) >= _pickaxe_ore_drop_threshold:
+			var acc: float = float(_pickaxe_ore_accum.get(mat_id, 0.0)) + float(ore_collected[raw_mat_id])
+			while acc >= _pickaxe_ore_drop_threshold:
 				if world_manager.spawn_ore_chip_pickup(dig_pos, mat_id, -forward) == null:
 					break
-				_pickaxe_ore_accum[mat_id] = float(_pickaxe_ore_accum[mat_id]) - _pickaxe_ore_drop_threshold
+				acc -= _pickaxe_ore_drop_threshold
+			_pickaxe_ore_accum[mat_id] = acc
 	elif bool(res.get("hit_hard_rock", false)):
+		_emit_pickaxe_chips(dig_pos, -forward, ChunkData.MaterialType.HARD_ROCK, true)
 		if SoundManager.instance != null:
 			SoundManager.instance.play_3d("pickaxe_clang", dig_pos, -4.0, 0.08, 120)
 		if Time.get_ticks_msec() - _last_warning_time > 1500:
-			status_message.emit("Слишком твёрдая порода для кирки", 1.4)
+			status_message.emit("Слишком твёрдая порода — улучшите кирку на Верстаке", 1.6)
 			_last_warning_time = Time.get_ticks_msec()
+
+
+# Всплеск осколков породы/руды (is_clang = искры отскока от слишком твёрдой стены).
+func _emit_pickaxe_chips(hit_pos: Vector3, out_dir: Vector3, mat_id: int, is_clang: bool) -> void:
+	if _pickaxe_chip_particles == null or _pickaxe_chip_mat == null or _pickaxe_chip_proc == null:
+		return
+	_pickaxe_chip_particles.global_position = Vector3(hit_pos.x, 0.72, hit_pos.z)
+	var d := Vector3(out_dir.x, 0.55, out_dir.z)
+	if d.length_squared() > 0.0001:
+		d = d.normalized()
+	_pickaxe_chip_proc.direction = d
+	if is_clang:
+		# Искры при отскоке: горячий золотисто-оранжевый, короткий и яркий всплеск.
+		_pickaxe_chip_mat.albedo_color = Color(1.0, 0.82, 0.35)
+		_pickaxe_chip_mat.emission_enabled = true
+		_pickaxe_chip_mat.emission = Color(1.0, 0.75, 0.25)
+		_pickaxe_chip_mat.emission_energy_multiplier = 2.2
+		_pickaxe_chip_particles.amount = 10
+	elif ChunkData.is_ore(mat_id):
+		var ore_def: Dictionary = OreCatalog.ORE_DEFS.get(mat_id, {})
+		var col: Color = ore_def.get("color", Color(0.6, 0.8, 1.0))
+		_pickaxe_chip_mat.albedo_color = col
+		_pickaxe_chip_mat.emission_enabled = true
+		_pickaxe_chip_mat.emission = col
+		_pickaxe_chip_mat.emission_energy_multiplier = 0.6
+		_pickaxe_chip_particles.amount = 20
+	else:
+		var rock_col := Color(0.55, 0.48, 0.40)
+		match mat_id:
+			ChunkData.MaterialType.SLAG:
+				rock_col = Color(0.45, 0.22, 0.12)
+			ChunkData.MaterialType.BASALT, ChunkData.MaterialType.HARD_ROCK:
+				rock_col = Color(0.24, 0.26, 0.32)
+			ChunkData.MaterialType.BEDROCK:
+				rock_col = Color(0.16, 0.16, 0.18)
+			_:
+				if world_manager != null and world_manager.biome != null:
+					rock_col = world_manager.biome.rock_color
+		_pickaxe_chip_mat.albedo_color = rock_col
+		_pickaxe_chip_mat.emission_enabled = false
+		_pickaxe_chip_particles.amount = 18
+	_pickaxe_chip_particles.restart()
+	_pickaxe_chip_particles.emitting = true
 
 
 func _is_flamethrower_selected() -> bool:
