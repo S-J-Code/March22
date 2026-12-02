@@ -78,6 +78,10 @@ signal enemy_killed(enemy_id: String, xp_reward: int)
 var active_flares: Array = []
 var _spent_flares: Array = []
 
+# Слуховой и звуковой слой: голоса врагов (тикают независимо от visible) и режиссёр страха.
+var enemy_audio_scheduler: EnemyAudioScheduler = null
+var dread_director: DreadDirector = null
+
 
 static func _db() -> Variant:
 	var loop := Engine.get_main_loop()
@@ -105,6 +109,22 @@ func _ready() -> void:
 	fog.name = "FogVisibility"
 	fog.world_manager = self
 	add_child(fog)
+
+	_ensure_audio_layer()
+
+
+# Голоса врагов и режиссёр страха — оба ребёнка WorldManager и умирают вместе с уровнем.
+func _ensure_audio_layer() -> void:
+	if enemy_audio_scheduler == null or not is_instance_valid(enemy_audio_scheduler):
+		var sched := EnemyAudioScheduler.new()
+		sched.name = "EnemyAudioScheduler"
+		enemy_audio_scheduler = sched
+		add_child(sched)
+	if dread_director == null or not is_instance_valid(dread_director):
+		var director := DreadDirector.new()
+		director.name = "DreadDirector"
+		dread_director = director
+		add_child(director)
 
 
 func set_level_and_seed(lvl: int, seed_val: int) -> void:
@@ -1142,7 +1162,12 @@ func _max_spent_flares() -> int:
 
 func spawn_flare(spawn_pos: Vector3, throw_velocity: Vector3) -> void:
 	var FlareEntity = load("res://scripts/items/flare_entity.gd")
-	active_flares = active_flares.filter(func(f): return is_instance_valid(f))
+	# Ручной проход вместо filter(): см. комментарий в enemy_gib.gd._prune_dead()
+	var live_flares: Array = []
+	for f in active_flares:
+		if is_instance_valid(f):
+			live_flares.append(f)
+	active_flares = live_flares
 	if active_flares.size() >= _max_active_flares():
 		var oldest = active_flares.pop_front()
 		if oldest and is_instance_valid(oldest):
@@ -1372,6 +1397,49 @@ func has_grid_los(from_pos: Vector3, to_pos: Vector3) -> bool:
 		if _get_cached_density(roundi(p.x), roundi(p.z)) >= ChunkData.ISO_LEVEL:
 			return false
 	return true
+
+
+# Детальный вариант: тот же луч, но с картой клеток (для шины шума, без повторного шага).
+# map.los — прямая видимость, map.cells — число новых твёрдых клеток на пути.
+func grid_los_and_cells(from_pos: Vector3, to_pos: Vector3, out: Dictionary) -> bool:
+	var delta := to_pos - from_pos
+	var dist: float = Vector2(delta.x, delta.z).length()
+	if dist < 0.05:
+		out["los"] = true
+		out["cells"] = 0
+		return true
+	var steps: int = maxi(1, int(ceil(dist / 0.5)))
+	const EDGE_SKIP: float = 0.6
+	var los: bool = true
+	var cells: int = 0
+	var last_gx: int = 0x7FFFFFFF
+	var last_gz: int = 0x7FFFFFFF
+	for i in range(steps + 1):
+		var tt: float = float(i) / float(steps)
+		var d: float = tt * dist
+		if d < EDGE_SKIP or d > dist - EDGE_SKIP:
+			continue
+		var p := from_pos + delta * tt
+		var gx: int = roundi(p.x)
+		var gz: int = roundi(p.z)
+		if gx == last_gx and gz == last_gz:
+			continue
+		last_gx = gx
+		last_gz = gz
+		if _get_cached_density(gx, gz) >= ChunkData.ISO_LEVEL:
+			cells += 1
+			los = false
+	out["los"] = los
+	out["cells"] = cells
+	return los
+
+
+# Сколько твёрдых клеток между двумя точками (тот же луч, что has_grid_los).
+# НИКОГДА не создаёт чанки: только _get_cached_density(). Нужно шине шума и звуку.
+func grid_occlusion_cells(from_pos: Vector3, to_pos: Vector3) -> int:
+	var out: Dictionary = {"los": true, "cells": 0}
+	grid_los_and_cells(from_pos, to_pos, out)
+	return int(out["cells"])
 
 
 # ─── Спавн врагов (детерминированный по сиду) ─────────────────

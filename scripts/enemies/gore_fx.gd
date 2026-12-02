@@ -198,7 +198,12 @@ static func spawn_splat_decal(parent: Node, pos: Vector3, spec: Dictionary, radi
 	parent.add_child(mi)
 
 	_active_splats.append(mi)
-	_active_splats = _active_splats.filter(func(n: Node3D) -> bool: return is_instance_valid(n))
+	# Ручной проход вместо filter(): см. комментарий в enemy_gib.gd._prune_dead()
+	var live_splats: Array[Node3D] = []
+	for n in _active_splats:
+		if is_instance_valid(n):
+			live_splats.append(n)
+	_active_splats = live_splats
 	while _active_splats.size() > MAX_ACTIVE_SPLATS:
 		var old: Node3D = _active_splats.pop_front()
 		if is_instance_valid(old):

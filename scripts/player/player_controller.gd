@@ -843,6 +843,8 @@ func _physics_process(delta: float) -> void:
 			status_message.emit("Рывок!", 0.8)
 			if SoundManager.instance != null:
 				SoundManager.instance.play_2d("dodge_whoosh", -6.0, 0.08, 120)
+			if world_manager != null:
+				NoiseBus.emit_noise(global_position, "dodge", 1.0, self)
 
 	var horiz_vel: Vector3 = locomotion.compute_horizontal_velocity(
 		velocity, direction, effective_speed, enc_tier, _liquid_type, delta)
@@ -926,6 +928,12 @@ func _physics_process(delta: float) -> void:
 					inventory.add_ore(k, ore_d[k] * _ore_intake_rate)
 			if not ore_d.is_empty() and SoundManager.instance != null:
 				SoundManager.instance.play_2d("ore_ping", -10.0, 0.14, 180)
+			# Бур гудит на весь тоннель: непрерывный шум (троттлится в NoiseBus).
+			if world_manager != null:
+				var drill_noise: String = "drill_ore" if not ore_d.is_empty() else "drill_rock"
+				if rock_amt <= 0.0 and ore_d.is_empty():
+					drill_noise = "drill_idle"
+				NoiseBus.emit_continuous("player_drill", dig_target, drill_noise, 1.0)
 			if result.get("blocked_rock", false) and Time.get_ticks_msec() - _last_warning_time > 1500:
 				status_message.emit("Бак шлака полон или не установлен!", 2.0)
 				_last_warning_time = Time.get_ticks_msec()
@@ -1057,6 +1065,22 @@ func _update_footsteps(delta: float) -> void:
 	var surf: GroundSurface.SurfaceType = GroundSurface.detect_surface(global_position, world_manager)
 	SoundManager.instance.play_3d(
 		GroundSurface.get_step_sound_id(surf), global_position, STEP_VOLUME_DB, 0.08, 120, world_manager != null)
+	# Тот же событый шаг — в шину шума: бег на воде слышно с 12+ м, шаг по пыли — с 2 м.
+	if world_manager != null:
+		NoiseBus.emit_surface_noise(
+			global_position,
+			"step_sprint" if sprinting else "step_walk",
+			int(surf),
+			_encumbrance_tier(),
+			self
+		)
+
+
+func _encumbrance_tier() -> int:
+	if stats == null or inventory == null:
+		return 0
+	var enc: Dictionary = stats.get_encumbrance_info(inventory.get_total_weight())
+	return int(enc.get("tier", 0))
 
 
 func _get_target_point() -> Vector3:
@@ -1255,6 +1279,7 @@ func _try_fire_laser() -> void:
 	inventory.damage_item_durability(tc, ti, 1.0)
 	if SoundManager.instance != null:
 		SoundManager.instance.play_3d("laser_shot", muzzle, -4.0)
+		NoiseBus.emit_noise(muzzle, "laser", 1.0, self)
 
 
 func _get_aimed_enemy_target() -> Node3D:
@@ -1391,6 +1416,7 @@ func _try_swing_pickaxe() -> void:
 		inventory.damage_item_durability("hotbar", inventory.selected_index, 1.2)
 		if SoundManager.instance != null:
 			SoundManager.instance.play_3d("pickaxe_hit_flesh", global_position + forward * 1.0, -3.0, 0.10, 120)
+		NoiseBus.emit_noise(global_position, "pickaxe_hit", 1.0, self)
 		return
 
 	if world_manager == null:
@@ -1435,6 +1461,7 @@ func _try_swing_pickaxe() -> void:
 		_emit_pickaxe_chips(dig_pos, -forward, int(res.get("hit_material", ChunkData.MaterialType.ROCK)), false)
 		if SoundManager.instance != null:
 			SoundManager.instance.play_3d("pickaxe_hit_rock", dig_pos, -4.0, 0.10, 120)
+			NoiseBus.emit_noise(dig_pos, "pickaxe_hit", 1.0, self)
 		for raw_mat_id in ore_collected.keys():
 			var mat_id: int = int(raw_mat_id)
 			var acc: float = float(_pickaxe_ore_accum.get(mat_id, 0.0)) + float(ore_collected[raw_mat_id])
@@ -1538,6 +1565,7 @@ func _tick_flamethrower(delta: float) -> void:
 	slot["meta"] = meta
 	inventory.inventory_changed.emit()
 	_set_flame_active(true)
+	NoiseBus.emit_continuous("player_flamer", global_position, "flamer", 1.0)
 	if _model_rig:
 		var muzzle: Vector3 = _model_rig.get_flamer_muzzle_world_pos()
 		if _flame_particles:

@@ -48,4 +48,6 @@ func get_hover_title() -> String:
 
 
 func interact(_player: Node) -> void:
+	# Уезжающий лифт грохочет на всю шахту — монстры у старта это слышат.
+	NoiseBus.emit_noise(global_position, "elevator", 1.0, self)
 	return_to_base_requested.emit()

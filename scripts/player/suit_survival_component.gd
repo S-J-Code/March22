@@ -205,6 +205,14 @@ func _process(delta: float) -> void:
 		sm.set_loop_active("breath", breath_on, clampf(0.85 + (o2_warn_thr - oxygen) / maxf(o2_warn_thr, 0.001) * 0.65, 0.15, 1.5))
 
 
+# Шум удара по костюму: монстры слышат боль игрока (12 м по умолчанию).
+func _announce_hurt_noise() -> void:
+	var node := get_parent() as Node3D
+	if node == null or not is_instance_valid(node):
+		return
+	NoiseBus.emit_noise(node.global_position, "player_hurt", 1.0, node)
+
+
 func consume_stamina(amount: float) -> void:
 	if amount <= 0.0:
 		return
@@ -283,6 +291,7 @@ func take_suit_hit(integrity_damage: float, add_breach: bool = true) -> void:
 		return
 
 	integrity = maxf(integrity - integrity_damage, 0.0)
+	_announce_hurt_noise()
 
 	# Износ экипированных канистр и рюкзака при ударах монстров / лавы
 	if inventory != null and integrity_damage > 0.0:

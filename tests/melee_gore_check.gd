@@ -92,6 +92,27 @@ func _initialize() -> void:
 	var active: int = _count_gibs_alive()
 	ck(active <= GIB.MAX_ACTIVE_GIBS, "активных gibs <= %d (got %d)" % [GIB.MAX_ACTIVE_GIBS, active])
 
+	# ── 5. <Freed Object> в списке обломков (регресс на .filter()) ──
+	# До фикса register_gib() фильтровал типизированной лямбдой: на жёстко
+	# освобождённом объекте падало «Cannot convert argument 1» + возвращал
+	# нетипизированный Array для Array[EnemyGib].
+	for i in range(3):
+		var dead := GIB.new()
+		holder.add_child(dead)
+		GIB.register_gib(dead)
+		dead.free()  # жёсткое освобождение, не queue_free()
+	var fresh := GIB.new()
+	holder.add_child(fresh)
+	GIB.register_gib(fresh)
+	ck(is_instance_valid(fresh), "register_gib() пережил free() старых обломков")
+	ck(GIB._active_gibs.has(fresh), "новый gib попал в _active_gibs")
+	var freed_left: int = 0
+	for pooled in GIB._active_gibs:
+		if not is_instance_valid(pooled):
+			freed_left += 1
+	ck(freed_left == 0, "в _active_gibs нет освобождённых объектов (got %d)" % freed_left)
+	ck(GIB._active_gibs.size() <= GIB.MAX_ACTIVE_GIBS, "_active_gibs в пределах лимита после prune")
+
 	_finish()
 
 

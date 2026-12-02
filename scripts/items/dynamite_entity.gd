@@ -196,6 +196,7 @@ func explode() -> void:
 
 	if SoundManager.instance != null:
 		SoundManager.instance.play_3d("dynamite_boom", blast_pos, 2.0)
+	NoiseBus.emit_noise(blast_pos, "dynamite", 1.0, self)
 	ExplosionFX.spawn(get_parent(), blast_pos, blast_radius, rock_col, Color(1.0, 0.55, 0.15), world_manager, ore_col, fx_tier)
 	# Вспышка в тумане войны (канал G fog_tex) — короткая подсветка вокруг эпицентра.
 	if world_manager != null and is_instance_valid(world_manager):

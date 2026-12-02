@@ -1,0 +1,79 @@
+{
+	"tension_weights": {
+		"ring": 0.30,
+		"darkness": 0.18,
+		"low_oxygen": 0.16,
+		"low_integrity": 0.14,
+		"silence": 0.12,
+		"low_light": 0.10
+	},
+	"ring_tension": [0.0, 0.45, 1.0],
+	"low_oxygen_threshold": 35.0,
+	"low_integrity_threshold": 40.0,
+	"silence_threshold_sec": 40.0,
+	"first_deep_grace_sec": 90.0,
+	"ring_cooldown_scale": [0.0, 1.6, 1.0],
+	"cooldown_sec_min": 25.0,
+	"cooldown_sec_max": 60.0,
+	"real_trigger_chance": 0.30,
+	"real_trigger_lure_radius": 24.0,
+	"spawn_enemy_chance": 0.5,
+	"spawn_enemy_min_ring": 1,
+	"min_trigger_tension": 0.12,
+	"combat_lockout_radius": 12.0,
+	"point_distance_min": 8.0,
+	"point_distance_max": 14.0,
+	"point_tries": 26,
+	"events": {
+		"phantom_step_behind": {
+			"weight": 1.0,
+			"bus": "Dread",
+			"volume_db": -6.0,
+			"first_visit_bonus_db": 4.0,
+			"first_visit_distance_mult": 0.75
+		},
+		"phantom_wall_scratch": {
+			"weight": 1.1,
+			"bus": "Dread",
+			"volume_db": -7.0,
+			"first_visit_bonus_db": 4.0,
+			"first_visit_distance_mult": 0.75
+		},
+		"phantom_whisper_count": {
+			"weight": 0.9,
+			"bus": "Dread",
+			"volume_db": -8.0,
+			"first_visit_bonus_db": 5.0,
+			"first_visit_distance_mult": 0.8
+		},
+		"phantom_drag": {
+			"weight": 0.85,
+			"bus": "Dread",
+			"volume_db": -9.0,
+			"first_visit_bonus_db": 4.0,
+			"first_visit_distance_mult": 0.8
+		},
+		"distant_rockfall": {
+			"weight": 1.0,
+			"bus": "Ambient",
+			"volume_db": -11.0,
+			"first_visit_bonus_db": 3.0,
+			"first_visit_distance_mult": 0.9
+		},
+		"phantom_silence": {
+			"weight": 0.6,
+			"bus": "Dread",
+			"volume_db": -6.0,
+			"first_visit_bonus_db": 0.0,
+			"first_visit_distance_mult": 1.0,
+			"duck_sec": 3.0
+		},
+		"phantom_echo_answer": {
+			"weight": 0.7,
+			"bus": "Dread",
+			"volume_db": -8.0,
+			"first_visit_bonus_db": 4.0,
+			"first_visit_distance_mult": 0.8
+		}
+	}
+}

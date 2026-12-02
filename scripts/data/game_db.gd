@@ -15,6 +15,8 @@ const FILES: Dictionary = {
 	"levels": "res://data/levels.json",
 	"recipes": "res://data/recipes.json",
 	"loc": "res://data/localization.json",
+	"noise": "res://data/noise.json",
+	"dread": "res://data/dread.json",
 }
 
 var player_rpg: Dictionary = {}
@@ -25,6 +27,8 @@ var enemies_db: Dictionary = {}
 var levels_db: Dictionary = {}
 var recipes_db: Dictionary = {}
 var loc_db: Dictionary = {}
+var noise_db: Dictionary = {}
+var dread_db: Dictionary = {}
 
 var current_locale: String = "ru"
 var _ore_by_mat_id: Dictionary = {}
@@ -45,6 +49,8 @@ func reload_all() -> void:
 	levels_db = _load_json(FILES["levels"])
 	recipes_db = _load_json(FILES["recipes"])
 	loc_db = _load_json(FILES["loc"])
+	noise_db = _load_json(FILES["noise"])
+	dread_db = _load_json(FILES["dread"])
 
 	_ore_by_mat_id.clear()
 	var ores: Dictionary = ores_db.get("ores", {})
@@ -231,6 +237,14 @@ func get_world_global() -> Dictionary:
 	return levels_db.get("global", {})
 
 
+func get_noise_config() -> Dictionary:
+	return noise_db
+
+
+func get_dread_config() -> Dictionary:
+	return dread_db
+
+
 func get_weapon(weapon_id: String) -> Dictionary:
 	return weapons_db.get(weapon_id, {})
 
@@ -299,4 +313,103 @@ func validate_all() -> PackedStringArray:
 			if not oid.is_empty() and not valid_items.has(oid):
 				errors.append("Уровень %s: неизвестная руда %s='%s'" % [lk, ore_field, oid])
 
+	errors.append_array(_validate_noise_dread())
+	return errors
+
+
+# Тихие/громкие слои: noise.json и dread.json должны ссылаться на существующие
+# врагов, поверхности и звуки SoundManager. Пустой файл — ошибка (не «молчим»).
+func _validate_noise_dread() -> PackedStringArray:
+	var errors := PackedStringArray()
+	var surface_keys: Array[String] = ["stone", "dirt_dust", "slime", "water", "lava"]
+	var enemy_ids: Dictionary = enemies_db.get("enemies", {})
+
+	if noise_db.is_empty():
+		errors.append("noise.json не загружен или пуст")
+	else:
+		var radii: Dictionary = noise_db.get("base_radii", {})
+		if radii.is_empty():
+			errors.append("noise.json: секция base_radii пуста")
+		for k in radii.keys():
+			if float(radii[k]) <= 0.0:
+				errors.append("noise.json: base_radii.%s должен быть > 0" % str(k))
+		var surf: Dictionary = noise_db.get("surface_multipliers", {})
+		for key in surface_keys:
+			if not surf.has(key):
+				errors.append("noise.json: нет множителя поверхности '%s'" % key)
+		var enc: Variant = noise_db.get("encumbrance_multipliers", [])
+		if not (enc is Array) or (enc as Array).size() != 5:
+			errors.append("noise.json: encumbrance_multipliers должен содержать 5 значений (тиры 0..4)")
+		elif float((enc as Array)[0]) < 0.999 or float((enc as Array)[4]) < 1.0:
+			errors.append("noise.json: перегруз должен усиливать шум (тир 0 = 1.0, тир 4 > 1.0)")
+		if float(noise_db.get("occlusion_meters_per_cell", 0.0)) <= 0.0:
+			errors.append("noise.json: occlusion_meters_per_cell должен быть > 0")
+		if float(noise_db.get("continuous_interval", 0.0)) <= 0.0:
+			errors.append("noise.json: continuous_interval должен быть > 0")
+
+	for eid in enemy_ids.keys():
+		var ed: Dictionary = enemy_ids[eid]
+		var hearing: Variant = ed.get("hearing", {})
+		if not (hearing is Dictionary) or (hearing as Dictionary).is_empty():
+			errors.append("Враг '%s': нет секции hearing" % str(eid))
+		else:
+			var hd: Dictionary = hearing
+			for field in ["sensitivity", "ignore_below", "sniff_time", "investigate_speed_mult", "alert_others_radius"]:
+				if not hd.has(field):
+					errors.append("Враг '%s': hearing.%s отсутствует" % [str(eid), field])
+				elif float(hd[field]) < 0.0:
+					errors.append("Враг '%s': hearing.%s не может быть отрицательным" % [str(eid), field])
+			if float(hd.get("sensitivity", 1.0)) <= 0.0:
+				errors.append("Враг '%s': hearing.sensitivity должен быть > 0" % str(eid))
+		var audio: Variant = ed.get("audio", {})
+		if not (audio is Dictionary) or (audio as Dictionary).is_empty():
+			errors.append("Враг '%s': нет секции audio" % str(eid))
+		else:
+			var ad: Dictionary = audio
+			for field in ["idle", "move", "alert", "attack_windup", "pain", "death", "silence_before_attack"]:
+				if not ad.has(field):
+					errors.append("Враг '%s': audio.%s отсутствует" % [str(eid), field])
+			for field in ["idle", "move", "alert", "pain", "death"]:
+				var sid: String = str(ad.get(field, ""))
+				if sid.is_empty():
+					errors.append("Враг '%s': audio.%s — пустой sound_id" % [str(eid), field])
+				elif not SoundManager.has_sound_static(sid):
+					errors.append("Враг '%s': audio.%s='%s' нет в SoundManager" % [str(eid), field, sid])
+			var windup_id: String = str(ad.get("attack_windup", ""))
+			if not windup_id.is_empty() and not SoundManager.has_sound_static(windup_id):
+				errors.append("Враг '%s': audio.attack_windup='%s' нет в SoundManager" % [str(eid), windup_id])
+
+	if dread_db.is_empty():
+		errors.append("dread.json не загружен или пуст")
+	else:
+		var weights: Dictionary = dread_db.get("tension_weights", {})
+		if weights.is_empty():
+			errors.append("dread.json: tension_weights пусты")
+		var rings: Variant = dread_db.get("ring_cooldown_scale", [])
+		if not (rings is Array) or (rings as Array).size() != 3:
+			errors.append("dread.json: ring_cooldown_scale должен содержать 3 значения (кольца 0..2)")
+		var cd_min: float = float(dread_db.get("cooldown_sec_min", 0.0))
+		var cd_max: float = float(dread_db.get("cooldown_sec_max", 0.0))
+		if cd_min <= 0.0 or cd_max < cd_min:
+			errors.append("dread.json: некорректный диапазон кулдауна (min %.1f, max %.1f)" % [cd_min, cd_max])
+		var chance: float = float(dread_db.get("real_trigger_chance", -1.0))
+		if chance < 0.0 or chance > 1.0:
+			errors.append("dread.json: real_trigger_chance должен быть в [0..1]")
+		if float(dread_db.get("first_deep_grace_sec", 0.0)) < 0.0:
+			errors.append("dread.json: first_deep_grace_sec не может быть отрицательным")
+		if float(dread_db.get("point_distance_max", 0.0)) <= float(dread_db.get("point_distance_min", 0.0)):
+			errors.append("dread.json: point_distance_max должен быть больше point_distance_min")
+		var events: Dictionary = dread_db.get("events", {})
+		if events.is_empty():
+			errors.append("dread.json: список events пуст")
+		for ev_id in events.keys():
+			var ev: Dictionary = events[ev_id]
+			if float(ev.get("weight", 0.0)) <= 0.0:
+				errors.append("dread.json: events.%s.weight должен быть > 0" % str(ev_id))
+			var bus: String = str(ev.get("bus", "Dread"))
+			if bus not in [SoundManager.BUS_DREAD, SoundManager.BUS_AMBIENT, SoundManager.BUS_CAVE, SoundManager.BUS_UI]:
+				errors.append("dread.json: events.%s ссылается на неизвестную шину '%s'" % [str(ev_id), bus])
+			var skip_sound: bool = str(ev_id) == "phantom_silence"
+			if not skip_sound and not SoundManager.has_sound_static(str(ev_id)):
+				errors.append("dread.json: события '%s' нет в SoundManager" % str(ev_id))
 	return errors

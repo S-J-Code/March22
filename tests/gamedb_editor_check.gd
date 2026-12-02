@@ -30,6 +30,10 @@ func _initialize() -> void:
 		ck(str(PL._path_for_key("nope")) == "", "неизвестный ключ -> пустой путь")
 		ck(PL._tab_index_for_key("items") == 1, "индекс вкладки items == 1")
 		ck(PL._tab_index_for_key("loc") == 7, "индекс вкладки loc == 7")
+		ck(str(PL._path_for_key("noise")) == "res://data/noise.json", "noise -> res://data/noise.json")
+		ck(str(PL._path_for_key("dread")) == "res://data/dread.json", "dread -> res://data/dread.json")
+		ck(PL._tab_index_for_key("noise") == 8 and PL._tab_index_for_key("dread") == 9,
+			"новые вкладки «Шум и слух» (8) и «Режиссёр страха» (9)")
 
 	var src: String = FileAccess.get_file_as_string("res://addons/game_db_editor/plugin.gd")
 	ck(src.contains("var _dirty_files: Dictionary = {}"), "есть трекинг _dirty_files")

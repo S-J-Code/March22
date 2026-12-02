@@ -8,7 +8,7 @@ signal died(spawn_key: String)
 signal state_changed(old_state: int, new_state: int)
 signal loot_changed()
 
-enum State { IDLE, CHASE, ATTACK, FLEE, RETURN, DEAD }
+enum State { IDLE, CHASE, ATTACK, FLEE, RETURN, INVESTIGATE, DEAD }
 enum IdleAction { STAND, LOOK, WALK }
 
 const LOOT_SLOT_COUNT: int = 8
@@ -34,6 +34,7 @@ const LOOT_SLOT_COUNT: int = 8
 @export var idle_pause_min: float = 1.8
 @export var idle_pause_max: float = 4.8
 @export var idle_turn_speed: float = 2.6
+@export var investigate_arrive_dist: float = 1.5
 
 # Боевое маневрирование в ближнем бою
 @export var cooldown_strafe_speed_factor: float = 0.50   # доля скорости при стрейфе на кулдауне
@@ -53,6 +54,9 @@ var movement: MovementComponent
 var perception: PerceptionComponent
 var attack: AttackComponent
 var light_fear: LightFearComponent
+
+var hearing: HearingComponent
+var voice: EnemyVoiceComponent
 
 var _model: Node3D
 var _fx_tween: Tween
@@ -182,6 +186,7 @@ func _ready() -> void:
 
 	_apply_db_config()
 	_wire_components()
+	_attach_audio_components()
 
 
 func _apply_db_config() -> void:
@@ -262,6 +267,29 @@ func _wire_components() -> void:
 		attack.finished.connect(_on_attack_finished)
 	if light_fear:
 		light_fear.scared.connect(_on_scared)
+
+
+# Слух и голос добавляются всем врагам автоматически (параметры из enemies.json).
+func _attach_audio_components() -> void:
+	if hearing == null:
+		hearing = HearingComponent.new()
+		_add_component(hearing, "Hearing")
+	if voice == null:
+		voice = EnemyVoiceComponent.new()
+		_add_component(voice, "Voice")
+	if attack != null and not attack.windup_started.is_connected(_on_windup_audio):
+		attack.windup_started.connect(_on_windup_audio)
+
+
+func _on_windup_audio(_duration: float) -> void:
+	if voice != null and is_instance_valid(voice):
+		voice.on_windup()
+
+
+# Внешний «пинг» (режиссёр страха приманивает моба в точку фантома).
+func host_noise_ping(pos: Vector3) -> void:
+	if hearing != null and is_instance_valid(hearing):
+		hearing.on_noise_heard(pos, 0.85, "phantom_lure")
 
 
 func _new_fx_tween() -> Tween:
@@ -392,9 +420,14 @@ func _physics_process(delta: float) -> void:
 	if state == State.DEAD:
 		return
 
+	# Шум (NoiseBus) раньше зрения: монстр может пойти на звук, никого не видя.
+	var heard_noise: bool = _check_hearing()
+	if heard_noise and (state == State.IDLE or state == State.RETURN):
+		_set_state(State.INVESTIGATE)
+
 	var has_target: bool = perception.update(delta)
 	if not has_target:
-		if state != State.IDLE and state != State.RETURN:
+		if state != State.IDLE and state != State.RETURN and state != State.INVESTIGATE:
 			if _dist_to_home() > return_arrive_dist + 1.0:
 				_set_state(State.RETURN)
 			else:
@@ -420,6 +453,15 @@ func _physics_process(delta: float) -> void:
 				_state_flee(delta)
 		State.RETURN:
 			_state_return(delta, has_target)
+		State.INVESTIGATE:
+			_state_investigate(delta, has_target)
+
+
+# true, если слух сработал прямо сейчас (новый шум перевёл моба в INVESTIGATE).
+func _check_hearing() -> bool:
+	if hearing == null or not is_instance_valid(hearing):
+		return false
+	return hearing.has_noise()
 
 
 func apply_burn(duration: float, dps: float) -> void:
@@ -452,6 +494,13 @@ func _set_state(new_state: State) -> void:
 		return
 	var old: State = state
 	state = new_state
+	# Флаг «нового шума» живёт ровно один переход: иначе моб зациклится в INVESTIGATE.
+	if hearing != null and is_instance_valid(hearing) and new_state != State.INVESTIGATE:
+		if new_state != State.IDLE and new_state != State.RETURN:
+			hearing.clear()
+	if new_state == State.INVESTIGATE and voice != null and is_instance_valid(voice):
+		# Услышал и идёт проверять: негромкий рык на шине OccludedSFX (LOS нет по определению).
+		voice.on_alert()
 	if old == State.ATTACK and attack:
 		attack.cancel()
 	if new_state == State.CHASE or new_state == State.RETURN or new_state == State.IDLE:
@@ -701,6 +750,70 @@ func _on_flee_ended() -> void:
 
 
 # ═══════════════════════════════════════════════════════════════
+#  INVESTIGATE: моб идёт к точке шума, обнюхивает её sniff_time секунд
+#  и возвращается (RETURN/IDLE). Шум во время поиска продлевает его.
+# ═══════════════════════════════════════════════════════════════
+func _state_investigate(delta: float, has_target: bool) -> void:
+	if hearing == null or not is_instance_valid(hearing):
+		_enter_return_or_idle()
+		return
+
+	# Увидел игрока — обычная погоня (сообщить соседям не забываем).
+	if has_target and perception.should_aggro():
+		_alert_neighbours(hearing.last_noise_pos)
+		_set_state(State.CHASE)
+		if voice != null and is_instance_valid(voice):
+			voice.on_alert()
+		return
+
+	var target: Vector3 = hearing.last_noise_pos
+	var dist: float = Vector2(target.x - global_position.x, target.z - global_position.z).length()
+	if dist > investigate_arrive_dist:
+		var speed: float = get_move_speed() * maxf(0.1, hearing.investigate_speed_mult)
+		var eye := Vector3(target.x, center_offset, target.z)
+		if dist < direct_chase_range and has_los_to(eye):
+			movement.steer_to(target, speed, delta)
+		else:
+			movement.navigate_to(target, speed, delta)
+		hearing.tick_sniff(delta)
+		return
+
+	# Дошёл: осматриваемся (обнюхиваем) ровно sniff_time секунд.
+	movement.clear_path()
+	movement.stop(delta)
+	if not hearing.is_sniffing():
+		hearing.start_sniff()
+		_start_idle_look()
+	hearing.tick_sniff(delta)
+	if movement.face_angle(_idle_look_yaw, delta, idle_turn_speed):
+		_start_idle_look()
+	if hearing.is_sniffing():
+		return
+	hearing.clear()
+	_enter_return_or_idle()
+
+
+# Переполох: соседние IDLE-враги узнают о шуме и идут проверять.
+func _alert_neighbours(pos: Vector3) -> void:
+	if hearing == null or not is_instance_valid(hearing) or hearing.alert_others_radius <= 0.0:
+		return
+	var tree := get_tree()
+	if tree == null:
+		return
+	for n in tree.get_nodes_in_group("enemies"):
+		var other := n as EnemyBase
+		if other == null or other == self or not is_instance_valid(other) or other.is_dead():
+			continue
+		if other.global_position.distance_to(global_position) > hearing.alert_others_radius:
+			continue
+		if other.hearing == null or not is_instance_valid(other.hearing):
+			continue
+		if other.global_position.distance_to(pos) > hearing.alert_others_radius * 2.5:
+			continue
+		other.hearing.on_noise_heard(pos, 0.55, "alert_others")
+
+
+# ═══════════════════════════════════════════════════════════════
 #  Реакции на компоненты
 # ═══════════════════════════════════════════════════════════════
 func _on_scared() -> void:
@@ -728,6 +841,8 @@ func _on_damaged(amount: float, dir: Vector3, hit_pos: Vector3, type: int, crit:
 		movement.add_knockback(dir.normalized() * hit_knockback)
 	if state == State.IDLE:
 		_set_state(State.CHASE)
+		if voice != null and is_instance_valid(voice):
+			voice.on_pain()
 	elif state == State.RETURN and _dist_to_home() <= leash_range * 0.85:
 		_set_state(State.CHASE)
 	_play_hit_fx()
@@ -799,6 +914,9 @@ func restore_as_corpse(pos: Vector3, yaw: float, saved_slots: Array[Dictionary])
 func _on_died() -> void:
 	if state == State.DEAD:
 		return
+	# Голос смерти — на шине Voice/OccludedSFX с высоким приоритетом, до глушения.
+	if voice != null and is_instance_valid(voice):
+		voice.on_death()
 	_set_state(State.DEAD)
 	_burn_left = 0.0
 

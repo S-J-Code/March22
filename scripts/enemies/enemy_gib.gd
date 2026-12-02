@@ -18,12 +18,24 @@ var _shrink_t: float = 0.0
 
 
 static func register_gib(gib: EnemyGib) -> void:
-	_active_gibs = _active_gibs.filter(func(g: EnemyGib) -> bool: return is_instance_valid(g))
+	_prune_dead()
 	while _active_gibs.size() >= MAX_ACTIVE_GIBS:
 		var old: EnemyGib = _active_gibs.pop_front()
 		if is_instance_valid(old):
 			old.queue_free()
-	_active_gibs.append(gib)
+	if is_instance_valid(gib):
+		_active_gibs.append(gib)
+
+
+# Ручной проход вместо Array.filter(): filter() с типизированным аргументом
+# лямбды падает на уже освобождённом объекте (<Freed Object>) и возвращает
+# нетипизированный Array, который нельзя присвоить в Array[EnemyGib].
+static func _prune_dead() -> void:
+	var alive: Array[EnemyGib] = []
+	for g in _active_gibs:
+		if is_instance_valid(g):
+			alive.append(g)
+	_active_gibs = alive
 
 
 func _ready() -> void:

@@ -1,0 +1,1270 @@
+{
+	"generated_by": "tools/gen_sfx_horror.py",
+	"project": "March22",
+	"peak_target_db": -3.0,
+	"peak_range_db": [
+		-3.5,
+		-2.5
+	],
+	"sounds": {
+		"amb_tunnel_air": {
+			"group": "ambient",
+			"variants": 1,
+			"sample_rate": 44100,
+			"loop": true,
+			"duration": 17.0
+		},
+		"bat_dive": {
+			"group": "monsters",
+			"variants": 2,
+			"sample_rate": 22050,
+			"loop": false,
+			"duration": 0.5
+		},
+		"bat_echo_click": {
+			"group": "monsters",
+			"variants": 3,
+			"sample_rate": 22050,
+			"loop": false,
+			"duration": 0.1
+		},
+		"bat_flutter": {
+			"group": "monsters",
+			"variants": 4,
+			"sample_rate": 22050,
+			"loop": false,
+			"duration": 0.5428
+		},
+		"bat_squeak": {
+			"group": "monsters",
+			"variants": 4,
+			"sample_rate": 22050,
+			"loop": false,
+			"duration": 0.1922
+		},
+		"crawler_death_rattle": {
+			"group": "monsters",
+			"variants": 2,
+			"sample_rate": 44100,
+			"loop": false,
+			"duration": 1.5519
+		},
+		"crawler_finger_twitch": {
+			"group": "monsters",
+			"variants": 3,
+			"sample_rate": 44100,
+			"loop": false,
+			"duration": 0.5136
+		},
+		"crawler_hiss": {
+			"group": "monsters",
+			"variants": 3,
+			"sample_rate": 44100,
+			"loop": false,
+			"duration": 0.7936
+		},
+		"crawler_leap_click": {
+			"group": "monsters",
+			"variants": 2,
+			"sample_rate": 44100,
+			"loop": false,
+			"duration": 0.2392
+		},
+		"crawler_scuttle": {
+			"group": "monsters",
+			"variants": 4,
+			"sample_rate": 44100,
+			"loop": false,
+			"duration": 0.3695
+		},
+		"crawler_sniff": {
+			"group": "monsters",
+			"variants": 3,
+			"sample_rate": 44100,
+			"loop": false,
+			"duration": 0.9038
+		},
+		"crawler_whisper_count": {
+			"group": "monsters",
+			"variants": 4,
+			"sample_rate": 44100,
+			"loop": false,
+			"duration": 2.9292
+		},
+		"distant_rockfall": {
+			"group": "ambient",
+			"variants": 3,
+			"sample_rate": 44100,
+			"loop": false,
+			"duration": 2.5427
+		},
+		"drip": {
+			"group": "ambient",
+			"variants": 6,
+			"sample_rate": 44100,
+			"loop": false,
+			"duration": 0.6482
+		},
+		"flare_land": {
+			"group": "player",
+			"variants": 3,
+			"sample_rate": 22050,
+			"loop": false,
+			"duration": 0.3
+		},
+		"horror_stinger_soft": {
+			"group": "phantom",
+			"variants": 3,
+			"sample_rate": 44100,
+			"loop": false,
+			"duration": 1.1008
+		},
+		"mite_bite": {
+			"group": "monsters",
+			"variants": 2,
+			"sample_rate": 22050,
+			"loop": false,
+			"duration": 0.15
+		},
+		"mite_chirp": {
+			"group": "monsters",
+			"variants": 3,
+			"sample_rate": 22050,
+			"loop": false,
+			"duration": 0.1798
+		},
+		"mite_skitter": {
+			"group": "monsters",
+			"variants": 4,
+			"sample_rate": 22050,
+			"loop": false,
+			"duration": 0.2179
+		},
+		"noise_dampener_on": {
+			"group": "player",
+			"variants": 1,
+			"sample_rate": 22050,
+			"loop": false,
+			"duration": 0.5
+		},
+		"phantom_drag": {
+			"group": "phantom",
+			"variants": 3,
+			"sample_rate": 44100,
+			"loop": false,
+			"duration": 3.3884
+		},
+		"phantom_echo_answer": {
+			"group": "phantom",
+			"variants": 2,
+			"sample_rate": 44100,
+			"loop": false,
+			"duration": 0.5
+		},
+		"phantom_silence_sting": {
+			"group": "phantom",
+			"variants": 2,
+			"sample_rate": 44100,
+			"loop": false,
+			"duration": 0.3
+		},
+		"phantom_step_behind": {
+			"group": "phantom",
+			"variants": 4,
+			"sample_rate": 44100,
+			"loop": false,
+			"duration": 1.7626
+		},
+		"phantom_wall_scratch": {
+			"group": "phantom",
+			"variants": 4,
+			"sample_rate": 44100,
+			"loop": false,
+			"duration": 1.5922
+		},
+		"phantom_whisper_count": {
+			"group": "phantom",
+			"variants": 4,
+			"sample_rate": 44100,
+			"loop": false,
+			"duration": 2.2047
+		},
+		"rock_creak": {
+			"group": "ambient",
+			"variants": 4,
+			"sample_rate": 44100,
+			"loop": false,
+			"duration": 1.3384
+		},
+		"rock_dust_fall": {
+			"group": "ambient",
+			"variants": 3,
+			"sample_rate": 44100,
+			"loop": false,
+			"duration": 1.1662
+		},
+		"rock_tick": {
+			"group": "ambient",
+			"variants": 4,
+			"sample_rate": 44100,
+			"loop": false,
+			"duration": 0.1
+		},
+		"zombie_death": {
+			"group": "monsters",
+			"variants": 2,
+			"sample_rate": 22050,
+			"loop": false,
+			"duration": 1.2
+		},
+		"zombie_flashlight_flicker": {
+			"group": "monsters",
+			"variants": 3,
+			"sample_rate": 22050,
+			"loop": false,
+			"duration": 0.5139
+		},
+		"zombie_moan": {
+			"group": "monsters",
+			"variants": 3,
+			"sample_rate": 44100,
+			"loop": false,
+			"duration": 2.4357
+		},
+		"zombie_shuffle": {
+			"group": "monsters",
+			"variants": 4,
+			"sample_rate": 22050,
+			"loop": false,
+			"duration": 0.4
+		}
+	},
+	"files": [
+		{
+			"id": "amb_tunnel_air",
+			"group": "ambient",
+			"variant": 1,
+			"file": "res://assets/sfx/ambient/amb_tunnel_air_01.wav",
+			"duration": 17.0,
+			"sample_rate": 44100,
+			"loop": true,
+			"peak_db": -3.0
+		},
+		{
+			"id": "bat_dive",
+			"group": "monsters",
+			"variant": 1,
+			"file": "res://assets/sfx/monsters/bat_dive_01.wav",
+			"duration": 0.5,
+			"sample_rate": 22050,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "bat_dive",
+			"group": "monsters",
+			"variant": 2,
+			"file": "res://assets/sfx/monsters/bat_dive_02.wav",
+			"duration": 0.5,
+			"sample_rate": 22050,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "bat_echo_click",
+			"group": "monsters",
+			"variant": 1,
+			"file": "res://assets/sfx/monsters/bat_echo_click_01.wav",
+			"duration": 0.1,
+			"sample_rate": 22050,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "bat_echo_click",
+			"group": "monsters",
+			"variant": 2,
+			"file": "res://assets/sfx/monsters/bat_echo_click_02.wav",
+			"duration": 0.1,
+			"sample_rate": 22050,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "bat_echo_click",
+			"group": "monsters",
+			"variant": 3,
+			"file": "res://assets/sfx/monsters/bat_echo_click_03.wav",
+			"duration": 0.1,
+			"sample_rate": 22050,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "bat_flutter",
+			"group": "monsters",
+			"variant": 1,
+			"file": "res://assets/sfx/monsters/bat_flutter_01.wav",
+			"duration": 0.5428,
+			"sample_rate": 22050,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "bat_flutter",
+			"group": "monsters",
+			"variant": 2,
+			"file": "res://assets/sfx/monsters/bat_flutter_02.wav",
+			"duration": 0.6008,
+			"sample_rate": 22050,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "bat_flutter",
+			"group": "monsters",
+			"variant": 3,
+			"file": "res://assets/sfx/monsters/bat_flutter_03.wav",
+			"duration": 0.619,
+			"sample_rate": 22050,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "bat_flutter",
+			"group": "monsters",
+			"variant": 4,
+			"file": "res://assets/sfx/monsters/bat_flutter_04.wav",
+			"duration": 0.6167,
+			"sample_rate": 22050,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "bat_squeak",
+			"group": "monsters",
+			"variant": 1,
+			"file": "res://assets/sfx/monsters/bat_squeak_01.wav",
+			"duration": 0.1922,
+			"sample_rate": 22050,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "bat_squeak",
+			"group": "monsters",
+			"variant": 2,
+			"file": "res://assets/sfx/monsters/bat_squeak_02.wav",
+			"duration": 0.1662,
+			"sample_rate": 22050,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "bat_squeak",
+			"group": "monsters",
+			"variant": 3,
+			"file": "res://assets/sfx/monsters/bat_squeak_03.wav",
+			"duration": 0.1951,
+			"sample_rate": 22050,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "bat_squeak",
+			"group": "monsters",
+			"variant": 4,
+			"file": "res://assets/sfx/monsters/bat_squeak_04.wav",
+			"duration": 0.1665,
+			"sample_rate": 22050,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "crawler_death_rattle",
+			"group": "monsters",
+			"variant": 1,
+			"file": "res://assets/sfx/monsters/crawler_death_rattle_01.wav",
+			"duration": 1.5519,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "crawler_death_rattle",
+			"group": "monsters",
+			"variant": 2,
+			"file": "res://assets/sfx/monsters/crawler_death_rattle_02.wav",
+			"duration": 1.6173,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "crawler_finger_twitch",
+			"group": "monsters",
+			"variant": 1,
+			"file": "res://assets/sfx/monsters/crawler_finger_twitch_01.wav",
+			"duration": 0.5136,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "crawler_finger_twitch",
+			"group": "monsters",
+			"variant": 2,
+			"file": "res://assets/sfx/monsters/crawler_finger_twitch_02.wav",
+			"duration": 0.421,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "crawler_finger_twitch",
+			"group": "monsters",
+			"variant": 3,
+			"file": "res://assets/sfx/monsters/crawler_finger_twitch_03.wav",
+			"duration": 0.3554,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "crawler_hiss",
+			"group": "monsters",
+			"variant": 1,
+			"file": "res://assets/sfx/monsters/crawler_hiss_01.wav",
+			"duration": 0.7936,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "crawler_hiss",
+			"group": "monsters",
+			"variant": 2,
+			"file": "res://assets/sfx/monsters/crawler_hiss_02.wav",
+			"duration": 0.702,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "crawler_hiss",
+			"group": "monsters",
+			"variant": 3,
+			"file": "res://assets/sfx/monsters/crawler_hiss_03.wav",
+			"duration": 0.5521,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "crawler_leap_click",
+			"group": "monsters",
+			"variant": 1,
+			"file": "res://assets/sfx/monsters/crawler_leap_click_01.wav",
+			"duration": 0.2392,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "crawler_leap_click",
+			"group": "monsters",
+			"variant": 2,
+			"file": "res://assets/sfx/monsters/crawler_leap_click_02.wav",
+			"duration": 0.2229,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "crawler_scuttle",
+			"group": "monsters",
+			"variant": 1,
+			"file": "res://assets/sfx/monsters/crawler_scuttle_01.wav",
+			"duration": 0.3695,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "crawler_scuttle",
+			"group": "monsters",
+			"variant": 2,
+			"file": "res://assets/sfx/monsters/crawler_scuttle_02.wav",
+			"duration": 0.2839,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "crawler_scuttle",
+			"group": "monsters",
+			"variant": 3,
+			"file": "res://assets/sfx/monsters/crawler_scuttle_03.wav",
+			"duration": 0.3718,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "crawler_scuttle",
+			"group": "monsters",
+			"variant": 4,
+			"file": "res://assets/sfx/monsters/crawler_scuttle_04.wav",
+			"duration": 0.3929,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "crawler_sniff",
+			"group": "monsters",
+			"variant": 1,
+			"file": "res://assets/sfx/monsters/crawler_sniff_01.wav",
+			"duration": 0.9038,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "crawler_sniff",
+			"group": "monsters",
+			"variant": 2,
+			"file": "res://assets/sfx/monsters/crawler_sniff_02.wav",
+			"duration": 0.6202,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "crawler_sniff",
+			"group": "monsters",
+			"variant": 3,
+			"file": "res://assets/sfx/monsters/crawler_sniff_03.wav",
+			"duration": 0.8761,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "crawler_whisper_count",
+			"group": "monsters",
+			"variant": 1,
+			"file": "res://assets/sfx/monsters/crawler_whisper_count_01.wav",
+			"duration": 2.9292,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "crawler_whisper_count",
+			"group": "monsters",
+			"variant": 2,
+			"file": "res://assets/sfx/monsters/crawler_whisper_count_02.wav",
+			"duration": 2.5635,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "crawler_whisper_count",
+			"group": "monsters",
+			"variant": 3,
+			"file": "res://assets/sfx/monsters/crawler_whisper_count_03.wav",
+			"duration": 2.2934,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "crawler_whisper_count",
+			"group": "monsters",
+			"variant": 4,
+			"file": "res://assets/sfx/monsters/crawler_whisper_count_04.wav",
+			"duration": 2.3159,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "distant_rockfall",
+			"group": "ambient",
+			"variant": 1,
+			"file": "res://assets/sfx/ambient/distant_rockfall_01.wav",
+			"duration": 2.5427,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "distant_rockfall",
+			"group": "ambient",
+			"variant": 2,
+			"file": "res://assets/sfx/ambient/distant_rockfall_02.wav",
+			"duration": 3.3107,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "distant_rockfall",
+			"group": "ambient",
+			"variant": 3,
+			"file": "res://assets/sfx/ambient/distant_rockfall_03.wav",
+			"duration": 2.1104,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "drip",
+			"group": "ambient",
+			"variant": 1,
+			"file": "res://assets/sfx/ambient/drip_01.wav",
+			"duration": 0.6482,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "drip",
+			"group": "ambient",
+			"variant": 2,
+			"file": "res://assets/sfx/ambient/drip_02.wav",
+			"duration": 0.3426,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "drip",
+			"group": "ambient",
+			"variant": 3,
+			"file": "res://assets/sfx/ambient/drip_03.wav",
+			"duration": 0.7109,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "drip",
+			"group": "ambient",
+			"variant": 4,
+			"file": "res://assets/sfx/ambient/drip_04.wav",
+			"duration": 0.4108,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "drip",
+			"group": "ambient",
+			"variant": 5,
+			"file": "res://assets/sfx/ambient/drip_05.wav",
+			"duration": 0.601,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "drip",
+			"group": "ambient",
+			"variant": 6,
+			"file": "res://assets/sfx/ambient/drip_06.wav",
+			"duration": 0.7631,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "flare_land",
+			"group": "player",
+			"variant": 1,
+			"file": "res://assets/sfx/player/flare_land_01.wav",
+			"duration": 0.3,
+			"sample_rate": 22050,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "flare_land",
+			"group": "player",
+			"variant": 2,
+			"file": "res://assets/sfx/player/flare_land_02.wav",
+			"duration": 0.3,
+			"sample_rate": 22050,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "flare_land",
+			"group": "player",
+			"variant": 3,
+			"file": "res://assets/sfx/player/flare_land_03.wav",
+			"duration": 0.3,
+			"sample_rate": 22050,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "horror_stinger_soft",
+			"group": "phantom",
+			"variant": 1,
+			"file": "res://assets/sfx/phantom/horror_stinger_soft_01.wav",
+			"duration": 1.1008,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "horror_stinger_soft",
+			"group": "phantom",
+			"variant": 2,
+			"file": "res://assets/sfx/phantom/horror_stinger_soft_02.wav",
+			"duration": 1.7557,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "horror_stinger_soft",
+			"group": "phantom",
+			"variant": 3,
+			"file": "res://assets/sfx/phantom/horror_stinger_soft_03.wav",
+			"duration": 1.3274,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "mite_bite",
+			"group": "monsters",
+			"variant": 1,
+			"file": "res://assets/sfx/monsters/mite_bite_01.wav",
+			"duration": 0.15,
+			"sample_rate": 22050,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "mite_bite",
+			"group": "monsters",
+			"variant": 2,
+			"file": "res://assets/sfx/monsters/mite_bite_02.wav",
+			"duration": 0.15,
+			"sample_rate": 22050,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "mite_chirp",
+			"group": "monsters",
+			"variant": 1,
+			"file": "res://assets/sfx/monsters/mite_chirp_01.wav",
+			"duration": 0.1798,
+			"sample_rate": 22050,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "mite_chirp",
+			"group": "monsters",
+			"variant": 2,
+			"file": "res://assets/sfx/monsters/mite_chirp_02.wav",
+			"duration": 0.2795,
+			"sample_rate": 22050,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "mite_chirp",
+			"group": "monsters",
+			"variant": 3,
+			"file": "res://assets/sfx/monsters/mite_chirp_03.wav",
+			"duration": 0.2306,
+			"sample_rate": 22050,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "mite_skitter",
+			"group": "monsters",
+			"variant": 1,
+			"file": "res://assets/sfx/monsters/mite_skitter_01.wav",
+			"duration": 0.2179,
+			"sample_rate": 22050,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "mite_skitter",
+			"group": "monsters",
+			"variant": 2,
+			"file": "res://assets/sfx/monsters/mite_skitter_02.wav",
+			"duration": 0.2908,
+			"sample_rate": 22050,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "mite_skitter",
+			"group": "monsters",
+			"variant": 3,
+			"file": "res://assets/sfx/monsters/mite_skitter_03.wav",
+			"duration": 0.2271,
+			"sample_rate": 22050,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "mite_skitter",
+			"group": "monsters",
+			"variant": 4,
+			"file": "res://assets/sfx/monsters/mite_skitter_04.wav",
+			"duration": 0.2784,
+			"sample_rate": 22050,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "noise_dampener_on",
+			"group": "player",
+			"variant": 1,
+			"file": "res://assets/sfx/player/noise_dampener_on_01.wav",
+			"duration": 0.5,
+			"sample_rate": 22050,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "phantom_drag",
+			"group": "phantom",
+			"variant": 1,
+			"file": "res://assets/sfx/phantom/phantom_drag_01.wav",
+			"duration": 3.3884,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "phantom_drag",
+			"group": "phantom",
+			"variant": 2,
+			"file": "res://assets/sfx/phantom/phantom_drag_02.wav",
+			"duration": 3.4299,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "phantom_drag",
+			"group": "phantom",
+			"variant": 3,
+			"file": "res://assets/sfx/phantom/phantom_drag_03.wav",
+			"duration": 2.1856,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "phantom_echo_answer",
+			"group": "phantom",
+			"variant": 1,
+			"file": "res://assets/sfx/phantom/phantom_echo_answer_01.wav",
+			"duration": 0.5,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "phantom_echo_answer",
+			"group": "phantom",
+			"variant": 2,
+			"file": "res://assets/sfx/phantom/phantom_echo_answer_02.wav",
+			"duration": 0.5,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "phantom_silence_sting",
+			"group": "phantom",
+			"variant": 1,
+			"file": "res://assets/sfx/phantom/phantom_silence_sting_01.wav",
+			"duration": 0.3,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "phantom_silence_sting",
+			"group": "phantom",
+			"variant": 2,
+			"file": "res://assets/sfx/phantom/phantom_silence_sting_02.wav",
+			"duration": 0.3,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "phantom_step_behind",
+			"group": "phantom",
+			"variant": 1,
+			"file": "res://assets/sfx/phantom/phantom_step_behind_01.wav",
+			"duration": 1.7626,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "phantom_step_behind",
+			"group": "phantom",
+			"variant": 2,
+			"file": "res://assets/sfx/phantom/phantom_step_behind_02.wav",
+			"duration": 1.665,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "phantom_step_behind",
+			"group": "phantom",
+			"variant": 3,
+			"file": "res://assets/sfx/phantom/phantom_step_behind_03.wav",
+			"duration": 2.2624,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "phantom_step_behind",
+			"group": "phantom",
+			"variant": 4,
+			"file": "res://assets/sfx/phantom/phantom_step_behind_04.wav",
+			"duration": 1.9722,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "phantom_wall_scratch",
+			"group": "phantom",
+			"variant": 1,
+			"file": "res://assets/sfx/phantom/phantom_wall_scratch_01.wav",
+			"duration": 1.5922,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "phantom_wall_scratch",
+			"group": "phantom",
+			"variant": 2,
+			"file": "res://assets/sfx/phantom/phantom_wall_scratch_02.wav",
+			"duration": 2.9463,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "phantom_wall_scratch",
+			"group": "phantom",
+			"variant": 3,
+			"file": "res://assets/sfx/phantom/phantom_wall_scratch_03.wav",
+			"duration": 1.6195,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "phantom_wall_scratch",
+			"group": "phantom",
+			"variant": 4,
+			"file": "res://assets/sfx/phantom/phantom_wall_scratch_04.wav",
+			"duration": 1.6675,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "phantom_whisper_count",
+			"group": "phantom",
+			"variant": 1,
+			"file": "res://assets/sfx/phantom/phantom_whisper_count_01.wav",
+			"duration": 2.2047,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "phantom_whisper_count",
+			"group": "phantom",
+			"variant": 2,
+			"file": "res://assets/sfx/phantom/phantom_whisper_count_02.wav",
+			"duration": 2.8588,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "phantom_whisper_count",
+			"group": "phantom",
+			"variant": 3,
+			"file": "res://assets/sfx/phantom/phantom_whisper_count_03.wav",
+			"duration": 3.4137,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "phantom_whisper_count",
+			"group": "phantom",
+			"variant": 4,
+			"file": "res://assets/sfx/phantom/phantom_whisper_count_04.wav",
+			"duration": 3.9092,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "rock_creak",
+			"group": "ambient",
+			"variant": 1,
+			"file": "res://assets/sfx/ambient/rock_creak_01.wav",
+			"duration": 1.3384,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "rock_creak",
+			"group": "ambient",
+			"variant": 2,
+			"file": "res://assets/sfx/ambient/rock_creak_02.wav",
+			"duration": 1.154,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "rock_creak",
+			"group": "ambient",
+			"variant": 3,
+			"file": "res://assets/sfx/ambient/rock_creak_03.wav",
+			"duration": 1.0249,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "rock_creak",
+			"group": "ambient",
+			"variant": 4,
+			"file": "res://assets/sfx/ambient/rock_creak_04.wav",
+			"duration": 1.8029,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "rock_dust_fall",
+			"group": "ambient",
+			"variant": 1,
+			"file": "res://assets/sfx/ambient/rock_dust_fall_01.wav",
+			"duration": 1.1662,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "rock_dust_fall",
+			"group": "ambient",
+			"variant": 2,
+			"file": "res://assets/sfx/ambient/rock_dust_fall_02.wav",
+			"duration": 1.2989,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "rock_dust_fall",
+			"group": "ambient",
+			"variant": 3,
+			"file": "res://assets/sfx/ambient/rock_dust_fall_03.wav",
+			"duration": 1.4718,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "rock_tick",
+			"group": "ambient",
+			"variant": 1,
+			"file": "res://assets/sfx/ambient/rock_tick_01.wav",
+			"duration": 0.1,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "rock_tick",
+			"group": "ambient",
+			"variant": 2,
+			"file": "res://assets/sfx/ambient/rock_tick_02.wav",
+			"duration": 0.1,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "rock_tick",
+			"group": "ambient",
+			"variant": 3,
+			"file": "res://assets/sfx/ambient/rock_tick_03.wav",
+			"duration": 0.1,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "rock_tick",
+			"group": "ambient",
+			"variant": 4,
+			"file": "res://assets/sfx/ambient/rock_tick_04.wav",
+			"duration": 0.1,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "zombie_death",
+			"group": "monsters",
+			"variant": 1,
+			"file": "res://assets/sfx/monsters/zombie_death_01.wav",
+			"duration": 1.2,
+			"sample_rate": 22050,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "zombie_death",
+			"group": "monsters",
+			"variant": 2,
+			"file": "res://assets/sfx/monsters/zombie_death_02.wav",
+			"duration": 1.2,
+			"sample_rate": 22050,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "zombie_flashlight_flicker",
+			"group": "monsters",
+			"variant": 1,
+			"file": "res://assets/sfx/monsters/zombie_flashlight_flicker_01.wav",
+			"duration": 0.5139,
+			"sample_rate": 22050,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "zombie_flashlight_flicker",
+			"group": "monsters",
+			"variant": 2,
+			"file": "res://assets/sfx/monsters/zombie_flashlight_flicker_02.wav",
+			"duration": 0.5162,
+			"sample_rate": 22050,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "zombie_flashlight_flicker",
+			"group": "monsters",
+			"variant": 3,
+			"file": "res://assets/sfx/monsters/zombie_flashlight_flicker_03.wav",
+			"duration": 0.5208,
+			"sample_rate": 22050,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "zombie_moan",
+			"group": "monsters",
+			"variant": 1,
+			"file": "res://assets/sfx/monsters/zombie_moan_01.wav",
+			"duration": 2.4357,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "zombie_moan",
+			"group": "monsters",
+			"variant": 2,
+			"file": "res://assets/sfx/monsters/zombie_moan_02.wav",
+			"duration": 1.812,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "zombie_moan",
+			"group": "monsters",
+			"variant": 3,
+			"file": "res://assets/sfx/monsters/zombie_moan_03.wav",
+			"duration": 2.1597,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "zombie_shuffle",
+			"group": "monsters",
+			"variant": 1,
+			"file": "res://assets/sfx/monsters/zombie_shuffle_01.wav",
+			"duration": 0.4,
+			"sample_rate": 22050,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "zombie_shuffle",
+			"group": "monsters",
+			"variant": 2,
+			"file": "res://assets/sfx/monsters/zombie_shuffle_02.wav",
+			"duration": 0.4,
+			"sample_rate": 22050,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "zombie_shuffle",
+			"group": "monsters",
+			"variant": 3,
+			"file": "res://assets/sfx/monsters/zombie_shuffle_03.wav",
+			"duration": 0.4,
+			"sample_rate": 22050,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "zombie_shuffle",
+			"group": "monsters",
+			"variant": 4,
+			"file": "res://assets/sfx/monsters/zombie_shuffle_04.wav",
+			"duration": 0.4,
+			"sample_rate": 22050,
+			"loop": false,
+			"peak_db": -3.0
+		}
+	],
+	"regenerated": [
+		"amb_tunnel_air_01: dur=17.000 peak=-3.00 -> regen",
+		"amb_tunnel_air_01: dur=17.000 peak=-3.00 -> regen",
+		"amb_tunnel_air_01: dur=17.000 peak=-3.00 -> regen",
+		"amb_tunnel_air_01: dur=17.000 peak=-3.00 -> regen"
+	]
+}

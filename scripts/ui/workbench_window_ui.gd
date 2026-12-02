@@ -1,5 +1,5 @@
 class_name WorkbenchWindowUI extends DraggableWindow
-# Универсальный Верстак: 6 вкладок (Процессы / Крафт / Еда и вода / Заправка O2 /
+# Универсальный Верстак: 6 вкладок (Процессы / Крафт / Еда и вода / Заправка и зарядка /
 # Ремонт / Улучшения). Вкладки строятся ОДИН раз в _init(); сигнал станции
 # state_changed обновляет только прогресс-бары, подписи и слоты — карточки
 # крафта/ремонта/улучшений на каждом тике не пересоздаются.
@@ -15,7 +15,7 @@ const UPGRADE_TAB: String = "Улучшения"
 const REPAIR_TAB: String = "Ремонт"
 const CRAFT_TAB: String = "Крафт"
 const FOOD_TAB: String = "Еда и вода"
-const O2_TAB: String = "Заправка O2"
+const O2_TAB: String = "Заправка и зарядка"
 const PROC_TAB: String = "Процессы"
 const FOOD_CATEGORY: String = "Еда и вода"
 
@@ -40,19 +40,26 @@ var _food_list: VBoxContainer
 var _repair_list: VBoxContainer
 var _upgrade_list: VBoxContainer
 
-# Вкладка «Процессы»: только индикация (слоты баллонов живут на своей вкладке).
+# Вкладка «Процессы»: только индикация (слоты живут на вкладке «Заправка и зарядка»).
 var _proc_o2_rows: Array[HBoxContainer] = []
 var _proc_o2_bars: Array[ProgressBar] = []
 var _proc_o2_lbls: Array[Label] = []
+var _proc_bat_rows: Array[HBoxContainer] = []
+var _proc_bat_bars: Array[ProgressBar] = []
+var _proc_bat_lbls: Array[Label] = []
 var _proc_dew_bar: ProgressBar
 var _proc_dew_lbl: Label
 var _proc_empty_lbl: Label
 var _out_slot_uis: Array[InventorySlotUI] = []
 
-# Вкладка «Заправка O2».
+# Вкладка «Заправка и зарядка»: блок O2 + блок аккумуляторов.
 var _o2_slot_uis: Array[InventorySlotUI] = []
 var _o2_state_lbls: Array[Label] = []
 var _boost_slot_ui: InventorySlotUI
+var _bat_slot_uis: Array[InventorySlotUI] = []
+var _bat_state_lbls: Array[Label] = []
+var _bat_boost_slot_ui: InventorySlotUI
+var _bat_speed_lbl: Label
 var _repair_slot_ui: InventorySlotUI
 var _repair_cell_name_lbl: Label
 var _repair_cell_bar: ProgressBar
@@ -154,6 +161,31 @@ func _make_hint(text: String) -> Label:
 	return l
 
 
+# Строка процесса на вкладке «Процессы»: прогресс-бар + подпись.
+func _add_process_row(parent: VBoxContainer, rows: Array[HBoxContainer],
+		bars: Array[ProgressBar], lbls: Array[Label]) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	parent.add_child(row)
+
+	var bar := ProgressBar.new()
+	bar.custom_minimum_size = Vector2(0, 18)
+	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bar.max_value = 100.0
+	bar.show_percentage = false
+	row.add_child(bar)
+
+	var lbl := Label.new()
+	lbl.custom_minimum_size = Vector2(250, 0)
+	lbl.add_theme_font_size_override("font_size", 11)
+	row.add_child(lbl)
+
+	rows.append(row)
+	bars.append(bar)
+	lbls.append(lbl)
+
+
 func _build_processes_tab() -> void:
 	var box := _make_tab_vbox("ProcTab", PROC_TAB)
 
@@ -165,26 +197,9 @@ func _build_processes_tab() -> void:
 	proc_card.add_child(proc_box)
 
 	for i in range(BaseStationsImpl.WorkbenchStation.O2_SLOTS):
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 8)
-		proc_box.add_child(row)
-
-		var bar := ProgressBar.new()
-		bar.custom_minimum_size = Vector2(0, 18)
-		bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		bar.max_value = 100.0
-		bar.show_percentage = false
-		row.add_child(bar)
-
-		var lbl := Label.new()
-		lbl.custom_minimum_size = Vector2(250, 0)
-		lbl.add_theme_font_size_override("font_size", 11)
-		row.add_child(lbl)
-
-		_proc_o2_rows.append(row)
-		_proc_o2_bars.append(bar)
-		_proc_o2_lbls.append(lbl)
+		_add_process_row(proc_box, _proc_o2_rows, _proc_o2_bars, _proc_o2_lbls)
+	for i in range(BaseStationsImpl.WorkbenchStation.BAT_SLOTS):
+		_add_process_row(proc_box, _proc_bat_rows, _proc_bat_bars, _proc_bat_lbls)
 
 	_proc_dew_bar = ProgressBar.new()
 	_proc_dew_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -201,16 +216,6 @@ func _build_processes_tab() -> void:
 	_proc_empty_lbl.text = "Нет активных процессов."
 	_proc_empty_lbl.modulate = Color(0.6, 0.65, 0.7)
 	proc_box.add_child(_proc_empty_lbl)
-
-	proc_box.add_child(_make_hint("Подзарядка аккумуляторов (с Люмитом — быстрее):"))
-	var bat_row := HBoxContainer.new()
-	bat_row.add_theme_constant_override("separation", 6)
-	proc_box.add_child(bat_row)
-	for i in range(BaseStationsImpl.WorkbenchStation.BAT_SLOTS):
-		var bat_ui := _make_slot_ui(BaseStationsImpl.WorkbenchStation.BAT_SLOTS_START + i)
-		bat_row.add_child(bat_ui)
-	var bat_boost_ui := _make_slot_ui(BaseStationsImpl.WorkbenchStation.BAT_BOOST_IDX)
-	bat_row.add_child(bat_boost_ui)
 
 	box.add_child(_make_hint("Готовые предметы (двойной клик — забрать в рюкзак):"))
 	var out_card := PanelContainer.new()
@@ -306,11 +311,54 @@ func _build_food_tab() -> void:
 
 func _build_o2_tab() -> void:
 	var box := _make_tab_vbox("O2Tab", O2_TAB)
-	box.add_child(_make_hint("Перетащите баллоны O2 из рюкзака в слоты ниже — верстак заправит их сам."))
+
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	box.add_child(scroll)
+
+	var cols := HBoxContainer.new()
+	cols.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cols.add_theme_constant_override("separation", 10)
+	scroll.add_child(cols)
+
+	cols.add_child(_build_o2_refill_card())
+
+	var sep := VSeparator.new()
+	sep.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cols.add_child(sep)
+
+	cols.add_child(_build_battery_charge_card())
+
+
+func _make_process_card(title_text: String) -> Dictionary:
+	var card := PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	card.add_theme_stylebox_override("panel", UITheme.make_box(UITheme.COL_BG_CARD, UITheme.COL_BORDER, 1, 6, 12, 10))
+
+	var vb := VBoxContainer.new()
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_theme_constant_override("separation", 6)
+	card.add_child(vb)
+
+	var title := Label.new()
+	title.text = title_text
+	title.add_theme_font_size_override("font_size", 14)
+	vb.add_child(title)
+
+	return {"card": card, "vb": vb}
+
+
+func _build_o2_refill_card() -> PanelContainer:
+	var c: Dictionary = _make_process_card("Заправка O₂")
+	var vb: VBoxContainer = c["vb"]
+	vb.add_child(_make_hint("Перетащите баллоны O2 из рюкзака в слоты ниже — верстак заправит их сам."))
 
 	var tanks_row := HBoxContainer.new()
 	tanks_row.add_theme_constant_override("separation", 10)
-	box.add_child(tanks_row)
+	vb.add_child(tanks_row)
 
 	for i in range(BaseStationsImpl.WorkbenchStation.O2_SLOTS):
 		var col := VBoxContainer.new()
@@ -328,12 +376,12 @@ func _build_o2_tab() -> void:
 		col.add_child(lbl)
 		_o2_state_lbls.append(lbl)
 
-	box.add_child(HSeparator.new())
-	box.add_child(_make_hint("Руда-ускоритель (Корит / Вязник): 1 шт. = +100 O2 ускоренной заправки."))
+	vb.add_child(HSeparator.new())
+	vb.add_child(_make_hint("Руда-ускоритель (Корит / Вязник): 1 шт. = +100 O2 ускоренной заправки."))
 
 	var boost_row := HBoxContainer.new()
 	boost_row.add_theme_constant_override("separation", 10)
-	box.add_child(boost_row)
+	vb.add_child(boost_row)
 	_boost_slot_ui = _make_slot_ui(BaseStationsImpl.WorkbenchStation.BOOST_SLOT_IDX)
 	boost_row.add_child(_boost_slot_ui)
 
@@ -342,9 +390,69 @@ func _build_o2_tab() -> void:
 	boost_row.add_child(boost_hint)
 
 	_o2_speed_lbl = Label.new()
+	_o2_speed_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_o2_speed_lbl.add_theme_font_size_override("font_size", 11)
 	_o2_speed_lbl.modulate = Color(0.75, 0.90, 0.80)
-	box.add_child(_o2_speed_lbl)
+	vb.add_child(_o2_speed_lbl)
+
+	return c["card"]
+
+
+func _build_battery_charge_card() -> PanelContainer:
+	var c: Dictionary = _make_process_card("Зарядка аккумуляторов")
+	var vb: VBoxContainer = c["vb"]
+	vb.add_child(_make_hint("Перетащите аккумуляторы из инвентаря — верстак зарядит их сам."))
+
+	var bats_row := HBoxContainer.new()
+	bats_row.add_theme_constant_override("separation", 10)
+	vb.add_child(bats_row)
+
+	for i in range(BaseStationsImpl.WorkbenchStation.BAT_SLOTS):
+		var col := VBoxContainer.new()
+		col.add_theme_constant_override("separation", 2)
+		bats_row.add_child(col)
+
+		var slot_ui := _make_slot_ui(BaseStationsImpl.WorkbenchStation.BAT_SLOTS_START + i)
+		col.add_child(slot_ui)
+		_bat_slot_uis.append(slot_ui)
+
+		var lbl := Label.new()
+		lbl.text = "Аккум #%d" % (i + 1)
+		lbl.add_theme_font_size_override("font_size", 11)
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		col.add_child(lbl)
+		_bat_state_lbls.append(lbl)
+
+	vb.add_child(HSeparator.new())
+	vb.add_child(_make_hint("Руда-ускоритель (Люмит): 1 шт. = +100 заряда ускоренной зарядки."))
+
+	var boost_row := HBoxContainer.new()
+	boost_row.add_theme_constant_override("separation", 10)
+	vb.add_child(boost_row)
+
+	var boost_col := VBoxContainer.new()
+	boost_col.add_theme_constant_override("separation", 2)
+	boost_row.add_child(boost_col)
+	_bat_boost_slot_ui = _make_slot_ui(BaseStationsImpl.WorkbenchStation.BAT_BOOST_IDX)
+	boost_col.add_child(_bat_boost_slot_ui)
+
+	var boost_lbl := Label.new()
+	boost_lbl.text = "Люмит"
+	boost_lbl.add_theme_font_size_override("font_size", 11)
+	boost_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	boost_col.add_child(boost_lbl)
+
+	var boost_hint := _make_hint("Ускоряет зарядку с 1.5 до 18 ед/с.")
+	boost_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	boost_row.add_child(boost_hint)
+
+	_bat_speed_lbl = Label.new()
+	_bat_speed_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_bat_speed_lbl.add_theme_font_size_override("font_size", 11)
+	_bat_speed_lbl.modulate = Color(0.75, 0.90, 0.80)
+	vb.add_child(_bat_speed_lbl)
+
+	return c["card"]
 
 
 func _build_repair_tab() -> void:
@@ -387,6 +495,12 @@ func _rebind_slots() -> void:
 	if _boost_slot_ui != null:
 		_boost_slot_ui.inventory = _inv
 		_boost_slot_ui.loot_owner = _station
+	for s in _bat_slot_uis:
+		s.inventory = _inv
+		s.loot_owner = _station
+	if _bat_boost_slot_ui != null:
+		_bat_boost_slot_ui.inventory = _inv
+		_bat_boost_slot_ui.loot_owner = _station
 	if _repair_slot_ui != null:
 		_repair_slot_ui.inventory = _inv
 		_repair_slot_ui.loot_owner = _station
@@ -416,6 +530,10 @@ func _refresh_processes_only() -> void:
 		s.refresh()
 	if _boost_slot_ui != null:
 		_boost_slot_ui.refresh()
+	for s in _bat_slot_uis:
+		s.refresh()
+	if _bat_boost_slot_ui != null:
+		_bat_boost_slot_ui.refresh()
 	for s in _out_slot_uis:
 		s.refresh()
 	_refresh_repair_cell()
@@ -423,6 +541,8 @@ func _refresh_processes_only() -> void:
 	if _station == null or not is_instance_valid(_station):
 		for i in range(_proc_o2_rows.size()):
 			_proc_o2_rows[i].visible = false
+		for i in range(_proc_bat_rows.size()):
+			_proc_bat_rows[i].visible = false
 		_proc_dew_bar.visible = false
 		_proc_dew_lbl.visible = false
 		_proc_empty_lbl.visible = true
@@ -454,6 +574,33 @@ func _refresh_processes_only() -> void:
 		if ch < mx - 0.5:
 			any_active = true
 
+	# Аккумуляторы: те же прогресс-бары, что и для баллонов.
+	var bcfg: Dictionary = _station._cfg_battery()
+	var bat_base_rate: float = float(bcfg.get("base_rate_per_sec", 1.5))
+	var bat_boost_rate: float = float(bcfg.get("boost_rate_per_sec", 18.0))
+	var bat_boost_sd: Dictionary = _station.get_loot_slot(BaseStationsImpl.WorkbenchStation.BAT_BOOST_IDX)
+	var bat_boosted: bool = _station.boost_bat_left > 0.01 or bat_boost_sd.get("item") != null
+	for i in range(BaseStationsImpl.WorkbenchStation.BAT_SLOTS):
+		var bsd: Dictionary = _station.get_loot_slot(BaseStationsImpl.WorkbenchStation.BAT_SLOTS_START + i)
+		var bit: ItemData = bsd.get("item") as ItemData
+		var show_bat_row: bool = bit != null and bit.item_type == ItemData.ItemType.BATTERY
+		_proc_bat_rows[i].visible = show_bat_row
+		if not show_bat_row:
+			_bat_state_lbls[i].text = "Аккум #%d" % (i + 1)
+			continue
+		var bm: Dictionary = bsd.get("meta", {})
+		var bch: float = float(bm.get("charge", 0.0))
+		var bmx: float = float(bm.get("max_charge", 0.0))
+		if bmx <= 0.0:
+			bmx = bit.max_charge if bit.max_charge > 0.0 else 100.0
+		var bpct: int = roundi(clampf(bch / bmx, 0.0, 1.0) * 100.0)
+		_proc_bat_bars[i].value = float(bpct)
+		var bspd: String = ("%.0f ед/с [Люмит]" % bat_boost_rate) if bat_boosted else ("%.1f ед/с" % bat_base_rate)
+		_proc_bat_lbls[i].text = "Аккум #%d: %d%% (%s)" % [i + 1, bpct, "Полон" if bch >= bmx - 0.5 else bspd]
+		_bat_state_lbls[i].text = "Аккум #%d: %d%%" % [i + 1, bpct]
+		if bch < bmx - 0.5:
+			any_active = true
+
 	var dew_on: bool = _station.dew_queue > 0
 	_proc_dew_bar.visible = dew_on
 	_proc_dew_lbl.visible = dew_on
@@ -469,6 +616,10 @@ func _refresh_processes_only() -> void:
 	if _o2_speed_lbl != null:
 		_o2_speed_lbl.text = "Скорость: %s | Запас ускорения: %d O₂" % [
 			"18 ед/с (руда 1 тира)" if boosted else "4 ед/с (базовая)", roundi(_station.boost_o2_left)
+		]
+	if _bat_speed_lbl != null:
+		_bat_speed_lbl.text = "Скорость: %.1f ед/с (базовая) / %.0f ед/с (Люмит) | Запас ускорения: %d" % [
+			bat_base_rate, bat_boost_rate, roundi(_station.boost_bat_left)
 		]
 	if _dew_queue_lbl != null:
 		_dew_queue_lbl.text = "В очереди: %d / %d" % [_station.dew_queue, _station.get_dew_max_queue()]

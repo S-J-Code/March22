@@ -4,6 +4,15 @@
 			"aggro_range": 14.0,
 			"attack_cooldown": 1.6,
 			"attack_range": 1.4,
+			"audio": {
+				"alert": "bat_chirp",
+				"attack_windup": "bat_dive",
+				"death": "bat_die",
+				"idle": "bat_squeak",
+				"move": "bat_flutter",
+				"pain": "bat_squeak",
+				"silence_before_attack": 0.3
+			},
 			"base_move_speed": 3.5,
 			"brave_time": 10.0,
 			"breach_chance": 0.15,
@@ -13,6 +22,13 @@
 			"display_name": "Пещерный нетопырь",
 			"fear_chance": 0.5,
 			"flee_time": 4.0,
+			"hearing": {
+				"alert_others_radius": 7.0,
+				"ignore_below": 0.05,
+				"investigate_speed_mult": 1.05,
+				"sensitivity": 1.25,
+				"sniff_time": 1.4
+			},
 			"hit_knockback": 4.0,
 			"integrity_damage": 4.0,
 			"knockback_force": 8.0,
@@ -50,6 +66,15 @@
 			"aggro_range": 12.0,
 			"attack_cooldown": 1.2,
 			"attack_range": 1.35,
+			"audio": {
+				"alert": "mite_chirp",
+				"attack_windup": "",
+				"death": "mite_die",
+				"idle": "mite_chirp",
+				"move": "mite_skitter",
+				"pain": "mite_bite",
+				"silence_before_attack": 0.25
+			},
 			"base_move_speed": 3.5,
 			"brave_time": 8.0,
 			"breach_chance": 0.25,
@@ -59,6 +84,13 @@
 			"display_name": "Пещерный клещ",
 			"fear_chance": 0.5,
 			"flee_time": 4.0,
+			"hearing": {
+				"alert_others_radius": 6.0,
+				"ignore_below": 0.04,
+				"investigate_speed_mult": 0.85,
+				"sensitivity": 1.0,
+				"sniff_time": 1.6
+			},
 			"hit_knockback": 3.0,
 			"integrity_damage": 7.0,
 			"knockback_force": 2.5,
@@ -102,6 +134,15 @@
 			"aggro_range": 5.0,
 			"attack_cooldown": 0.95,
 			"attack_range": 1.85,
+			"audio": {
+				"alert": "zombie_moan",
+				"attack_windup": "zombie_flashlight_flicker",
+				"death": "zombie_death",
+				"idle": "zombie_moan",
+				"move": "zombie_shuffle",
+				"pain": "zombie_death",
+				"silence_before_attack": 0.45
+			},
 			"base_move_speed": 2.1,
 			"brave_time": 0.0,
 			"breach_chance": 0.45,
@@ -111,6 +152,13 @@
 			"display_name": "Твой оживший труп",
 			"fear_chance": 0.0,
 			"flee_time": 0.0,
+			"hearing": {
+				"alert_others_radius": 9.0,
+				"ignore_below": 0.06,
+				"investigate_speed_mult": 0.9,
+				"sensitivity": 1.15,
+				"sniff_time": 2.2
+			},
 			"hit_knockback": 1.0,
 			"infected_o2_drain": 3.5,
 			"infected_radius": 6.0,

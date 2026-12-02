@@ -39,7 +39,7 @@ func _initialize() -> void:
 	var st: BaseStationsImpl.WorkbenchStation = _mk_station()
 
 	# ── A. Контейнер слотов ──
-	ck(st.get_loot_slot_count() == 7, "у верстака 7 слотов (2 баллона + руда + 4 выхода), got %d" % st.get_loot_slot_count())
+	ck(st.get_loot_slot_count() == 11, "у верстака 11 слотов (2 баллона + руда + 4 выхода + 2 аккумулятора + Люмит), got %d" % st.get_loot_slot_count())
 	ck(st.get_loot_slot(0).get("item") == null and st.get_loot_slot(6).get("item") == null, "все слоты пусты на старте")
 
 	var tank: ItemData = gdb.call("make_item_data", "o2_tank") as ItemData
@@ -109,7 +109,7 @@ func _initialize() -> void:
 
 	# ── F. Сохранение / загрузка ──
 	var saved: Dictionary = st.get_save_data()
-	ck((saved.get("slots", []) as Array).size() == 7, "в сейв попали все 7 слотов")
+	ck((saved.get("slots", []) as Array).size() == 11, "в сейв попали все 11 слотов")
 	var st2: BaseStationsImpl.WorkbenchStation = _mk_station()
 	st2.load_save_data(saved)
 	var l0: Dictionary = st2.get_loot_slot(0)

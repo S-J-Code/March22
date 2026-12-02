@@ -9,7 +9,8 @@
 
 * `scenes/`: `main.tscn` (координатор), `base.tscn` (`BaseWorld`), `mine_level.tscn` (`MineLevel`), `player.tscn` (`PlayerController`).
 * `scripts/world/`: `world_manager.gd`, `chunk_data.gd`, `chunk_mesher.gd`, `chunk_node.gd`, `biome_config.gd`, `fog_visibility.gd`, `ground_surface.gd`, `mine_level.gd`, `mine_return_pad.gd`, `tunnel_healer.gd`, `elevator_pad_visuals.gd`.
-* `scripts/enemies/`: `enemy_base.gd`, `enemy_registry.gd`, `cave_mite.gd`, `cave_bat.gd`, `player_zombie.gd`, `components/` (`enemy_component.gd`, `health_component.gd`, `movement_component.gd`, `ground_movement_component.gd`, `flying_movement_component.gd`, `perception_component.gd`, `attack_component.gd`, `melee_attack_component.gd`, `light_fear_component.gd`).
+* `scripts/enemies/`: `enemy_base.gd`, `enemy_registry.gd`, `cave_mite.gd`, `cave_bat.gd`, `player_zombie.gd`, `components/` (`enemy_component.gd`, `health_component.gd`, `movement_component.gd`, `ground_movement_component.gd`, `flying_movement_component.gd`, `perception_component.gd`, `attack_component.gd`, `melee_attack_component.gd`, `light_fear_component.gd`, `hearing_component.gd`, `enemy_voice_component.gd`).
+* `scripts/audio/`: `sound_manager.gd` (пулы 2D/3D с приоритетами, авто-шины, лупы, `play_3d_ex`, `duck_ambient`), `noise_bus.gd` (статическая шина шума), `enemy_audio_scheduler.gd`, `dread_director.gd`.
 * `scripts/player/`: `player_controller.gd`, `player_locomotion.gd`, `player_model_rig.gd`, `player_stats_component.gd`, `suit_survival_component.gd`, `disintegrator_vfx.gd`.
 * `scripts/inventory/` и `scripts/items/`: `item_data.gd`, `inventory_component.gd`, `ore_catalog.gd`, `world_pickup.gd`, `flare_entity.gd`, `dynamite_entity.gd`, `laser_bolt.gd`.
 * `scripts/base/`: `base_world.gd`, `base_station.gd`, `base_stations_impl.gd`, `craft_recipes.gd`, `progression_manager.gd`.
@@ -17,7 +18,8 @@
 * `scripts/ui/`: `draggable_window.gd`, `window_stack_manager.gd`, `ui_theme.gd`, `item_icon_baker.gd`, `hotbar_ui.gd`, `character_window_ui.gd`, `loot_window_ui.gd`, `workbench_window_ui.gd`, `codex_window_ui.gd`, `pause_menu_ui.gd`, `pause_input_router.gd`, `save_menu_ui.gd`, окна станков и тултипы.
 * `shaders/`: `fog.gdshaderinc`, `cave_wall.gdshader`, `cave_floor.gdshader`, `liquid.gdshader`.
 * `tests/`: headless-проверки (`*_check.gd`, `*_integration.gd`).
-* `data/`: `player_rpg.json`, `items.json`, `ores.json`, `weapons_tools.json`, `enemies.json`, `levels.json`, `recipes.json`, `localization.json`.
+* `data/`: `player_rpg.json`, `items.json`, `ores.json`, `weapons_tools.json`, `enemies.json`, `levels.json`, `recipes.json`, `localization.json`, `noise.json` (радиусы/множители шума), `dread.json` (факторы и события режиссёра страха).
+* `tools/`: `gen_sfx.py` (базовый пакет SFX), `synthlib.py` + `gen_sfx_horror.py` (процедурный хоррор-пакет в `assets/sfx/{monsters,ambient,phantom,player}/`, отчёт `tools/sfx_manifest.json`).
 * `scripts/data/`: `game_db.gd` (Autoload `GameDB`).
 * `addons/game_db_editor/`: `plugin.cfg`, `plugin.gd` (вкладка «База игры» в редакторе Godot).
 
@@ -69,9 +71,11 @@
 **Компоненты (`EnemyComponent`):**
 * **Обязательные:** `HealthComponent` (`health`, `max_health`, `is_dead`, `DamageType`), `MovementComponent` (`GroundMovementComponent` с `_at_rest()` или `FlyingMovementComponent` с `can_cross_liquids = true`), `PerceptionComponent` (цель из группы `"player"`, LOS по таймеру).
 * **Опциональные:** `AttackComponent` / `MeleeAttackComponent`, `LightFearComponent`.
+* **Аудио (добавляются автоматически в `_attach_audio_components()`):** `HearingComponent` (группа `"noise_listeners"`, слушает `NoiseBus`) и `EnemyVoiceComponent` (звуки idle/move/alert/windup/pain/death из `enemies.json["audio"]`). Голоса тикает **`EnemyAudioScheduler`** (ребёнок `WorldManager`) — он работает и при `visible = false` / `set_process(false)` у врага.
 
 ### State-машина и жизненный цикл
-* Состояния `EnemyBase.State`: `IDLE`, `CHASE`, `ATTACK`, `FLEE`, `RETURN`, `DEAD`.
+* Состояния `EnemyBase.State`: `IDLE`, `CHASE`, `ATTACK`, `FLEE`, `RETURN`, `INVESTIGATE`, `DEAD`.
+* **`INVESTIGATE`:** моб идёт к точке шума (`hearing.last_noise_pos`) со скоростью `get_move_speed() * investigate_speed_mult`, обнюхивает её `sniff_time` секунд (повторный шум продлевает) и уходит в `RETURN`/`IDLE`; увидел игрока — `CHASE` и переполох соседям (`alert_others_radius`).
 * **`IDLE`:** чередует `STAND` / `LOOK` / `WALK` в радиусе `wander_radius` вокруг `home_position`. Если `not visible` — прогулки на паузе.
 * **`RETURN`:** при уходе дальше `leash_range` от `home_position` или потере цели моб убегает обратно к `home_position`. При застревании на `3.5 с` обновляет `home_position`.
 * **`DEAD` (труп):** враг **не удаляется** через `queue_free()`. Отключаются процессы и компоненты, снимается `"enemies"`, добавляется `"lootable_corpses"`, `collision_layer` меняется `16 → 8`, гасится эмиссия (`_extinguish_corpse_glow`), заполняется `loot_slots` (8 слотов).
@@ -80,6 +84,12 @@
   * Все вызовы `rng` в `_spawn_chunk_enemies()` идут **до** проверок `_dead_spawns` и `_active_spawn_keys`.
   * В `_despawn_chunk_enemies()`: живой враг в другом **активном** чанке переносится в `_chunk_enemies[cur_coord]` вместо удаления; `_active_spawn_keys` предотвращает дубликаты.
   * Трупы с лутом перед выгрузкой чанка записываются в `_corpse_records`.
+
+### Аудио: шина шума, слух и режиссёр страха
+* **`NoiseBus`** (`class_name NoiseBus extends RefCounted`, только статические методы): `emit_noise(pos, id, mult, source)`, `emit_continuous(source_id, pos, id, mult)` (троттлинг `continuous_interval`, по умолчанию `0.4 с`), `emit_surface_noise(pos, id, surface, tier, source)`. Итоговый радиус = `base_radius × mult × surface_mult × encumbrance_mult × zone_mult × dampener_mult`. Слушатели получают `on_noise_heard(pos, strength, noise_id)` синхронно, без `_process` и без raycast'ов; стены учитываются через `WorldManager.grid_los_and_cells()` (`cells × occlusion_meters_per_cell = 2.5 м`). Все числа — в `data/noise.json`.
+* **Источники шума:** шаги/спринт (`PlayerController._update_footsteps` по `GroundSurface.detect_surface`), рывок, бур/кирка/лазер/огнемёт, `GroundSurface.announce_landing` (файер → `flare_land`, прочее → `item_drop`), `DynamiteEntity.explode`, `MineReturnPad.interact` (лифт), удар по костюму (`SuitSurvivalComponent`).
+* **`SoundManager`:** шины `UI`, `Ambient`, `CaveSFX`, `OccludedSFX`, `Voice`, `Dread` + `AudioEffectLimiter` на `Master`; рекурсивная загрузка `assets/sfx/**` собирает серии `<id>_01..NN.wav` в `AudioStreamRandomizer` под ключом `<id>`; пул 3D = 16 с приоритетами (`PRIO_IDLE..PRIO_DEATH`, низкий не вытесняет высокий); `play_3d_ex(sound_id, pos, opts)` и `duck_ambient(duration, target_db)`; `stop_all_3d()` для смены локации/тестов.
+* **`DreadDirector`** (ребёнок `WorldManager`, создаётся в `_ready()`): напряжение 0..1 из `data/dread.json` (кольцо, темнота/фонарь, O2 < 35%, целостность < 40%, тишина > 40 с), сон в ближнем кольце, грейс `first_deep_grace_sec` в дальнем, кулдаун 25..60 с по напряжению, фантомы на шине `Dread`. «Реальная вспышка» (30%) сначала посылает шум ближайшему живому `IDLE`-врагу в радиусе 24 м и только потом (ring ≥ 1) может вызвать `spawn_enemy_at()`. Никаких `intersect_ray` — только `has_grid_los()`/`is_cell_walkable_cached()`.
 
 ---
 
@@ -143,12 +153,14 @@
 * **`enemies.json`** — статы, радиусы ИИ (`aggro_range`, `lose_range`, `leash_range`, `wander_radius`), урон, страх света, `xp_reward` и таблицы лута (`loot_table`) всех врагов.
 * **`levels.json`** — глобальные параметры генерации (`global`: кольца, плотность породы, ширина тоннелей/расщелин, дефицит руды, лимиты декора и света жил) + профили 5 уровней (`levels["1".."5"]`: палитры, вода/лава, `cave_openness`, тировые руды, `spawn_table`).
 * **`recipes.json`** — ремонт костюма (`suit_repair`), крафты верстака (`workbench`), пробитие бур-лифта (`elevator_unlocks`) и постоянные апгрейды (`base_upgrades`).
+* **`noise.json`** — `base_radii` (14 id шума), `surface_multipliers` (по `GroundSurface.SurfaceType`), `encumbrance_multipliers` (5 тиров), `zone_multipliers` (кольца), `noise_dampener_mult`, `occlusion_meters_per_cell`, `continuous_interval`.
+* **`dread.json`** — `tension_weights`, `ring_tension`, пороги O2/целостности/тишины, `first_deep_grace_sec`, `cooldown_sec_min/max`, `real_trigger_chance`, `events` (веса, шина, громкость).
 * **`localization.json`** — словарь переводов `KEY -> {"ru": "...", "en": "..."}`. Регистрируется в `TranslationServer` при старте `GameDB`; выбранный язык хранится в `user://settings.cfg`.
 
 ### Встроенный редактор в Godot
 * Плагин **`res://addons/game_db_editor/`** добавляет вкладку **«База игры»** в верхнюю панель редактора Godot (рядом с `2D / 3D / Script`).
 * При добавлении нового поля в любой JSON желательно добавить его русское описание в `FIELD_HINTS` внутри `addons/game_db_editor/plugin.gd`.
-* Кнопка **«Проверить ошибки»** (и метод `GameDB.validate_all()`) проверяет, что все `item_id` и `enemy_id` в рецептах, луте и таблицах спавна реально существуют.
+* Кнопка **«Проверить ошибки»** (и метод `GameDB.validate_all()`) проверяет, что все `item_id` и `enemy_id` в рецептах, луте и таблицах спавна реально существуют, а также секции `hearing`/`audio` врагов, `noise.json` и `dread.json` (ссылки на звуки через `SoundManager.has_sound_static()`, шины и диапазоны).
 * Кнопка **«Синхронизировать ключи локализации»** автоматически переносит новые названия и описания из 7 JSON-файлов в `localization.json` без затирания уже готовых `en`-переводов.
 
 ### Строгие правила работы с `GameDB` для агента
@@ -175,6 +187,6 @@
    * Никогда не завязывать логику (например, цвет уведомлений) на поиск русских подстрок в тексте сообщения.
 5. **Добавление новой сущности (чек-лист):**
    * *Новый предмет / руда:* добавить запись в `items.json` или `ores.json` → добавить ключи в `localization.json` (или синхронизировать через плагин) → при необходимости добавить 3D-модель в `ItemIconBaker`.
-   * *Новый враг:* создать наследника `EnemyBase` → зарегистрировать в `EnemyRegistry.SCRIPTS` → добавить статы и `loot_table` в `enemies.json` → прописать веса в `levels.json` (`spawn_table`).
+   * *Новый враг:* создать наследника `EnemyBase` → зарегистрировать в `EnemyRegistry.SCRIPTS` → добавить статы, `loot_table`, секции `hearing` и `audio` в `enemies.json` → прописать веса в `levels.json` (`spawn_table`).
    * После любых правок JSON запускать `GameDB.validate_all()` (или кнопку «Проверить ошибки» в плагине) — список ошибок обязан быть пустым.
 

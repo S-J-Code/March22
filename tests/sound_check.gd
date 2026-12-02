@@ -46,6 +46,11 @@ func _initialize() -> void:
 	_wm = WorldManager.new()
 	_wm.name = "TestWorldManager"
 	root.add_child(_wm)
+	# WorldManager._ready() создаёт сценарные узлы (FogVisibility, аудио-слой). Для
+	# проверки occlusion нужен голый менеджер без детей — иначе сценарные _process
+	# перетягивают фокус/лес на себя и проверка бус-маршрутизации «плывёт».
+	for ch in _wm.get_children():
+		ch.queue_free()
 
 
 func _process(_delta: float) -> bool:
@@ -118,7 +123,13 @@ func _test_pools_and_loops() -> void:
 		return
 	ck(sm._pool_3d.size() == SoundManager.POOL_3D_SIZE, "пул 3D = %d плееров" % sm._pool_3d.size())
 	ck(sm._pool_2d.size() == SoundManager.POOL_2D_SIZE, "пул 2D = %d плееров" % sm._pool_2d.size())
-	ck(sm._streams.size() == 37, "загружено 37 звуков из assets/sfx (найдено %d)" % sm._streams.size())
+	# 37 одиночных файлов из белого списка + новые серии из подпапок (monsters/ambient/phantom).
+	ck(sm._streams.size() >= 37, "загружено не меньше 37 звуков из assets/sfx (найдено %d)" % sm._streams.size())
+	var series_ok: bool = true
+	for sid in ["crawler_hiss", "phantom_drag", "drip"]:
+		if not sm.has_sound(sid):
+			series_ok = false
+	ck(series_ok, "серии из подпапок assets/sfx собраны в AudioStreamRandomizer")
 	ck(PlayerController.STEP_VOLUME_DB <= -14.0, "шаги играют тише прочих звуков (%.0f дБ)" % PlayerController.STEP_VOLUME_DB)
 	ck(sm._loops.size() == 5, "5 луп-каналов (ambient/drill/flamer/hiss/breath)")
 	for loop_id in ["drill", "flamer", "hiss", "breath", "ambient"]:
@@ -179,32 +190,50 @@ func _test_occlusion_routing() -> void:
 	var wm: WorldManager = _wm
 	sm.bind_context(wm, listener)
 
+	# В неотрисованном мире (headless) неизвестная клетка считается глухой, поэтому
+	# первый звук ниже уходит на OccludedSFX; затем генератор «открываем» пустым чанком.
 	var near_from: Vector3 = Vector3(0.5, 0.0, 0.5)
 	var near_to: Vector3 = Vector3(4.5, 0.0, 0.5)
 	ck(not wm.has_grid_los(near_from, near_to), "глухая порода: has_grid_los == false")
 
 	var before_3d: int = sm._idx_3d
 	sm.play_3d("pickup", near_to, -2.0, 0.0, 0)
-	var wall_player: AudioStreamPlayer3D = sm._pool_3d[before_3d % SoundManager.POOL_3D_SIZE]
-	ck(wall_player.bus == SoundManager.BUS_OCCLUDED, "звук за стеной уходит на OccludedSFX (bus=%s)" % wall_player.bus)
-	ck(is_equal_approx(wall_player.volume_db, -8.0), "звук за стеной тише на 6 дБ (%.1f)" % wall_player.volume_db)
+	var wall_player: AudioStreamPlayer3D = null
+	for p in sm._pool_3d:
+		if p.stream == sm.get_stream("pickup") and p.global_position.is_equal_approx(near_to):
+			wall_player = p
+	ck(wall_player != null, "звук за стеной реально занял плеер пула")
+	if wall_player != null:
+		ck(wall_player.bus == SoundManager.BUS_OCCLUDED, "звук за стеной уходит на OccludedSFX (bus=%s)" % wall_player.bus)
+		ck(is_equal_approx(wall_player.volume_db, -8.0), "звук за стеной тише на 6 дБ (%.1f)" % wall_player.volume_db)
 
-	# Открытый тоннель: тот же чанк, но пустая плотность -> прямая видимость
+	# Открываем генератор: пустой чанк в той же клетке -> прямая видимость.
 	var data := ChunkData.new(Vector2i(0, 0))
 	wm.chunk_data_map[Vector2i(0, 0)] = data
 	ck(wm.has_grid_los(near_from, near_to), "пустой тоннель: has_grid_los == true")
 
-	var before_open: int = sm._idx_3d
+	# Пул 3D с приоритетами: освобождаем его (headless не сбрасывает playing после stop),
+	# чистим антиспам и смотрим, куда уходит уже НОВЫЙ звук из открытого тоннеля.
+	sm.stop_all_3d()
+	sm._last_played.clear()
 	sm.play_3d("pickup", near_to, -2.0, 0.0, 0)
-	var open_player: AudioStreamPlayer3D = sm._pool_3d[before_open % SoundManager.POOL_3D_SIZE]
-	ck(open_player.bus == SoundManager.BUS_CAVE, "звук в тоннеле идёт на CaveSFX (bus=%s)" % open_player.bus)
-	ck(is_equal_approx(open_player.volume_db, -2.0), "звук в тоннеле без приглушения (%.1f)" % open_player.volume_db)
+	var open_player: AudioStreamPlayer3D = sm._last_3d_player
+	if open_player == null:
+		for p in sm._pool_3d:
+			if p.stream == sm.get_stream("pickup") and p.global_position.is_equal_approx(near_to):
+				open_player = p
+	ck(open_player != null, "звук в тоннеле реально занял плеер пула")
+	if open_player != null:
+		ck(open_player.bus == SoundManager.BUS_CAVE, "звук в тоннеле идёт на CaveSFX (bus=%s)" % open_player.bus)
+		ck(is_equal_approx(open_player.volume_db, -2.0), "звук в тоннеле без приглушения (%.1f)" % open_player.volume_db)
 
-	# Звук на базе (не в шахте) идёт на UI-шину и не считает occlusion
-	var before_ui: int = sm._idx_3d
+	# Звук на базе (не в шахте) идёт на UI-шину и не считает occlusion.
+	sm.stop_all_3d()
+	sm._last_played.clear()
 	sm.play_3d("pickup", near_to, -2.0, 0.0, 0, false)
-	var ui_player: AudioStreamPlayer3D = sm._pool_3d[before_ui % SoundManager.POOL_3D_SIZE]
-	ck(ui_player.bus == SoundManager.BUS_UI, "звук на базе идёт на UI (bus=%s)" % ui_player.bus)
+	var ui_player: AudioStreamPlayer3D = sm._last_3d_player
+	ck(ui_player != null and ui_player.bus == SoundManager.BUS_UI,
+		"звук на базе идёт на UI (bus=%s)" % (ui_player.bus if ui_player != null else "нет плеера"))
 
 	# Без менеджера мира (база/меню) play_3d не падает
 	sm.bind_context(null, listener)
