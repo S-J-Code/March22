@@ -20,6 +20,7 @@ shader_parameter/color_dust = Color(0.2, 0.17, 0.15, 1)
 shader_parameter/color_pebble = Color(0.26, 0.24, 0.27, 1)
 shader_parameter/noise_scale = 0.9
 shader_parameter/pebble_scale = 4.2
+shader_parameter/bump_strength = 0.34
 shader_parameter/color_primary = Color(0.22, 0.19, 0.16, 1)
 shader_parameter/color_secondary = Color(0.13, 0.14, 0.15, 1)
 shader_parameter/color_accent = Color(0.1, 0.18, 0.2, 1)

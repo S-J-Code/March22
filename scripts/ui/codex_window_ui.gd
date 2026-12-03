@@ -56,6 +56,7 @@ func _init() -> void:
 
 	_tabs.add_child(_build_ores_tab())
 	_tabs.add_child(_build_biomes_tab())
+	_tabs.add_child(_build_vehicle_tab())
 
 
 func _build_ores_tab() -> Control:
@@ -140,6 +141,66 @@ func _build_biomes_tab() -> Control:
 • Дальнее (64+ м): максимальная награда, жилы СЛЕДУЮЩЕГО тира и Сингулит."""
 	vbox.add_child(text)
 	return scroll
+
+
+func _build_vehicle_tab() -> Control:
+	var scroll := ScrollContainer.new()
+	scroll.name = "Вездеход предшественников"
+	var vbox := VBoxContainer.new()
+	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vbox.add_theme_constant_override("separation", 8)
+	scroll.add_child(vbox)
+
+	var intro := Label.new()
+	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	intro.add_theme_font_size_override("font_size", 13)
+	intro.text = """СБОРКА ВЕЗДЕХОДА:
+Экспедиции диггеров-предшественников спускались на Покров не пешком. Капсулы легли кольцом вокруг кратера (55–165 м), и у обломков ещё можно найти всё, что нужно машине.
+
+КОМПЛЕКТ ДЕТАЛЕЙ (ищите у обломков капсул):
+• Блок шасси — основание и крепления рамы.
+• Гусеницы — ходовая часть и натяжные ролики.
+• Реактор — питание двигателя и бура.
+• Бур-голова «Якорь» — передний бур для прохода через Рубец.
+
+ЛОГИ: у каждой капсулы есть записи предшественников — про Дыхание спор, Рубцы и Резонанс. Прочитанные логи и поднятые детали сохраняются: они не появятся повторно.
+
+ДОРОГА: за безопасный радиус (120 м) Покров начинается всерьёз — хрустальные шпили, Провал Сущности, споровые облака, корневища, костяные арки и магнитные поля. Ветер, O₂ и батарея — ваши главные ресурсы."""
+	vbox.add_child(intro)
+
+	vbox.add_child(_vehicle_card("Блок шасси вездехода", "У обломков ближнего кольца. 8 кг — берите с учётом рюкзака."))
+	vbox.add_child(_vehicle_card("Гусеницы вездехода", "У дальней капсулы на террасе. Обгоревшая лента, звенья переклёпываются."))
+	vbox.add_child(_vehicle_card("Реактор вездехода", "Гудит и притягивает Резонанс. Сущность чувствует железо издалека."))
+	vbox.add_child(_vehicle_card("Бур-голова «Якорь»", "Самый тяжёлый узел. Пробивает породу лучше любого ручного бура."))
+	return scroll
+
+
+func _vehicle_card(title: String, body: String) -> Control:
+	var card := PanelContainer.new()
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.11, 0.13, 0.18, 0.95)
+	st.border_color = Color(0.62, 0.52, 0.30, 0.7)
+	st.border_width_left = 4
+	st.set_corner_radius_all(4)
+	st.set_content_margin_all(8)
+	card.add_theme_stylebox_override("panel", st)
+
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 3)
+	card.add_child(v)
+
+	var head := Label.new()
+	head.text = title
+	head.modulate = Color(1.0, 0.82, 0.45)
+	head.add_theme_font_size_override("font_size", 14)
+	v.add_child(head)
+
+	var lbl := Label.new()
+	lbl.text = body
+	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lbl.add_theme_font_size_override("font_size", 12)
+	v.add_child(lbl)
+	return card
 
 
 func open_codex() -> void:

@@ -395,6 +395,62 @@
 			"short_label": "CLT",
 			"usage_hint": "Материал для рюкзака и крафта глушителя шума.",
 			"weight": 0.1
+		},
+		"wreck_chassis": {
+			"can_drop": true,
+			"detailed_description": "Силовой блок шасси экспедиционного вездехода. Обгоревший по краям, но рама и крепления целы — без него машину не собрать.",
+			"display_name": "Блок шасси вездехода",
+			"icon_color": "#6b737d",
+			"item_type": "GENERIC",
+			"max_capacity": 100.0,
+			"max_charge": 100.0,
+			"max_stack": 1.0,
+			"short_description": "Основание вездехода диггеров-предшественников.",
+			"short_label": "CHS",
+			"usage_hint": "Деталь вездехода. Чертёж сборки — в Кодексе.",
+			"weight": 8.0
+		},
+		"wreck_reactor": {
+			"can_drop": true,
+			"detailed_description": "Реактор капсулы, переживший падение. Слабо гудит в руках и реагирует на Резонанс — Сущность чувствует его издалека.",
+			"display_name": "Реактор вездехода",
+			"icon_color": "#47d1a0",
+			"item_type": "GENERIC",
+			"max_capacity": 100.0,
+			"max_charge": 100.0,
+			"max_stack": 1.0,
+			"short_description": "Источник энергии вездехода.",
+			"short_label": "RCT",
+			"usage_hint": "Деталь вездехода. Чертёж сборки — в Кодексе.",
+			"weight": 6.5
+		},
+		"wreck_tracks": {
+			"can_drop": true,
+			"detailed_description": "Секция гусеничной ленты с натяжным роликом. Порвана в одном месте, но звенья можно переклепать.",
+			"display_name": "Гусеницы вездехода",
+			"icon_color": "#4a4f57",
+			"item_type": "GENERIC",
+			"max_capacity": 100.0,
+			"max_charge": 100.0,
+			"max_stack": 1.0,
+			"short_description": "Ходовая часть для сборки вездехода.",
+			"short_label": "TRK",
+			"usage_hint": "Деталь вездехода. Чертёж сборки — в Кодексе.",
+			"weight": 7.0
+		},
+		"wreck_drill_head": {
+			"can_drop": true,
+			"detailed_description": "Массивная бур-голова «Якорь» с закалёнными зубьями. Ею предшественники пытались пробиться глубже любого Рубца.",
+			"display_name": "Бур-голова «Якорь»",
+			"icon_color": "#d9a626",
+			"item_type": "GENERIC",
+			"max_capacity": 100.0,
+			"max_charge": 100.0,
+			"max_stack": 1.0,
+			"short_description": "Передний бур вездехода.",
+			"short_label": "DRL",
+			"usage_hint": "Деталь вездехода. Чертёж сборки — в Кодексе.",
+			"weight": 9.0
 		}
 	},
 	"starter_backpack": [

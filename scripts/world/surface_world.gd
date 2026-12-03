@@ -1,7 +1,8 @@
 class_name SurfaceWorld extends Node3D
 # Покров: открытая поверхность March22 за воротами Периметра.
-# Фаза 1 — плоское каменистое плато с воротами возврата, трупами игрока и своей атмосферой.
-# Фаза 2 заменит плато на SurfaceTerrain/SurfaceChunkManager (data/surface.json).
+# Фаза 2 — чанковый рельеф SurfaceTerrain/SurfaceChunkManager (data/surface.json),
+# ворота возврата, трупы игрока и своя атмосфера. Плоская площадка осталась
+# только внутри base_flat_inner_r вокруг ворот (см. SurfaceParams).
 
 const PLATEAU_SIZE: float = 220.0
 const GROUND_Y: float = 0.0
@@ -9,14 +10,40 @@ const SPAWN_OFFSET: Vector3 = Vector3(0.0, 1.0, 3.4) # центр капсулы
 const RETURN_GATE_POS: Vector3 = Vector3(0.0, 0.0, 0.0)
 const BOULDER_COUNT: int = 90
 
+# Падение с обрыва Рубца — цена ошибки, а не невидимая стена.
+const SAFE_FALL_DROP: float = 4.5
+const FALL_DMG_PER_M: float = 3.2
+const FALL_DMG_MIN: float = 4.0
+const FALL_DMG_MAX: float = 42.0
+const FALL_BREACH_START: float = 5.0
+const FALL_BREACH_PER_M: float = 0.06
+const FALL_BREACH_MAX: float = 0.65
+
 signal return_to_base_requested(player: Node3D)
 
 var world_seed: int = 0
 var resonance: int = 0
 var return_gate: PerimeterGate = null
+var chunk_manager: SurfaceChunkManager = null
+var anomaly_spawner: SurfaceAnomalySpawner = null
+var weather_manager: WeatherManager = null
+var sun: DirectionalLight3D = null
+var save_manager: SaveManager = null
+var player: PlayerController = null
 
 var _rng := RandomNumberGenerator.new()
 var _rock_mat: StandardMaterial3D
+var _was_in_air: bool = false
+var _fall_apex_y: float = 0.0
+
+
+# Чистая математика удара: тестируется без сцены.
+static func fall_impact(drop: float) -> Dictionary:
+	var dmg: float = 0.0
+	if drop > SAFE_FALL_DROP:
+		dmg = clampf((drop - SAFE_FALL_DROP) * FALL_DMG_PER_M, FALL_DMG_MIN, FALL_DMG_MAX)
+	var chance: float = clampf((drop - FALL_BREACH_START) * FALL_BREACH_PER_M, 0.0, FALL_BREACH_MAX)
+	return {"damage": dmg, "breach_chance": chance}
 
 
 func configure(p_seed: int, p_resonance: int = 0) -> void:
@@ -29,51 +56,90 @@ func _ready() -> void:
 	_rock_mat = StandardMaterial3D.new()
 	_rock_mat.vertex_color_use_as_albedo = true
 	_rock_mat.roughness = 0.94
-	_build_ground()
+	_build_terrain()
 	_build_sun()
+	# Фаза 5: погода/грозы/Дыхание Сущности — один источник ветра и атмосферы.
+	_build_weather()
 	_build_return_gate()
 	_scatter_boulders()
 
 
 func get_spawn_position() -> Vector3:
-	return RETURN_GATE_POS + SPAWN_OFFSET
+	var sp: Vector3 = RETURN_GATE_POS + SPAWN_OFFSET
+	sp.y = ground_height_at(sp.x, sp.z) + SPAWN_OFFSET.y
+	return sp
 
 
-# ─── Плато ───────────────────────────────────────────────────
-func _build_ground() -> void:
-	var noise := FastNoiseLite.new()
-	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	noise.seed = world_seed
-	noise.frequency = 0.018
-	noise.fractal_type = FastNoiseLite.FRACTAL_FBM
-	noise.fractal_octaves = 4
-	var img: Image = noise.get_seamless_image(256, 256)
-	img.generate_mipmaps()
+# Каждый физический кадр: чанки/коллайдеры идут за игроком даже при падении
+# в глубокий Рубец, а перепад высот отрыва превращается в урон костюму.
+func _physics_process(_delta: float) -> void:
+	if player == null or not is_instance_valid(player):
+		return
+	if chunk_manager != null:
+		chunk_manager.update_around(player.global_position)
+	if anomaly_spawner != null and is_instance_valid(anomaly_spawner):
+		anomaly_spawner.update_around(player.global_position)
+	if player.is_dead:
+		# Респаун телепортирует игрока: старый пик падения больше не актуален.
+		_was_in_air = false
+		return
 
-	var mat := StandardMaterial3D.new()
-	mat.albedo_texture = ImageTexture.create_from_image(img)
-	mat.albedo_color = Color(0.30, 0.27, 0.25)
-	mat.roughness = 0.96
-	mat.uv1_scale = Vector3(14.0, 14.0, 1.0)
+	var on_floor: bool = player.is_on_floor()
+	if on_floor:
+		if _was_in_air:
+			_on_player_landed(maxf(0.0, _fall_apex_y - player.global_position.y))
+	else:
+		if not _was_in_air:
+			_fall_apex_y = player.global_position.y
+		else:
+			_fall_apex_y = maxf(_fall_apex_y, player.global_position.y)
+	_was_in_air = not on_floor
 
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(PLATEAU_SIZE, PLATEAU_SIZE)
-	var mi := MeshInstance3D.new()
-	mi.name = "SurfaceGround"
-	mi.mesh = plane
-	mi.material_override = mat
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mi.position = Vector3(0.0, GROUND_Y, 0.0)
-	add_child(mi)
 
-	# Коллизия пола на слое 1 — тот же слой, что и у вала кратера.
-	BaseGfx.add_body_box(self, Vector3(PLATEAU_SIZE, 1.0, PLATEAU_SIZE), Vector3(0.0, GROUND_Y - 0.5, 0.0), 1)
+func _on_player_landed(drop: float) -> void:
+	if drop < 1.0:
+		return
+	# Мягкий звук приземления — до порога урона и чуть громче при жёстком ударе.
+	if SoundManager.instance != null:
+		SoundManager.instance.play_2d("drop_dirt", clampf(-18.0 + drop * 1.0, -18.0, -8.0), 0.08, 60)
+	if drop <= SAFE_FALL_DROP:
+		return
+	if player == null or player.survival == null:
+		return
+
+	var impact: Dictionary = fall_impact(drop)
+	var breached: bool = player.survival.roll_breach(float(impact["breach_chance"]))
+	player.survival.take_suit_hit(float(impact["damage"]), breached)
+	if breached:
+		player.status_message.emit("Разгерметизация при падении!", 2.4)
+	else:
+		player.status_message.emit("Жёсткое приземление: повреждён костюм!", 2.2)
+
+
+func ground_height_at(x: float, z: float) -> float:
+	if chunk_manager != null and chunk_manager.params != null:
+		return SurfaceTerrain.height_at(x, z, chunk_manager.params)
+	return GROUND_Y
+
+
+# ─── Рельеф ──────────────────────────────────────────────────
+func _build_terrain() -> void:
+	chunk_manager = SurfaceChunkManager.new()
+	chunk_manager.name = "SurfaceChunks"
+	chunk_manager.configure(world_seed, resonance)
+	add_child(chunk_manager)
+
+	# Фаза 4: аномалии и обломки капсул живут строго в активных чанках.
+	anomaly_spawner = SurfaceAnomalySpawner.new()
+	anomaly_spawner.name = "SurfaceAnomalies"
+	anomaly_spawner.configure(world_seed, resonance, chunk_manager.params, save_manager)
+	add_child(anomaly_spawner)
 
 
 func _build_sun() -> void:
 	# Тот же низкий свет March22, что и над кратером, но чуть холоднее и жёстче:
 	# на открытом плато нет вала, который ловит тени.
-	var sun := DirectionalLight3D.new()
+	sun = DirectionalLight3D.new()
 	sun.name = "PoverSun"
 	sun.light_color = Color(0.62, 0.72, 0.88)
 	sun.light_energy = 1.25
@@ -82,6 +148,38 @@ func _build_sun() -> void:
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	sun.directional_shadow_max_distance = 60.0
 	add_child(sun)
+	sun.add_to_group("pover_sun")
+
+
+# ─── Погода (Фаза 5) ─────────────────────────────────────────
+func _build_weather() -> void:
+	weather_manager = WeatherManager.new()
+	weather_manager.name = "WeatherManager"
+	add_child(weather_manager)
+	weather_manager.configure(resonance, sun, _find_atmosphere(), player,
+		chunk_manager.params if chunk_manager != null else null, self)
+	weather_manager.weather_changed.connect(_on_weather_changed)
+
+
+func _find_atmosphere() -> Node:
+	var tree := get_tree()
+	if tree == null:
+		return null
+	return tree.get_first_node_in_group("atmosphere_controller")
+
+
+func _on_weather_changed(_state: String) -> void:
+	if player == null or not is_instance_valid(player) or player.survival == null or weather_manager == null:
+		return
+	player.survival.set_environment(SuitSurvivalComponent.EnvKind.SURFACE,
+		0.6 * weather_manager.get_o2_mult(), weather_manager.get_breach_rate())
+
+
+# Погодный контроллер держит «Дыхание» Сущности в шейдере всех чанков.
+func set_breath_state(origin: Vector3, progress: float, strength: float, radius: float) -> void:
+	if chunk_manager == null or not chunk_manager.has_method("set_breath_state"):
+		return
+	chunk_manager.call("set_breath_state", origin, progress, strength, radius)
 
 
 # ─── Ворота возврата ─────────────────────────────────────────
@@ -110,7 +208,8 @@ func _scatter_boulders() -> void:
 		var size: float = _rng.randf_range(0.6, 3.4)
 		if r < 22.0:
 			size = minf(size, 1.1)  # у ворот и точки спавна — только мелочь
-		var pos := Vector3(cos(a) * r, size * 0.16, sin(a) * r)
+		var pos := Vector3(cos(a) * r, 0.0, sin(a) * r)
+		pos.y = ground_height_at(pos.x, pos.z) + size * 0.16
 		var basis := Basis.from_euler(Vector3(
 			_rng.randf_range(-0.18, 0.18),
 			_rng.randf() * TAU,

@@ -116,10 +116,6 @@ static func _shade_color(c: Color, mult: float, add_v: float, alpha_val: float =
 	)
 
 
-# Целевая шероховатость породы, запекаемая в COLOR.a вершин стен:
-# шейдер cave_wall.gdshader читает её в ROUGHNESS/METALLIC/SPECULAR.
-# Мягкая матовая порода -> полуматовый гранит -> влажный базальт ->
-# металлический бедрок; мокрые стены у воды и колодцев блестят сильнее.
 static func _material_roughness(mat_id: int, hint_liq: int) -> float:
 	var r: float = 0.90
 	if ChunkData.is_ore(mat_id):
@@ -175,11 +171,6 @@ static func _decor_hash(wx: int, wz: int, salt: int) -> float:
 	return float(h % 100000) / 100000.0
 
 
-# Строки слоя высот пола, использованные текущей сборкой меша.
-# Узлы пола внутри чанка не меняются при копании стен, а сэмплер зовётся тысячи
-# раз за сборку (стена, подошва, крышка, декор). Кэш сбрасывается в начале
-# build_chunk(); чтение всё равно идёт из ChunkData, так что правки слоя
-# высот (после вызова build_chunk) подхватываются на следующей сборке.
 static var _rows_cache: PackedFloat32Array = PackedFloat32Array()
 const FH_ROW_LEN: int = ChunkData.CHUNK_SIZE + 1
 
@@ -196,9 +187,6 @@ static func _row(data: ChunkData, x: int) -> int:
 	return off
 
 
-# Билинейная высота пола в локальной точке чанка (lx, lz в [0..16]).
-# Один и тот же сэмплер используется полом, стенами, крышкой и декором —
-# поэтому вершины на стыке чанков совпадают до пикселя и щелей не бывает.
 static func _sample_floor_height(data: ChunkData, lx: float, lz: float) -> float:
 	var fi_x: int = floori(clampf(lx, 0.0, float(ChunkData.CHUNK_SIZE)))
 	var fi_z: int = floori(clampf(lz, 0.0, float(ChunkData.CHUNK_SIZE)))
@@ -215,10 +203,6 @@ static func _sample_floor_height(data: ChunkData, lx: float, lz: float) -> float
 	return lerpf(lerpf(h00, h10, fx), lerpf(h01, h11, fx), fz)
 
 
-# Неровный почанковый пол: регулярная сетка 16x16 ячеек (512 треугольников)
-# с плавными нормалями из конечных разностей высот. Отдаёт и коллизию — те же
-# 512 треугольников. Визуальный меш — лицевой (CW) обход Godot 4, как у воды
-# и крышки; коллизия — обратный обход, который Jolt считает лицевым.
 static func build_floor_mesh(data: ChunkData) -> Dictionary:
 	var vertices: PackedVector3Array = PackedVector3Array()
 	var normals: PackedVector3Array = PackedVector3Array()
@@ -248,18 +232,10 @@ static func build_floor_mesh(data: ChunkData) -> Dictionary:
 			var i10: int = i00 + 1
 			var i01: int = i00 + ChunkData.GRID_SIZE
 			var i11: int = i01 + 1
-			# Меш: (cx, cz) -> (cx+1, cz) -> (cx+1, cz+1) — лицевой обход Godot 4:
-			# по часовой сверху, т.е. cross = (c - a) x (b - a) даёт +Y. Тот же
-			# порядок, что в build_liquid_mesh() и _add_cap(). При обратном порядке
-			# видеокарта отсекает пол целиком (back-face culling) — пол чёрный.
 			for tri in [[i00, i10, i11], [i00, i11, i01]]:
 				for vi in tri:
 					vertices.append(vpos[vi])
 					normals.append(vnrm[vi])
-			# Коллизия: у ConcavePolygonShape3D (Jolt) лицевая сторона — это
-			# ПРОТИВОПОЛОЖНЫЙ обход, т.е. против часовой сверху. Сверху она
-			# нормальна вверх, а снизу проницаема: луч/игрок сверху цепляют пол,
-			# а из-под земли не застревают. Поэтому индексы разворачиваем.
 			for tri_back in [[i00, i11, i01], [i00, i10, i11]]:
 				for vi in tri_back:
 					faces.append(vpos[vi])
@@ -274,19 +250,12 @@ static func build_floor_mesh(data: ChunkData) -> Dictionary:
 	return {"mesh": mesh, "collision_faces": faces}
 
 
-# Вылет коллизионной призмы за концы сегмента, ограниченный его длиной.
-# Половинка сегмента — предел, за которым торец уезжает за общий узел соседа;
-# 2 см у этого предела — чтобы перекрытие шло призму-в-призму, а не внахлёст
-# через весь сегмент. Ниже L/4 торцы обеих половин призмы почти совпадают,
-# и вылет вырожденного сегмента дал бы там пузырь, поэтому он обнуляется.
 static func _collision_pad(seg_len: float) -> float:
 	if seg_len < 0.08:
 		return 0.0
 	return clampf(seg_len * 0.5 - 0.02, COLLISION_END_PAD_MIN, seg_len * 0.5)
 
 
-# Сдвиг рельефа у верхней кромки стены: к CAP_Y влияние высоты пола падает до 45%,
-# поэтому крышка над стеной и стык верха стены/шапки сходятся без ступеньки.
 static func _wall_top_shift(fh: float) -> float:
 	return CAP_Y + fh * 0.45
 
@@ -334,9 +303,7 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 	var dust_base: Color = (biome.floor_primary if biome else Color(0.20, 0.17, 0.15)).lerp(rock_col, 0.35)
 	var biome_lvl: int = biome.level if biome else 1
 
-	# Узел сетки принадлежит четырём клеткам: плотность одного узла нужна для
-	# четырёх cell_case, четырёх _edge_point_world и градиентов подошвы. Читаем
-	# каждый байт плотности один раз за сборку, а не в четырёх проходах.
+	var grid_total: int = ChunkData.GRID_SIZE * ChunkData.GRID_SIZE
 	var density: PackedByteArray = _iso_field(data.density)["density"]
 	var cases: PackedByteArray = PackedByteArray()
 	cases.resize(ChunkData.CHUNK_SIZE * ChunkData.CHUNK_SIZE)
@@ -353,14 +320,15 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 				| ((1 if d_tr else 0) << 2) | ((1 if d_tl else 0) << 3)
 			)
 
-	# Точки рёбер и углы считаются один раз на узел: и стена, и крышка берут
-	# их из этих массивов (_edge_point_world / _edge_positions звались
-	# повторно для каждого сегмента и каждой крышки клетки).
 	var edge_pts: PackedVector3Array = PackedVector3Array()
-	edge_pts.resize(ChunkData.GRID_SIZE * ChunkData.GRID_SIZE)
+	edge_pts.resize(grid_total)
+	var edge_computed: PackedByteArray = PackedByteArray()
+	edge_computed.resize(grid_total)
+	edge_computed.fill(0)
+
 	var corners: PackedVector3Array = PackedVector3Array()
-	corners.resize(ChunkData.GRID_SIZE * ChunkData.GRID_SIZE)
-	for i in range(corners.size()):
+	corners.resize(grid_total)
+	for i in range(grid_total):
 		corners[i] = Vector3(float(i % ChunkData.GRID_SIZE), 0.0, float(i / ChunkData.GRID_SIZE))
 
 	for cz in range(ChunkData.CHUNK_SIZE):
@@ -386,7 +354,6 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 				var ox_p: float = 0.20 + _decor_hash(wx_i, wz_i, 71) * 0.60
 				var oz_p: float = 0.20 + _decor_hash(wx_i, wz_i, 97) * 0.60
 				var yaw: float = _decor_hash(wx_i, wz_i, 131) * TAU
-				# Декор лежит на настоящем рельефе, а не на плоскости y = 0.
 				var fy: float = _sample_floor_height(data, float(cx) + ox_p, float(cz) + oz_p)
 
 				if r_kind < 0.54:
@@ -420,8 +387,6 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 				continue
 
 			var segments: Array = [] if cell_case == 15 else SEGMENT_TABLE[cell_case]
-			# «Рядом жидкость» зависит только от клетки (cx, cz) и её соседей:
-			# один раз на клетку, а не на каждый сегмент стены.
 			var hint_liq: int = ChunkData.LiquidType.NONE
 			if not segments.is_empty():
 				hint_liq = _get_nearby_liquid_hint(data, cx, cz)
@@ -430,32 +395,25 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 				var e1: int = seg[0]
 				var e2: int = seg[1]
 
-				var p1_2d: Vector3 = _edge_point(data, cx, cz, e1, edge_pts, corners)
-				var p2_2d: Vector3 = _edge_point(data, cx, cz, e2, edge_pts, corners)
+				var p1_2d: Vector3 = _edge_point(data, cx, cz, e1, edge_pts, edge_computed)
+				var p2_2d: Vector3 = _edge_point(data, cx, cz, e2, edge_pts, edge_computed)
 				var mat_id: int = _get_segment_material(data, cx, cz, e1, e2)
 				var c_base: Color = _material_color(mat_id, biome)
 
 				if hint_liq == ChunkData.LiquidType.WATER:
-					# За стеной колодец под давлением — стена «мокрая» вдвое сильнее,
-					# чтобы игрок видел, куда бить, и понимал, что его ждёт.
 					var wet_t: float = 0.52 if _is_near_pressurized_water(data, cx, cz) else 0.35
 					c_base = c_base.lerp(Color(0.10, 0.44, 0.62) if wet_t > 0.4 else Color(0.14, 0.34, 0.48), wet_t)
 				elif hint_liq == ChunkData.LiquidType.LAVA:
 					c_base = c_base.lerp(Color(0.85, 0.28, 0.06), 0.42)
 
-				# Всё, что зависит только от сегмента, — один раз на 4 яруса.
 				var out1: Vector3 = _edge_outward_dir(data, cx, cz, e1)
 				var out2: Vector3 = _edge_outward_dir(data, cx, cz, e2)
 				var floor_col: Color = biome.floor_primary if biome else Color(0.22, 0.19, 0.16)
 				var mat_rough: float = _material_roughness(mat_id, hint_liq)
-				# Высота пола в вершинах сегмента: подошва стены садится на рельеф
-				# (на склонах — без щели под стеной), а к верхней кромке влияние
-				# рельефа плавно падает до 45%, чтобы сойтись с крышкой.
 				var fh1: float = _sample_floor_height(data, p1_2d.x, p1_2d.z)
 				var fh2: float = _sample_floor_height(data, p2_2d.x, p2_2d.z)
 				var fh_mid: float = (fh1 + fh2) * 0.5
 				var fh_lo: float = minf(fh1, fh2)
-				var fh_hi: float = maxf(fh1, fh2)
 
 				for layer in range(4):
 					var y_bottom: float = LAYER_Y[layer]
@@ -464,11 +422,8 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 					var st: float = LAYER_STRENGTH[layer + 1]
 					var sk_b: float = LAYER_SKIRT_OUT[layer]
 					var sk_t: float = LAYER_SKIRT_OUT[layer + 1]
-					# Доля рельефа на нижней/верхней кромке яруса: 1.0 на подошве ->
-					# 0.45 на верхней кромке стены. Сама подошва (layer 0) уходит
-					# на fh - SOLE_SINK ниже пола, чтобы не просвечивать на склоне.
-					var t_lo: float = clampf(clampf(y_bottom / CAP_Y, 0.0, 1.0), 0.0, 1.0)
-					var t_hi: float = clampf(clampf(y_top / CAP_Y, 0.0, 1.0), 0.0, 1.0)
+					var t_lo: float = clampf(y_bottom / CAP_Y, 0.0, 1.0)
+					var t_hi: float = clampf(y_top / CAP_Y, 0.0, 1.0)
 					var w_b: float = lerpf(1.0, 0.45, t_lo)
 					var w_t: float = lerpf(1.0, 0.45, t_hi)
 					var y1b: float = y_bottom + fh1 * w_b
@@ -488,25 +443,17 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 					var v1: Vector3 = p2b
 					var v2: Vector3 = p2t
 					var v3: Vector3 = p1t
-					# Нормали считаются по сырому векторному произведению: после
-					# normalized() length_squared() == 1 или 0, и порог мог бы
-					# отбросить ярус целиком. Вырожденным считаем только
-					# треугольник с (почти) нулевой площадью — и пропускаем
-					# именно его, а не весь ярус, чтобы не оставлять дыру.
 					var n1_raw: Vector3 = (v2 - v0).cross(v1 - v0)
 					var n2_raw: Vector3 = (v3 - v0).cross(v2 - v0)
 					var tri1_ok: bool = n1_raw.length_squared() > 1e-10
 					var tri2_ok: bool = n2_raw.length_squared() > 1e-10
 					if not tri1_ok and not tri2_ok:
 						continue
-					# Для вырожденного треугольника берём нормаль соседнего.
 					var n1: Vector3 = n1_raw.normalized() if tri1_ok else n2_raw.normalized()
 					var n2: Vector3 = n2_raw.normalized() if tri2_ok else n1_raw.normalized()
 
 					var m_bot: float = [0.62, 0.80, 0.92, 1.00][layer]
 					var m_top: float = [0.80, 0.92, 1.00, 1.14][layer]
-					# Цветовой мост: подошва подмешивает цвет пола, выше стена
-					# уходит в свою породу — стык читается как одно целое.
 					var f_bot: float = [0.68, 0.26, 0.00, 0.00][layer]
 					var f_top: float = [0.26, 0.00, 0.00, 0.00][layer]
 					var col_b: Color = c_base.lerp(floor_col, f_bot)
@@ -541,8 +488,6 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 					continue
 				var cdir_n: Vector3 = cseg_dir.normalized()
 				var cnorm: Vector3 = Vector3.UP.cross(cdir_n).normalized()
-				# Объёмная стенка: призма ±COLLISION_HALF_THICK вдоль cnorm с вылетом
-				# за концы сегмента, чтобы соседние сегменты перекрывались на стыках.
 				var c_seg_len: float = cseg_dir.length()
 				var c_pad_len: float = _collision_pad(c_seg_len)
 				var c_pad: Vector3 = cdir_n * c_pad_len
@@ -560,21 +505,15 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 				var c_t := Vector3(cp1.x + c_th.x, c_y1t, cp1.z + c_th.z)
 				var d_b := Vector3(cp2.x + c_th.x, c_y_lo, cp2.z + c_th.z)
 				var d_t := Vector3(cp2.x + c_th.x, c_y2t, cp2.z + c_th.z)
-				# Сторона -cnorm (прежний обход c1b, c2b, c2t / c1b, c2t, c1t).
 				collision_verts.append(a_b); collision_verts.append(b_b); collision_verts.append(b_t)
 				collision_verts.append(a_b); collision_verts.append(b_t); collision_verts.append(a_t)
-				# Сторона +cnorm — обратный обход, лицевая к противоположной стороне.
 				collision_verts.append(c_b); collision_verts.append(d_t); collision_verts.append(d_b)
 				collision_verts.append(c_b); collision_verts.append(c_t); collision_verts.append(d_t)
-				# Торцы (закрывают стык с соседним сегментом). При нулевом вылете у
-				# торцов нет площади: у вырожденного сегмента (|p2 - p1| < ~0.08) они
-				# дали бы вырожденные треугольники, которые Jolt коллизией не считает.
 				if c_pad_len > 1e-6:
 					collision_verts.append(a_b); collision_verts.append(a_t); collision_verts.append(c_t)
 					collision_verts.append(a_b); collision_verts.append(c_t); collision_verts.append(c_b)
 					collision_verts.append(b_b); collision_verts.append(d_t); collision_verts.append(b_t)
 					collision_verts.append(b_b); collision_verts.append(d_b); collision_verts.append(d_t)
-				# Верх и низ призмы.
 				collision_verts.append(a_t); collision_verts.append(b_t); collision_verts.append(d_t)
 				collision_verts.append(a_t); collision_verts.append(d_t); collision_verts.append(c_t)
 				collision_verts.append(a_b); collision_verts.append(d_b); collision_verts.append(b_b)
@@ -652,15 +591,10 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 								ore_blobs.append(bt)
 								ore_blob_colors.append(packed)
 
-			# Крышка берёт точки рёбер и углы из тех же массивов, что и стена, —
-			# без повторного _edge_point_world / _corner_positions на клетку.
-			# cell_case 14 (один открытый угол) — узкий клин: его «стена» по трём
-			# рёбрам стягивается в отрезок и в меше читается дырой. Закрываем клин
-			# прямыми рёбрами от открытого угла до среза.
 			if cell_case == 14:
-				_add_cc14_skirt(data, cx, cz, edge_pts, chunk_origin, vertices, normals, colors)
+				_add_cc14_skirt(data, cx, cz, edge_pts, edge_computed, vertices, normals, colors)
 			if cell_case != 15 and CAP_TABLE.has(cell_case):
-				_add_cap(data, cx, cz, cell_case, noise, chunk_origin, fn, vertices, normals, colors, edge_pts, corners)
+				_add_cap(data, cx, cz, cell_case, noise, chunk_origin, fn, vertices, normals, colors, edge_pts, edge_computed, corners)
 
 	var mesh := ArrayMesh.new()
 	if vertices.size() == 0:
@@ -779,7 +713,6 @@ static func build_liquid_mesh(data: ChunkData) -> ArrayMesh:
 	var normals: PackedVector3Array = PackedVector3Array()
 	var colors: PackedColorArray = PackedColorArray()
 
-	# Ранний выход: чанк без жидкости вообще не строит сетку и не трогает клетки.
 	var levels: PackedByteArray = data.liquid_level
 	var any_liquid: bool = false
 	for b in levels:
@@ -789,10 +722,6 @@ static func build_liquid_mesh(data: ChunkData) -> ArrayMesh:
 	if not any_liquid:
 		return ArrayMesh.new()
 
-	# Один проход по углам сетки вместо четырёх сэмплов на каждую клетку:
-	# углы граничат по 4 клетки, и раньше каждый сэмпл заново обходил 4 соседа.
-	# Здесь угловой сэмпл, признак открытой жидкости и предел берега считаются
-	# ровно один раз на узел.
 	var n: int = ChunkData.GRID_SIZE
 	var corners: Array[Vector3] = []
 	corners.resize(n * n)
@@ -804,7 +733,6 @@ static func build_liquid_mesh(data: ChunkData) -> ArrayMesh:
 			var s: Vector3 = _corner_liquid_sample(data, gx, gz)
 			var limit: float = _dry_surface_limit(data, gx, gz)
 			corners[gz * n + gx] = Vector3(s.x, minf(s.y, limit), s.z)
-			# Открыта ли жидкость у узла: уровень >= 5 и камень не запечатан.
 			open_flags[gz * n + gx] = 1 \
 				if data.is_valid(gx, gz) and levels[gz * n + gx] >= 5 \
 				and data.get_density(gx, gz) < ISO_LEVEL else 0
@@ -819,14 +747,10 @@ static func build_liquid_mesh(data: ChunkData) -> ArrayMesh:
 			if l00 < 5 and l10 < 5 and l11 < 5 and l01 < 5:
 				continue
 
-			# Клетка, целиком зарытая в скалу, воды не содержит: её квадрат дал бы
-			# прямоугольный «язык» воды поверх камня. Пропускаем целиком.
 			if not (open_flags[cz * n + cx] or open_flags[cz * n + cx + 1]
 					or open_flags[(cz + 1) * n + cx + 1] or open_flags[(cz + 1) * n + cx]):
 				continue
 
-			# Угол берёт уровень и высоту из своих клеток: стена наследует высоту
-			# соседней воды, поэтому поверхность колодца примыкает к скале ровно.
 			var s00: Vector3 = corners[cz * n + cx]
 			var s10: Vector3 = corners[cz * n + cx + 1]
 			var s11: Vector3 = corners[(cz + 1) * n + cx + 1]
@@ -842,8 +766,6 @@ static func build_liquid_mesh(data: ChunkData) -> ArrayMesh:
 			var c2 := Color(s11.z, s11.x, 0.0, 1.0)
 			var c3 := Color(s01.z, s01.x, 0.0, 1.0)
 
-			# Нормаль по фактической высоте: у высокой воды в колодце она плоская,
-			# у наклонного берега — чуть наклонена, поэтому блик читает склон.
 			var n_a: Vector3 = (v2 - v0).cross(v1 - v0).normalized()
 			var n_b: Vector3 = (v3 - v0).cross(v2 - v0).normalized()
 			if n_a.y < 0.0:
@@ -876,10 +798,6 @@ static func build_liquid_mesh(data: ChunkData) -> ArrayMesh:
 	return mesh
 
 
-# Уровень воды в клетке -> высота поверхности НАД дном, в метрах.
-# Реки/озёра (<= 145) лежат на 0.14..0.36 м над утопленным дном чаши; вода
-# под давлением в зашитом колодце (145..255) поднимается до ~1.25 м — заметно
-# ниже верхней кромки стены (2.6 м), чтобы под углом не читаться «парящим листом».
 static func liquid_surface_offset(lvl: int) -> float:
 	if lvl < 5:
 		return 0.02
@@ -888,15 +806,10 @@ static func liquid_surface_offset(lvl: int) -> float:
 	return 0.36 + pow(float(lvl - 145) / 110.0, 1.15) * 0.95
 
 
-# Абсолютная высота воды для плоской сетки без рельефа (тесты, база).
 static func liquid_surface_y(lvl: int) -> float:
 	return liquid_surface_offset(lvl)
 
 
-# Потолок для поверхности воды в углу: не выше скалы у этого угла.
-# Скала «в клетке» считается только если среди четырёх клеток угла есть вода —
-# там вода с осколками рельефа не пересекает грань стены. Вне воды над скалой
-# воду опускаем на кромку камня: иначе на берегу читался бы вертикальный уступ.
 static func _dry_surface_limit(data: ChunkData, gx: int, gz: int) -> float:
 	var fh: float = data.get_floor_height(gx, gz)
 	if data.is_valid(gx, gz) and data.get_density(gx, gz) >= ISO_LEVEL:
@@ -906,9 +819,6 @@ static func _dry_surface_limit(data: ChunkData, gx: int, gz: int) -> float:
 	return fh + 0.44
 
 
-# Есть ли в клетке (cx, cz) открытая жидкость хотя бы в одном углу.
-# Углы берутся так же, как в build_liquid_mesh, чтобы стена под краем чаши
-# получала поверхность, а полностью зарытая в скалу клетка — нет.
 static func _cell_has_open_liquid(data: ChunkData, cx: int, cz: int) -> bool:
 	for dz in range(2):
 		for dx in range(2):
@@ -923,11 +833,6 @@ static func _cell_has_open_liquid(data: ChunkData, cx: int, cz: int) -> bool:
 	return false
 
 
-# Возвращает Vector3(level_0_1, y_height, is_lava_0_1) для угла сетки.
-# Угол — это узел между четырьмя клетками: берём среднее по обводнённым,
-# чтобы берег сходился плавно, а не ступенькой. Если воды рядом нет, но узел
-# зарыт в камень — наследуем только высоту соседней ОТКРЫТОЙ воды: иначе
-# поверхность колодца нырнула бы в пол у самой скалы и по краю пошла бы щель.
 static func _corner_liquid_sample(data: ChunkData, gx: int, gz: int) -> Vector3:
 	var sum_lvl: float = 0.0
 	var sum_y: float = 0.0
@@ -944,14 +849,10 @@ static func _corner_liquid_sample(data: ChunkData, gx: int, gz: int) -> Vector3:
 				continue
 			wet += 1
 			sum_lvl += float(lvl)
-			# Дно берётся у САМОЙ клетки с водой: поверхность садится в
-			# утопленную чашу русла и не висит над берегом.
 			sum_y += data.get_floor_height(x, z) + liquid_surface_offset(lvl)
 			if data.get_liquid_type(x, z) == ChunkData.LiquidType.LAVA:
 				lava += 1
 	if wet == 0 and data.is_valid(gx, gz) and data.get_density(gx, gz) >= ISO_LEVEL:
-		# Узел внутри скалы у края воды: высоту берём только у ОТКРЫТОЙ воды
-		# вокруг, чтобы за стену не протекал уровень из соседней камеры.
 		var best_lvl: int = 0
 		var best_x: int = gx
 		var best_z: int = gz
@@ -1008,9 +909,6 @@ static func _is_near_pressurized_water(data: ChunkData, cx: int, cz: int) -> boo
 
 
 static func _get_nearby_liquid_hint(data: ChunkData, cx: int, cz: int) -> int:
-	# Быстрый проход по байтам уровней: у подавляющего большинства клеток в
-	# окрестности сухо, и звать get_liquid_level/get_liquid_type с индексом
-	# на каждую из 16 соседок незачем.
 	var levels: PackedByteArray = data.liquid_level
 	var types: PackedByteArray = data.liquid_type
 	var best: int = ChunkData.LiquidType.NONE
@@ -1043,11 +941,6 @@ static func _get_cell_case(data: ChunkData, cx: int, cz: int) -> int:
 	return (bl << 0) | (br << 1) | (c_tr << 2) | (tl << 3)
 
 
-# Поле плотности без узлов ровно на пороге (ISO_LEVEL), в порядке узлов сетки.
-# Узел, равный порогу, сдвигается на единицу внутрь твёрдой стороны: среднее
-# по твёрдым соседям в окне 3x3 (иначе — чуть ниже порога). Без этого ребро с
-# двумя концами на пороге даёт _lerp_factor 0.5 с обеих сторон, сегмент
-# вырождается в точку, и в стене остаётся дырка, а в коллизии — проход.
 static func _iso_field(raw: PackedByteArray) -> Dictionary:
 	var n: int = ChunkData.GRID_SIZE
 	var dense: PackedByteArray = raw.duplicate()
@@ -1164,9 +1057,6 @@ static func _material_color(mat_id: int, biome: BiomeConfig = null) -> Color:
 
 
 static func _get_segment_material(data: ChunkData, cx: int, cz: int, e1: int, e2: int) -> int:
-	# Сегмент стены примыкает к углам ячейки на рёбрах e1/e2. Проверяем ВСЕ
-	# твёрдые углы: пока в стене остаётся хоть один рудный узел, сегмент должен
-	# красить стену и растить кристаллы именно этой руды (приоритет над породой).
 	var fallback: int = ChunkData.MaterialType.ROCK
 	var found_any: bool = false
 	for e in [e1, e2]:
@@ -1204,6 +1094,7 @@ static func _add_cap(
 	normals: PackedVector3Array,
 	colors: PackedColorArray,
 	edge_pts: PackedVector3Array,
+	edge_computed: PackedByteArray,
 	corners: PackedVector3Array,
 ) -> void:
 	if cell_case == 0 or not CAP_TABLE.has(cell_case):
@@ -1224,9 +1115,7 @@ static func _add_cap(
 			if typ == 0:
 				pos = corners[base + [0, 1, ChunkData.GRID_SIZE + 1, ChunkData.GRID_SIZE][idx]]
 			else:
-				pos = edge_pts[base + [0, 1, ChunkData.GRID_SIZE + 1, ChunkData.GRID_SIZE][idx]]
-			# Крышка повторяет рельеф в той же доле (45%), что и верх стены:
-			# стык шапки и кромки стены совпадает без ступеньки.
+				pos = _edge_point(data, cx, cz, idx, edge_pts, edge_computed)
 			var cap_fh: float = _sample_floor_height(data, pos.x, pos.z)
 			pos.y = _wall_top_shift(cap_fh)
 			poly_verts.append(_offset_noise(pos, _wall_top_shift(cap_fh), noise, LAYER_STRENGTH[4], chunk_origin))
@@ -1248,29 +1137,20 @@ static func _add_cc14_skirt(
 	data: ChunkData,
 	cx: int, cz: int,
 	edge_pts: PackedVector3Array,
-	chunk_origin: Vector3,
+	edge_computed: PackedByteArray,
 	vertices: PackedVector3Array,
 	normals: PackedVector3Array,
 	colors: PackedColorArray
 ) -> void:
-	# В клетке 14 открыт ровно один угол. Три ребра, упирающихся в него, дают
-	# точки среза; две из них — на рёбрах открытого угла. Пространство между
-	# открытым углом и срезом — узкий клин (до ~0.37 м), который Marching
-	# Squares как «стену» строит стянутым в отрезок. Закрываем его прямыми
-	# рёбрами от угла до обеих точек среза на всю высоту стены.
-	# cc = 14: tl — единственный пустой угол (биты bl|br|tr).
-	var corners: PackedVector3Array = _corners_for(data, cx, cz)
 	var corner: Vector3 = Vector3(float(cx), 0.0, float(cz + 1))
-	# Точки среза на рёбрах, упирающихся в открытый угол: 2 (tr..tl) и 3 (tl..bl).
-	var e2: Vector3 = _edge_point(data, cx, cz, 2, edge_pts, corners)
-	var e3: Vector3 = _edge_point(data, cx, cz, 3, edge_pts, corners)
+	var e2: Vector3 = _edge_point(data, cx, cz, 2, edge_pts, edge_computed)
+	var e3: Vector3 = _edge_point(data, cx, cz, 3, edge_pts, edge_computed)
 	var fh_e2: float = _sample_floor_height(data, e2.x, e2.z)
 	var fh_e3: float = _sample_floor_height(data, e3.x, e3.z)
 	var fh_c: float = _sample_floor_height(data, corner.x, corner.z)
 	var y_lo: float = minf(minf(fh_e2, fh_e3), fh_c) - 0.5
 	var y_hi: float = _wall_top_shift(maxf(maxf(fh_e2, fh_e3), fh_c)) + 0.55
 	var col: Color = _material_color(ChunkData.MaterialType.ROCK)
-	# Вертикальные стенки: (угол, e2) и (угол, e3) на всю высоту.
 	for pair in [[corner, e2], [corner, e3]]:
 		var a: Vector3 = pair[0]
 		var b: Vector3 = pair[1]
@@ -1287,7 +1167,6 @@ static func _add_cc14_skirt(
 			vertices.append(v)
 			normals.append(nrm)
 			colors.append(_shade_color(col, 0.78, 0.0, 0.9))
-	# Крышка клина на той же высоте, что и шапка соседних клеток.
 	var cap_v: Array[Vector3] = [
 		Vector3(corner.x, y_hi, corner.z),
 		Vector3(e2.x, y_hi, e2.z),
@@ -1299,27 +1178,14 @@ static func _add_cc14_skirt(
 		colors.append(_shade_color(CAP_COLOR, 1.0, 0.0, 0.98))
 
 
-# Углы клетки в мировых координатах чанка: [bl, br, tr, tl].
-static func _corners_for(_data: ChunkData, cx: int, cz: int) -> PackedVector3Array:
-	var arr: PackedVector3Array = PackedVector3Array()
-	arr.resize(4)
-	arr[0] = Vector3(float(cx), 0.0, float(cz))
-	arr[1] = Vector3(float(cx + 1), 0.0, float(cz))
-	arr[2] = Vector3(float(cx + 1), 0.0, float(cz + 1))
-	arr[3] = Vector3(float(cx), 0.0, float(cz + 1))
-	return arr
-
-
 static func _edge_point(
 	data: ChunkData, cx: int, cz: int, edge: int,
-	edge_pts: PackedVector3Array, corners: PackedVector3Array
+	edge_pts: PackedVector3Array, edge_computed: PackedByteArray
 ) -> Vector3:
-	# Точка ребра лежит в узле сетки и общая для четырёх клеток: считаем один
-	# раз за сборку чанка и переиспользуем для сегментов и крышки.
 	var idx: int = cz * ChunkData.GRID_SIZE + cx + [0, 1, ChunkData.GRID_SIZE + 1, ChunkData.GRID_SIZE][edge]
-	var cached: Vector3 = edge_pts[idx]
-	if cached != Vector3.ZERO:
-		return cached
+	if edge_computed[idx] != 0:
+		return edge_pts[idx]
 	var p: Vector3 = _edge_point_world(data, cx, cz, edge)
 	edge_pts[idx] = p
+	edge_computed[idx] = 1
 	return p

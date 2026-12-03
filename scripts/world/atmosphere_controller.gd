@@ -119,8 +119,52 @@ func apply_surface(resonance: int = 0) -> void:
 	_update_air_particles_for_level(0)
 
 
+# Фаза 5: единая точка погоды Покрова. WeatherManager зовёт её каждый кадр —
+# никакого ручного правления WorldEnvironment из других мест. kind: 0..4 — столько,
+# сколько «живой» взвеси в воздухе (от CLEAR к SPORE_BLOOM).
+func apply_weather_state(fog_density: float, sun_energy: float, resonance: int, kind: int) -> void:
+	var sun := get_node_or_null("PoverSun") as DirectionalLight3D
+	if sun == null and get_tree() != null:
+		sun = get_tree().get_first_node_in_group("pover_sun") as DirectionalLight3D
+	var r_t: float = clampf(float(resonance) / 5.0, 0.0, 1.0)
+	var kind_t: float = clampf(float(kind) / 4.0, 0.0, 1.0)
+	if _env != null:
+		_current_level = -3
+		var d: float = clampf(fog_density, 0.002, 0.12)
+		_env.volumetric_fog_enabled = true
+		_env.volumetric_fog_density = d
+		# Оттенок тумана: пыльный/споровый → багровый след Сущности с ростом Резонанса.
+		var base_alb := Color(0.56, 0.52, 0.50).lerp(Color(0.58, 0.62, 0.46), kind_t * 0.5)
+		_env.volumetric_fog_albedo = base_alb.lerp(Color(0.68, 0.34, 0.38), r_t)
+		_env.volumetric_fog_emission = Color(0.08, 0.02, 0.03) * r_t
+		_env.volumetric_fog_emission_energy = 0.18 * r_t
+		_env.volumetric_fog_anisotropy = 0.42
+		_env.volumetric_fog_length = clampf(65.0 - d * 900.0, 25.0, 65.0)
+		# Окружающий свет темнеет вместе с солнцем и багровеет с Резонансом.
+		_env.ambient_light_color = Color(0.11, 0.13, 0.17).lerp(Color(0.22, 0.09, 0.12), r_t)
+		_env.ambient_light_energy = 0.58 * clampf(sun_energy / 1.25, 0.35, 1.1)
+	if sun != null and is_instance_valid(sun):
+		sun.light_energy = clampf(sun_energy, 0.0, 4.0)
+		sun.light_color = Color(0.62, 0.72, 0.88).lerp(Color(0.86, 0.30, 0.38), r_t * 0.85)
+
+
 func _mine_preset(lvl: int) -> Dictionary:
 	match lvl:
+		-3:
+			# Погодный пресет Покрова (Фаза 5): apply_weather_state строит такой же.
+			return {
+				"ambient": Color(0.11, 0.13, 0.17),
+				"ambient_energy": 0.58,
+				"fog_density": 0.011,
+				"fog_albedo": Color(0.56, 0.52, 0.50),
+				"fog_emission": Color(0.0, 0.0, 0.0),
+				"fog_emit_energy": 0.0,
+				"part_color": Color(0.80, 0.72, 0.58, 0.55),
+				"part_emit": Color(0.0, 0.0, 0.0),
+				"part_emit_e": 0.0,
+				"part_grav": Vector3(0.0, -0.04, 0.0),
+				"part_vel": Vector2(0.10, 0.32),
+			}
 		1:
 			return {
 				"ambient": Color(0.055, 0.062, 0.082),

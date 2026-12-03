@@ -17,6 +17,7 @@ const FILES: Dictionary = {
 	"loc": "res://data/localization.json",
 	"noise": "res://data/noise.json",
 	"dread": "res://data/dread.json",
+	"surface": "res://data/surface.json",
 }
 
 var player_rpg: Dictionary = {}
@@ -29,6 +30,7 @@ var recipes_db: Dictionary = {}
 var loc_db: Dictionary = {}
 var noise_db: Dictionary = {}
 var dread_db: Dictionary = {}
+var surface_db: Dictionary = {}
 
 var current_locale: String = "ru"
 var _ore_by_mat_id: Dictionary = {}
@@ -51,6 +53,7 @@ func reload_all() -> void:
 	loc_db = _load_json(FILES["loc"])
 	noise_db = _load_json(FILES["noise"])
 	dread_db = _load_json(FILES["dread"])
+	surface_db = _load_json(FILES["surface"])
 
 	_ore_by_mat_id.clear()
 	var ores: Dictionary = ores_db.get("ores", {})
@@ -317,6 +320,172 @@ func validate_all() -> PackedStringArray:
 				errors.append("Уровень %s: неизвестная руда %s='%s'" % [lk, ore_field, oid])
 
 	errors.append_array(_validate_noise_dread())
+	errors.append_array(_validate_surface())
+	return errors
+
+
+# Покров: критичные поля data/surface.json должны быть положительными,
+# иначе рельеф выродится в плоскость или разорвётся на стыках чанков.
+func _validate_surface() -> PackedStringArray:
+	var errors := PackedStringArray()
+	if surface_db.is_empty():
+		errors.append("surface.json не загружен или пуст")
+		return errors
+	var t: Variant = surface_db.get("terrain", {})
+	if not (t is Dictionary) or (t as Dictionary).is_empty():
+		errors.append("surface.json: секция terrain пуста")
+		return errors
+	var terrain: Dictionary = t
+	for key in ["chunk_size", "grid_res", "perimeter_radius", "base_flat_inner_r",
+			"base_flat_outer_r", "warp_amp", "continental_amp", "hill_amp",
+			"terrace_step", "canyon_depth"]:
+		if not terrain.has(key):
+			errors.append("surface.json: terrain.%s отсутствует" % key)
+		elif float(terrain[key]) <= 0.0:
+			errors.append("surface.json: terrain.%s должен быть > 0" % key)
+	var grid_res: int = int(terrain.get("grid_res", 65))
+	if grid_res < 9 or grid_res > 129:
+		errors.append("surface.json: terrain.grid_res вне диапазона 9..129 (%d)" % grid_res)
+	var active_r: int = int(terrain.get("active_radius", 2))
+	var col_r: int = int(terrain.get("collision_radius", 1))
+	if col_r < 0 or col_r > active_r:
+		errors.append("surface.json: collision_radius (%d) должен быть в 0..active_radius (%d)" % [col_r, active_r])
+	if float(terrain.get("base_flat_outer_r", 110.0)) <= float(terrain.get("base_flat_inner_r", 45.0)):
+		errors.append("surface.json: base_flat_outer_r должен быть больше base_flat_inner_r")
+	if not (surface_db.get("surface_shader", {}) is Dictionary):
+		errors.append("surface.json: surface_shader должен быть объектом")
+	errors.append_array(_validate_surface_anomalies())
+	errors.append_array(_validate_surface_wrecks())
+	errors.append_array(_validate_surface_weather())
+	return errors
+
+
+# Фаза 5: пресеты погоды Покрова. Все 5 состояний обязаны существовать,
+# нести числовые параметры в разумных диапазонах и хранить времена цикла > 0.
+func _validate_surface_weather() -> PackedStringArray:
+	var errors := PackedStringArray()
+	var raw: Variant = surface_db.get("weather", {})
+	if not (raw is Dictionary) or (raw as Dictionary).is_empty():
+		errors.append("surface.json: секция weather пуста")
+		return errors
+	var w: Dictionary = raw
+	for key in ["transition_tau", "cycle_min_sec", "cycle_max_sec",
+			"breath_interval_min_sec", "breath_interval_max_sec"]:
+		if not w.has(key):
+			errors.append("surface.json: weather.%s отсутствует" % key)
+		elif float(w[key]) <= 0.0:
+			errors.append("surface.json: weather.%s должен быть > 0" % key)
+	if float(w.get("cycle_max_sec", 1.0)) < float(w.get("cycle_min_sec", 0.0)):
+		errors.append("surface.json: weather.cycle_max_sec меньше cycle_min_sec")
+	if float(w.get("breath_interval_max_sec", 1.0)) < float(w.get("breath_interval_min_sec", 0.0)):
+		errors.append("surface.json: weather.breath_interval_max_sec меньше breath_interval_min_sec")
+	var raw_presets: Variant = w.get("presets", {})
+	if not (raw_presets is Dictionary) or (raw_presets as Dictionary).is_empty():
+		errors.append("surface.json: weather.presets пуст")
+		return errors
+	var presets: Dictionary = raw_presets
+	for state_name in ["CLEAR", "DUST", "ACID_RAIN", "STORM", "SPORE_BLOOM"]:
+		if not presets.has(state_name):
+			errors.append("surface.json: weather.presets.%s отсутствует" % state_name)
+			continue
+		var p: Variant = presets[state_name]
+		if not (p is Dictionary):
+			errors.append("surface.json: weather.presets.%s должен быть объектом" % state_name)
+			continue
+		var pd: Dictionary = p
+		for key in ["fog", "sun", "wind_x", "wind_z", "o2", "breach_rate", "dust_amount"]:
+			if not pd.has(key):
+				errors.append("surface.json: weather.presets.%s.%s отсутствует" % [state_name, key])
+			elif not (pd[key] is float or pd[key] is int):
+				errors.append("surface.json: weather.presets.%s.%s должен быть числом" % [state_name, key])
+		if pd.has("fog") and float(pd["fog"]) <= 0.0:
+			errors.append("surface.json: weather.presets.%s.fog должен быть > 0" % state_name)
+		if pd.has("sun") and float(pd["sun"]) < 0.0:
+			errors.append("surface.json: weather.presets.%s.sun должен быть >= 0" % state_name)
+		if pd.has("o2") and float(pd["o2"]) <= 0.0:
+			errors.append("surface.json: weather.presets.%s.o2 должен быть > 0" % state_name)
+		if pd.has("breach_rate"):
+			var br: float = float(pd["breach_rate"])
+			if br < 0.0 or br > 0.25:
+				errors.append("surface.json: weather.presets.%s.breach_rate вне диапазона 0..0.25" % state_name)
+		if pd.has("dust_amount") and int(pd["dust_amount"]) < 0:
+			errors.append("surface.json: weather.presets.%s.dust_amount должен быть >= 0" % state_name)
+	return errors
+
+
+# Фаза 4: сектора аномалий обязаны быть детерминированными и не залезать
+# в безопасную зону базы; иначе воронки/эффекты появятся у спавна.
+func _validate_surface_anomalies() -> PackedStringArray:
+	var errors := PackedStringArray()
+	var raw: Variant = surface_db.get("anomalies", {})
+	if not (raw is Dictionary) or (raw as Dictionary).is_empty():
+		errors.append("surface.json: секция anomalies пуста")
+		return errors
+	var a: Dictionary = raw
+	for key in ["sector_size", "safe_radius", "chasm_radius_min", "chasm_radius_max",
+			"chasm_depth_min", "chasm_depth_max"]:
+		if not a.has(key):
+			errors.append("surface.json: anomalies.%s отсутствует" % key)
+		elif float(a[key]) <= 0.0:
+			errors.append("surface.json: anomalies.%s должен быть > 0" % key)
+	if float(a.get("sector_size", 96.0)) < 32.0:
+		errors.append("surface.json: anomalies.sector_size слишком мал (< 32 м)")
+	if float(a.get("safe_radius", 120.0)) < float(a.get("chasm_radius_max", 30.0)):
+		errors.append("surface.json: anomalies.safe_radius меньше максимального радиуса воронки")
+	for key in ["base_chance", "max_chance"]:
+		var v: float = float(a.get(key, 0.0))
+		if v < 0.0 or v > 1.0:
+			errors.append("surface.json: anomalies.%s вне диапазона 0..1" % key)
+	if float(a.get("max_chance", 0.92)) < float(a.get("base_chance", 0.18)):
+		errors.append("surface.json: anomalies.max_chance меньше base_chance")
+	var weights: Variant = a.get("type_weights", {})
+	if not (weights is Dictionary) or (weights as Dictionary).is_empty():
+		errors.append("surface.json: anomalies.type_weights пуст")
+	else:
+		for k in (weights as Dictionary).keys():
+			if not SurfaceAnomalies.KIND_BY_NAME.has(str(k)):
+				errors.append("surface.json: anomalies.type_weights — неизвестный тип '%s'" % str(k))
+			elif float(weights[k]) < 0.0:
+				errors.append("surface.json: anomalies.type_weights.%s < 0" % str(k))
+	return errors
+
+
+# Фаза 4: кольцо обломков и детали вездехода должны ссылаться на реальные
+# предметы и не выворачивать кольцо наизнанку.
+func _validate_surface_wrecks() -> PackedStringArray:
+	var errors := PackedStringArray()
+	var raw: Variant = surface_db.get("wrecks", {})
+	if not (raw is Dictionary) or (raw as Dictionary).is_empty():
+		errors.append("surface.json: секция wrecks пуста")
+		return errors
+	var w: Dictionary = raw
+	var inner: float = float(w.get("ring_inner", 55.0))
+	var outer: float = float(w.get("ring_outer", 165.0))
+	if inner <= 0.0:
+		errors.append("surface.json: wrecks.ring_inner должен быть > 0")
+	if outer <= inner:
+		errors.append("surface.json: wrecks.ring_outer должен быть больше ring_inner")
+	if int(w.get("capsule_count", 0)) <= 0:
+		errors.append("surface.json: wrecks.capsule_count должен быть > 0")
+	var all_items: Dictionary = items_db.get("items", {})
+	for section in ["parts", "loot"]:
+		var list: Variant = w.get(section, [])
+		if not (list is Array) or (list as Array).is_empty():
+			errors.append("surface.json: wrecks.%s пуст" % section)
+			continue
+		for id_raw in (list as Array):
+			var item_id: String = str(id_raw)
+			if not all_items.has(item_id):
+				errors.append("surface.json: wrecks.%s — неизвестный предмет '%s'" % [section, item_id])
+	var logs: Variant = w.get("logs", [])
+	if not (logs is Array) or (logs as Array).is_empty():
+		errors.append("surface.json: wrecks.logs пуст")
+	else:
+		for i in range((logs as Array).size()):
+			var entry: Variant = (logs as Array)[i]
+			if not (entry is Dictionary) or str((entry as Dictionary).get("title", "")).is_empty() \
+					or not ((entry as Dictionary).get("lines", []) is Array):
+				errors.append("surface.json: wrecks.logs[%d] должен иметь title и lines[]" % i)
 	return errors
 
 

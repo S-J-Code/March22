@@ -102,6 +102,8 @@ func load_game(slot: String) -> bool:
 		data["surface_explored"] = {}
 	if not data.has("surface_beacons"):
 		data["surface_beacons"] = []
+	if not (data.get("surface_explored", {}) is Dictionary):
+		data["surface_explored"] = {}
 	return true
 
 
@@ -649,6 +651,41 @@ func add_surface_corpse(death_pos: Vector3, slots: Array[Dictionary]) -> void:
 
 func get_surface_corpses() -> Array:
 	return data.get("surface_corpses", []) as Array
+
+
+# ── Покров: собранные обломки/детали и прочитанные логи ──────
+# Каждая точка обломков имеет детерминированный uid (wreck_XX_part_N,
+# wreck_XX_log), поэтому после перезагрузки лут и логи не дублируются.
+
+func _surface_explored_bucket(category: String) -> Dictionary:
+	var ex: Dictionary = data.get("surface_explored", {})
+	if not (ex is Dictionary):
+		ex = {}
+	if not ex.has(category) or not (ex[category] is Dictionary):
+		ex[category] = {}
+	data["surface_explored"] = ex
+	return ex[category]
+
+
+func is_surface_uid_done(category: String, uid: String) -> bool:
+	if uid.is_empty():
+		return false
+	var ex: Variant = data.get("surface_explored", {})
+	if not (ex is Dictionary):
+		return false
+	var bucket: Variant = (ex as Dictionary).get(category, {})
+	return bucket is Dictionary and (bucket as Dictionary).has(uid)
+
+
+func mark_surface_uid_done(category: String, uid: String) -> void:
+	if uid.is_empty():
+		return
+	var bucket: Dictionary = _surface_explored_bucket(category)
+	if bucket.has(uid):
+		return
+	bucket[uid] = true
+	# Сейв на диск делает обычная точка сохранения (_save_all_state при выходе
+	# с Покрова), чтобы подбор мелкого лута не писал файл на каждый клик.
 
 
 func capture_surface_corpses(surf_world: Node3D) -> void:

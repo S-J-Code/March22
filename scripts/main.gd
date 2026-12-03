@@ -87,6 +87,7 @@ func _ready() -> void:
 	atmosphere.name = "AtmosphereController"
 	add_child(atmosphere)
 	atmosphere.setup(get_node_or_null("WorldEnvironment") as WorldEnvironment, player)
+	atmosphere.add_to_group("atmosphere_controller")
 
 	progression = ProgressionManager.new()
 	progression.name = "ProgressionManager"
@@ -739,6 +740,7 @@ func _load_surface_world() -> void:
 	surface_world = SurfaceWorld.new()
 	surface_world.name = "SurfaceWorld"
 	surface_world.configure(save_manager.get_surface_seed(), save_manager.get_resonance())
+	surface_world.save_manager = save_manager
 	current_scene_root = surface_world
 	add_child(surface_world)
 	surface_world.return_to_base_requested.connect(_on_surface_return_requested)
@@ -753,9 +755,28 @@ func _load_surface_world() -> void:
 		player.world_manager = null
 		player.velocity = Vector3.ZERO
 		player.global_position = surface_world.get_spawn_position()
+		# Падение с Рубцов и подгрузка чанков — на стороне SurfaceWorld.
+		surface_world.player = player
+		# Стартовые чанки с коллайдерами — до снятия экрана загрузки.
+		if surface_world.chunk_manager != null:
+			surface_world.chunk_manager.prewarm_around(player.global_position)
+		if surface_world.anomaly_spawner != null:
+			surface_world.anomaly_spawner.update_around(player.global_position)
+		# Фаза 5: стоимость костюма на Покрове задаёт погода (WeatherManager).
+		if surface_world.weather_manager != null:
+			surface_world.weather_manager.on_resonance_changed(save_manager.get_resonance())
 		if player.survival:
-			player.survival.set_environment(SuitSurvivalComponent.EnvKind.SURFACE, 0.6)
+			if surface_world.weather_manager != null:
+				var wm: WeatherManager = surface_world.weather_manager
+				player.survival.set_environment(SuitSurvivalComponent.EnvKind.SURFACE,
+					0.6 * wm.get_o2_mult(), wm.get_breach_rate())
+			else:
+				player.survival.set_environment(SuitSurvivalComponent.EnvKind.SURFACE, 0.6)
 		player.status_message.emit("Покров: открытая поверхность", 2.2)
+	# Резонанс вырос — гроза ближе, воздух багровее.
+	if current_location == Location.SURFACE and surface_world != null and is_instance_valid(surface_world)\
+			and surface_world.weather_manager != null:
+		surface_world.weather_manager.on_resonance_changed(save_manager.get_resonance())
 	if atmosphere:
 		if atmosphere.has_method("apply_surface"):
 			atmosphere.apply_surface(save_manager.get_resonance())
@@ -880,6 +901,9 @@ func _process(_delta: float) -> void:
 
 	if player and world_manager and current_level > 0:
 		world_manager.update_chunks_around([player.global_position])
+	if player and current_location == Location.SURFACE and surface_world \
+			and is_instance_valid(surface_world) and surface_world.chunk_manager != null:
+		surface_world.chunk_manager.update_around(player.global_position)
 
 	_sync_elevator_ui()
 	_update_beacon()
