@@ -50,6 +50,11 @@
 				{
 					"enemy_id": "cave_bat",
 					"weight": 1.5
+				},
+				{
+					"enemy_id": "pale_crawler",
+					"weight": 0.65,
+					"min_ring": 2
 				}
 			],
 			"tier_ore": "ore_korit",

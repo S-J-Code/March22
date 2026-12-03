@@ -30,8 +30,9 @@ static func _db() -> Variant:
 
 
 func _rpg() -> Dictionary:
-	var db: Variant = _db()
-	return db.get_rpg_section("rpg_stats") if db != null else {}
+	# Геттеры зовутся на каждом тике физики (вес, скорость, расход батареи,
+	# крит). Идём через статический кэш — без поиска GameDB в дереве.
+	return get_rpg_cfg()
 
 
 func _throw_cfg() -> Dictionary:
@@ -94,12 +95,32 @@ func get_max_comfortable_weight() -> float:
 
 
 # Баланс rpg_stats из GameDB для UI-подписей (статические подписи карточек не имеют экземпляра)
+static var _rpg_cfg_cache: Dictionary = {}
+# Поколение кэша: GameDB.reload_all() (хот-релоад data/player_rpg.json) сбрасывает
+# его через invalidate_rpg_cache(), иначе правки баланса не видны до рестарта.
+static var _rpg_cfg_gen: int = 0
+static var _rpg_cfg_gen_cached: int = -1
+
+
+static func invalidate_rpg_cache() -> void:
+	_rpg_cfg_gen += 1
+	_rpg_cfg_cache = {}
+
 static func get_rpg_cfg() -> Dictionary:
+	# Кэш на процесс: get_node_or_null("GameDB") + копирование Dictionary
+	# вызывались из каждого геттера (сила/вес/крит/стамина), а окно персонажа
+	# дёргает их десятки раз на обновление.
+	if not _rpg_cfg_cache.is_empty() and _rpg_cfg_gen_cached == _rpg_cfg_gen:
+		return _rpg_cfg_cache
 	var loop := Engine.get_main_loop()
 	if loop is SceneTree and (loop as SceneTree).root != null:
 		var db: Variant = (loop as SceneTree).root.get_node_or_null("GameDB")
 		if db != null:
-			return db.player_rpg.get("rpg_stats", {}) as Dictionary
+			var cfg: Dictionary = db.player_rpg.get("rpg_stats", {}) as Dictionary
+			if not cfg.is_empty():
+				_rpg_cfg_cache = cfg
+				_rpg_cfg_gen_cached = _rpg_cfg_gen
+				return cfg
 	return {}
 
 

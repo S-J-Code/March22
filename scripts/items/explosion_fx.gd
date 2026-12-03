@@ -11,6 +11,162 @@ const MAX_SCORCHES: int = 20
 static var _active_debris: Array[RigidBody3D] = []
 static var _active_scorches: Array[Node3D] = []
 static var _blast_slot_cursor: int = 0
+static var _warmed_up: bool = false
+static var _cached_fireball_mesh: SphereMesh = null
+static var _cached_shockwave_mesh: SphereMesh = null
+static var _cached_debris_mesh: BoxMesh = null
+
+
+static func _get_fireball_mesh() -> SphereMesh:
+	# 10x6 вместо 14x8: тот же силуэт при вдвое меньшем овердроу на кадре детонации.
+	if _cached_fireball_mesh == null:
+		_cached_fireball_mesh = SphereMesh.new()
+		_cached_fireball_mesh.radius = 0.52
+		_cached_fireball_mesh.height = 1.04
+		_cached_fireball_mesh.radial_segments = 10
+		_cached_fireball_mesh.rings = 6
+	return _cached_fireball_mesh
+
+
+static func _get_shockwave_mesh() -> SphereMesh:
+	if _cached_shockwave_mesh == null:
+		_cached_shockwave_mesh = SphereMesh.new()
+		_cached_shockwave_mesh.radius = 0.5
+		_cached_shockwave_mesh.height = 1.0
+		_cached_shockwave_mesh.radial_segments = 24
+		_cached_shockwave_mesh.rings = 12
+	return _cached_shockwave_mesh
+
+
+static func _get_debris_mesh() -> BoxMesh:
+	if _cached_debris_mesh == null:
+		_cached_debris_mesh = BoxMesh.new()
+		_cached_debris_mesh.size = Vector3(0.16, 0.13, 0.16)
+	return _cached_debris_mesh
+
+
+# Прогрев PSO трёх шейдеров взрыва и пайплайнов GPUParticles3D под экраном загрузки:
+# первый динамит в сессии не должен фризить на компиляции пайплайнов.
+static func warmup(host: Node, camera: Camera3D = null) -> void:
+	if _warmed_up or host == null or not is_instance_valid(host):
+		return
+	if DisplayServer.get_name() == "headless":
+		return
+	var tree: SceneTree = host.get_tree()
+	if tree == null:
+		return
+	_warmed_up = true
+
+	var root := Node3D.new()
+	root.name = "ExplosionWarmup"
+	host.add_child(root)
+	if camera != null and is_instance_valid(camera):
+		root.global_position = camera.global_position - camera.global_transform.basis.z * 2.5
+	else:
+		root.global_position = Vector3(0.0, 1.0, 0.0)
+	root.scale = Vector3.ONE * 0.002
+
+	# 1. Fireball и shockwave — оба сферами, но с разными шейдерами.
+	var fb := MeshInstance3D.new()
+	fb.mesh = _get_fireball_mesh()
+	fb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	fb.extra_cull_margin = 16384.0
+	var fb_mat := ShaderMaterial.new()
+	fb_mat.shader = FIREBALL_SHADER
+	fb_mat.set_shader_parameter("progress", 0.35)
+	fb_mat.set_shader_parameter("seed", 12.0)
+	fb_mat.set_shader_parameter("displace_amp", 0.3)
+	fb_mat.set_shader_parameter("tint_color", Color(1.0, 0.55, 0.15))
+	fb.material_override = fb_mat
+	root.add_child(fb)
+
+	var sw := MeshInstance3D.new()
+	sw.mesh = _get_shockwave_mesh()
+	sw.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	sw.extra_cull_margin = 16384.0
+	var sw_mat := ShaderMaterial.new()
+	sw_mat.shader = SHOCKWAVE_SHADER
+	sw_mat.set_shader_parameter("strength", 0.02)
+	sw_mat.set_shader_parameter("fade", 0.5)
+	sw_mat.set_shader_parameter("rim_color", Color(1.0, 0.55, 0.15))
+	sw.material_override = sw_mat
+	root.add_child(sw)
+
+	# 2. Скорч на полу — PlaneMesh со своим шейдером.
+	var sc := MeshInstance3D.new()
+	var spm := PlaneMesh.new()
+	spm.size = Vector2(0.4, 0.4)
+	sc.mesh = spm
+	sc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	sc.extra_cull_margin = 16384.0
+	var sc_mat := ShaderMaterial.new()
+	sc_mat.shader = SCORCH_SHADER
+	sc_mat.set_shader_parameter("heat", 0.5)
+	sc_mat.set_shader_parameter("seed", 7.0)
+	sc_mat.set_shader_parameter("fade", 0.5)
+	sc.material_override = sc_mat
+	root.add_child(sc)
+
+	# 3. GPUParticles3D с одним прогоном всех трёх draw-pass (sparks/smoke/embers/steam).
+	for pass_mesh: Mesh in [_sparks_mesh(), _smoke_mesh(), _steam_mesh()]:
+		var gp := GPUParticles3D.new()
+		gp.one_shot = true
+		gp.explosiveness = 1.0
+		gp.amount = 1
+		gp.lifetime = 0.08
+		gp.local_coords = false
+		gp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		gp.extra_cull_margin = 16384.0
+		var pm := ParticleProcessMaterial.new()
+		pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+		pm.emission_sphere_radius = 0.05
+		gp.process_material = pm
+		gp.draw_pass_1 = pass_mesh
+		root.add_child(gp)
+		gp.emitting = true
+
+	tree.create_timer(0.18, true, false, true).timeout.connect(func() -> void:
+		if is_instance_valid(root):
+			root.queue_free()
+	)
+
+
+static func _sparks_mesh() -> BoxMesh:
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.025, 0.26, 0.025)
+	var sm := StandardMaterial3D.new()
+	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	sm.albedo_color = Color(2.5, 2.4, 2.0)
+	bm.material = sm
+	return bm
+
+
+static func _smoke_mesh() -> SphereMesh:
+	var s_mesh := SphereMesh.new()
+	s_mesh.radius = 0.34
+	s_mesh.height = 0.68
+	s_mesh.radial_segments = 7
+	s_mesh.rings = 5
+	var s_mat := StandardMaterial3D.new()
+	s_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	s_mat.vertex_color_use_as_albedo = true
+	s_mat.roughness = 1.0
+	s_mesh.material = s_mat
+	return s_mesh
+
+
+static func _steam_mesh() -> SphereMesh:
+	var sm := SphereMesh.new()
+	sm.radius = 0.35
+	sm.height = 0.70
+	sm.radial_segments = 7
+	sm.rings = 5
+	var mat := StandardMaterial3D.new()
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(0.85, 0.90, 0.95, 0.42)
+	mat.roughness = 1.0
+	sm.material = mat
+	return sm
 
 
 static func spawn(
@@ -57,7 +213,7 @@ func _start(
 		eff_tint = Color(0.35, 0.85, 1.0)
 
 	_spawn_flash_light(blast_radius, eff_tint, is_high)
-	_spawn_fireball_cluster(blast_radius, eff_tint, 7 if is_high else (4 if is_med_plus else 2))
+	_spawn_fireball_cluster(blast_radius, eff_tint, 4 if is_high else (3 if is_med_plus else 2))
 	_spawn_sparks_particles(eff_tint, 75 if is_high else (45 if is_med_plus else 25))
 
 	if is_med_plus:
@@ -68,7 +224,7 @@ func _start(
 
 	if is_high:
 		_spawn_shockwave_refraction(blast_radius, eff_tint)
-		_spawn_physical_debris(parent, blast_pos, rock_color, 12)
+		_spawn_physical_debris(parent, blast_pos, rock_color, 6)
 		_spawn_world_reactions(blast_pos, world_manager, ore_collected)
 		_trigger_hitstop(blast_pos)
 
@@ -81,10 +237,9 @@ func _spawn_flash_light(blast_radius: float, tint: Color, with_shadows: bool) ->
 	light.light_color = Color(1.0, 0.94, 0.78).lerp(tint, 0.25)
 	light.light_energy = 18.0 if with_shadows else 10.0
 	light.omni_range = maxf(18.0, blast_radius * 5.5)
-	light.shadow_enabled = with_shadows
-	if with_shadows:
-		light.shadow_bias = 0.08
-		light.shadow_blur = 1.5
+	# Тени вспышки отключены всегда: в Forward+ OmniLight3D с shadow_enabled
+	# рендерит 6 карт за кадр, а кадр детонации и без того самый тяжёлый.
+	light.shadow_enabled = false
 	add_child(light)
 
 	var tw := create_tween()
@@ -100,11 +255,7 @@ func _spawn_flash_light(blast_radius: float, tint: Color, with_shadows: bool) ->
 
 
 func _spawn_fireball_cluster(blast_radius: float, tint: Color, count: int) -> void:
-	var base_sph := SphereMesh.new()
-	base_sph.radius = 0.52
-	base_sph.height = 1.04
-	base_sph.radial_segments = 14
-	base_sph.rings = 8
+	var base_sph := _get_fireball_mesh()
 
 	for i in range(count):
 		var mi := MeshInstance3D.new()
@@ -148,12 +299,7 @@ func _spawn_fireball_cluster(blast_radius: float, tint: Color, count: int) -> vo
 
 func _spawn_shockwave_refraction(blast_radius: float, tint: Color) -> void:
 	var mi := MeshInstance3D.new()
-	var sph := SphereMesh.new()
-	sph.radius = 0.5
-	sph.height = 1.0
-	sph.radial_segments = 24
-	sph.rings = 12
-	mi.mesh = sph
+	mi.mesh = _get_shockwave_mesh()
 	mi.position = Vector3(0.0, 0.5, 0.0)
 	mi.scale = Vector3.ONE * 0.45
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -335,6 +481,9 @@ func _spawn_physical_debris(parent: Node, blast_pos: Vector3, rock_color: Color,
 		rb.mass = 0.45
 		rb.linear_damp = 0.6
 		rb.angular_damp = 0.9
+		# Даём камням уснуть, как только они остановились: спящее тело не
+		# пересчитывает контакты с только что перезапечёнными ConcavePolygonShape3D.
+		rb.can_sleep = true
 
 		var col := CollisionShape3D.new()
 		var shp := SphereShape3D.new()
@@ -343,9 +492,8 @@ func _spawn_physical_debris(parent: Node, blast_pos: Vector3, rock_color: Color,
 		rb.add_child(col)
 
 		var mi := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3(randf_range(0.10, 0.22), randf_range(0.08, 0.18), randf_range(0.10, 0.22))
-		mi.mesh = bm
+		mi.mesh = _get_debris_mesh()
+		mi.scale = Vector3(randf_range(0.62, 1.38), randf_range(0.62, 1.38), randf_range(0.62, 1.38))
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = rock_color.darkened(randf_range(0.0, 0.32))
@@ -361,7 +509,7 @@ func _spawn_physical_debris(parent: Node, blast_pos: Vector3, rock_color: Color,
 		rb.angular_velocity = Vector3(randf_range(-16.0, 16.0), randf_range(-16.0, 16.0), randf_range(-16.0, 16.0))
 
 		_active_debris.append(rb)
-		rb.get_tree().create_timer(3.4).timeout.connect(func():
+		rb.get_tree().create_timer(1.8).timeout.connect(func():
 			if is_instance_valid(rb):
 				rb.freeze = true
 		)

@@ -83,6 +83,8 @@ var _flame_light: OmniLight3D
 @export var interact_distance: float = 2.8
 
 var world_manager: WorldManager
+# true — смерть вне шахты (Покров) идёт через общий экран смерти и труп, а не молчаливым респавном.
+var report_death_without_world: bool = false
 var inventory
 var survival: SuitSurvivalComponent
 var stats: PlayerStatsComponent
@@ -91,6 +93,7 @@ var locomotion: PlayerLocomotion = PlayerLocomotion.new()
 var progression: ProgressionManager = null
 var _liquid_type: int = 0
 var _model_rig: PlayerModelRig
+var _contact_shadow: Decal
 var _lava_damage_timer: float = 0.0
 var _in_water_with_breach: bool = false
 var _camera_pivot: Node3D
@@ -349,6 +352,11 @@ func _ready() -> void:
 	_model_rig.name = "PlayerModelRig"
 	_model_rig.position = Vector3(0.0, -_get_half_height(), 0.0)
 	_visuals.add_child(_model_rig)
+	# Модель отбрасывает реальные тени от файеров/солнца и живёт на визуальном
+	# слое 2, чтобы контактная тень под ногами (cull_mask = 1) не затемняла ботинки.
+	_setup_player_shadow_layers(_model_rig)
+	if DisplayServer.get_name() != "headless":
+		_create_contact_shadow()
 
 	_disintegrator_vfx = DisintegratorVFX.new()
 	_disintegrator_vfx.name = "DisintegratorVFX"
@@ -1110,9 +1118,70 @@ func _physics_process(delta: float) -> void:
 		var has_power: bool = has_bat and survival != null and survival.battery > 0.0
 		_model_rig.set_suit_powered(has_power)
 
+	_update_contact_shadow()
+
 	if SoundManager.instance != null:
 		SoundManager.instance.set_loop_active("drill", is_digging, 1.0)
 		SoundManager.instance.set_loop_active("flamer", _flame_particles != null and _flame_particles.emitting, 1.0)
+
+
+func _setup_player_shadow_layers(node: Node) -> void:
+	if node == null:
+		return
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		mi.layers = 2
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	for ch in node.get_children():
+		_setup_player_shadow_layers(ch)
+
+
+func _create_contact_shadow() -> void:
+	var grad := Gradient.new()
+	grad.offsets = PackedFloat32Array([0.0, 0.45, 1.0])
+	grad.colors = PackedColorArray([
+		Color(0.0, 0.0, 0.0, 0.78),
+		Color(0.0, 0.0, 0.0, 0.36),
+		Color(0.0, 0.0, 0.0, 0.0),
+	])
+	var tex := GradientTexture2D.new()
+	tex.gradient = grad
+	tex.fill = GradientTexture2D.FILL_RADIAL
+	tex.fill_from = Vector2(0.5, 0.5)
+	tex.fill_to = Vector2(1.0, 0.5)
+	tex.width = 64
+	tex.height = 64
+
+	_contact_shadow = Decal.new()
+	_contact_shadow.name = "ContactShadow"
+	_contact_shadow.texture_albedo = tex
+	_contact_shadow.size = Vector3(1.15, 1.4, 1.15)
+	# Проецируется только на пол/окружение (слой 1), не на ботинки (слой 2).
+	_contact_shadow.cull_mask = 1
+	# Градиент затемняет альбедо пола как множитель: alpha 0.78 в центре, 0 по краю,
+	# а не подменяет цвет пола чёрным пятном.
+	_contact_shadow.albedo_mix = 0.78
+	_contact_shadow.upper_fade = 0.35
+	_contact_shadow.lower_fade = 0.45
+	_contact_shadow.position = Vector3(0.0, -_get_half_height(), 0.0)
+	add_child(_contact_shadow)
+
+
+# Контактная тень: на земле — плотное пятно под пятками, в прыжке расплывается
+# и бледнеет, поэтому отрыв от рельефа читается по объёму, а не по «плаванию».
+func _update_contact_shadow() -> void:
+	if _contact_shadow == null:
+		return
+	var floor_y: float = global_position.y - _get_half_height()
+	if world_manager != null and world_manager.has_method("get_floor_height_at"):
+		floor_y = float(world_manager.call("get_floor_height_at", global_position))
+	var air_h: float = maxf(0.0, (global_position.y - _get_half_height()) - floor_y)
+	var t: float = clampf(air_h / 1.4, 0.0, 1.0)
+	# Даже в прыжке альбедо остается затемнением (<= 1.0), а не подменой цвета.
+	_contact_shadow.albedo_mix = lerpf(1.0, 0.45, t)
+	var s: float = lerpf(1.15, 1.55, t)
+	_contact_shadow.size = Vector3(s, 1.4 + air_h, s)
+	_contact_shadow.position.y = -_get_half_height() - air_h * 0.5
 
 
 func _play_battery_click() -> void:
@@ -1182,8 +1251,14 @@ func _get_target_point() -> Vector3:
 		cam_dir.y = 0.0
 		_aim_world_pos = global_position + cam_dir.normalized() * dig_range
 		return _aim_world_pos
-	var t: float = -from.y / dir.y
-	_aim_world_pos = from + dir * t
+	# Фолбэк: горизонтальная плоскость на высоте ступней игрока, а не y = 0 —
+	# на неровном полу курсор не уезжает вглубь склона.
+	var plane := Plane(Vector3.UP, global_position.y)
+	var hit: Variant = plane.intersects_ray(from, dir)
+	if hit != null:
+		_aim_world_pos = hit as Vector3
+		return _aim_world_pos
+	_aim_world_pos = from + dir * 100.0
 	return _aim_world_pos
 
 
@@ -1356,7 +1431,10 @@ func _try_fire_laser() -> void:
 		if to_enemy.length_squared() > 0.001:
 			shot_dir = to_enemy.normalized()
 	else:
-		var aim_target := Vector3(_aim_world_pos.x, combat_y, _aim_world_pos.z)
+		# Высота цели — от рельефа под курсором, а не от ног игрока: иначе на
+		# склоне луч уходил вниз, под пол.
+		var aim_y: float = _aim_world_pos.y + laser_combat_height
+		var aim_target := Vector3(_aim_world_pos.x, aim_y, _aim_world_pos.z)
 		var to_aim: Vector3 = aim_target - muzzle
 		if to_aim.length_squared() > 0.01:
 			shot_dir = to_aim.normalized()
@@ -1787,7 +1865,7 @@ func _on_player_died() -> void:
 		_model_rig.set_suit_powered(false)
 		_model_rig.play_death_fall()
 
-	if world_manager != null:
+	if world_manager != null or report_death_without_world:
 		player_died_in_mine.emit(global_position)
 		return
 	status_message.emit("Разгерметизация! Воскрешение у старта...", 3.0)

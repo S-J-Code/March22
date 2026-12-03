@@ -160,6 +160,13 @@ func on_windup() -> void:
 		last_voice_reason = "windup"
 
 
+# Обрыв голоса перед прыжком (LeapAttackComponent): короткая тишина вместо рыка.
+func cut_voice() -> void:
+	next_voice_in = randf_range(2.5, 5.0)
+	_move_accum = 0.0
+	last_voice_reason = "silenced"
+
+
 func on_death() -> void:
 	if death_sound != "":
 		_play(death_sound, SoundManager.PRIO_DEATH)

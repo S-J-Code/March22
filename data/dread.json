@@ -60,7 +60,7 @@
 			"first_visit_bonus_db": 3.0,
 			"first_visit_distance_mult": 0.9
 		},
-		"phantom_silence": {
+		"phantom_silence_sting": {
 			"weight": 0.6,
 			"bus": "Dread",
 			"volume_db": -6.0,

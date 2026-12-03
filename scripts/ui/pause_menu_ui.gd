@@ -75,9 +75,13 @@ func _init() -> void:
 	vbox.add_child(_save_exit_btn)
 
 
-func open_pause(in_mine: bool, level_num: int) -> void:
-	_title_lbl.text = "ПАУЗА — ПОДЗЕМЕЛЬЕ" if in_mine else "МЕНЮ БАЗЫ"
-	_sub_lbl.text = ("Уровень -%d | Возврат на базу через бур-лифт" % level_num) if in_mine else "Безопасная зона. Прогресс можно сохранить."
+func open_pause(in_mine: bool, level_num: int, is_surface: bool = false) -> void:
+	if is_surface:
+		_title_lbl.text = "ПАУЗА — ПОКРОВ"
+		_sub_lbl.text = "Открытая поверхность. Возврат в кратер через Ворота Периметра."
+	else:
+		_title_lbl.text = "ПАУЗА — ПОДЗЕМЕЛЬЕ" if in_mine else "МЕНЮ БАЗЫ"
+		_sub_lbl.text = ("Уровень -%d | Возврат на базу через бур-лифт" % level_num) if in_mine else "Безопасная зона. Прогресс можно сохранить."
 	_save_exit_btn.visible = not in_mine
 	visible = true
 	move_to_front()

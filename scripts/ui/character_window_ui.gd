@@ -19,6 +19,9 @@ var _bp_grid: GridContainer
 var _bp_title_lbl: Label
 var _bp_empty_lbl: Label
 var _last_bp_cap: int = -1
+# Отложенное/схлопнутое обновление: см. _refresh_all().
+var _refresh_pending: bool = false
+var _refresh_queued: bool = false
 
 # Параметры и статус
 var _int_lbl: Label
@@ -51,6 +54,11 @@ func _init() -> void:
 func open_window() -> void:
 	super.open_window()
 	call_deferred("_fit_compact")
+	# Полное обновление, отложенное пока окно было скрыто, делаем один раз
+	# в момент открытия — до этого сотни сигналов копились в одном флаге.
+	if _refresh_pending:
+		_refresh_pending = false
+		_do_refresh_all()
 
 
 func _fit_compact() -> void:
@@ -475,8 +483,15 @@ func bind_stats(st: PlayerStatsComponent) -> void:
 	stats = st
 	if stats == null:
 		return
-	if not stats.stats_changed.is_connected(_refresh_all):
-		stats.stats_changed.connect(_refresh_all)
+	if not stats.stats_changed.is_connected(_on_stats_changed):
+		stats.stats_changed.connect(_on_stats_changed)
+	_refresh_all()
+
+
+# Статы изменились (апгрейд, перезагрузка сейв-данных): кэш строк сбрасываем,
+# чтобы не показать устаревший текст эффекта/следующего уровня.
+func _on_stats_changed() -> void:
+	clear_stat_text_cache()
 	_refresh_all()
 
 
@@ -484,7 +499,31 @@ func _on_canisters_changed(_ore: Vector2, _slag: Vector2) -> void:
 	_refresh_all()
 
 
+# Точка входа для всех сигналов инвентаря/статов/костюма.
+# Окно скрыто большую часть игры: копание руды и бой сыпят
+# inventory_changed / stats_changed десятки раз за кадр, и раньше каждый
+# сигнал перестраивал все слоты и подписи. Теперь:
+#  • скрытое окно — только ставим флаг, обновление делается при открытии;
+#  • видимое — не чаще одного раза за кадр, остальные сигналы схлопываются.
 func _refresh_all() -> void:
+	if not visible:
+		_refresh_pending = true
+		return
+	if _refresh_queued:
+		return
+	_refresh_queued = true
+	call_deferred("_flush_refresh")
+
+
+func _flush_refresh() -> void:
+	_refresh_queued = false
+	if not visible:
+		_refresh_pending = true
+		return
+	_do_refresh_all()
+
+
+func _do_refresh_all() -> void:
 	_rebuild_backpack_grid_if_needed()
 	for s in _fixed_slot_uis:
 		s.refresh()
@@ -517,11 +556,31 @@ func _refresh_all() -> void:
 			var cost: int = stats.get_upgrade_cost(stat_id)
 			var title: String = str(row["title"])
 			(row["lvl_lbl"] as Label).text = "%s: %d" % [title, lvl]
-			(row["effect_lbl"] as Label).text = _stat_effect_text(stat_id, lvl)
-			(row["next_lbl"] as Label).text = _stat_next_text(stat_id, lvl)
+			(row["effect_lbl"] as Label).text = _cached_stat_text(0, stat_id, lvl)
+			(row["next_lbl"] as Label).text = _cached_stat_text(1, stat_id, lvl)
 			var btn: Button = row["btn"] as Button
 			btn.text = "Улучшить (+1) — %d XP" % cost
 			btn.disabled = not stats.can_upgrade(stat_id)
+
+
+# Строки эффекта и «следующего уровня» зависят только от (stat_id, level):
+# при каждом обновлении окна они собирались заново и дёргали десятки
+# db_rpg_val на строку. Кэш живёт на процесс и переживает закрытие окна.
+static var _stat_text_cache: Dictionary = {}
+
+
+static func clear_stat_text_cache() -> void:
+	_stat_text_cache.clear()
+
+
+static func _cached_stat_text(kind: int, stat_id: String, lvl: int) -> String:
+	var key: String = "%d|%s|%d" % [kind, stat_id, lvl]
+	var hit: Variant = _stat_text_cache.get(key)
+	if hit != null:
+		return hit as String
+	var out: String = _stat_effect_text(stat_id, lvl) if kind == 0 else _stat_next_text(stat_id, lvl)
+	_stat_text_cache[key] = out
+	return out
 
 
 static func _stat_effect_text(stat_id: String, lvl: int) -> String:

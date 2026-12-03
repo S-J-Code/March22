@@ -491,8 +491,8 @@ func open_workbench(inv: InventoryComponent, surv: SuitSurvivalComponent, chest:
 # Иконки пекутся асинхронно в фоне: если окно открыли в первые секунды,
 # досыпаем готовые текстуры в уже построенные карточки.
 func _bind_icon_baker() -> void:
-	var baker: Node = ItemIconBaker._instance
-	if baker == null or not is_instance_valid(baker):
+	var baker: Node = ItemIconBaker.instance()
+	if baker == null:
 		return
 	var cb := Callable(self, "_on_icons_baked")
 	if not baker.is_connected("icons_baked", cb):
@@ -500,8 +500,8 @@ func _bind_icon_baker() -> void:
 
 
 func _unbind_icon_baker() -> void:
-	var baker: Node = ItemIconBaker._instance
-	if baker == null or not is_instance_valid(baker):
+	var baker: Node = ItemIconBaker.instance()
+	if baker == null:
 		return
 	var cb := Callable(self, "_on_icons_baked")
 	if baker.is_connected("icons_baked", cb):

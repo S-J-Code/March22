@@ -70,6 +70,7 @@ func _ready() -> void:
 	_body_mat.emission = Color(1.0, 0.25, 0.1)
 	_body_mat.emission_energy_multiplier = 4.0
 	_body_mesh.material_override = _body_mat
+	_body_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_body_mesh)
 	_body_mesh.owner = self
 
@@ -88,16 +89,23 @@ func _ready() -> void:
 	_marker_mat.emission = Color(0.85, 0.32, 0.12)
 	_marker_mat.emission_energy_multiplier = 0.55
 	_marker_ring.material_override = _marker_mat
+	_marker_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_marker_ring)
 	_marker_ring.owner = self
 
 	_light = OmniLight3D.new()
 	_light.name = "FlareLight"
+	_light.position = Vector3(0.0, 0.24, 0.0)
 	_light.light_color = Color(1.0, 0.35, 0.2)
 	_light.light_energy = _base_energy
 	_light.omni_range = 10.0
 	_light.omni_attenuation = 1.5
 	_light.shadow_enabled = false
+	_light.light_volumetric_fog_energy = 1.35
+	if DisplayServer.get_name() != "headless":
+		_light.shadow_enabled = true
+		_light.shadow_bias = 0.06
+		_light.shadow_blur = 1.6
 	add_child(_light)
 	_light.owner = self
 
@@ -134,6 +142,8 @@ func _become_spent_marker(emit_sig: bool = true) -> void:
 	is_burning = false
 	if _light:
 		_light.light_energy = 0.0
+		_light.shadow_enabled = false
+		_light.light_volumetric_fog_energy = 0.0
 		_light.visible = false
 
 	_body_mat.albedo_color = Color(0.18, 0.17, 0.17)

@@ -33,6 +33,7 @@ uniform vec3 color_ground_dust : source_color = vec3(0.26, 0.21, 0.15);
 uniform vec3 color_ground_slime : source_color = vec3(0.14, 0.30, 0.13);
 
 varying vec3 world_pos;
+varying vec3 world_normal;
 
 float hash21(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
@@ -67,6 +68,11 @@ float fbm(vec2 p) {
 	return v;
 }
 
+// Дешёвая высота рельефа для градиента нормали: только value_noise.
+float floor_bump_h(vec2 p) {
+	return value_noise(p * 4.5) * 0.55 + value_noise(p * 11.0) * 0.45;
+}
+
 // Voronoi: каменные плиты и чёткие трещины на стыках.
 // .x — расстояние до границы клетки, .y — идентификатор клетки (0..1)
 vec2 voronoi_stone(vec2 x) {
@@ -94,16 +100,9 @@ vec2 voronoi_stone(vec2 x) {
 	return vec2(edge, cell_id);
 }
 
-// Процедурная высота рельефа пола: каменные плиты, трещины и щебень.
-float floor_height(vec2 p) {
-	vec2 st = voronoi_stone(p * 0.85);
-	float crack = 1.0 - smoothstep(0.02, 0.11, st.x);
-	float grit = value_noise(p * 4.5) * 0.55 + value_noise(p * 11.0) * 0.45;
-	return grit * 0.42 - crack * 0.58;
-}
-
 void vertex() {
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	world_normal = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 }
 
 void fragment() {
@@ -164,11 +163,15 @@ void fragment() {
 	//    На слизи рельеф сглаживается (гладкое мокрое SSR-отражение), в тумане гаснет.
 	float b_amp = bump_strength * (1.0 - slime_mask * 0.80) * (1.0 - dust_mask * 0.35) * fog_vis;
 	if (b_amp > 0.005) {
+		// Градиент берём конечными разницами по дешёвому value_noise
+		// (никаких dFdx/dFdy — они давали 2x2-артефакты на трещинах).
 		float eps = 0.045;
-		float h0 = floor_height(wp);
-		float dhx = (floor_height(wp + vec2(eps, 0.0)) - h0) / eps;
-		float dhz = (floor_height(wp + vec2(0.0, eps)) - h0) / eps;
-		vec3 n_w = normalize(vec3(-dhx * b_amp, 1.0, -dhz * b_amp));
+		float h0 = floor_bump_h(wp);
+		float dhx = (floor_bump_h(wp + vec2(eps, 0.0)) - h0) / eps;
+		float dhz = (floor_bump_h(wp + vec2(0.0, eps)) - h0) / eps;
+		// Бамп ложится ПОВЕРХ реального уклона меша: на склонах пол не
+		// затирается обратно в плоский (0, 1, 0).
+		vec3 n_w = normalize(world_normal + vec3(-dhx * b_amp, 0.0, -dhz * b_amp));
 		NORMAL = normalize((VIEW_MATRIX * vec4(n_w, 0.0)).xyz);
 	}
 

@@ -225,8 +225,18 @@ func fire_event(event_id: Variant = null) -> String:
 	var pos: Vector3 = _pick_phantom_point(player.global_position, cfg)
 	var sm := SoundManager.instance
 	if sm != null:
-		if id == "phantom_silence":
-			sm.duck_ambient(float(spec.get("duck_sec", 3.0)))
+		if id == "phantom_silence_sting":
+			# Стингер-«провал» звучит сам, и сразу после него гасим фон на duck_sec,
+			# чтобы тишина читалась как событие, а не как пропавший звук.
+			sm.duck_ambient(float(spec.get("duck_sec", 3.0)), -18.0)
+			sm.play_3d_ex(id, pos, {
+				"bus": str(spec.get("bus", SoundManager.BUS_DREAD)),
+				"max_distance": 40.0,
+				"unit_size": 9.0,
+				"volume_db": float(spec.get("volume_db", -7.0)),
+				"priority": SoundManager.PRIO_PHANTOM,
+				"cooldown_ms": 350,
+			})
 		else:
 			var bonus: float = float(spec.get("first_visit_bonus_db", 0.0))
 			var vol: float = float(spec.get("volume_db", -7.0)) + bonus if real_triggers == 0 else float(spec.get("volume_db", -7.0))

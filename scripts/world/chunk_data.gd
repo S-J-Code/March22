@@ -40,6 +40,10 @@ var density: PackedByteArray      # 17*17 байт, 0-255
 var material_id: PackedByteArray  # 17*17 байт
 var liquid_type: PackedByteArray  # 17*17 байт (LiquidType)
 var liquid_level: PackedByteArray # 17*17 байт, 0-255
+# Высота пола в узле сетки, метры: плавные волны рельефа (±0.45) и утопленные
+# чаши рек/озёр/колодцев (до -0.36). Единый слой высоты: по нему строятся пол,
+# подошва стен, крышка, поверхность жидкостей и декор — стыки чанков без щелей.
+var floor_height: PackedFloat32Array # 17*17 float32
 var is_dirty: bool = true         # флаг — нужно перестроение меша стен
 var is_liquid_dirty: bool = true  # флаг — нужно перестроение меша жидкостей
 
@@ -55,6 +59,9 @@ func _init(coord: Vector2i) -> void:
 	liquid_type.resize(size)
 	liquid_level = PackedByteArray()
 	liquid_level.resize(size)
+	floor_height = PackedFloat32Array()
+	floor_height.resize(size)
+	floor_height.fill(0.0)
 
 
 # ─── Индексация ───────────────────────────────────────────────
@@ -139,3 +146,12 @@ func set_liquid(x: int, z: int, l_type: int, level: int) -> void:
 	liquid_type[idx] = final_type
 	liquid_level[idx] = clamped_lvl
 	is_liquid_dirty = true
+
+
+# ─── Высота пола ──────────────────────────────────────────────
+func get_floor_height(x: int, z: int) -> float:
+	return floor_height[get_index(x, z)]
+
+
+func set_floor_height(x: int, z: int, h: float) -> void:
+	floor_height[get_index(x, z)] = h

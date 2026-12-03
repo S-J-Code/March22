@@ -58,6 +58,9 @@ func apply_config() -> void:
 func _apply() -> void:
 	if _applied:
 		return
+	# apply_config() НЕ ставит _applied: setup() вызывается из _add_component() до
+	# _ready(), когда GameDB ещё может быть не готов. Первое надёжное применение —
+	# в _ready() компонента (и повторно его зовёт хост после подстройки).
 	apply_config()
 
 

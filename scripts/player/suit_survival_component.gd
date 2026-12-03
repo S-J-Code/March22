@@ -6,6 +6,10 @@ signal stats_changed()
 signal breaches_changed(count: int)
 signal buffs_changed(buffs: Dictionary)
 signal player_died()
+signal environment_changed(kind: int, drain_mult: float)
+signal contamination_changed(value: float)
+
+enum EnvKind { BASE_HUB, BASE_YARD, SURFACE, MINE }
 
 @export var max_oxygen: float = 100.0
 @export var max_integrity: float = 100.0
@@ -64,6 +68,11 @@ var _was_suffocating: bool = false
 # На базе (current_level == 0) скафандр не тратит O2 и не задыхается даже без баллона.
 var safe_zone: bool = false
 
+var env_kind: int = EnvKind.BASE_HUB
+var env_o2_drain_mult: float = 1.0
+var env_breach_chance_per_sec: float = 0.0
+var spore_contamination: float = 0.0 # 0.0 .. 1.0
+
 var active_buffs: Dictionary = {}
 var _external_weight_ratio: float = 0.0
 var _external_is_moving: bool = false
@@ -121,6 +130,27 @@ func bind_progression(p: ProgressionManager) -> void:
 
 func roll_breach(base_chance: float) -> bool:
 	return randf() < clampf(base_chance * breach_chance_mult, 0.0, 1.0)
+
+
+func set_environment(kind: int, drain_mult: float, breach_rate: float = 0.0) -> void:
+	env_kind = kind
+	env_o2_drain_mult = maxf(drain_mult, 0.0)
+	env_breach_chance_per_sec = maxf(breach_rate, 0.0)
+	safe_zone = (kind == EnvKind.BASE_HUB)
+	environment_changed.emit(env_kind, env_o2_drain_mult)
+
+
+func add_spore_contamination(amount: float) -> void:
+	var next_val: float = clampf(spore_contamination + amount, 0.0, 1.0)
+	if not is_equal_approx(next_val, spore_contamination):
+		spore_contamination = next_val
+		contamination_changed.emit(spore_contamination)
+
+
+func clear_spore_contamination() -> void:
+	if spore_contamination > 0.0:
+		spore_contamination = 0.0
+		contamination_changed.emit(0.0)
 
 
 func _ready() -> void:
@@ -188,6 +218,8 @@ func _process(delta: float) -> void:
 		var w_drain: float = float(scfg.get("water_drain", WATER_DRAIN))
 		food = maxf(food - f_drain * _survival_food_mult * delta, 0.0)
 		water = maxf(water - w_drain * _survival_food_mult * delta, 0.0)
+		if env_breach_chance_per_sec > 0.0 and randf() < env_breach_chance_per_sec * delta:
+			take_suit_hit(3.5, roll_breach(0.28))
 
 	_emit_cooldown += delta
 	if _emit_cooldown >= EMIT_INTERVAL:
@@ -404,6 +436,8 @@ func reset_suit() -> void:
 	food = max_stamina_food
 	water = max_stamina_food
 	breaches = 0
+	spore_contamination = 0.0
+	contamination_changed.emit(0.0)
 	stamina = max_stamina
 	is_sprinting = false
 	is_exhausted = false
@@ -443,7 +477,7 @@ func _tick_buffs(delta: float) -> bool:
 func _compute_o2_drain(delta: float) -> float:
 	var scfg: Dictionary = _surv_cfg()
 	var bcfg: Dictionary = _buff_cfg()
-	var drain: float = float(scfg.get("base_o2_drain", BASE_O2_DRAIN))
+	var drain: float = float(scfg.get("base_o2_drain", BASE_O2_DRAIN)) * env_o2_drain_mult
 	var breach_leak: float = float(scfg.get("breach_o2_leak", BREACH_O2_LEAK))
 
 	if active_buffs.has("coagulant"):

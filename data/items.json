@@ -367,6 +367,34 @@
 			"usage_hint": "ПКМ → «Выпить» или ЛКМ из хотбара.",
 			"water_restore": 50.0,
 			"weight": 0.35
+		},
+		"crawler_finger": {
+			"can_drop": true,
+			"detailed_description": "Пятисуставчатый палец слепыша-ползуна: кость на удивление крепкая, а на кончике запеклась тёмная кровь, будто существо копалось ею в камне.",
+			"display_name": "Костяной палец",
+			"icon_color": "#cfc6b0",
+			"item_type": "MONSTER_LOOT",
+			"max_capacity": 100.0,
+			"max_charge": 100.0,
+			"max_stack": 16.0,
+			"short_description": "Удлинённая фаланга слепыша со спёкшейся кровью у когтя.",
+			"short_label": "FNG",
+			"usage_hint": "Материал для усиленных заплаток и апгрейдов костюма на Верстаке.",
+			"weight": 0.09
+		},
+		"torn_cloth": {
+			"can_drop": true,
+			"detailed_description": "Кусок рабочего комбинезона, который ползун таскал на себе так долго, что ткань срослась с его телом. Оранжевая полоса ещё отражает свет фонаря.",
+			"display_name": "Лоскут комбинезона",
+			"icon_color": "#a86b3e",
+			"item_type": "MONSTER_LOOT",
+			"max_capacity": 100.0,
+			"max_charge": 100.0,
+			"max_stack": 16.0,
+			"short_description": "Пропитанная сыростью ткань диггера со светоотражающей полосой.",
+			"short_label": "CLT",
+			"usage_hint": "Материал для рюкзака и крафта глушителя шума.",
+			"weight": 0.1
 		}
 	},
 	"starter_backpack": [

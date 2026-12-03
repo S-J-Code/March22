@@ -4,8 +4,8 @@ class_name LaserBolt extends Node3D
 
 const SPEED: float = 38.0
 const MAX_DISTANCE: float = 45.0
-# Слои: 1 = WorldWalls, 16 = (5-й слой) под будущих мобов
-const COLLISION_MASK: int = 1 | 16
+# Слои: 1 = WorldWalls, 2 = Floor (рельеф чанка / MineFloor), 16 = (5-й слой) мобы
+const COLLISION_MASK: int = 1 | 2 | 16
 
 const COLOR_CORE := Color(0.85, 0.95, 1.0)
 const COLOR_GLOW := Color(0.20, 0.55, 1.00)

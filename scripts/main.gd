@@ -50,11 +50,16 @@ var _pending_death_pos: Vector3 = Vector3.ZERO
 var _pending_wake_fx: bool = false
 
 # ── Активная локация ──
+enum Location { BASE, SURFACE, MINE }
+
 var current_scene_root: Node3D = null
 var base_world: BaseWorld = null
 var mine_level: MineLevel = null
 var mine_return_pad: MineReturnPad = null
 var world_manager: WorldManager = null
+var surface_world: SurfaceWorld = null
+var current_location: Location = Location.BASE
+var _base_spawn_at_gate: bool = false
 
 var current_level: int = 0  # 0 = база, 1..N = уровни шахты
 var selected_mine_level: int = 1
@@ -349,6 +354,8 @@ func _save_all_state() -> void:
 	if base_world and is_instance_valid(base_world):
 		save_manager.capture_base_stations(base_world)
 		save_manager.capture_base_corpses(base_world)
+	if current_location == Location.SURFACE and surface_world and is_instance_valid(surface_world):
+		save_manager.capture_surface_corpses(surface_world)
 	if current_level > 0 and world_manager and is_instance_valid(world_manager):
 		save_manager.capture_level_flares(current_level, world_manager)
 		save_manager.capture_level_entities(current_level, world_manager)
@@ -389,7 +396,7 @@ func _on_escape_pressed() -> void:
 
 func _open_pause_menu() -> void:
 	get_tree().paused = true
-	pause_menu.open_pause(current_level > 0, current_level)
+	pause_menu.open_pause(current_location != Location.BASE, current_level, current_location == Location.SURFACE)
 
 
 func _close_pause_menu() -> void:
@@ -411,6 +418,8 @@ func _on_save_and_menu_requested() -> void:
 	if save_manager != null:
 		save_manager.data.clear()
 	current_level = 0
+	current_location = Location.BASE
+	_base_spawn_at_gate = false
 	_previous_level = 0
 	_live_doppelganger = null
 	_set_gameplay_active(false)
@@ -438,6 +447,8 @@ func _on_start_new_game(slot: String) -> void:
 		player.survival.reset_suit()
 	selected_mine_level = 1
 	current_level = 0
+	current_location = Location.BASE
+	_base_spawn_at_gate = false
 	_previous_level = 0
 	_live_doppelganger = null
 	_session_active = true
@@ -468,18 +479,31 @@ func _on_load_game(slot: String) -> void:
 	var saved_lvl: int = clampi(int(save_manager.data.get("current_level", 0)), 0, SaveManager.MAX_MINE_LEVEL)
 	var max_unlocked: int = progression.max_unlocked_level if progression else 1
 	selected_mine_level = clampi(int(save_manager.data.get("selected_level", 1)), 1, max_unlocked)
-	# Ставим current_level = saved_lvl до входа, чтобы при загрузке в шахте не срабатывало _heal_tunnels()
+	var saved_loc_str: String = str(save_manager.data.get("current_location", "mine" if saved_lvl > 0 else "base"))
+	var target_loc: Location = Location.BASE
+	if saved_loc_str == "surface":
+		target_loc = Location.SURFACE
+		saved_lvl = 0
+	elif saved_loc_str == "mine" or saved_lvl > 0:
+		target_loc = Location.MINE
+		saved_lvl = clampi(saved_lvl, 1, SaveManager.MAX_MINE_LEVEL)
+	current_location = target_loc
 	current_level = saved_lvl
 	_is_player_dead = false
 	if death_screen:
 		death_screen.hide_all()
 	if player:
 		player.revive_player()
-	_enter_level_session(saved_lvl, false)
+	_enter_location_session(target_loc, saved_lvl, false)
 
 
 # ─── Переход между локациями ──────────────────────────────────
 func _enter_level_session(target_level: int, save_before_leave: bool = true) -> void:
+	var loc: Location = Location.MINE if target_level > 0 else Location.BASE
+	_enter_location_session(loc, maxi(0, target_level), save_before_leave)
+
+
+func _enter_location_session(target_loc: Location, target_mine_level: int = 0, save_before_leave: bool = true) -> void:
 	if _is_transitioning:
 		return
 	if save_before_leave and _session_active:
@@ -488,31 +512,45 @@ func _enter_level_session(target_level: int, save_before_leave: bool = true) -> 
 	_set_gameplay_active(false)
 	elevator_panel.visible = false
 
-	var clean_lvl: int = maxi(0, target_level)
-	var session_title: String = "СЕССИЯ: БАЗА" if clean_lvl == 0 else "СЕССИЯ: ПОДЗЕМЕЛЬЕ (УР. %d)" % clean_lvl
+	var clean_lvl: int = maxi(1, target_mine_level) if target_loc == Location.MINE else 0
+	var session_title: String = "СЕССИЯ: БАЗА «УСТЬЕ»"
+	if target_loc == Location.SURFACE:
+		session_title = "СЕССИЯ: ПОКРОВ"
+	elif target_loc == Location.MINE:
+		session_title = "СЕССИЯ: ПОДЗЕМЕЛЬЕ (УР. %d)" % clean_lvl
+
 	loading_screen.show_loading(session_title, "Сохранение состояния...", 15.0)
 	await get_tree().process_frame
 
 	_previous_level = current_level
+	current_location = target_loc
 	current_level = clean_lvl
 	save_manager.data["current_level"] = current_level
+	save_manager.data["current_location"] = "surface" if target_loc == Location.SURFACE else ("mine" if target_loc == Location.MINE else "base")
 	if progression:
 		save_manager.data["max_unlocked_level"] = progression.max_unlocked_level
+	if player:
+		# Смерть на Покрове обрабатывается так же, как в шахте: через экран смерти и труп.
+		player.report_death_without_world = (target_loc == Location.SURFACE)
 
 	loading_screen.set_progress("Выгрузка предыдущей локации...", 35.0)
 	_unload_current_location()
 	await get_tree().process_frame
 
-	if current_level == 0:
-		loading_screen.set_progress("Загрузка базы...", 55.0)
-		await get_tree().process_frame
-		_load_base_world()
-	else:
-		loading_screen.set_progress("Генерация чанков и восстановление мира...", 55.0)
-		await get_tree().process_frame
-		_load_mine_level(current_level)
+	match target_loc:
+		Location.BASE:
+			loading_screen.set_progress("Загрузка базы...", 55.0)
+			await get_tree().process_frame
+			_load_base_world()
+		Location.SURFACE:
+			loading_screen.set_progress("Развёртывание Покрова...", 55.0)
+			await get_tree().process_frame
+			_load_surface_world()
+		Location.MINE:
+			loading_screen.set_progress("Генерация чанков и восстановление мира...", 55.0)
+			await get_tree().process_frame
+			_load_mine_level(current_level)
 
-	# Сразу фиксируем актуальное состояние нового/загруженного слота на диск
 	_save_all_state()
 	loading_screen.set_progress("Готово", 95.0)
 	await get_tree().process_frame
@@ -549,6 +587,7 @@ func _unload_current_location() -> void:
 		current_scene_root.queue_free()
 	current_scene_root = null
 	base_world = null
+	surface_world = null
 	mine_level = null
 	mine_return_pad = null
 	world_manager = null
@@ -576,6 +615,8 @@ func _load_base_world() -> void:
 	current_scene_root = base_world
 	add_child(base_world)
 	base_world.player_atmosphere_changed.connect(_on_base_atmosphere_changed)
+	if base_world.has_signal("surface_exit_requested"):
+		base_world.surface_exit_requested.connect(_on_surface_exit_requested)
 
 	# Один обработчик на все станки базы: и на стартовые, и на построенные игроком.
 	build_controller = BaseBuildController.new()
@@ -612,10 +653,18 @@ func _load_base_world() -> void:
 	if player:
 		player.world_manager = null
 		player.velocity = Vector3.ZERO
-		player.global_position = base_world.get_spawn_position()
-		if player.survival:
-			player.survival.safe_zone = true
-		player.status_message.emit("Вы на базе", 1.8)
+		if _base_spawn_at_gate and base_world.has_method("get_perimeter_spawn_position"):
+			_base_spawn_at_gate = false
+			player.global_position = base_world.get_perimeter_spawn_position()
+			if player.survival:
+				player.survival.set_environment(SuitSurvivalComponent.EnvKind.BASE_YARD, 0.5)
+			player.status_message.emit("Вы вернулись в кратер «Устье»", 2.0)
+		else:
+			_base_spawn_at_gate = false
+			player.global_position = base_world.get_spawn_position()
+			if player.survival:
+				player.survival.set_environment(SuitSurvivalComponent.EnvKind.BASE_HUB, 0.0)
+			player.status_message.emit("Вы на базе", 1.8)
 	if atmosphere:
 		atmosphere.apply_level(0)
 
@@ -624,10 +673,13 @@ func _load_base_world() -> void:
 func _on_base_atmosphere_changed(is_outside: bool) -> void:
 	if player == null or player.survival == null:
 		return
-	player.survival.safe_zone = not is_outside
+	if is_outside:
+		player.survival.set_environment(SuitSurvivalComponent.EnvKind.BASE_YARD, 0.5)
+	else:
+		player.survival.set_environment(SuitSurvivalComponent.EnvKind.BASE_HUB, 0.0)
 	if player.has_signal("status_message"):
 		player.status_message.emit(
-			"За валом кратера: расход O2 возобновлён" if is_outside else "Атмосфера ХАБа: O2 не тратится",
+			"Двор кратера: расход O2 возобновлён" if is_outside else "Атмосфера ХАБа: O2 не тратится",
 			2.2
 		)
 
@@ -668,16 +720,80 @@ func _load_mine_level(level_num: int) -> void:
 		player.world_manager = world_manager
 		player.velocity = Vector3.ZERO
 		if player.survival:
-			player.survival.safe_zone = false
+			player.survival.set_environment(SuitSurvivalComponent.EnvKind.MINE, 1.0)
 		player.global_position = mine_level.get_spawn_position()
 		world_manager.update_chunks_around([player.global_position], true)
 		# Компилируем шейдер луж и оба пайплайна GPUParticles3D под экраном загрузки
 		var cam: Camera3D = player.get_node_or_null("CameraPivot/Camera3D") as Camera3D
 		GoreFX.warmup(world_manager, cam)
+		# И шейдеры/частицы взрыва: первый динамит не должен фризить на PSO.
+		ExplosionFX.warmup(world_manager, cam)
 		player.status_message.emit("Уровень %d (сид %d)" % [level_num, lvl_seed], 2.2)
 	if atmosphere:
 		atmosphere.apply_level(level_num)
 
+
+
+
+func _load_surface_world() -> void:
+	surface_world = SurfaceWorld.new()
+	surface_world.name = "SurfaceWorld"
+	surface_world.configure(save_manager.get_surface_seed(), save_manager.get_resonance())
+	current_scene_root = surface_world
+	add_child(surface_world)
+	surface_world.return_to_base_requested.connect(_on_surface_return_requested)
+
+	_spawn_surface_corpses()
+
+	if sound_manager:
+		sound_manager.bind_context(null, player)
+		sound_manager.set_loop_active("ambient", false)
+
+	if player:
+		player.world_manager = null
+		player.velocity = Vector3.ZERO
+		player.global_position = surface_world.get_spawn_position()
+		if player.survival:
+			player.survival.set_environment(SuitSurvivalComponent.EnvKind.SURFACE, 0.6)
+		player.status_message.emit("Покров: открытая поверхность", 2.2)
+	if atmosphere:
+		if atmosphere.has_method("apply_surface"):
+			atmosphere.apply_surface(save_manager.get_resonance())
+		else:
+			atmosphere.apply_level(0)
+
+
+func _on_surface_exit_requested(_p: Node3D) -> void:
+	if _is_transitioning:
+		return
+	_enter_location_session(Location.SURFACE, 0, true)
+
+
+func _on_surface_return_requested(_p: Node3D) -> void:
+	if _is_transitioning:
+		return
+	_base_spawn_at_gate = true
+	_enter_location_session(Location.BASE, 0, true)
+
+
+func _spawn_surface_corpses() -> void:
+	if surface_world == null or not is_instance_valid(surface_world) or save_manager == null:
+		return
+	for c_raw in save_manager.get_surface_corpses():
+		if typeof(c_raw) != TYPE_DICTIONARY:
+			continue
+		var cd: Dictionary = c_raw
+		var corpse := PlayerZombie.new()
+		corpse.spawn_key = str(cd.get("spawn_key", SaveManager.make_corpse_uid()))
+		corpse.corpse_display_name = "Твой труп"
+		surface_world.add_child(corpse)
+		var cpos := Vector3(float(cd.get("x", 0.0)), float(cd.get("y", 0.0)), float(cd.get("z", 0.0)))
+		var raw_slots: Variant = cd.get("slots", [])
+		var slot_count: int = PlayerZombie.SLOT_BP_START
+		if raw_slots is Array:
+			slot_count = maxi(slot_count, (raw_slots as Array).size())
+		var slots: Array[Dictionary] = SaveManager.deserialize_slot_array(raw_slots, slot_count)
+		corpse.restore_as_corpse(cpos, float(cd.get("ry", 0.0)), slots)
 
 # ─── Бур-лифт ─────────────────────────────────────────────────
 func _on_pad_level_changed(lvl: int, _depth_m: float) -> void:
@@ -717,6 +833,9 @@ func _on_return_to_base_requested() -> void:
 
 func _sync_elevator_ui() -> void:
 	if elevator_panel == null or _is_transitioning or player == null:
+		return
+	if current_location == Location.SURFACE:
+		elevator_panel.visible = false
 		return
 
 	var near_pad: bool = false
@@ -765,7 +884,7 @@ func _process(_delta: float) -> void:
 	_sync_elevator_ui()
 	_update_beacon()
 	if build_toggle_btn != null:
-		build_toggle_btn.visible = current_level == 0 and base_world != null \
+		build_toggle_btn.visible = current_location == Location.BASE and base_world != null \
 			and build_controller != null and is_instance_valid(build_controller) and not build_controller.is_active
 
 	if loot_window and loot_window.visible:
@@ -813,7 +932,7 @@ func _input(event: InputEvent) -> void:
 
 # ─── Режим строительства ─────────────────────────────────────
 func toggle_build_mode() -> void:
-	if current_level != 0 or build_controller == null or not is_instance_valid(build_controller):
+	if current_location != Location.BASE or build_controller == null or not is_instance_valid(build_controller):
 		return
 	if player == null or player.inventory == null:
 		return
@@ -826,7 +945,7 @@ func _on_build_mode_changed(active: bool) -> void:
 		if active:
 			build_panel.refresh()
 	if build_toggle_btn != null:
-		build_toggle_btn.visible = (not active) and current_level == 0 and base_world != null
+		build_toggle_btn.visible = (not active) and current_location == Location.BASE and base_world != null
 	if tooltip_ui != null and active:
 		tooltip_ui.hide_tooltip()
 
@@ -917,6 +1036,32 @@ func _finalize_mine_death(death_pos: Vector3) -> void:
 		return
 	var lvl: int = current_level
 	var inv: InventoryComponent = player.inventory
+
+	if current_location == Location.SURFACE:
+		if surface_world and is_instance_valid(surface_world):
+			save_manager.capture_surface_corpses(surface_world)
+		var surf_slots: Array[Dictionary] = _build_zombie_loot(inv, 0.75, true)
+		save_manager.add_surface_corpse(death_pos, surf_slots)
+		# Труп сразу появляется в мире: иначе следующий capture_surface_corpses
+		# (при выходе с Покрова) перезапишет запись пустым списком нод.
+		if surface_world and is_instance_valid(surface_world):
+			var surface_corpse_list: Array = save_manager.get_surface_corpses()
+			var corpse_key: String = SaveManager.make_corpse_uid()
+			if not surface_corpse_list.is_empty():
+				corpse_key = str((surface_corpse_list.back() as Dictionary).get("spawn_key", corpse_key))
+			var surf_corpse := PlayerZombie.new()
+			surf_corpse.spawn_key = corpse_key
+			surf_corpse.corpse_display_name = "Твой труп"
+			surface_world.add_child(surf_corpse)
+			surf_corpse.restore_as_corpse(death_pos, 0.0, surf_slots)
+		save_manager.add_resonance(1)
+		inv.clear_all_slots()
+		_grant_respawn_kit(inv)
+		player.revive_player()
+		if player.survival:
+			player.survival.set_environment(SuitSurvivalComponent.EnvKind.BASE_HUB, 0.0)
+			player.survival.reset_suit()
+		return
 
 	if lvl == 0:
 		# Смерть снаружи ХАБа на поверхности: обычный облутаемый труп без зомби и без Резонанса.
@@ -1025,6 +1170,8 @@ func _on_death_main_menu_requested() -> void:
 	if save_manager:
 		save_manager.data.clear()
 	current_level = 0
+	current_location = Location.BASE
+	_base_spawn_at_gate = false
 	_previous_level = 0
 	_live_doppelganger = null
 	_set_gameplay_active(false)

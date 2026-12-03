@@ -4,6 +4,7 @@ class_name EnemyRegistry extends RefCounted
 const SCRIPTS: Dictionary = {
 	"cave_mite": preload("res://scripts/enemies/cave_mite.gd"),
 	"cave_bat": preload("res://scripts/enemies/cave_bat.gd"),
+	"pale_crawler": preload("res://scripts/enemies/pale_crawler.gd"),
 	"player_zombie": preload("res://scripts/enemies/player_zombie.gd"),
 }
 
@@ -28,7 +29,10 @@ static func create(id: String) -> EnemyBase:
 	return script.new() as EnemyBase
 
 
-static func roll_id_for_level(rng: RandomNumberGenerator, level_num: int) -> String:
+# ring_index — расстояние спавн-клетки от лифта (0 ближнее / 1 среднее / 2 дальнее).
+# Запись с min_ring выпадает из взвешенного выбора в ближних кольцах (слепыш-ползун
+# живёт только в дальних коридорах катакомб).
+static func roll_id_for_level(rng: RandomNumberGenerator, level_num: int, ring_index: int = 0) -> String:
 	var db: Variant = _db()
 	if db != null:
 		var lvl_def: Dictionary = db.get_level_def(level_num)
@@ -39,6 +43,8 @@ static func roll_id_for_level(rng: RandomNumberGenerator, level_num: int) -> Str
 				if entry is Dictionary:
 					var eid: String = str(entry.get("enemy_id", ""))
 					var w: float = float(entry.get("weight", 1.0))
+					if ring_index < int((entry as Dictionary).get("min_ring", 0)):
+						continue
 					if SCRIPTS.has(eid) and w > 0.0:
 						table.append([eid, w])
 			if not table.is_empty():

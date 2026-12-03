@@ -25,6 +25,8 @@ func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	alignment = BoxContainer.ALIGNMENT_END
 	add_theme_constant_override("separation", 4)
+	# Мобы (например, слепыш-ползун) находят лог через группу, без знания о Main.
+	add_to_group("notification_feed")
 
 	# Правый нижний угол, зазор над панелью «Контейнеры»
 	anchor_left = 1.0

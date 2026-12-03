@@ -134,6 +134,17 @@ func _test_pools_and_loops() -> void:
 	ck(sm._loops.size() == 5, "5 луп-каналов (ambient/drill/flamer/hiss/breath)")
 	for loop_id in ["drill", "flamer", "hiss", "breath", "ambient"]:
 		ck(sm._loops.has(loop_id), "луп-канал %s существует" % loop_id)
+	# Каждый id из data/dread.json должен реально существовать в пуле потоков, иначе
+	# DreadDirector.play_3d_ex() молча возвращает null и событие страха не звучит.
+	var dread_events: Dictionary = {}
+	var db: Variant = root.get_node_or_null("GameDB")
+	if db != null and db.has_method("get_dread_config"):
+		var cfg: Variant = db.call("get_dread_config")
+		if cfg is Dictionary:
+			dread_events = (cfg as Dictionary).get("events", {})
+	ck(not dread_events.is_empty(), "data/dread.json отдаёт события страха (%d)" % dread_events.size())
+	for ev_id in dread_events.keys():
+		ck(sm.has_sound(str(ev_id)), "событие страха '%s' есть в звуковом пуле" % str(ev_id))
 	# set_loop_active поднимает целевую громкость и запускает плеер
 	sm.set_loop_active("drill", true, 1.0)
 	var entry: Dictionary = sm._loops["drill"]

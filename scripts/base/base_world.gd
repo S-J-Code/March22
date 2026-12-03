@@ -25,12 +25,14 @@ var _blueprints: Array[Dictionary] = []
 
 var surface_gen: SurfaceGenerator
 var resurrection_pod: ResurrectionPod
+var perimeter_gate: PerimeterGate = null
 var _resonance_spikes: Node3D
 
 const HUB_SIZE: Vector2 = Vector2(12.0, 11.0)
 const HUB_CENTER: Vector3 = Vector3(0.0, 0.0, -2.0)
 const DOOR_Z: float = 3.5                       # южная стена ХАБа (HUB_CENTER.z + HUB_SIZE.y/2)
 const TOWER_POS: Vector3 = Vector3(0.0, 0.0, 11.5)
+const PERIMETER_GATE_POS: Vector3 = Vector3(0.0, 0.0, 31.5) # Южный край кратера (CENTER.z = 4, CRATER_R = 30)
 const SPAWN_FALLBACK: Vector3 = Vector3(0.0, 1.0, -6.0)
 const BLUEPRINTS_PATH: String = "res://data/base_blueprints.json"
 
@@ -41,6 +43,7 @@ const FULL_STARTER_KIT: bool = false
 
 signal player_atmosphere_changed(is_outside: bool)
 signal station_spawned(station: BaseStation)
+signal surface_exit_requested(player: Node3D)
 
 
 func _ready() -> void:
@@ -49,6 +52,7 @@ func _ready() -> void:
 	_build_sun()
 	_build_hub()
 	_build_airlock()
+	_build_perimeter_gate()
 	_build_stations()
 	_build_path_lights()
 	_build_tower_and_elevator()
@@ -71,6 +75,7 @@ func _build_surface() -> void:
 	var exclusions: Array[Dictionary] = [
 		{"rect": Rect2(-14.0, -12.0, 28.0, 14.0)},
 		{"rect": Rect2(-4.0, 0.0, 8.0, 16.0)},
+		{"rect": Rect2(-5.0, 26.5, 10.0, 7.0)},  # площадка перед Воротами Периметра
 	]
 	surface_gen = SurfaceGenerator.new()
 	surface_gen.name = "Surface"
@@ -184,6 +189,23 @@ func _set_player_outside(outside: bool) -> void:
 		return
 	is_player_outside = outside
 	player_atmosphere_changed.emit(outside)
+
+
+# ─── Ворота Периметра ────────────────────────────────────────
+func _build_perimeter_gate() -> void:
+	# Единственный наземный выход из кратера: в южном валу, за вышкой бур-лифта.
+	perimeter_gate = PerimeterGate.new()
+	perimeter_gate.name = "PerimeterGate"
+	perimeter_gate.leads_to_surface = true
+	perimeter_gate.position = PERIMETER_GATE_POS
+	perimeter_gate.gate_transition_requested.connect(func(_to_surf: bool, p: Node3D) -> void:
+		surface_exit_requested.emit(p)
+	)
+	add_child(perimeter_gate)
+
+
+func get_perimeter_spawn_position() -> Vector3:
+	return PERIMETER_GATE_POS + Vector3(0.0, 1.0, -3.2) # Внутри двора перед воротами (капсула 1.6: центр на 1.0)
 
 
 # ─── Станки ──────────────────────────────────────────────────

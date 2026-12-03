@@ -140,12 +140,18 @@ func _play_hit_fx() -> void:
 	_hit_tween.tween_property(_model, "scale", Vector3.ONE, 0.12)
 
 
+func _get_corpse_floor_y(pos: Vector3) -> float:
+	if world_manager != null and world_manager.has_method("get_floor_height_at"):
+		return float(world_manager.call("get_floor_height_at", pos)) + 0.18
+	return 0.18
+
+
 func _play_death_fx() -> void:
 	if _hit_tween and _hit_tween.is_valid():
 		_hit_tween.kill()
 	var tw := _new_fx_tween().set_parallel(true)
 	tw.tween_property(self, "rotation:z", deg_to_rad(88.0), 0.35).set_trans(Tween.TRANS_BOUNCE)
-	tw.tween_property(self, "global_position:y", 0.18, 0.35)
+	tw.tween_property(self, "global_position:y", _get_corpse_floor_y(global_position), 0.35)
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -878,6 +884,12 @@ func _extinguish_corpse_glow(node: Node = null) -> void:
 				dead_mat.albedo_color = Color(0.08, 0.08, 0.09)
 				dead_mat.roughness = 0.85
 				mi.material_override = dead_mat
+		elif mi.material_override is ShaderMaterial:
+			var orig_s := mi.material_override as ShaderMaterial
+			var dead_s := orig_s.duplicate() as ShaderMaterial
+			dead_s.set_shader_parameter("dead_factor", 1.0)
+			dead_s.set_shader_parameter("windup_glow", 0.0)
+			mi.material_override = dead_s
 	for ch in start.get_children():
 		_extinguish_corpse_glow(ch)
 
@@ -903,7 +915,7 @@ func restore_as_corpse(pos: Vector3, yaw: float, saved_slots: Array[Dictionary])
 	collision_mask = 3
 
 	_extinguish_corpse_glow(_model)
-	global_position = Vector3(pos.x, 0.18, pos.z)
+	global_position = Vector3(pos.x, _get_corpse_floor_y(pos), pos.z)
 	rotation = Vector3(0.0, yaw, deg_to_rad(88.0))
 	if is_dismembered:
 		apply_dismembered_corpse_visuals()
@@ -970,6 +982,8 @@ func detach_limbs_for_gib(is_crit: bool) -> Array[Node3D]:
 	for i in range(mini(want, candidates.size())):
 		var part: Node3D = candidates[i]
 		var copy := part.duplicate() as Node3D
+		if part.is_inside_tree():
+			copy.set_meta("world_xform", part.global_transform)
 		part.visible = false
 		out.append(copy)
 	return out

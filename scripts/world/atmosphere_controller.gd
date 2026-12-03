@@ -103,6 +103,22 @@ func apply_level(level_num: int) -> void:
 	_update_air_particles_for_level(level_num)
 
 
+func apply_surface(resonance: int = 0) -> void:
+	_current_level = -2
+	if _env != null:
+		var r_t: float = clampf(float(resonance) / 5.0, 0.0, 1.0)
+		_env.ambient_light_color = Color(0.11, 0.13, 0.17).lerp(Color(0.22, 0.09, 0.12), r_t)
+		_env.ambient_light_energy = 0.58
+		_env.volumetric_fog_enabled = true
+		_env.volumetric_fog_density = lerpf(0.011, 0.022, r_t)
+		_env.volumetric_fog_albedo = Color(0.56, 0.52, 0.50).lerp(Color(0.68, 0.34, 0.38), r_t)
+		_env.volumetric_fog_emission = Color(0.08, 0.02, 0.03) * r_t
+		_env.volumetric_fog_emission_energy = 0.18 * r_t
+		_env.volumetric_fog_anisotropy = 0.42
+		_env.volumetric_fog_length = 65.0
+	_update_air_particles_for_level(0)
+
+
 func _mine_preset(lvl: int) -> Dictionary:
 	match lvl:
 		1:

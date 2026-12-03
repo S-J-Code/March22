@@ -272,9 +272,18 @@ static func spawn_splat_decal(parent: Node, pos: Vector3, spec: Dictionary, radi
 	var emit_col: Color = spec.get("emit_color", Color.BLACK)
 	var emit_e: float = float(spec.get("emit_energy", 0.0))
 
+	# В шахте parent — WorldManager с рельефом пола: лужа строится микро-сеткой,
+	# вершины которой обтягивают склон и не висят в воздухе и не уходят в грунт.
+	var draped: bool = parent.has_method("get_floor_height_at")
+	var dropped_mesh: ArrayMesh = null
+	var center_y: float = pos.y
+	if draped:
+		center_y = float(parent.call("get_floor_height_at", Vector3(pos.x, 0.0, pos.z)))
+		dropped_mesh = _build_draped_splat_mesh(parent, pos, radius, center_y)
+
 	var mi := MeshInstance3D.new()
-	# Один кэшированный меш на все лужи: размер задаётся через scale (ниже).
-	mi.mesh = _get_splat_mesh()
+	# Один кэшированный меш на все плоские лужи: размер задаётся через scale (ниже).
+	mi.mesh = dropped_mesh if dropped_mesh != null else _get_splat_mesh()
 	var mat := ShaderMaterial.new()
 	mat.shader = SPLAT_SHADER
 	mat.set_shader_parameter("splat_color", Vector3(blood_col.r, blood_col.g, blood_col.b))
@@ -284,8 +293,14 @@ static func spawn_splat_decal(parent: Node, pos: Vector3, spec: Dictionary, radi
 	mat.set_shader_parameter("fade", 1.0)
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mi.position = Vector3(pos.x, 0.032, pos.z)
-	mi.scale = Vector3(0.18 * radius * 2.0, 1.0, 0.18 * radius * 2.0)
+	if draped:
+		# Сетка уже в метрах и с мировой высотой относительно central: масштабируем
+		# только «расползание» пятна к Vector3.ONE, высоту оставляем как есть.
+		mi.position = Vector3(pos.x, center_y, pos.z)
+		mi.scale = Vector3(0.18, 1.0, 0.18)
+	else:
+		mi.position = Vector3(pos.x, 0.032, pos.z)
+		mi.scale = Vector3(0.18 * radius * 2.0, 1.0, 0.18 * radius * 2.0)
 	parent.add_child(mi)
 
 	_active_splats.append(mi)
@@ -300,6 +315,48 @@ static func spawn_splat_decal(parent: Node, pos: Vector3, spec: Dictionary, radi
 		if is_instance_valid(old):
 			old.queue_free()
 
+	# Расползание: плоская лужа масштабируется от 0.18 диаметра до полного,
+	# обтягивающая — от 0.18 к Vector3.ONE (её геометрия уже в метрах).
 	var tw := mi.create_tween()
-	var full_scale := Vector3.ONE * radius * 2.0
+	var full_scale := Vector3.ONE if draped else Vector3.ONE * radius * 2.0
 	tw.tween_property(mi, "scale", full_scale, 0.26).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+
+
+# Компактная сетка 3x3 (16 вершин, 18 треугольников) в локальных [-radius..+radius]:
+# каждая вершина сидит на рельефе пола, UV в [0..1] для шейдера gore_splat.
+static func _build_draped_splat_mesh(parent: Node, pos: Vector3, radius: float, center_y: float) -> ArrayMesh:
+	const STEPS: int = 3
+	var verts: PackedVector3Array = PackedVector3Array()
+	var normals: PackedVector3Array = PackedVector3Array()
+	var uvs: PackedVector2Array = PackedVector2Array()
+	var side: float = radius * 2.0
+	for iz in range(STEPS + 1):
+		for ix in range(STEPS + 1):
+			var u: float = float(ix) / float(STEPS)
+			var v: float = float(iz) / float(STEPS)
+			var lx: float = -radius + u * side
+			var lz: float = -radius + v * side
+			var wy: float = float(parent.call("get_floor_height_at", Vector3(pos.x + lx, 0.0, pos.z + lz)))
+			verts.append(Vector3(lx, wy - center_y + 0.035, lz))
+			normals.append(Vector3.UP)
+			uvs.append(Vector2(u, v))
+
+	var indices: PackedInt32Array = PackedInt32Array()
+	var row: int = STEPS + 1
+	for iz in range(STEPS):
+		for ix in range(STEPS):
+			var a: int = iz * row + ix
+			var b: int = a + 1
+			var c: int = a + row + 1
+			var d: int = a + row
+			indices.append_array(PackedInt32Array([a, d, c, a, c, b]))
+
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh

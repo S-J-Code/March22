@@ -10,10 +10,23 @@ var floor_rocks_multimesh: MultiMeshInstance3D
 var floor_dust_multimesh: MultiMeshInstance3D
 var floor_details_multimesh: MultiMeshInstance3D
 var ore_lights_root: Node3D
+var ambient_fx_root: Node3D
 var liquid_mesh_instance: MeshInstance3D
+# Свой кусок неровного пола: отдельное тело на слое Floor (2), как у MineFloor.
+var floor_body: StaticBody3D
+var floor_mesh_instance: MeshInstance3D
+var floor_collision_shape: CollisionShape3D
 
 var _ore_lights: Array[Dictionary] = []
 var _pulse_t: float = 0.0
+# Пол и его коллизия зависят только от floor_height, который задаётся при генерации
+# чанка и копанием не меняется — строим один раз.
+var _floor_built: bool = false
+var _floor_has_collision: bool = false
+var _last_liquid_hash: int = -1
+# Сигнатура «тип+уровень» последней пересборки ambient-FX: пар над лавой и
+# капли колодцев пересоздаются только при реальной смене состояния жидкости.
+var _last_liquid_fx_sig: int = -1
 
 const ARCH_CRYSTALS: int = 0
 const ARCH_METALS: int = 1
@@ -126,11 +139,36 @@ func _init() -> void:
 	add_child(ore_lights_root)
 	ore_lights_root.owner = self
 
+	ambient_fx_root = Node3D.new()
+	ambient_fx_root.name = "AmbientFX"
+	add_child(ambient_fx_root)
+	ambient_fx_root.owner = self
+
 	liquid_mesh_instance = MeshInstance3D.new()
 	liquid_mesh_instance.name = "LiquidMesh"
 	liquid_mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(liquid_mesh_instance)
 	liquid_mesh_instance.owner = self
+
+	# Пол чанка: StaticBody3D на слое Floor, чтобы рейкасты копания/прицела и
+	# физика предметов ловили рельеф так же, как раньше ловили плоскость.
+	floor_body = StaticBody3D.new()
+	floor_body.name = "FloorBody"
+	floor_body.collision_layer = 2
+	floor_body.collision_mask = 0
+	add_child(floor_body)
+	floor_body.owner = self
+
+	floor_mesh_instance = MeshInstance3D.new()
+	floor_mesh_instance.name = "FloorMesh"
+	floor_mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	floor_body.add_child(floor_mesh_instance)
+	floor_mesh_instance.owner = self
+
+	floor_collision_shape = CollisionShape3D.new()
+	floor_collision_shape.name = "FloorCollision"
+	floor_body.add_child(floor_collision_shape)
+	floor_collision_shape.owner = self
 
 
 func _process(delta: float) -> void:
@@ -281,7 +319,7 @@ static func _get_ore_mesh() -> CylinderMesh:
 	return get_ore_mesh(ARCH_CRYSTALS) as CylinderMesh
 
 
-func rebuild(data: ChunkData, noise: FastNoiseLite, material: ShaderMaterial, liquid_mat: ShaderMaterial = null, biome: BiomeConfig = null) -> void:
+func rebuild(data: ChunkData, noise: FastNoiseLite, material: ShaderMaterial, liquid_mat: ShaderMaterial = null, biome: BiomeConfig = null, floor_mat: ShaderMaterial = null) -> void:
 	var result: Dictionary = ChunkMesher.build_chunk(data, noise, biome)
 
 	mesh_instance.mesh = result["mesh"] as ArrayMesh
@@ -296,6 +334,26 @@ func rebuild(data: ChunkData, noise: FastNoiseLite, material: ShaderMaterial, li
 	else:
 		collision_shape.shape = null
 
+	# Пол строится по слою высот floor_height: 16x16 ячеек с плавными нормалями.
+	# В этом же чанке лежат его треугольники коллизии — предметы и игрок стоят
+	# на рельефе, а не на невидимой плоскости.
+	# Рельеф не меняется при копании стен, поэтому меш и его 512-треугольный
+	# ConcavePolygonShape3D перезапекаются один раз на чанк, а не на каждый rebuild().
+	if not _floor_built:
+		var f_res: Dictionary = ChunkMesher.build_floor_mesh(data)
+		floor_mesh_instance.mesh = f_res["mesh"] as ArrayMesh
+		var f_faces: PackedVector3Array = f_res["collision_faces"] as PackedVector3Array
+		_floor_has_collision = f_faces.size() >= 3
+		if _floor_has_collision:
+			var f_shape := ConcavePolygonShape3D.new()
+			f_shape.set_faces(f_faces)
+			floor_collision_shape.shape = f_shape
+		else:
+			floor_collision_shape.shape = null
+		_floor_built = true
+	if floor_mat != null and floor_mesh_instance.material_override != floor_mat:
+		floor_mesh_instance.material_override = floor_mat
+
 	_apply_ore_layer(ore_multimesh, result, "ore_crystals", "ore_crystal_colors")
 	_apply_ore_layer(ore_metals_multimesh, result, "ore_metals", "ore_metal_colors")
 	_apply_ore_layer(ore_blobs_multimesh, result, "ore_blobs", "ore_blob_colors")
@@ -305,6 +363,12 @@ func rebuild(data: ChunkData, noise: FastNoiseLite, material: ShaderMaterial, li
 	_apply_ore_lights(result.get("ore_lights", []))
 
 	rebuild_liquid(data, liquid_mat)
+
+
+func set_floor_material(mat: ShaderMaterial) -> void:
+	if floor_mesh_instance == null:
+		return
+	floor_mesh_instance.material_override = mat
 
 
 func _apply_ore_layer(mmi: MultiMeshInstance3D, result: Dictionary, xf_key: String, col_key: String) -> void:
@@ -363,9 +427,204 @@ func _apply_ore_lights(lights_data: Array) -> void:
 
 
 func rebuild_liquid(data: ChunkData, liquid_mat: ShaderMaterial) -> void:
+	# Меш жидкости и её ambient-FX (пар, капли) пересобираются только при реальном
+	# изменении уровней: rebuild() вызывается и на копание стен, где вода не трогается.
+	# Хэш считаем по парам (тип, уровень) байт-в-байт, а не hash(PackedByteArray):
+	# hash() на каждый вызов копирует/хеширует весь массив, а чанк зовёт эту
+	# функцию на каждом тике жидкости.
+	var h: int = _liquid_signature(data)
+	if h == _last_liquid_hash:
+		if liquid_mat != null and liquid_mesh_instance.material_override != liquid_mat:
+			liquid_mesh_instance.material_override = liquid_mat
+		return
+	_last_liquid_hash = h
 	liquid_mesh_instance.mesh = ChunkMesher.build_liquid_mesh(data)
 	if liquid_mat:
 		liquid_mesh_instance.material_override = liquid_mat
+	# Пар и капли зависят от типов и «запертой» воды (level >= 190), а не от
+	# точного уровня: пересоздаём эмиттеры только при смене этой сигнатуры.
+	var fx_sig: int = _liquid_fx_signature(data)
+	if fx_sig != _last_liquid_fx_sig:
+		_last_liquid_fx_sig = fx_sig
+		_rebuild_liquid_ambient_fx(data)
+
+
+# Дешёвая сигнатура состояния жидкости чанка: FNV-подобный свёрток по
+# (type, level) без промежуточных массивов.
+func _liquid_signature(data: ChunkData) -> int:
+	var acc: int = 2166136261
+	var types: PackedByteArray = data.liquid_type
+	var levels: PackedByteArray = data.liquid_level
+	for i in range(types.size()):
+		acc = (acc ^ (int(types[i]) * 131 + int(levels[i]))) * 16777619
+		acc &= 0x7FFFFFFF
+	return acc
+
+
+# Грубая сигнатура для ambient-FX: тип жидкости + порог «под давлением».
+func _liquid_fx_signature(data: ChunkData) -> int:
+	var acc: int = 2166136261
+	var types: PackedByteArray = data.liquid_type
+	var levels: PackedByteArray = data.liquid_level
+	for i in range(types.size()):
+		var t: int = int(types[i])
+		if t == ChunkData.LiquidType.NONE:
+			continue
+		var band: int = 2 if int(levels[i]) >= 190 else (1 if int(levels[i]) >= 80 else 0)
+		acc = (acc ^ (t * 31 + band)) * 16777619
+		acc &= 0x7FFFFFFF
+	return acc
+
+
+# Живая микро-атмосфера чанка: лёгкий пар над лавой и капли со стен зашитых
+# колодцев. Живёт под ambient_fx_root и умирает вместе с чанком.
+func _rebuild_liquid_ambient_fx(data: ChunkData) -> void:
+	if ambient_fx_root == null:
+		return
+	for ch in ambient_fx_root.get_children():
+		ch.queue_free()
+	if DisplayServer.get_name() == "headless" or data == null:
+		return
+	_build_lava_steam(data)
+	_build_well_drips(data)
+
+
+# Пар над лавой: максимум 2 точки на чанк, сканы идут шагом 2 клетки.
+func _build_lava_steam(data: ChunkData) -> void:
+	var pts: Array[Vector3] = []
+	var step: int = 2
+	for z in range(0, ChunkData.CHUNK_SIZE, step):
+		for x in range(0, ChunkData.CHUNK_SIZE, step):
+			if data.get_liquid_type(x, z) != ChunkData.LiquidType.LAVA:
+				continue
+			if data.get_liquid_level(x, z) < 80:
+				continue
+			var p := Vector3(float(x) + 0.5, 0.15, float(z) + 0.5)
+			var too_close: bool = false
+			for q: Vector3 in pts:
+				if q.distance_to(p) < 5.0:
+					too_close = true
+					break
+			if too_close:
+				continue
+			pts.append(p)
+			if pts.size() >= 2:
+				break
+		if pts.size() >= 2:
+			break
+	for p: Vector3 in pts:
+		var fx := GPUParticles3D.new()
+		fx.name = "LavaSteam"
+		fx.position = p
+		fx.amount = 10
+		fx.lifetime = 2.4
+		fx.preprocess = 1.2
+		fx.visibility_range_end = 26.0
+		fx.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var pm := ParticleProcessMaterial.new()
+		pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+		pm.emission_sphere_radius = 0.45
+		pm.direction = Vector3(0.0, 1.0, 0.0)
+		pm.spread = 22.0
+		pm.initial_velocity_min = 0.25
+		pm.initial_velocity_max = 0.6
+		pm.gravity = Vector3(0.0, 0.65, 0.0)
+		pm.scale_min = 0.8
+		pm.scale_max = 1.5
+		pm.turbulence_enabled = true
+		pm.turbulence_noise_strength = 0.4
+		pm.turbulence_noise_scale = 2.5
+		fx.process_material = pm
+		var quad := QuadMesh.new()
+		quad.size = Vector2(0.42, 0.42)
+		var mat := StandardMaterial3D.new()
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+		mat.vertex_color_use_as_albedo = true
+		mat.albedo_color = Color(0.55, 0.34, 0.24, 0.22)
+		quad.material = mat
+		fx.draw_pass_1 = quad
+		fx.add_to_group("ambient_fx")
+		ambient_fx_root.add_child(fx)
+		fx.emitting = true
+
+
+# Капли со стен зашитых колодцев: открытый пол у стены, за которой стоит вода
+# под давлением (level >= 190). Честное телеграфирование колодца до пробоя.
+func _build_well_drips(data: ChunkData) -> void:
+	const DIRS: Array[Vector2i] = [
+		Vector2i(1, 0), Vector2i(-1, 0),
+		Vector2i(0, 1), Vector2i(0, -1),
+	]
+	var placed: int = 0
+	for z in range(1, ChunkData.CHUNK_SIZE - 1):
+		for x in range(1, ChunkData.CHUNK_SIZE - 1):
+			if data.get_density(x, z) >= ChunkData.ISO_LEVEL:
+				continue
+			if data.get_liquid_level(x, z) >= 20:
+				continue
+			for d: Vector2i in DIRS:
+				var wx: int = x + d.x
+				var wz: int = z + d.y
+				if not data.is_valid(wx, wz) or data.get_density(wx, wz) < ChunkData.ISO_LEVEL:
+					continue
+				var bx: int = wx + d.x
+				var bz: int = wz + d.y
+				if not data.is_valid(bx, bz):
+					continue
+				if data.get_liquid_type(bx, bz) != ChunkData.LiquidType.WATER:
+					continue
+				if data.get_liquid_level(bx, bz) < 190:
+					continue
+				# Точка на границе стены, чуть в сторону пола, чтобы капли
+				# падали не в камень, а перед игроком.
+				var pos := Vector3(
+					float(wx) + 0.5 - float(d.x) * 0.42,
+					1.25,
+					float(wz) + 0.5 - float(d.y) * 0.42
+				)
+				_spawn_well_drip(pos)
+				placed += 1
+				break
+			if placed >= 2:
+				return
+
+
+func _spawn_well_drip(pos: Vector3) -> void:
+	var fx := GPUParticles3D.new()
+	fx.name = "WellDrip"
+	fx.position = pos
+	fx.amount = 6
+	fx.lifetime = 0.65
+	fx.preprocess = 0.6
+	fx.visibility_range_end = 26.0
+	fx.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	pm.emission_sphere_radius = 0.12
+	pm.direction = Vector3(0.0, -1.0, 0.0)
+	pm.spread = 8.0
+	pm.initial_velocity_min = 0.2
+	pm.initial_velocity_max = 0.5
+	pm.gravity = Vector3(0.0, -9.8, 0.0)
+	pm.scale_min = 0.7
+	pm.scale_max = 1.2
+	fx.process_material = pm
+	var drop := SphereMesh.new()
+	drop.radius = 0.025
+	drop.height = 0.075
+	drop.radial_segments = 4
+	drop.rings = 2
+	var mat := StandardMaterial3D.new()
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(0.45, 0.78, 0.95, 0.75)
+	drop.material = mat
+	fx.draw_pass_1 = drop
+	fx.add_to_group("ambient_fx")
+	ambient_fx_root.add_child(fx)
+	fx.emitting = true
 
 
 func get_total_ore_instances() -> int:

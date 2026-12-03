@@ -29,6 +29,7 @@ var _cur_lit := PackedFloat32Array()
 var _bytes := PackedByteArray()
 var _image: Image
 var _tex: ImageTexture
+var _last_fog_params: Vector4 = Vector4(NAN, NAN, NAN, NAN)
 var _accum: float = 0.0
 var _cull_accum: float = 0.0
 var culled_hidden: int = 0     # сколько объектов скрыто последним проходом (для тестов)
@@ -127,16 +128,21 @@ func _update_culling() -> void:
 
 
 func _cull_group(group_name: String, pp: Vector3, use_los: bool) -> void:
+	var r2: float = CULL_RADIUS * CULL_RADIUS
 	for n in get_tree().get_nodes_in_group(group_name):
 		var n3 := n as Node3D
 		if n3 == null or not is_instance_valid(n3):
 			continue
 		var op: Vector3 = n3.global_position
-		var far: bool = Vector2(op.x - pp.x, op.z - pp.z).length() > CULL_RADIUS
-		var hidden: bool = far or (use_los and not bool(world_manager.call("has_grid_los", pp, op)))
-		n3.visible = not hidden
+		# Дешёвая проверка дистанции первой; LOS (дорогой) — только внутри радиуса.
+		var hidden: bool
+		if Vector2(op.x, op.z).distance_squared_to(Vector2(pp.x, pp.z)) > r2:
+			hidden = true
+		else:
+			hidden = use_los and not bool(world_manager.call("has_grid_los", pp, op))
 		if hidden:
 			culled_hidden += 1
+		n3.visible = not hidden
 		# Живым врагам в IDLE за стеной не крутим анимацию крыльев/лапок
 		if n is EnemyBase:
 			var e := n as EnemyBase
@@ -145,23 +151,28 @@ func _cull_group(group_name: String, pp: Vector3, use_los: bool) -> void:
 
 
 func _cull_flares(pp: Vector3) -> void:
+	var r2: float = CULL_RADIUS * CULL_RADIUS
 	for f in world_manager.get("_spent_flares"):
 		var f3 := f as Node3D
 		if f3 == null or not is_instance_valid(f3):
 			continue
 		var op: Vector3 = f3.global_position
-		var far: bool = Vector2(op.x - pp.x, op.z - pp.z).length() > CULL_RADIUS
-		var hidden: bool = far or not bool(world_manager.call("has_grid_los", pp, op))
+		var hidden: bool
+		if Vector2(op.x, op.z).distance_squared_to(Vector2(pp.x, pp.z)) > r2:
+			hidden = true
+		else:
+			hidden = not bool(world_manager.call("has_grid_los", pp, op))
 		f3.visible = not hidden
 		if hidden:
 			culled_hidden += 1
 	# Горящий файер светит и сквозь поворот — прячем только далёкие
+	var r_burn2: float = (CULL_RADIUS + CULL_BURNING_EXTRA) * (CULL_RADIUS + CULL_BURNING_EXTRA)
 	for f in world_manager.get("active_flares"):
 		var f3 := f as Node3D
 		if f3 == null or not is_instance_valid(f3):
 			continue
 		var op: Vector3 = f3.global_position
-		var hidden: bool = Vector2(op.x - pp.x, op.z - pp.z).length() > CULL_RADIUS + CULL_BURNING_EXTRA
+		var hidden: bool = Vector2(op.x, op.z).distance_squared_to(Vector2(pp.x, pp.z)) > r_burn2
 		f3.visible = not hidden
 		if hidden:
 			culled_hidden += 1
@@ -193,9 +204,14 @@ func _shift_window(new_origin: Vector2i) -> void:
 
 
 func _fill_solid() -> void:
+	# Только кэшированная плотность: чтение не должно генерировать чанки.
+	# Если у world_manager нет кэша — фолбэк на глобальный (старое поведение).
+	var use_cache: bool = world_manager.has_method("_get_cached_density")
 	for z in range(SIZE):
 		for x in range(SIZE):
-			var d: int = world_manager._get_global_density(_origin.x + x, _origin.y + z)
+			var gx: int = _origin.x + x
+			var gz: int = _origin.y + z
+			var d: int = world_manager.call("_get_cached_density", gx, gz) if use_cache else world_manager._get_global_density(gx, gz)
 			_solid[z * SIZE + x] = 1 if d >= ISO else 0
 
 
@@ -225,6 +241,7 @@ func _cast(src: Vector2, radius: float, target: PackedFloat32Array, intensity: f
 
 func _blend_and_upload(dt: float) -> void:
 	var n: int = SIZE * SIZE
+	var changed: bool = false
 	for i in range(n):
 		var c: float = _cur_los[i]
 		var t: float = _tgt_los[i]
@@ -236,11 +253,20 @@ func _blend_and_upload(dt: float) -> void:
 		c2 = move_toward(c2, t2, (FADE_IN if t2 > c2 else FADE_OUT) * dt)
 		_cur_lit[i] = c2
 
-		_bytes[i * 2] = int(c * 255.0)
-		_bytes[i * 2 + 1] = int(c2 * 255.0)
-	_image.set_data(SIZE, SIZE, false, Image.FORMAT_RG8, _bytes)
-	_tex.update(_image)
-	RenderingServer.global_shader_parameter_set("fog_params", Vector4(_origin.x, _origin.y, SIZE, 0))
+		var b0: int = int(c * 255.0)
+		var b1: int = int(c2 * 255.0)
+		if _bytes[i * 2] != b0 or _bytes[i * 2 + 1] != b1:
+			_bytes[i * 2] = b0
+			_bytes[i * 2 + 1] = b1
+			changed = true
+	# Текстуру грузим в GPU только если хоть один байт реально поменялся.
+	if changed:
+		_image.set_data(SIZE, SIZE, false, Image.FORMAT_RG8, _bytes)
+		_tex.update(_image)
+	var params := Vector4(_origin.x, _origin.y, SIZE, 0)
+	if params != _last_fog_params:
+		_last_fog_params = params
+		RenderingServer.global_shader_parameter_set("fog_params", params)
 
 
 # Пригодится позже для мобов: виден ли объект игроку.

@@ -18,6 +18,7 @@ var dur_bar_bg: ColorRect
 var dur_bar_fill: ColorRect
 var _ui_built: bool = false
 var _is_highlighted_slot: bool = false
+var _last_state: Array = []
 
 # Открытый внешний контейнер (сундук/сортировщик/зарядник) — цель для Shift+ЛКМ.
 static var active_loot_owner: Node = null
@@ -143,7 +144,12 @@ func refresh() -> void:
 	if container_id != "loot" and not inventory:
 		return
 	var slot: Dictionary = _get_current_slot_data()
+	# Копание, расход батареи и тик баффов шлют inventory_changed десятки раз
+	# за кадр, а перерисовка слота не меняется. Сравниваем «отпечаток» содержимого
+	# (предмет, счётчик, прочность/заряд/бонус) и пропускаем пустой проход.
 	var item = slot.get("item")
+	if not _slot_state_dirty(slot, item):
+		return
 	var baked: Texture2D = ItemIconBaker.get_icon(item.id) if item else null
 	if item and baked != null:
 		icon_tex.texture = baked
@@ -219,6 +225,31 @@ func _update_durability_bar(slot: Dictionary, item: ItemData) -> void:
 		dur_bar_fill.color = Color(0.95, 0.72, 0.20)
 	else:
 		dur_bar_fill.color = Color(0.95, 0.26, 0.22)
+
+
+# Отпечаток видимого состояния слота. Вернет true, если с прошлого refresh
+# что-то реально изменилось, и запомнит новое состояние.
+func _slot_state_dirty(slot: Dictionary, item) -> bool:
+	var m: Dictionary = slot.get("meta", {}) as Dictionary
+	var hk_idx: int = -1
+	if inventory != null and (container_id in InventoryComponent.LINKABLE_CONTAINERS):
+		hk_idx = inventory.get_hotbar_index_for(container_id, slot_index)
+	var sig := [
+		item.id if item != null else "",
+		item.item_type if item != null else -1,
+		item.short_label if item != null else "",
+		int(slot.get("count", 0)),
+		float(m.get("durability", -1.0)),
+		float(m.get("charge", -1.0)),
+		int(m.get("bonus_slots", 0)),
+		float(m.get("total", -1.0)),
+		float(m.get("slag", -1.0)),
+		hk_idx,
+	]
+	if sig == _last_state:
+		return false
+	_last_state = sig
+	return true
 
 
 func _get_current_slot_data() -> Dictionary:

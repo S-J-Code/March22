@@ -157,7 +157,19 @@ void fragment() {
 		vec3 hot_col = mix(vec3(1.0, 0.22, 0.03), vec3(1.0, 0.78, 0.25), blast_heat);
 		EMISSION += hot_col * blast_heat * 2.4 * fog_vis * (1.0 - blackout);
 	}
-	ROUGHNESS = mix(0.88, 1.0, blackout);
-	METALLIC = 0.0;
-	SPECULAR = 1.0 - blackout;
-}
+	// 8. Фактуры пород: COLOR.a несёт запечённую шероховатость (см. ChunkMesher._material_roughness).
+	//    Мягкая матовая порода -> полуматовый гранит -> влажный базальт -> металлический бедрок;
+	//    у воды и колодцев COLOR.a уже сдвинут в блеск. «Шапка» массива остаётся глухо матовой.
+	float base_rough = clamp(COLOR.a, 0.16, 0.98);
+	// Лёгкая модуляция шероховатости микро-шумом и пылью у самой подошвы стены
+	float dust_skirt = 1.0 - smoothstep(0.05, 0.42, world_pos.y);
+	float rock_var = (_wnoise3(world_pos * 2.4) - 0.5) * 0.10;
+	float wall_rough = clamp(base_rough + rock_var + dust_skirt * 0.08, 0.14, 0.98);
+	// Бедрок и плотный базальт (base_rough < 0.35) получают металлический/стеклянный отблеск
+	float wall_metal = smoothstep(0.45, 0.20, base_rough) * 0.42;
+	float cap_mask = step(2.50, world_pos.y);
+
+	ROUGHNESS = mix(mix(wall_rough, 0.98, cap_mask), 1.0, blackout);
+	METALLIC = mix(wall_metal, 0.0, cap_mask) * fog_vis * (1.0 - blackout);
+	SPECULAR = mix(0.65, 0.15, cap_mask) * fog_vis * (1.0 - blackout);
+	}

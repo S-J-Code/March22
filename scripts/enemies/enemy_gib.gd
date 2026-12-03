@@ -44,6 +44,12 @@ func _ready() -> void:
 	mass = 0.35
 	linear_damp = 0.9
 	angular_damp = 1.2
+	# Отдельные части задают свою физику через меты (лоскуты ткани планируют,
+	# тяжёлые части камнем вниз): читаем до первого кадра, когда копия уже в дереве.
+	if has_meta("gib_gravity_scale"):
+		gravity_scale = float(get_meta("gib_gravity_scale"))
+	if has_meta("gib_linear_damp"):
+		linear_damp = float(get_meta("gib_linear_damp"))
 	contact_monitor = true
 	max_contacts_reported = 2
 
@@ -72,7 +78,12 @@ func _on_body_entered(_body: Node) -> void:
 	if parent_node != null and not gore_spec.is_empty():
 		GoreFX.spawn_splat_decal(parent_node, global_position, gore_spec, randf_range(0.32, 0.52))
 	if SoundManager.instance != null:
-		SoundManager.instance.play_3d("pickaxe_hit_flesh", global_position, -12.0, 0.25, 180)
+		if has_meta("gib_metal_sound"):
+			# Шлем диггера: звонкий стук о камень, тише кляксы.
+			if SoundManager.instance.has_sound("pickaxe_clang"):
+				SoundManager.instance.play_3d("pickaxe_clang", global_position, -14.0, 0.22, 200)
+		else:
+			SoundManager.instance.play_3d("pickaxe_hit_flesh", global_position, -12.0, 0.25, 180)
 
 
 func _process(delta: float) -> void:

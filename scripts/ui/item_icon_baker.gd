@@ -5,15 +5,30 @@ class_name ItemIconBaker extends Node
 signal icons_baked()
 
 const ICON_SIZE: int = 96
+const GROUP: StringName = &"item_icon_baker"
 static var _cache: Dictionary = {}  # item_id: String -> ImageTexture
 static var _instance: ItemIconBaker = null
+var _baked: bool = false
 
 
 static func get_icon(item_id: String) -> Texture2D:
 	return _cache.get(item_id) as Texture2D
 
 
+# _instance переживает queue_free() прошлой локации: мёртвую ссылку гасим здесь,
+# иначе `as ItemIconBaker` на освобождённом объекте молча даёт null в вызывающем.
+static func instance() -> ItemIconBaker:
+	if _instance != null and not is_instance_valid(_instance):
+		_instance = null
+	return _instance
+
+
+func is_baked() -> bool:
+	return _baked
+
+
 func _ready() -> void:
+	add_to_group(GROUP)
 	_instance = self
 	# В headless-тестах рендерера нет — слоты безопасно используют цветной fallback
 	if DisplayServer.get_name() == "headless":
@@ -72,7 +87,8 @@ func _bake_all_async() -> void:
 		"ore_lumit", "ore_vyaznik", "ore_aurit", "ore_korit", "ore_valf",
 		"ore_piroklast", "ore_kriolit", "ore_nekrit", "ore_singulit",
 		"mite_chitin", "mite_legs", "mite_venom", "bat_wing", "bat_echo_gland",
-		"mite_meat", "bat_meat", "ration", "water_pack"
+		"mite_meat", "bat_meat", "ration", "water_pack",
+		"crawler_finger", "torn_cloth"
 	]
 
 	for item_id in ids:
@@ -92,6 +108,7 @@ func _bake_all_async() -> void:
 			_cache[item_id] = ImageTexture.create_from_image(img)
 
 	vp.queue_free()
+	_baked = true
 	icons_baked.emit()
 
 
@@ -293,10 +310,55 @@ static func build_item_model(item_id: String) -> Node3D:
 			_box(r, Vector3(0.22, 0.30, 0.10), Vector3(0.0, -0.02, 0.0), pouch_m)
 			_box(r, Vector3(0.16, 0.18, 0.11), Vector3(0.0, -0.03, 0.0), h2o_m)
 			_cyl(r, 0.035, 0.038, 0.06, Vector3(0.0, 0.16, 0.0), metal)
+		"crawler_finger":
+			# Костяной палец слепыша: три изогнутых сегмента и тёмный коготь
+			var bone_m := _mat(Color(0.83, 0.80, 0.72), 0.45, 0.0)
+			var claw_m := _mat(Color(0.24, 0.07, 0.09), 0.20, 0.1)
+			var joints := [
+				{"pos": Vector3(-0.09, -0.05, 0.0), "len": 0.13, "ang": -58.0, "rt": 0.026, "rb": 0.030},
+				{"pos": Vector3(-0.01, 0.015, 0.0), "len": 0.13, "ang": -18.0, "rt": 0.022, "rb": 0.026},
+				{"pos": Vector3(0.075, 0.055, 0.0), "len": 0.11, "ang": 16.0, "rt": 0.017, "rb": 0.022},
+			]
+			var mesh := CylinderMesh.new()
+			mesh.radial_segments = 12
+			for j in joints:
+				mesh = CylinderMesh.new()
+				mesh.radial_segments = 12
+				mesh.top_radius = float(j["rt"])
+				mesh.bottom_radius = float(j["rb"])
+				mesh.height = float(j["len"])
+				var seg := MeshInstance3D.new()
+				seg.mesh = mesh
+				seg.material_override = bone_m
+				seg.position = j["pos"]
+				seg.rotation_degrees = Vector3(0.0, 0.0, float(j["ang"]))
+				r.add_child(seg)
+				var joint := MeshInstance3D.new()
+				joint.mesh = _joint_sphere(0.030 if j["rb"] > 0.027 else 0.024)
+				joint.material_override = bone_m
+				joint.position = j["pos"]
+				r.add_child(joint)
+			_cyl(r, 0.002, 0.014, 0.075, Vector3(0.135, 0.088, 0.0), claw_m, Vector3(0.0, 0.0, 62.0))
+		"torn_cloth":
+			# Лоскут комбинезона: два скрученных куска ткани и светоотражающая полоса
+			var cloth_m := _mat(Color(0.58, 0.36, 0.21), 0.88, 0.0)
+			var reflect_m := _mat(Color(0.85, 0.90, 0.94), 0.30, 0.0, 0.25)
+			_box(r, Vector3(0.30, 0.022, 0.20), Vector3(-0.02, 0.0, 0.0), cloth_m, Vector3(4.0, 16.0, -6.0))
+			_box(r, Vector3(0.24, 0.020, 0.15), Vector3(0.05, 0.035, 0.05), cloth_m, Vector3(-8.0, -22.0, 12.0))
+			_box(r, Vector3(0.26, 0.024, 0.030), Vector3(-0.02, 0.004, 0.0), reflect_m, Vector3(4.0, 16.0, -6.0))
 		_:
 			r.free()
 			return null
 	return r
+
+
+static func _joint_sphere(radius: float) -> SphereMesh:
+	var m := SphereMesh.new()
+	m.radius = radius
+	m.height = radius * 2.0
+	m.radial_segments = 12
+	m.rings = 6
+	return m
 
 
 static func build_ore_chunk_model(item_id: String, ore_color: Color) -> Node3D:

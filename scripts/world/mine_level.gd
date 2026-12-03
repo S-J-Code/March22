@@ -67,7 +67,7 @@ func _apply_floor_material() -> void:
 	var floor_mesh: MeshInstance3D = get_node_or_null("MineFloor/MineFloorMesh") as MeshInstance3D
 	if floor_mesh == null:
 		return
-	# Визуал пола едет за игроком (коллайдер пола — бесконечная плоскость)
+	# Визуал пола едет за игроком (страховочная плоскость; пол рендерится почанково)
 	if world_manager != null:
 		world_manager.set_floor_node(floor_mesh)
 	var mat: ShaderMaterial = null
@@ -78,6 +78,16 @@ func _apply_floor_material() -> void:
 		mat = floor_mesh.material_override as ShaderMaterial
 	if mat != null:
 		world_manager.set_floor_material(mat)
+
+	# Пол теперь почанковый и неровный (ChunkNode.FloorMesh): плоская плоскость
+	# остаётся только носителем материала, поэтому её визуал скрыт.
+	floor_mesh.visible = false
+	# WorldBoundaryShape3D на y = 0 не даёт спускаться в низины и утопленные
+	# русла (до -0.36 м), поэтому вся нода MineFloor опущена на -5 м как
+	# страховочная сетка от провала под карту.
+	var floor_body: Node3D = get_node_or_null("MineFloor") as Node3D
+	if floor_body != null:
+		floor_body.position.y = -5.0
 
 
 func _spawn_return_pad() -> void:

@@ -144,6 +144,10 @@ func _well_surface_height() -> void:
 	var cc := Vector2i(floori(float(info["cx"]) / float(ChunkData.CHUNK_SIZE)),
 		floori(float(info["cz"]) / float(ChunkData.CHUNK_SIZE)))
 	var data: ChunkData = wm._get_or_create_data(cc)
+	# Вода стоит над утопленным дном чаши: абсолютная высота = пол + столб.
+	var well_fh: float = data.get_floor_height(
+		floori(float(info["cx"])) - cc.x * ChunkData.CHUNK_SIZE,
+		floori(float(info["cz"])) - cc.y * ChunkData.CHUNK_SIZE)
 	var mesh: ArrayMesh = ChunkMesher.build_liquid_mesh(data)
 	var max_y: float = 0.0
 	var min_y: float = 99.0
@@ -153,14 +157,16 @@ func _well_surface_height() -> void:
 		for v: Vector3 in verts:
 			max_y = maxf(max_y, v.y)
 			min_y = minf(min_y, v.y)
-	print("    высота поверхности воды: %.2f .. %.2f м" % [min_y, max_y])
-	_check(max_y > 1.0, "в колодце есть вершины выше 1.0 м (%.2f)" % max_y)
-	# Высота колодца сознательно снижена до 1.15 м: вода не должна доходить
-	# до верхней кромки стены (2.6 м) и читаться «парящим листом».
-	_check(max_y > 1.0 and max_y <= 1.16, "полный колодец поднимается до 1.15 м (%.2f)" % max_y)
-	_check(ChunkMesher.liquid_surface_y(255) > 1.0 and ChunkMesher.liquid_surface_y(255) <= 1.16,
-		"liquid_surface_y(255) = %.2f м" % ChunkMesher.liquid_surface_y(255))
-	_check(ChunkMesher.liquid_surface_y(100) < 0.25, "река/озеро остаётся низкой: y(100) = %.2f м" % ChunkMesher.liquid_surface_y(100))
+	print("    дно чаши %.2f м, высота поверхности воды: %.2f .. %.2f м" % [well_fh, min_y, max_y])
+	# Вода поднимается над дном чаши не меньше чем на 1.0 м (столб под давлением),
+	# и при этом заметно ниже верхней кромки стены (2.6 м) — не «парящий лист».
+	_check(max_y - well_fh > 1.0, "в колодце столб воды выше дна чаши (%.2f м)" % (max_y - well_fh))
+	_check(max_y - well_fh > 1.0 and max_y - well_fh <= 1.32,
+		"полный колодец поднимается до ~1.25 м над дном (%.2f)" % (max_y - well_fh))
+	_check(ChunkMesher.liquid_surface_offset(255) > 1.0 and ChunkMesher.liquid_surface_offset(255) <= 1.32,
+		"liquid_surface_offset(255) = %.2f м" % ChunkMesher.liquid_surface_offset(255))
+	_check(ChunkMesher.liquid_surface_offset(100) < 0.37,
+		"река/озеро остаётся низкой: offset(100) = %.2f м" % ChunkMesher.liquid_surface_offset(100))
 
 	root.remove_child(wm)
 	wm.free()
@@ -219,25 +225,31 @@ func _well_breakthrough() -> void:
 	wm.free()
 
 
+# Ближайший зашитый колодец, у которого чанк чаши полностью отсканирован.
 func _find_well(wm: WorldManager) -> Dictionary:
-	for cz in range(-SCAN_CHUNKS, SCAN_CHUNKS + 1):
-		for cx in range(-SCAN_CHUNKS, SCAN_CHUNKS + 1):
+	var best: Dictionary = {}
+	var best_d: float = INF
+	var limit: float = float(SCAN_CHUNKS * ChunkData.CHUNK_SIZE)
+	for cz in range(0, SCAN_CHUNKS):
+		for cx in range(0, SCAN_CHUNKS):
 			var data: ChunkData = wm._get_or_create_data(Vector2i(cx, cz))
-			for gz in range(ChunkData.GRID_SIZE):
-				for gx in range(ChunkData.GRID_SIZE):
-					if data.get_liquid_level(gx, gz) < 250:
-						continue
+			for gz in range(0, ChunkData.GRID_SIZE, 4):
+				for gx in range(0, ChunkData.GRID_SIZE, 4):
 					var wx: float = float(cx * ChunkData.CHUNK_SIZE + gx)
 					var wz: float = float(cz * ChunkData.CHUNK_SIZE + gz)
 					var info: Dictionary = wm._get_water_well_info(wx, wz)
 					if info.is_empty():
 						continue
-					# Берём колодец, чья чаша гарантированно внутри отсканированной зоны.
-					var limit: float = float(SCAN_CHUNKS * ChunkData.CHUNK_SIZE) - 6.0
-					if absf(float(info["cx"])) > limit or absf(float(info["cz"])) > limit:
+					var ccx: float = float(info["cx"])
+					var ccz: float = float(info["cz"])
+					# Чаша (с оболочкой) должна целиком лежать в отсканированной зоне.
+					if ccx < 4.0 or ccz < 4.0 or ccx > limit - 6.0 or ccz > limit - 6.0:
 						continue
-					return info
-	return {}
+					var d: float = Vector2(ccx - wx, ccz - wz).length()
+					if d < best_d:
+						best_d = d
+						best = info
+	return best
 
 
 func _count_full_in_well(wm: WorldManager, cx: float, cz: float, r: float) -> int:

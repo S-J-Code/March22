@@ -91,10 +91,23 @@ var _slag_bar: ProgressBar
 var _ore_label: Label
 var _slag_label: Label
 
+const VISOR_SHADER: Shader = preload("res://shaders/visor_overlay.gdshader")
+
 var _vignette: ColorRect
 var _vignette_mat: ShaderMaterial = null
 var _vignette_intensity: float = 0.0
+var _visor_helmet: float = 0.0
+var _visor_helmet_target: float = 0.0
+var _visor_frost: float = 0.0
+var _visor_frost_target: float = 0.0
+var _visor_crack: float = 0.0
+var _visor_crack_target: float = 0.0
 var _anim_t: float = 0.0
+# Схлопывание HUD-обновлений и кэш ссылки на игрока (см. _process).
+var _hud_refresh_queued: bool = false
+# Отпечатки содержимого слотов хотбара: пропускаем перерисовку без изменений.
+var _slot_sigs: Array = []
+var _player_ref: PlayerController = null
 var _vig_target_base: float = 0.0
 var _vig_pulse_amp: float = 0.0
 var _vig_pulse_speed: float = 6.0
@@ -160,7 +173,16 @@ func bind_survival(surv: SuitSurvivalComponent) -> void:
 	_update_buffs(survival.active_buffs.duplicate())
 
 
+# Хотбар сам подписывается на сигнал ItemIconBaker.icons_baked(): запекание
+# идёт асинхронно (сотни кадров), и к моменту первого сигнала предметы уже лежат
+# в слотах — их отпечатки в _slot_sigs не меняются, поэтому _refresh() без
+# инвалидации кэша отпечатков просто пропустил бы все слоты.
+var _icon_baker: ItemIconBaker = null
+var _rebind_queued: bool = false
+
+
 func _ready() -> void:
+	_bind_icon_baker()
 	_root = Control.new()
 	_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -173,21 +195,12 @@ func _ready() -> void:
 	_vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_vignette)
 
-	var vig_shader := Shader.new()
-	vig_shader.code = """
-shader_type canvas_item;
-uniform vec4 tint_color : source_color = vec4(0.92, 0.14, 0.12, 1.0);
-uniform float intensity : hint_range(0.0, 1.0) = 0.0;
-void fragment() {
-	vec2 uv = UV * 2.0 - 1.0;
-	float dist = length(uv * vec2(0.84, 1.0));
-	float edge = smoothstep(0.58, 1.30, dist);
-	COLOR = vec4(tint_color.rgb, edge * intensity);
-}
-"""
 	_vignette_mat = ShaderMaterial.new()
-	_vignette_mat.shader = vig_shader
+	_vignette_mat.shader = VISOR_SHADER
 	_vignette_mat.set_shader_parameter("intensity", 0.0)
+	_vignette_mat.set_shader_parameter("helmet_vignette", 0.0)
+	_vignette_mat.set_shader_parameter("frost_amount", 0.0)
+	_vignette_mat.set_shader_parameter("crack_amount", 0.0)
 	_vignette.color = Color.WHITE
 	_vignette.material = _vignette_mat
 
@@ -615,7 +628,11 @@ func _process(delta: float) -> void:
 	_anim_t += delta
 
 	if _sneak_badge != null and is_inside_tree():
-		var pc := get_tree().get_first_node_in_group("player") as PlayerController
+		# Ищем игрока один раз и запоминаем: get_first_node_in_group каждый
+		# кадр обходит группу и аллоцирует.
+		if _player_ref == null or not is_instance_valid(_player_ref):
+			_player_ref = get_tree().get_first_node_in_group("player") as PlayerController
+		var pc: PlayerController = _player_ref
 		if pc != null:
 			update_sneak_state(pc.is_sneaking, not pc.is_flashlight_on)
 
@@ -637,6 +654,13 @@ func _process(delta: float) -> void:
 		_vignette_intensity = lerpf(_vignette_intensity, maxf(0.0, target), clampf(delta * 8.0, 0.0, 1.0))
 		_vignette_mat.set_shader_parameter("tint_color", _vig_tint)
 		_vignette_mat.set_shader_parameter("intensity", _vignette_intensity)
+		var k: float = clampf(delta * 5.0, 0.0, 1.0)
+		_visor_helmet = lerpf(_visor_helmet, _visor_helmet_target, k)
+		_visor_frost = lerpf(_visor_frost, _visor_frost_target, k)
+		_visor_crack = lerpf(_visor_crack, _visor_crack_target, k)
+		_vignette_mat.set_shader_parameter("helmet_vignette", _visor_helmet)
+		_vignette_mat.set_shader_parameter("frost_amount", _visor_frost)
+		_vignette_mat.set_shader_parameter("crack_amount", _visor_crack)
 
 
 func _on_slot_clicked(idx: int) -> void:
@@ -684,6 +708,62 @@ func show_status_message(text: String, duration: float = 2.0) -> void:
 		status_feed.push_message(text, maxf(duration, 1.2))
 
 
+func _on_icons_baked() -> void:
+	# Кэш отпечатков дублирует содержимое слотов, а не иконки: выкидываем его,
+	# чтобы _refresh() перерисовал каждый слот с новой текстурой.
+	_slot_sigs.clear()
+	_refresh()
+
+
+func _bind_icon_baker() -> void:
+	_icon_baker = null
+	if not is_inside_tree():
+		return
+	var tree: SceneTree = get_tree()
+	if tree == null or tree.root == null:
+		return
+	# Статик _instance может пережить queue_free() прошлой локации: геттер
+	# отбрасывает мёртвую ссылку и при необходимости обнуляет её.
+	_icon_baker = ItemIconBaker.instance()
+	if _icon_baker == null:
+		# Бейкер может быть ещё не добавлен (или лежит не под корнем) — ищем по дереву.
+		var in_group: Node = tree.get_first_node_in_group(ItemIconBaker.GROUP)
+		if in_group is ItemIconBaker:
+			_icon_baker = in_group as ItemIconBaker
+	if _icon_baker == null:
+		var scene: Node = tree.current_scene
+		if scene != null:
+			_icon_baker = _find_icon_baker(scene)
+	if _icon_baker == null:
+		# Первый кадр локации: бейкер добавляется после UI — попробуем ещё раз.
+		if not _rebind_queued:
+			_rebind_queued = true
+			_retry_bind_icon_baker.call_deferred()
+		return
+	if not _icon_baker.icons_baked.is_connected(_on_icons_baked):
+		_icon_baker.icons_baked.connect(_on_icons_baked)
+	# Запекание могло закончиться до подписки (у бейкера очередь кадров, у UI — нет).
+	if _icon_baker.is_baked():
+		_on_icons_baked()
+
+
+func _retry_bind_icon_baker() -> void:
+	_rebind_queued = false
+	if not is_inside_tree():
+		return
+	_bind_icon_baker()
+
+
+func _find_icon_baker(node: Node) -> ItemIconBaker:
+	if node is ItemIconBaker:
+		return node as ItemIconBaker
+	for ch in node.get_children():
+		var found: ItemIconBaker = _find_icon_baker(ch)
+		if found != null:
+			return found
+	return null
+
+
 func _refresh() -> void:
 	if not inventory:
 		return
@@ -697,6 +777,20 @@ func _refresh() -> void:
 		var has_charge: bool = false
 		var tex_rect: TextureRect = _slot_icons[i] if i < _slot_icons.size() else null
 		var meta_lbl: Label = _slot_meta_labels[i] if i < _slot_meta_labels.size() else null
+		# Заряд и прочность капают каждый тик: перерисовываем слот только когда
+		# меняется то, что реально видно (предмет, счётчик, заряд, тип).
+		var m: Dictionary = slot.get("meta", {}) as Dictionary
+		var sig := [
+			item.id if item != null else "",
+			int(slot.get("count", 0)),
+			float(m.get("charge", -1.0)),
+			float(m.get("durability", -1.0)),
+		]
+		if i < _slot_sigs.size() and _slot_sigs[i] == sig:
+			continue
+		if i >= _slot_sigs.size():
+			_slot_sigs.resize(_slot_buttons.size())
+		_slot_sigs[i] = sig
 		if item:
 			var cnt: int = int(slot.get("count", 0))
 			var sub: String = str(cnt) if cnt > 1 else ""
@@ -715,15 +809,23 @@ func _refresh() -> void:
 			if baked != null and tex_rect != null:
 				tex_rect.texture = baked
 				tex_rect.visible = true
+				# Спрайт рисуется как есть: без цветового множителя (он запечён
+				# в текстуру), иначе icon_color перекрывал бы модель предмета.
+				tex_rect.modulate = Color.WHITE
+				tex_rect.self_modulate = Color.WHITE
 				if meta_lbl != null:
 					meta_lbl.text = sub
 					meta_lbl.visible = not sub.is_empty()
+				# Текст кнопки пуст, чтобы не лежать поверх спрайта; цвет предмета
+				# тоже снят — он уже в текстуре.
 				btn.text = ""
 				btn.self_modulate = Color.WHITE
 			else:
 				if tex_rect != null:
 					tex_rect.visible = false
 					tex_rect.texture = null
+					tex_rect.modulate = Color.WHITE
+					tex_rect.self_modulate = Color.WHITE
 				if meta_lbl != null:
 					meta_lbl.visible = false
 				btn.text = item.short_label + ("\n" + sub if not sub.is_empty() else "")
@@ -732,6 +834,8 @@ func _refresh() -> void:
 			if tex_rect != null:
 				tex_rect.visible = false
 				tex_rect.texture = null
+				tex_rect.modulate = Color.WHITE
+				tex_rect.self_modulate = Color.WHITE
 			if meta_lbl != null:
 				meta_lbl.visible = false
 			btn.text = "—"
@@ -797,6 +901,22 @@ func update_sneak_state(sneaking: bool, dark: bool) -> void:
 
 
 func _refresh_survival_hud() -> void:
+	if not survival:
+		return
+	# Копание и бой шлют stats_changed/breaches_changed пачками за кадр:
+	# схлопываем в одно обновление HUD на кадр.
+	if _hud_refresh_queued:
+		return
+	_hud_refresh_queued = true
+	call_deferred("_flush_survival_hud")
+
+
+func _flush_survival_hud() -> void:
+	_hud_refresh_queued = false
+	_do_refresh_survival_hud()
+
+
+func _do_refresh_survival_hud() -> void:
 	if not survival:
 		return
 	var o2_pct: float = survival.oxygen / maxf(survival.max_oxygen, 1.0)
@@ -995,6 +1115,19 @@ func _update_critical_alerts_and_vignette(o2_pct: float) -> void:
 			_vig_target_base = 0.14
 			_vig_pulse_amp = 0.05
 			_vig_pulse_speed = 8.0
+
+	# Диегетические слои шлема:
+	# - в шахте лёгкая постоянная рамка шлема (0.26), в безопасном Хабе почти незаметна (0.06)
+	_visor_helmet_target = 0.06 if in_safe else 0.26
+	# - иней/конденсат появляется при O2 < 35% (только вне Хаба)
+	if in_safe or survival.is_dead:
+		_visor_frost_target = 0.0
+	else:
+		_visor_frost_target = clampf((0.35 - o2_pct) / 0.30, 0.0, 1.0)
+	# - трещины стекла: при целостности < 55% или >= 1 пробоине (остаются видимыми и на базе до ремонта)
+	var int_crack: float = clampf((0.55 - int_pct) / 0.45, 0.0, 1.0)
+	var breach_crack: float = clampf(float(survival.breaches) * 0.25, 0.0, 0.90)
+	_visor_crack_target = maxf(int_crack, breach_crack)
 
 
 func _update_breaches(count: int) -> void:

@@ -25,6 +25,9 @@ var _water_noise: FastNoiseLite
 var _river_noise: FastNoiseLite
 var _river_mask_noise: FastNoiseLite
 var _lava_noise: FastNoiseLite
+# Рельеф пола: macro (±0.42 м) + мелкая рябь (±0.08 м) -> плавные подъёмы и спуски.
+var _floor_noise: FastNoiseLite
+var _floor_detail_noise: FastNoiseLite
 
 var _floor_mat: ShaderMaterial = null
 var _floor_mesh_node: MeshInstance3D = null
@@ -33,7 +36,15 @@ var _level_deltas: Array = []
 var _deltas_by_chunk: Dictionary = {}
 
 var _rebuild_list: Array[Vector2i] = []
-const _MAX_REBUILD_PER_FRAME: int = 2
+var _liquid_rebuild_list: Array[Vector2i] = []
+# Сколько мешей стен и жидкостей пересобираем за кадр. Меш стены дороже
+# (marching squares + 512-треугольная коллизия), поэтому стен меньше.
+const _MAX_REBUILD_PER_FRAME: int = 3
+const _MAX_LIQUID_REBUILD_PER_FRAME: int = 4
+# Кэш «координата чанка -> ChunkData» на время одного прохода кисти:
+# apply_brush трогает десятки клеток одного-двух чанков, и без кэша
+# каждая клетка заново хеширует Dictionary и строит Vector2i.
+var _brush_data_cache: Dictionary = {}
 
 var _load_queue: Array[Vector2i] = []
 var _load_queue_set: Dictionary = {}
@@ -63,8 +74,9 @@ const SOLID_ORE_COMPENSATION: float = 2.0
 var _active_liquids: Dictionary = {}
 var _liquid_tick_accum: float = 0.0
 var _liquid_tick_count: int = 0
-const LIQUID_TICK_INTERVAL: float = 0.08
-const MAX_LIQUID_CELLS_PER_TICK: int = 900
+const LIQUID_TICK_INTERVAL: float = 0.13
+const MAX_LIQUID_CELLS_PER_TICK: int = 450
+var _last_steam_msec: int = 0
 
 const ENEMY_CHUNK_CHANCE: float = 0.52
 const ENEMY_MAX_PER_CHUNK: int = 3
@@ -146,6 +158,11 @@ func set_level_and_seed(lvl: int, seed_val: int) -> void:
 func set_floor_material(mat: ShaderMaterial) -> void:
 	_floor_mat = mat
 	_apply_floor_biome_colors()
+	# Чанки уже загружены — им нужен тот же материал пола, что и статичной плоскости.
+	for node_v in active_chunks.values():
+		var node: ChunkNode = node_v as ChunkNode
+		if node != null and is_instance_valid(node):
+			node.set_floor_material(_floor_mat)
 
 
 func set_floor_node(node: MeshInstance3D) -> void:
@@ -258,6 +275,24 @@ func _configure_noise() -> void:
 	_lava_noise.frequency = 0.048
 	_lava_noise.fractal_octaves = 2
 
+	_configure_floor_noise()
+
+
+# Рельеф пола: macro (±0.42 м) + мелкая рябь (±0.08 м) -> плавные подъёмы и спуски.
+func _configure_floor_noise() -> void:
+	_floor_noise = FastNoiseLite.new()
+	_floor_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_floor_noise.seed = world_seed + 6131
+	_floor_noise.frequency = 0.055
+	_floor_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
+	_floor_noise.fractal_octaves = 2
+
+	_floor_detail_noise = FastNoiseLite.new()
+	_floor_detail_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_floor_detail_noise.seed = world_seed + 6709
+	_floor_detail_noise.frequency = 0.19
+	_floor_detail_noise.fractal_type = FastNoiseLite.FRACTAL_NONE
+
 
 func _physics_process(_delta: float) -> void:
 	_pathfinds_this_tick = 0
@@ -282,16 +317,20 @@ func _process(delta: float) -> void:
 			_load_chunk(next_coord)
 			loaded_this_frame += 1
 
+	# Жидкости тикают по таймеру, а не каждый кадр: клеточный автомат дорогой,
+	# и при 60 FPS он съедал до 900 клеток * 5 чтений сетки на кадр.
+	# В кадре с загрузкой чанка тик откладываем: накопитель не сбрасывается,
+	# поэтому тик выполнится на следующем кадре без загрузки. Так пик кадра
+	# не складывается из загрузки и шага жидкостей.
 	_liquid_tick_accum += delta
-	if _liquid_tick_accum >= LIQUID_TICK_INTERVAL:
-		_liquid_tick_accum = 0.0
+	if _liquid_tick_accum >= LIQUID_TICK_INTERVAL and loaded_this_frame == 0:
+		_liquid_tick_accum = fmod(_liquid_tick_accum, LIQUID_TICK_INTERVAL)
 		_step_liquids()
 
-	_rebuild_list.clear()
-	for coord: Vector2i in active_chunks:
-		var data: ChunkData = chunk_data_map.get(coord) as ChunkData
-		if data and data.is_dirty:
-			_rebuild_list.append(coord)
+	# Пересборка чанков идёт порциями из очередей грязных, а не синхронно в
+	# момент копания: бур вызывает apply_brush каждый кадр, и без очереди
+	# каждый микро-тик пересобирал бы меш целого чанка прямо в _process игрока.
+	_collect_dirty_chunks()
 
 	var rebuilt: int = 0
 	var max_rebuilds: int = 1 if loaded_this_frame > 0 else _MAX_REBUILD_PER_FRAME
@@ -300,15 +339,18 @@ func _process(delta: float) -> void:
 			break
 		var node: ChunkNode = active_chunks.get(coord) as ChunkNode
 		var data: ChunkData = chunk_data_map.get(coord) as ChunkData
-		if node and data:
-			node.rebuild(data, _cave_noise, wall_material, liquid_material, biome)
+		if node and data and data.is_dirty:
+			node.rebuild(data, _cave_noise, wall_material, liquid_material, biome, _floor_mat)
 			data.is_dirty = false
 			data.is_liquid_dirty = false
 			rebuilt += 1
 
+	# Жидкостную пересборку ограничиваем 1 чанком, если в кадре уже грузился
+	# чанк или собрался меш стены: иначе кадр суммирует несколько тяжёлых работ.
+	var max_liq_rebuilds: int = 1 if (loaded_this_frame > 0 or rebuilt > 0) else _MAX_LIQUID_REBUILD_PER_FRAME
 	var liq_rebuilt: int = 0
-	for coord: Vector2i in active_chunks:
-		if liq_rebuilt >= 5:
+	for coord: Vector2i in _liquid_rebuild_list:
+		if liq_rebuilt >= max_liq_rebuilds:
 			break
 		var data: ChunkData = chunk_data_map.get(coord) as ChunkData
 		if data and data.is_liquid_dirty:
@@ -317,6 +359,24 @@ func _process(delta: float) -> void:
 				node.rebuild_liquid(data, liquid_material)
 				data.is_liquid_dirty = false
 				liq_rebuilt += 1
+
+
+# Очередь грязных чанков на этот кадр. Проходим только по активным чанкам
+# (их 25 при active_radius = 2) — дешевле, чем держать отдельный список с
+# дублями при каждом изменении клетки.
+func _collect_dirty_chunks() -> void:
+	_rebuild_list.clear()
+	_liquid_rebuild_list.clear()
+	for coord: Vector2i in active_chunks:
+		var data: ChunkData = chunk_data_map.get(coord) as ChunkData
+		if data == null:
+			continue
+		if data.is_dirty:
+			_rebuild_list.append(coord)
+		elif data.is_liquid_dirty:
+			# Чанк, который и так пересобирается целиком, жидкость обновит
+			# внутри rebuild() — второй проход ему не нужен.
+			_liquid_rebuild_list.append(coord)
 
 
 func update_chunks_around(positions, immediate: bool = false) -> void:
@@ -383,7 +443,7 @@ func _load_chunk(coord: Vector2i) -> void:
 		0.0,
 		coord.y * ChunkData.CHUNK_SIZE
 	)
-	node.rebuild(data, _cave_noise, wall_material, liquid_material, biome)
+	node.rebuild(data, _cave_noise, wall_material, liquid_material, biome, _floor_mat)
 	data.is_dirty = false
 	data.is_liquid_dirty = false
 	add_child(node)
@@ -428,6 +488,7 @@ func _generate_chunk_data(coord: Vector2i) -> ChunkData:
 			if dist_from_lift < lift_safe:
 				data.set_density(gx, gz, 0)
 				data.set_material(gx, gz, ChunkData.MaterialType.EMPTY)
+				data.set_floor_height(gx, gz, 0.0)
 				continue
 
 			var ring: int = BiomeConfig.get_ring_index(wx, wz)
@@ -471,6 +532,15 @@ func _generate_chunk_data(coord: Vector2i) -> ChunkData:
 
 			if dist_from_lift > 10.5:
 				_apply_liquid_generation(data, gx, gz, wx, wz, ring, dens)
+
+			# Рельеф пола: волны пещеры + утопленная чаша под руслом/озером.
+			var fh: float = _compute_base_floor_height(wx, wz, lift_safe)
+			var l_lvl: int = data.get_liquid_level(gx, gz)
+			if l_lvl >= 18:
+				# Утопленная чаша русла реки / озера / колодца (до -0.36 м).
+				var basin_t: float = clampf(float(l_lvl - 15) / 110.0, 0.0, 1.0)
+				fh -= 0.36 * basin_t
+			data.set_floor_height(gx, gz, fh)
 
 	data.is_dirty = true
 	data.is_liquid_dirty = true
@@ -643,6 +713,46 @@ func _apply_liquid_generation(data: ChunkData, gx: int, gz: int, wx: float, wz: 
 			data.set_liquid(gx, gz, ChunkData.LiquidType.WATER, lake_lvl)
 
 
+func _compute_base_floor_height(wx: float, wz: float, lift_safe: float) -> float:
+	var dist_from_lift: float = Vector2(wx, wz).length()
+	if dist_from_lift <= lift_safe:
+		return 0.0
+	var macro: float = _floor_noise.get_noise_2d(wx, wz) * 0.42
+	var detail: float = _floor_detail_noise.get_noise_2d(wx, wz) * 0.08
+	var h: float = macro + detail
+	# Ровная площадка бур-лифта: у её края рельеф плавно сводится к 0.0,
+	# поэтому MineReturnPad и точка старта стоят строго горизонтально.
+	if dist_from_lift < lift_safe + 4.0:
+		var t: float = clampf((dist_from_lift - lift_safe) / 4.0, 0.0, 1.0)
+		h *= t * t * (3.0 - 2.0 * t)
+	return h
+
+
+# Билинейное чтение высоты пола из сетки чанков. Если чанк ещё не сгенерирован —
+# детерминированная высота из шума (та же формула, что в генерации), без загрузки.
+func get_floor_height_at(world_pos: Vector3) -> float:
+	var gx0: int = floori(world_pos.x)
+	var gz0: int = floori(world_pos.z)
+	var fx: float = clampf(world_pos.x - float(gx0), 0.0, 1.0)
+	var fz: float = clampf(world_pos.z - float(gz0), 0.0, 1.0)
+	var cx: int = floori(float(gx0) / float(ChunkData.CHUNK_SIZE))
+	var cz: int = floori(float(gz0) / float(ChunkData.CHUNK_SIZE))
+	var data: ChunkData = chunk_data_map.get(Vector2i(cx, cz)) as ChunkData
+	if data != null:
+		var lx: int = gx0 - cx * ChunkData.CHUNK_SIZE
+		var lz: int = gz0 - cz * ChunkData.CHUNK_SIZE
+		if lx >= 0 and lx < ChunkData.CHUNK_SIZE and lz >= 0 and lz < ChunkData.CHUNK_SIZE:
+			var h00: float = data.get_floor_height(lx,     lz    )
+			var h10: float = data.get_floor_height(lx + 1, lz    )
+			var h01: float = data.get_floor_height(lx,     lz + 1)
+			var h11: float = data.get_floor_height(lx + 1, lz + 1)
+			return lerpf(lerpf(h00, h10, fx), lerpf(h01, h11, fx), fz)
+	if _floor_noise != null:
+		var lift_safe: float = float(_world_cfg().get("lift_safe_radius", 5.8))
+		return _compute_base_floor_height(world_pos.x, world_pos.z, lift_safe)
+	return 0.0
+
+
 # ─── Глобальный доступ к узлам ────────────────────────────────
 func _get_global_density(gx: int, gz: int) -> int:
 	var cx: int = int(floor(float(gx) / float(ChunkData.CHUNK_SIZE)))
@@ -651,8 +761,19 @@ func _get_global_density(gx: int, gz: int) -> int:
 	var lz: int = gz - cz * ChunkData.CHUNK_SIZE
 	if lx < 0 or lx >= ChunkData.GRID_SIZE or lz < 0 or lz >= ChunkData.GRID_SIZE:
 		return 0
-	var data := _get_or_create_data(Vector2i(cx, cz))
+	var data := _brush_data(Vector2i(cx, cz))
 	return data.density[data.get_index(lx, lz)]
+
+
+# Чтение ChunkData с кэшем на время одного прохода кисти/тика жидкости.
+# Вне прохода кэш пуст и работает как раньше — обычный lookup.
+func _brush_data(coord: Vector2i) -> ChunkData:
+	var cached: ChunkData = _brush_data_cache.get(coord) as ChunkData
+	if cached != null:
+		return cached
+	var data: ChunkData = _get_or_create_data(coord)
+	_brush_data_cache[coord] = data
+	return data
 
 
 func _set_global_density(gx: int, gz: int, val: int, mat: int = -1) -> void:
@@ -674,6 +795,58 @@ func _set_global_density(gx: int, gz: int, val: int, mat: int = -1) -> void:
 	_sync_node_to_neighbors(coord, lx, lz, val, data)
 
 
+# Всплеск пара в точке реакции Вода + Лава -> Базальт: короткий шипящий
+# «плевок» облака, троттлинг 260 мс, чтобы фронт реакции не плодил эмиттеры.
+func _spawn_steam_burst(pos: Vector3) -> void:
+	var now: int = Time.get_ticks_msec()
+	if now - _last_steam_msec < 260:
+		return
+	_last_steam_msec = now
+	if SoundManager.instance != null:
+		SoundManager.instance.play_3d("step_lava", pos, -10.0, 0.14, 260)
+	if DisplayServer.get_name() == "headless":
+		return
+	var fx := GPUParticles3D.new()
+	fx.one_shot = true
+	fx.explosiveness = 0.75
+	fx.amount = 18
+	fx.lifetime = 1.1
+	fx.local_coords = false
+	fx.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	pm.emission_sphere_radius = 0.35
+	pm.direction = Vector3(0.0, 1.0, 0.0)
+	pm.spread = 35.0
+	pm.initial_velocity_min = 0.8
+	pm.initial_velocity_max = 1.8
+	pm.gravity = Vector3(0.0, 0.9, 0.0)
+	pm.scale_min = 0.7
+	pm.scale_max = 1.6
+	fx.process_material = pm
+	var sph := SphereMesh.new()
+	sph.radius = 0.14
+	sph.height = 0.28
+	sph.radial_segments = 6
+	sph.rings = 4
+	var mat := StandardMaterial3D.new()
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(0.82, 0.88, 0.94, 0.34)
+	mat.roughness = 0.95
+	sph.material = mat
+	fx.draw_pass_1 = sph
+	fx.add_to_group("ambient_fx")
+	add_child(fx)
+	fx.global_position = pos
+	fx.emitting = true
+	var tree := get_tree()
+	if tree != null:
+		tree.create_timer(1.5).timeout.connect(func() -> void:
+			if is_instance_valid(fx):
+				fx.queue_free()
+		)
+
+
 func _get_global_liquid(gx: int, gz: int) -> Vector2i:
 	var cx: int = int(floor(float(gx) / float(ChunkData.CHUNK_SIZE)))
 	var cz: int = int(floor(float(gz) / float(ChunkData.CHUNK_SIZE)))
@@ -681,7 +854,7 @@ func _get_global_liquid(gx: int, gz: int) -> Vector2i:
 	var lz: int = gz - cz * ChunkData.CHUNK_SIZE
 	if lx < 0 or lx >= ChunkData.GRID_SIZE or lz < 0 or lz >= ChunkData.GRID_SIZE:
 		return Vector2i.ZERO
-	var data := _get_or_create_data(Vector2i(cx, cz))
+	var data := _brush_data(Vector2i(cx, cz))
 	var idx := data.get_index(lx, lz)
 	return Vector2i(data.liquid_type[idx], data.liquid_level[idx])
 
@@ -770,6 +943,7 @@ func _step_liquids() -> void:
 		return
 
 	_liquid_tick_count += 1
+	_brush_data_cache.clear()
 	var keys: Array = _active_liquids.keys()
 	var processed: int = 0
 	var to_remove: Array[Vector2i] = []
@@ -847,6 +1021,7 @@ func _step_liquids() -> void:
 				_set_global_liquid(cell.x, cell.y, ChunkData.LiquidType.NONE, 0)
 				_set_global_liquid(nx, nz, ChunkData.LiquidType.NONE, 0)
 				_set_global_density(nx, nz, 190, ChunkData.MaterialType.BASALT)
+				_spawn_steam_burst(Vector3(float(nx), 0.25, float(nz)))
 				moved_any = true
 				break
 
@@ -888,6 +1063,7 @@ func _step_liquids() -> void:
 		_active_liquids.erase(r)
 	for w: Vector2i in to_wake:
 		_active_liquids[w] = true
+	_brush_data_cache.clear()
 
 
 # ─── Очистка игл и кисть копания/шлака ────────────────────────
@@ -989,6 +1165,13 @@ func apply_brush(
 	var hit_hard_rock: bool = false
 	var primary_hit_mat: int = ChunkData.MaterialType.EMPTY
 
+	# Кэш чанков на весь проход кисти: клетки кисти почти всегда лежат в
+	# одном-двух чанках, а раньше каждая клетка заново строила Vector2i,
+	# хешировала Dictionary и звала _sync_node_to_neighbors с тем же поиском.
+	_brush_data_cache.clear()
+	var prev_coord: Vector2i = Vector2i(2147483647, 2147483647)
+	var prev_data: ChunkData = null
+
 	for gx in range(min_gx, max_gx + 1):
 		for gz in range(min_gz, max_gz + 1):
 			var dist: float = Vector2(cx - gx, cz - gz).length()
@@ -1007,7 +1190,10 @@ func apply_brush(
 				continue
 
 			var coord := Vector2i(chunk_x, chunk_z)
-			var data: ChunkData = _get_or_create_data(coord)
+			# Соседние по gx клетки идут в том же чанке: держим последний.
+			var data: ChunkData = prev_data if coord == prev_coord else _brush_data(coord)
+			prev_coord = coord
+			prev_data = data
 			var idx: int = data.get_index(local_x, local_z)
 
 			var current_density: int = data.density[idx]
@@ -1094,8 +1280,13 @@ func apply_brush(
 
 			if delta_strength > 0.0:
 				data.material_id[idx] = ChunkData.MaterialType.SLAG if mode_material == -1 else mode_material
-				if new_density >= ChunkData.ISO_LEVEL:
-					_set_global_liquid(gx, gz, ChunkData.LiquidType.NONE, 0)
+				if new_density >= ChunkData.ISO_LEVEL and data.liquid_level[idx] > 0:
+					# Твёрдая клетка не может держать жидкость: сбрасываем локально и
+					# синхронизируем соседей только при реальном изменении.
+					data.liquid_type[idx] = ChunkData.LiquidType.NONE
+					data.liquid_level[idx] = 0
+					data.is_liquid_dirty = true
+					_sync_liquid_to_neighbors(coord, local_x, local_z, ChunkData.LiquidType.NONE, 0)
 			elif current_density >= ChunkData.ISO_LEVEL and new_density < ChunkData.ISO_LEVEL:
 				_wake_liquid_area(gx, gz, 4)
 
@@ -1116,6 +1307,8 @@ func apply_brush(
 	if record_delta and changed_any:
 		_mark_delta_cells(world_pos, radius)
 		terrain_modified.emit(world_pos, radius, delta_strength, mode_material)
+
+	_brush_data_cache.clear()
 
 	return {
 		"rock_removed": rock_removed,
@@ -1236,6 +1429,8 @@ func _get_or_create_data(coord: Vector2i) -> ChunkData:
 func set_level_deltas(deltas: Array) -> void:
 	_level_deltas = deltas
 	_deltas_by_chunk.clear()
+	if _level_deltas.is_empty():
+		return
 	var pad: float = 3.0
 	for raw in _level_deltas:
 		if typeof(raw) != TYPE_DICTIONARY:
@@ -1335,11 +1530,14 @@ func restore_flare_markers(markers: Array) -> void:
 		var d: Dictionary = raw
 		var flare := FlareEntity.new()
 		flare.start_extinguished = true
-		flare.position = Vector3(
+		var fpos := Vector3(
 			float(d.get("x", 0.0)),
 			float(d.get("y", 0.08)),
 			float(d.get("z", 0.0))
 		)
+		# Гильза, сохранённая на плоском полу, не должна провалиться в низину.
+		fpos.y = maxf(fpos.y, get_floor_height_at(fpos) + 0.06)
+		flare.position = fpos
 		flare.rotation = Vector3(
 			float(d.get("rx", 0.0)),
 			float(d.get("ry", 0.0)),
@@ -1407,11 +1605,11 @@ func spawn_ore_chip_pickup(world_pos: Vector3, mat_id: int, push_dir: Vector3) -
 	var item: ItemData = OreCatalog.make_ore_item(mat_id)
 	var direction := Vector3(push_dir.x, 0.0, push_dir.z).normalized()
 	var spawn_pos := world_pos + direction * 0.45
-	spawn_pos.y = 0.55
+	spawn_pos.y = get_floor_height_at(spawn_pos) + 0.55
 	var found_free: bool = false
 	for distance in [0.45, 0.8, 1.2, 1.6, 2.0, 2.4]:
 		var candidate := world_pos + direction * float(distance)
-		candidate.y = 0.55
+		candidate.y = get_floor_height_at(candidate) + 0.55
 		if get_material_at(candidate) == ChunkData.MaterialType.EMPTY:
 			spawn_pos = candidate
 			found_free = true
@@ -1420,8 +1618,10 @@ func spawn_ore_chip_pickup(world_pos: Vector3, mat_id: int, push_dir: Vector3) -
 		for distance in [0.5, 1.0, 1.5, 2.0, 2.5, 3.0]:
 			for i in range(8):
 				var angle: float = TAU * float(i) / 8.0
-				var candidate := Vector3(world_pos.x + cos(angle) * float(distance), 0.55, world_pos.z + sin(angle) * float(distance))
-				if get_material_at(candidate) == ChunkData.MaterialType.EMPTY:
+				var probe := Vector3(world_pos.x + cos(angle) * float(distance), world_pos.y, world_pos.z + sin(angle) * float(distance))
+				if get_material_at(probe) == ChunkData.MaterialType.EMPTY:
+					var candidate := Vector3(probe.x, 0.0, probe.z)
+					candidate.y = get_floor_height_at(candidate) + 0.55
 					spawn_pos = candidate
 					found_free = true
 					break
@@ -1605,7 +1805,6 @@ func _spawn_chunk_enemies(coord: Vector2i) -> void:
 	var oz: int = coord.y * ChunkData.CHUNK_SIZE
 
 	for i in range(count):
-		var enemy_id: String = EnemyRegistry.roll_id_for_level(rng, current_level)
 		var cands: Array[Vector2i] = []
 		for a in range(spawn_tries):
 			cands.append(Vector2i(rng.randi_range(2, 14), rng.randi_range(2, 14)))
@@ -1614,6 +1813,10 @@ func _spawn_chunk_enemies(coord: Vector2i) -> void:
 		if _dead_spawns.has(key) or _is_spawn_key_alive(key):
 			continue
 
+		var wx: float = float(ox + cands[0].x)
+		var wz: float = float(oz + cands[0].y)
+		var enemy_id: String = EnemyRegistry.roll_id_for_level(rng, current_level,
+			BiomeConfig.get_ring_index(wx, wz))
 		for c: Vector2i in cands:
 			if _is_spawn_cell_ok(data, c.x, c.y, ox, oz, safe_r):
 				var e: EnemyBase = spawn_enemy_at(Vector3(ox + c.x, 0.0, oz + c.y), key, enemy_id)
@@ -1650,7 +1853,9 @@ func spawn_enemy_at(pos: Vector3, key: String = "", enemy_id: String = "cave_mit
 		return null
 	e.world_manager = self
 	e.spawn_key = key
-	var spawn_pos := Vector3(pos.x, e.spawn_height, pos.z)
+	# Точка спавна лежит на рельефе пола, а не на плоском y = 0.
+	var fy: float = get_floor_height_at(pos)
+	var spawn_pos := Vector3(pos.x, fy + e.spawn_height, pos.z)
 	e.position = spawn_pos
 	e.set_home_position(spawn_pos)
 	e.died.connect(_on_enemy_died.bind(e))
@@ -1759,6 +1964,9 @@ func restore_level_entities(ent_data: Dictionary) -> void:
 			_corpse_records[key] = cd
 		var eid: String = str(cd.get("enemy_id", "cave_mite"))
 		var cpos := Vector3(float(cd.get("x", 0.0)), float(cd.get("y", 0.18)), float(cd.get("z", 0.0)))
+		# Сейвы со старого плоского пола хранили y ~0.18: поднимаем труп на
+		# рельеф, чтобы он не оказался под землёй в низине или утопленном русле.
+		cpos.y = maxf(cpos.y, get_floor_height_at(cpos) + 0.06)
 		var enemy: EnemyBase = spawn_enemy_at(cpos, key, eid)
 		if enemy == null:
 			continue
@@ -1782,6 +1990,7 @@ func restore_level_entities(ent_data: Dictionary) -> void:
 		if sd.get("item") == null:
 			continue
 		var ppos := Vector3(float(pd.get("x", 0.0)), float(pd.get("y", 0.25)), float(pd.get("z", 0.0)))
+		ppos.y = maxf(ppos.y, get_floor_height_at(ppos) + 0.06)
 		spawn_pickup(sd["item"], int(sd.get("count", 1)), ppos, Vector3.ZERO, sd.get("meta", {}))
 
 

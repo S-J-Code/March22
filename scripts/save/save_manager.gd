@@ -43,6 +43,10 @@ func create_new_game(slot: String, base_seed: int = 0) -> Dictionary:
 		"doppelganger": {},
 		"base_corpses": [],
 		"base_stations": {},
+		"current_location": "base",
+		"surface_corpses": [],
+		"surface_explored": {},
+		"surface_beacons": [],
 	}
 
 	for lvl in range(1, MAX_MINE_LEVEL + 1):
@@ -90,6 +94,14 @@ func load_game(slot: String) -> bool:
 		data["doppelganger"] = {}
 	if not data.has("base_corpses"):
 		data["base_corpses"] = []
+	if not data.has("current_location"):
+		data["current_location"] = "mine" if int(data.get("current_level", 0)) > 0 else "base"
+	if not data.has("surface_corpses"):
+		data["surface_corpses"] = []
+	if not data.has("surface_explored"):
+		data["surface_explored"] = {}
+	if not data.has("surface_beacons"):
+		data["surface_beacons"] = []
 	return true
 
 
@@ -106,6 +118,10 @@ func get_level_seed(level_num: int) -> int:
 	data["level_seeds"] = seeds
 	save_game()
 	return derived
+
+
+func get_surface_seed() -> int:
+	return _derive_level_seed(int(data.get("master_seed", 12345)), 99)
 
 
 # ── Дельты копания мира ──────────────────────────────────────
@@ -419,6 +435,7 @@ func capture_player_survival(surv: SuitSurvivalComponent) -> void:
 		"water": snappedf(surv.water, 0.1),
 		"stamina": snappedf(surv.stamina, 0.1),
 		"active_buffs": buffs_copy,
+		"spore_contamination": snappedf(surv.spore_contamination, 0.01),
 	}
 
 
@@ -433,6 +450,7 @@ func restore_player_survival(surv: SuitSurvivalComponent) -> void:
 		surv.water = surv.max_stamina_food
 		surv.stamina = surv.max_stamina
 		surv.active_buffs.clear()
+		surv.spore_contamination = 0.0
 	else:
 		surv.integrity = clampf(float(saved.get("integrity", surv.max_integrity)), 0.0, surv.max_integrity)
 		surv.breaches = clampi(int(saved.get("breaches", 0)), 0, SuitSurvivalComponent.MAX_BREACHES)
@@ -446,6 +464,7 @@ func restore_player_survival(surv: SuitSurvivalComponent) -> void:
 				var rem: float = float(raw_buffs[k])
 				if rem > 0.0:
 					surv.active_buffs[str(k)] = rem
+		surv.spore_contamination = clampf(float(saved.get("spore_contamination", 0.0)), 0.0, 1.0)
 
 	# Синхронизируем O2 и BAT из уже восстановленного инвентаря (без дозаправки до 100%)
 	if surv.inventory:
@@ -462,6 +481,7 @@ func restore_player_survival(surv: SuitSurvivalComponent) -> void:
 	surv.suffocation_timer = 0.0
 	surv.breaches_changed.emit(surv.breaches)
 	surv.buffs_changed.emit(surv.active_buffs.duplicate())
+	surv.contamination_changed.emit(surv.spore_contamination)
 	surv.stats_changed.emit()
 
 
@@ -611,6 +631,52 @@ func capture_base_corpses(base_world: BaseWorld) -> void:
 			"slots": serialize_slot_array(slots_raw),
 		})
 	data["base_corpses"] = out
+
+
+func add_surface_corpse(death_pos: Vector3, slots: Array[Dictionary]) -> void:
+	var list: Array = data.get("surface_corpses", [])
+	list.append({
+		"enemy_id": "player_zombie",
+		"spawn_key": make_corpse_uid(),
+		"x": snappedf(death_pos.x, 0.02),
+		"y": snappedf(death_pos.y, 0.02),
+		"z": snappedf(death_pos.z, 0.02),
+		"ry": 0.0,
+		"slots": serialize_slot_array(slots),
+	})
+	data["surface_corpses"] = list
+
+
+func get_surface_corpses() -> Array:
+	return data.get("surface_corpses", []) as Array
+
+
+func capture_surface_corpses(surf_world: Node3D) -> void:
+	if surf_world == null or not is_instance_valid(surf_world):
+		return
+	var out: Array = []
+	for node in get_tree().get_nodes_in_group("lootable_corpses"):
+		if not is_instance_valid(node) or not surf_world.is_ancestor_of(node):
+			continue
+		var n3 := node as Node3D
+		var slots_raw: Array[Dictionary] = []
+		var raw_slots: Variant = node.get("loot_slots")
+		if raw_slots is Array:
+			slots_raw.assign(raw_slots)
+		var key: String = str(node.get("spawn_key"))
+		if key.is_empty():
+			key = make_corpse_uid()
+			node.set("spawn_key", key)
+		out.append({
+			"enemy_id": str(node.get("enemy_id")),
+			"spawn_key": key,
+			"x": snappedf(n3.global_position.x, 0.02),
+			"y": snappedf(n3.global_position.y, 0.02),
+			"z": snappedf(n3.global_position.z, 0.02),
+			"ry": snappedf(n3.global_rotation.y, 0.02),
+			"slots": serialize_slot_array(slots_raw),
+		})
+	data["surface_corpses"] = out
 
 
 func clear_doppelganger() -> void:

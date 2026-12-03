@@ -61,6 +61,9 @@ func reload_all() -> void:
 
 	_register_translations()
 	TranslationServer.set_locale(current_locale)
+	# Статический кэш rpg_stats в PlayerStatsComponent иначе держал бы старые
+	# коэффициенты после хот-релоада data/player_rpg.json.
+	PlayerStatsComponent.invalidate_rpg_cache()
 
 
 func _load_json(path: String) -> Dictionary:
@@ -409,7 +412,6 @@ func _validate_noise_dread() -> PackedStringArray:
 			var bus: String = str(ev.get("bus", "Dread"))
 			if bus not in [SoundManager.BUS_DREAD, SoundManager.BUS_AMBIENT, SoundManager.BUS_CAVE, SoundManager.BUS_UI]:
 				errors.append("dread.json: events.%s ссылается на неизвестную шину '%s'" % [str(ev_id), bus])
-			var skip_sound: bool = str(ev_id) == "phantom_silence"
-			if not skip_sound and not SoundManager.has_sound_static(str(ev_id)):
+			if not SoundManager.has_sound_static(str(ev_id)):
 				errors.append("dread.json: события '%s' нет в SoundManager" % str(ev_id))
 	return errors

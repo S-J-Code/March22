@@ -235,6 +235,10 @@ func _test_floor_scene() -> void:
 		wm.set_floor_node(mesh_inst)
 		wm.update_floor_follow(Vector3(37.0, 0.0, -14.0))
 		ck(is_equal_approx(mesh_inst.global_position.x, 37.0) and is_equal_approx(mesh_inst.global_position.z, -14.0),
-			"визуал пола следует за игроком (%.0f, %.0f)" % [mesh_inst.global_position.x, mesh_inst.global_position.z])
-		ck(is_equal_approx(mesh_inst.global_position.y, 0.0), "пол остаётся на y = 0")
+			"носитель материала пола следует за игроком (%.0f, %.0f)" % [mesh_inst.global_position.x, mesh_inst.global_position.z])
+		ck(not mesh_inst.visible, "плоская плоскость скрыта: рисуется почанковый пол")
+		# Страховочная плоскость опущена ниже рельефа (иначе не спуститься в русла).
+		var mine_floor: Node3D = lvl.get_node_or_null("MineFloor") as Node3D
+		ck(mine_floor != null and mine_floor.position.y < -4.0,
+			"страховочная плоскость на y = %.1f, ниже низин" % (mine_floor.position.y if mine_floor else 0.0))
 	lvl.queue_free()
