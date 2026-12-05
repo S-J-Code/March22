@@ -58,18 +58,24 @@ float _wnoise3(vec3 p) {
 	);
 }
 
-// 3D-высота камня в мировых координатах: без UV и тангентов, поэтому работает
-// на любой грани Marching Squares под любым углом.
+// Плавный 3D-рельеф камня без резких высокочастотных скачков, чтобы не давать чёрных точек.
 float wall_rock_height(vec3 p) {
-	// Горизонтальная слоистость осадочной породы + мелкие сколы камня
-	float strata = sin(p.y * 7.5 + _wnoise3(p * 0.75) * 3.2) * 0.35;
-	float chips = _wnoise3(p * 3.2) * 0.50 + _wnoise3(p * 7.8) * 0.25;
+	float strata = sin(p.y * 6.5 + _wnoise3(p * 0.65) * 2.4) * 0.22;
+	float chips = _wnoise3(p * 2.1) * 0.28 + _wnoise3(p * 4.2) * 0.10;
 	return strata + chips;
+}
+
+vec3 safe_norm3(vec3 v, vec3 fallback) {
+	float l2 = dot(v, v);
+	if (l2 < 1e-6 || l2 > 1e12) {
+		return fallback;
+	}
+	return v * inversesqrt(l2);
 }
 
 void vertex() {
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	world_normal = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	world_normal = safe_norm3((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz, vec3(0.0, 1.0, 0.0));
 }
 
 void fragment() {
@@ -95,55 +101,55 @@ void fragment() {
 	}
 
 	// 2. Попиксельная тень (AO) у основания стены на стыке с полом
-	float is_top = step(0.75, world_normal.y);
-	float is_upper_band = step(2.52, world_pos.y);   // «шапка» массива породы
-	float is_cap = max(is_top, is_upper_band);
-	float floor_ao = mix(1.0 - base_ao_strength, 1.0, smoothstep(0.0, base_ao_height, world_pos.y));
+	// Учитываем сдвиг верхнего среза по высоте пола (_wall_top_shift ~ 2.6 + dh*0.45)
+	float is_top = step(0.72, world_normal.y);
+	float is_upper_band = step(2.38, world_pos.y);
+	float is_cap = clamp(max(is_top, is_upper_band), 0.0, 1.0);
+	float floor_ao = mix(1.0 - base_ao_strength, 1.0, smoothstep(0.0, max(base_ao_height, 0.01), world_pos.y));
 	float ao = mix(floor_ao, 1.0, is_cap);
 
 	// 3. Туман войны — гасим всё неизведанное в абсолютную темноту
-	float fog_vis = fog_visibility(world_pos.xz, fog_start, fog_end);
+	float fog_vis = clamp(fog_visibility(world_pos.xz, fog_start, fog_end), 0.0, 1.0);
 
-	// 4. Процедурная слоистость и зерно: плоские грани Marching Squares
-	//    читаются как настоящий слоистый камень.
-	float w_strata = sin(world_pos.y * 9.0 + sin(world_pos.x * 0.7 + world_pos.z * 0.7) * 2.2) * 0.07;
-	float w_grain = fract(sin(dot(floor(world_pos.xz * 7.5 + world_pos.y * 5.0), vec2(12.9898, 78.233))) * 43758.5453);
-	float rock_detail = (0.93 + w_strata + (w_grain - 0.5) * 0.12) * strata_strength;
+	// 4. Плавная процедурная слоистость и зерно без грубых скачков по краям
+	float w_strata = sin(world_pos.y * 8.0 + sin(world_pos.x * 0.7 + world_pos.z * 0.7) * 1.8) * 0.05;
+	vec2 grain_cell = floor(mod(world_pos.xz * 6.0 + vec2(world_pos.y * 3.5), 256.0));
+	float w_grain = fract(sin(dot(grain_cell, vec2(12.9898, 78.233))) * 43758.5453);
+	float rock_detail = clamp((0.95 + w_strata + (w_grain - 0.5) * 0.08) * max(strata_strength, 0.0), 0.0, 1.5);
 
-	// Верхняя шапка остаётся гладкой (без зерна), боковые грани — рельефные
+	// Верхняя шапка остаётся гладкой, боковые грани — с мягким рельефом
 	float detail = mix(rock_detail, 1.0, is_cap);
 
-	vec3 col = COLOR.rgb * ao * fog_vis * detail;
+	vec3 base_rgb = clamp(COLOR.rgb, vec3(0.0), vec3(1.0));
+	vec3 col = base_rgb * ao * fog_vis * detail;
 
 	// 5. Верхняя шапка породы И зона полного тумана — строго чистый чёрный.
-	//    Иначе край квадрата чанков (и кромка FloorMesh) рисуется на фоне
-	//    прямоугольником: альбедо + ambient/фонарь давали серо-синий блик.
 	float is_deep_fog = 1.0 - step(0.001, fog_vis);
-	float blackout = max(is_cap, is_deep_fog);
+	float blackout = clamp(max(is_cap, is_deep_fog), 0.0, 1.0);
 
 	col = mix(col, vec3(0.0), blackout);
 
-	// 6. Процедурный 3D-рельеф породы: отклоняем нормаль боковых стен по
-	//    мировому градиенту высоты. «Шапка» массива (is_cap) не трогается.
-	if (world_pos.y < 2.50 && fog_vis > 0.02 && wall_bump_strength > 0.001) {
-		float eps = 0.04;
+	// 6. Мягкий процедурный 3D-рельеф боковых стен с жёстким ограничением амплитуды,
+	//    чтобы нормаль никогда не «заворачивалась» в чёрные точки.
+	if (is_cap < 0.5 && fog_vis > 0.02 && wall_bump_strength > 0.001) {
+		float eps = 0.06;
 		float h0 = wall_rock_height(world_pos);
-		vec3 grad = vec3(
+		vec3 grad = clamp(vec3(
 			(wall_rock_height(world_pos + vec3(eps, 0.0, 0.0)) - h0) / eps,
 			(wall_rock_height(world_pos + vec3(0.0, eps, 0.0)) - h0) / eps,
 			(wall_rock_height(world_pos + vec3(0.0, 0.0, eps)) - h0) / eps
-		);
-		vec3 n_w = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
-		// Проецируем градиент на касательную плоскость грани и отклоняем нормаль
+		), vec3(-3.0), vec3(3.0));
+		vec3 n_w = safe_norm3((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz, vec3(0.0, 0.0, 1.0));
 		vec3 grad_t = grad - n_w * dot(grad, n_w);
-		vec3 n_bumped = normalize(n_w - grad_t * (wall_bump_strength * 0.16 * fog_vis));
-		NORMAL = normalize((VIEW_MATRIX * vec4(n_bumped, 0.0)).xyz);
+		float bump_amt = clamp(wall_bump_strength * 0.08 * fog_vis, 0.0, 0.35);
+		vec3 n_bumped = safe_norm3(n_w - grad_t * bump_amt, n_w);
+		NORMAL = safe_norm3((VIEW_MATRIX * vec4(n_bumped, 0.0)).xyz, NORMAL);
 	}
 
 	ALBEDO = col;
 	EMISSION = vec3(0.0);
+
 	// 7. Раскалённые края стен после взрыва динамита (blast_0/blast_1 из ExplosionFX).
-	//    Только боковые стены: «шапка» породы остаётся чёрной (blackout).
 	float blast_heat = 0.0;
 	if (blast_0.w > 0.001 && blast_0.z > 0.01) {
 		float bd0 = distance(world_pos.xz, blast_0.xy);
@@ -153,23 +159,19 @@ void fragment() {
 		float bd1 = distance(world_pos.xz, blast_1.xy);
 		blast_heat = max(blast_heat, (1.0 - smoothstep(blast_1.z * 0.35, blast_1.z, bd1)) * blast_1.w);
 	}
-	if (blast_heat > 0.001 && world_pos.y < 2.52) {
+	if (blast_heat > 0.001 && is_cap < 0.5) {
 		vec3 hot_col = mix(vec3(1.0, 0.22, 0.03), vec3(1.0, 0.78, 0.25), blast_heat);
 		EMISSION += hot_col * blast_heat * 2.4 * fog_vis * (1.0 - blackout);
 	}
-	// 8. Фактуры пород: COLOR.a несёт запечённую шероховатость (см. ChunkMesher._material_roughness).
-	//    Мягкая матовая порода -> полуматовый гранит -> влажный базальт -> металлический бедрок;
-	//    у воды и колодцев COLOR.a уже сдвинут в блеск. «Шапка» массива остаётся глухо матовой.
-	float base_rough = clamp(COLOR.a, 0.16, 0.98);
-	// Лёгкая модуляция шероховатости микро-шумом и пылью у самой подошвы стены
-	float dust_skirt = 1.0 - smoothstep(0.05, 0.42, world_pos.y);
-	float rock_var = (_wnoise3(world_pos * 2.4) - 0.5) * 0.10;
-	float wall_rough = clamp(base_rough + rock_var + dust_skirt * 0.08, 0.14, 0.98);
-	// Бедрок и плотный базальт (base_rough < 0.35) получают металлический/стеклянный отблеск
-	float wall_metal = smoothstep(0.45, 0.20, base_rough) * 0.42;
-	float cap_mask = step(2.50, world_pos.y);
 
-	ROUGHNESS = mix(mix(wall_rough, 0.98, cap_mask), 1.0, blackout);
-	METALLIC = mix(wall_metal, 0.0, cap_mask) * fog_vis * (1.0 - blackout);
-	SPECULAR = mix(0.65, 0.15, cap_mask) * fog_vis * (1.0 - blackout);
-	}
+	// 8. Фактуры пород: COLOR.a несёт запечённую шероховатость.
+	float base_rough = clamp(COLOR.a, 0.16, 0.98);
+	float dust_skirt = 1.0 - smoothstep(0.05, 0.42, world_pos.y);
+	float rock_var = (_wnoise3(world_pos * 2.0) - 0.5) * 0.08;
+	float wall_rough = clamp(base_rough + rock_var + dust_skirt * 0.08, 0.14, 0.98);
+	float wall_metal = smoothstep(0.45, 0.20, base_rough) * 0.42;
+
+	ROUGHNESS = mix(mix(wall_rough, 0.98, is_cap), 1.0, blackout);
+	METALLIC = mix(wall_metal, 0.0, is_cap) * fog_vis * (1.0 - blackout);
+	SPECULAR = mix(0.65, 0.15, is_cap) * fog_vis * (1.0 - blackout);
+}

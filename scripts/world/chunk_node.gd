@@ -1,5 +1,5 @@
 class_name ChunkNode extends StaticBody3D
-# 3D-нода одного чанка: меш стен + коллизия + 3 архетипа руды + 3 лёгких слоя декора пола + подсветки жил + жидкости.
+# 3D-нода одного чанка: меш стен + коллизия + 3 архетипа руды + 3 слоя декора пола + подсветки жил + жидкости + пол чанка.
 
 var mesh_instance: MeshInstance3D
 var collision_shape: CollisionShape3D
@@ -12,20 +12,15 @@ var floor_details_multimesh: MultiMeshInstance3D
 var ore_lights_root: Node3D
 var ambient_fx_root: Node3D
 var liquid_mesh_instance: MeshInstance3D
-# Свой кусок неровного пола: отдельное тело на слое Floor (2), как у MineFloor.
 var floor_body: StaticBody3D
 var floor_mesh_instance: MeshInstance3D
 var floor_collision_shape: CollisionShape3D
 
 var _ore_lights: Array[Dictionary] = []
 var _pulse_t: float = 0.0
-# Пол и его коллизия зависят только от floor_height, который задаётся при генерации
-# чанка и копанием не меняется — строим один раз.
 var _floor_built: bool = false
 var _floor_has_collision: bool = false
 var _last_liquid_hash: int = -1
-# Сигнатура «тип+уровень» последней пересборки ambient-FX: пар над лавой и
-# капли колодцев пересоздаются только при реальной смене состояния жидкости.
 var _last_liquid_fx_sig: int = -1
 
 const ARCH_CRYSTALS: int = 0
@@ -150,8 +145,6 @@ func _init() -> void:
 	add_child(liquid_mesh_instance)
 	liquid_mesh_instance.owner = self
 
-	# Пол чанка: StaticBody3D на слое Floor, чтобы рейкасты копания/прицела и
-	# физика предметов ловили рельеф так же, как раньше ловили плоскость.
 	floor_body = StaticBody3D.new()
 	floor_body.name = "FloorBody"
 	floor_body.collision_layer = 2
@@ -334,11 +327,6 @@ func rebuild(data: ChunkData, noise: FastNoiseLite, material: ShaderMaterial, li
 	else:
 		collision_shape.shape = null
 
-	# Пол строится по слою высот floor_height: 16x16 ячеек с плавными нормалями.
-	# В этом же чанке лежат его треугольники коллизии — предметы и игрок стоят
-	# на рельефе, а не на невидимой плоскости.
-	# Рельеф не меняется при копании стен, поэтому меш и его 512-треугольный
-	# ConcavePolygonShape3D перезапекаются один раз на чанк, а не на каждый rebuild().
 	if not _floor_built:
 		var f_res: Dictionary = ChunkMesher.build_floor_mesh(data)
 		floor_mesh_instance.mesh = f_res["mesh"] as ArrayMesh
@@ -427,11 +415,6 @@ func _apply_ore_lights(lights_data: Array) -> void:
 
 
 func rebuild_liquid(data: ChunkData, liquid_mat: ShaderMaterial) -> void:
-	# Меш жидкости и её ambient-FX (пар, капли) пересобираются только при реальном
-	# изменении уровней: rebuild() вызывается и на копание стен, где вода не трогается.
-	# Хэш считаем по парам (тип, уровень) байт-в-байт, а не hash(PackedByteArray):
-	# hash() на каждый вызов копирует/хеширует весь массив, а чанк зовёт эту
-	# функцию на каждом тике жидкости.
 	var h: int = _liquid_signature(data)
 	if h == _last_liquid_hash:
 		if liquid_mat != null and liquid_mesh_instance.material_override != liquid_mat:
@@ -441,16 +424,12 @@ func rebuild_liquid(data: ChunkData, liquid_mat: ShaderMaterial) -> void:
 	liquid_mesh_instance.mesh = ChunkMesher.build_liquid_mesh(data)
 	if liquid_mat:
 		liquid_mesh_instance.material_override = liquid_mat
-	# Пар и капли зависят от типов и «запертой» воды (level >= 190), а не от
-	# точного уровня: пересоздаём эмиттеры только при смене этой сигнатуры.
 	var fx_sig: int = _liquid_fx_signature(data)
 	if fx_sig != _last_liquid_fx_sig:
 		_last_liquid_fx_sig = fx_sig
 		_rebuild_liquid_ambient_fx(data)
 
 
-# Дешёвая сигнатура состояния жидкости чанка: FNV-подобный свёрток по
-# (type, level) без промежуточных массивов.
 func _liquid_signature(data: ChunkData) -> int:
 	var acc: int = 2166136261
 	var types: PackedByteArray = data.liquid_type
@@ -461,7 +440,6 @@ func _liquid_signature(data: ChunkData) -> int:
 	return acc
 
 
-# Грубая сигнатура для ambient-FX: тип жидкости + порог «под давлением».
 func _liquid_fx_signature(data: ChunkData) -> int:
 	var acc: int = 2166136261
 	var types: PackedByteArray = data.liquid_type
@@ -476,8 +454,6 @@ func _liquid_fx_signature(data: ChunkData) -> int:
 	return acc
 
 
-# Живая микро-атмосфера чанка: лёгкий пар над лавой и капли со стен зашитых
-# колодцев. Живёт под ambient_fx_root и умирает вместе с чанком.
 func _rebuild_liquid_ambient_fx(data: ChunkData) -> void:
 	if ambient_fx_root == null:
 		return
@@ -489,7 +465,6 @@ func _rebuild_liquid_ambient_fx(data: ChunkData) -> void:
 	_build_well_drips(data)
 
 
-# Пар над лавой: максимум 2 точки на чанк, сканы идут шагом 2 клетки.
 func _build_lava_steam(data: ChunkData) -> void:
 	var pts: Array[Vector3] = []
 	var step: int = 2
@@ -550,8 +525,6 @@ func _build_lava_steam(data: ChunkData) -> void:
 		fx.emitting = true
 
 
-# Капли со стен зашитых колодцев: открытый пол у стены, за которой стоит вода
-# под давлением (level >= 190). Честное телеграфирование колодца до пробоя.
 func _build_well_drips(data: ChunkData) -> void:
 	const DIRS: Array[Vector2i] = [
 		Vector2i(1, 0), Vector2i(-1, 0),
@@ -577,8 +550,6 @@ func _build_well_drips(data: ChunkData) -> void:
 					continue
 				if data.get_liquid_level(bx, bz) < 190:
 					continue
-				# Точка на границе стены, чуть в сторону пола, чтобы капли
-				# падали не в камень, а перед игроком.
 				var pos := Vector3(
 					float(wx) + 0.5 - float(d.x) * 0.42,
 					1.25,

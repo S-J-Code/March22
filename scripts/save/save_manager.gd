@@ -20,6 +20,16 @@ func create_new_game(slot: String, base_seed: int = 0) -> Dictionary:
 	current_slot = slot
 	_last_delta.clear()
 	var rng := RandomNumberGenerator.new()
+	if not data.has("doppelgangers"):
+		data["doppelgangers"] = []
+# Обратная совместимость со старым полем "doppelganger":
+	if data.has("doppelganger") and (data["doppelganger"] is Dictionary) and not (data["doppelganger"] as Dictionary).is_empty():
+		var legacy: Dictionary = data["doppelganger"]
+		if int(legacy.get("level", 0)) > 0:
+			var arr: Array = data.get("doppelgangers", [])
+			arr.append(legacy)
+			data["doppelgangers"] = arr
+	data["doppelganger"] = {}
 	if base_seed == 0:
 		rng.randomize()
 		base_seed = rng.randi()
@@ -55,11 +65,35 @@ func create_new_game(slot: String, base_seed: int = 0) -> Dictionary:
 	save_game()
 	return data
 
+func add_doppelganger(level_num: int, death_pos: Vector3, slots: Array[Dictionary]) -> String:
+	var uid: String = make_corpse_uid()
+	var list: Array = data.get("doppelgangers", [])
+	list.append({
+		"uid": uid,
+		"spawn_key": uid,
+		"level": level_num,
+		"x": snappedf(death_pos.x, 0.05),
+		"y": snappedf(death_pos.y, 0.05),
+		"z": snappedf(death_pos.z, 0.05),
+		"slots": serialize_slot_array(slots),
+	})
+	data["doppelgangers"] = list
+	return uid
 
 func load_game(slot: String) -> bool:
 	current_slot = slot
 	_last_delta.clear()
 	var path: String = get_slot_path(slot)
+	if not data.has("doppelgangers"):
+		data["doppelgangers"] = []
+# Обратная совместимость со старым полем "doppelganger":
+	if data.has("doppelganger") and (data["doppelganger"] is Dictionary) and not (data["doppelganger"] as Dictionary).is_empty():
+		var legacy: Dictionary = data["doppelganger"]
+		if int(legacy.get("level", 0)) > 0:
+			var arr: Array = data.get("doppelgangers", [])
+			arr.append(legacy)
+			data["doppelgangers"] = arr
+	data["doppelganger"] = {}
 	if not FileAccess.file_exists(path):
 		return false
 	var f := FileAccess.open(path, FileAccess.READ)
@@ -543,6 +577,24 @@ func has_doppelganger() -> bool:
 func get_doppelganger() -> Dictionary:
 	return data.get("doppelganger", {})
 
+func get_doppelgangers_for_level(level_num: int) -> Array:
+	var out: Array = []
+	for raw in data.get("doppelgangers", []):
+		if typeof(raw) == TYPE_DICTIONARY and int((raw as Dictionary).get("level", 0)) == level_num:
+			out.append(raw)
+	return out
+	
+	
+func remove_doppelganger_by_key(spawn_key: String) -> void:
+	if spawn_key.is_empty():
+		return
+	var list: Array = data.get("doppelgangers", [])
+	var kept: Array = []
+	for raw in list:
+		if typeof(raw) == TYPE_DICTIONARY and str((raw as Dictionary).get("spawn_key", "")) == spawn_key:
+			continue
+		kept.append(raw)
+	data["doppelgangers"] = kept
 
 static func make_corpse_uid() -> String:
 	return "player_corpse_%d_%d" % [Time.get_ticks_usec(), randi() % 10000]

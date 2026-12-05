@@ -42,6 +42,7 @@ var _blink_t: float = 0.0
 var _zone_active: bool = true
 
 signal doppelganger_killed(level_num: int)
+var _ambient_glow: OmniLight3D
 
 
 func _init() -> void:
@@ -49,7 +50,7 @@ func _init() -> void:
 	corpse_display_name = "Твой оживший труп"
 	xp_reward = 60
 	center_offset = 0.85
-	spawn_height = 0.0
+	spawn_height = 0.05
 	move_speed_factor = 0.42
 	direct_chase_range = 10.0
 	hit_knockback = 1.0
@@ -107,10 +108,28 @@ func _build_model(root: Node3D) -> void:
 	_flash.shadow_enabled = false
 	root.add_child(_flash)
 
+	# Мягкий фиолетовый маячок, чтобы зомби и его труп были видны без фонарика на ближней/средней дистанции
+	if DisplayServer.get_name() != "headless":
+		_ambient_glow = OmniLight3D.new()
+		_ambient_glow.name = "ZombieAmbientGlow"
+		_ambient_glow.position = Vector3(0.0, 0.95, 0.0)
+		_ambient_glow.light_color = Color(0.62, 0.28, 0.95)
+		_ambient_glow.light_energy = 1.15
+		_ambient_glow.omni_range = 4.5
+		_ambient_glow.omni_attenuation = 2.2
+		_ambient_glow.shadow_enabled = false
+		root.add_child(_ambient_glow)
+
 	_build_infected_zone(root)
 	_build_gas_particles(root)
 	_sync_back_gear_visuals()
 
+func _snap_to_floor(pos: Vector3, extra_y: float = 0.04) -> Vector3:
+	var snapped := pos
+	if world_manager != null and is_instance_valid(world_manager) and world_manager.has_method("get_floor_height_at"):
+		var fy: float = float(world_manager.call("get_floor_height_at", pos))
+		snapped.y = fy + extra_y
+	return snapped
 
 func _build_infected_zone(root: Node3D) -> void:
 	_zone_decal = MeshInstance3D.new()
@@ -525,6 +544,9 @@ func apply_dismembered_corpse_visuals() -> void:
 
 func restore_as_corpse(pos: Vector3, yaw: float, slots: Array[Dictionary]) -> void:
 	_zone_active = false
+	visible = true
+	if _rig:
+		_rig.visible = true
 	if _flash:
 		_flash.visible = false
 	if _gas_particles:
@@ -532,8 +554,14 @@ func restore_as_corpse(pos: Vector3, yaw: float, slots: Array[Dictionary]) -> vo
 		_gas_particles.visible = false
 	if _zone_decal:
 		_zone_decal.visible = false
+	if _ambient_glow:
+		_ambient_glow.visible = true
+		_ambient_glow.light_energy = 0.55
+		_ambient_glow.omni_range = 3.0
+
+	var snapped_pos: Vector3 = _snap_to_floor(pos, 0.04)
 	set_carried_loot(slots)
-	super.restore_as_corpse(pos, yaw, loot_slots)
+	super.restore_as_corpse(snapped_pos, yaw, loot_slots)
 	_sync_back_gear_visuals()
 
 
@@ -543,12 +571,12 @@ func _on_died() -> void:
 		_flash.visible = false
 	if _gas_particles:
 		_gas_particles.emitting = false
-	if _zone_mat and _zone_decal:
-		var tw := create_tween()
-		tw.tween_method(func(v: float): _zone_mat.set_shader_parameter("fade", v), 1.0, 0.0, 1.2)
-		tw.tween_callback(func():
-			if is_instance_valid(_zone_decal):
-				_zone_decal.visible = false
-		)
+		_gas_particles.visible = false
+	if _zone_decal:
+		_zone_decal.visible = false
+	if _ambient_glow:
+		_ambient_glow.visible = true
+		_ambient_glow.light_energy = 0.55
+		_ambient_glow.omni_range = 3.0
 	super._on_died()
 	doppelganger_killed.emit(world_manager.current_level if world_manager else 1)

@@ -1,32 +1,22 @@
 class_name ChunkMesher extends RefCounted
 # Чистый Marching Squares -> 3D экструзия рубленых стен + коллизия + кристаллы руды
-# + лёгкий декор на полу (камни, пыль, биомные детали) + меш жидкостей.
+# + лёгкий декор на полу (камни, пыль, биомные детали) + меш жидкостей + меш пола.
+# Единый слой высоты ChunkData.floor_height: по нему строятся пол, подошва стен, крышка,
+# поверхность жидкостей и декор — стыки чанков без щелей.
 
 const ISO_LEVEL: int = ChunkData.ISO_LEVEL
-# Ярусы стены (снизу вверх). Первый ярус -0.08..0.24 — скруглённая каменная
-# подошва, которая мягко «вырастает» из пола вместо резкого 90°-угла.
-const LAYER_Y: PackedFloat32Array = [-0.08, 0.24, 0.72, 1.72, 2.6]
-const LAYER_STRENGTH: PackedFloat32Array = [0.06, 0.14, 0.30, 0.28, 0.30]
-# Вынос подошвы наружу от плоскости Marching Squares: на полу шире, кверху — нет.
-# Направление выноса берётся из поля плотности (см. _edge_outward_dir), поэтому
-# в общих вершинах соседних сегментов и на границах чанков оно совпадает.
-const LAYER_SKIRT_OUT: PackedFloat32Array = [0.12, 0.04, 0.0, 0.0, 0.0]
-# Насколько подошва (layer 0) утоплена под пол — закрывает щель на склонах.
-const SOLE_SINK: float = 0.28
-# Запас коллизии стены: толщина вдоль нормали (±) и вылет за концы сегмента,
-# чтобы на стыках соседних сегментов не оставалось щелей. Вылет не может быть
-# больше половины длины сегмента: при PAD > L/2 торцы призмы уезжают за общий
-# узел, а вывернутая по cnorm половинка соседа выходит с другой стороны стены.
-# Длина сегмента Marching Squares не ограничена снизу (при плотности у порога
-# |p2 - p1| доходит до ~0.01 м), поэтому запас подрезается на месте — см.
-# _collision_pad().
-const COLLISION_HALF_THICK: float = 0.16
-const COLLISION_END_PAD_MIN: float = 0.04
+const LAYER_Y: PackedFloat32Array = [0.0, 0.75, 1.75, 2.6]
+const LAYER_STRENGTH: PackedFloat32Array = [0.10, 0.32, 0.28, 0.30]
 const CAP_Y: float = 2.6
+# Верхний срез массива лишь слегка следует рельефу (2.6 + dh*0.45), см. cave_wall.gdshader.
+const TOP_FOLLOW: float = 0.45
+# Поверхность жидкости: над дном на LIQUID_SKIN, чаши (level >= 18) подняты к кромке.
+const LIQUID_SKIN: float = 0.07
+const LIQUID_BASIN_LIFT: float = 0.30
 
-const MAX_FLOOR_ROCKS: int = 38
-const MAX_FLOOR_DUST: int = 22
-const MAX_FLOOR_DETAILS: int = 16
+const MAX_FLOOR_ROCKS: int = 16
+const MAX_FLOOR_DUST: int = 10
+const MAX_FLOOR_DETAILS: int = 6
 
 const MAT_COLOR_ROCK: Color = Color(0.42, 0.35, 0.28)
 const MAT_COLOR_HARD_ROCK: Color = Color(0.28, 0.31, 0.38)
@@ -107,61 +97,13 @@ static func _get_facet_noise() -> FastNoiseLite:
 	return _facet_noise
 
 
-static func _shade_color(c: Color, mult: float, add_v: float, alpha_val: float = 1.0) -> Color:
+static func _shade_color(c: Color, mult: float, add_v: float) -> Color:
 	return Color(
 		clampf(c.r * mult + add_v, 0.0, 1.0),
 		clampf(c.g * mult + add_v, 0.0, 1.0),
 		clampf(c.b * mult + add_v, 0.0, 1.0),
-		clampf(alpha_val, 0.0, 1.0)
+		c.a
 	)
-
-
-static func _material_roughness(mat_id: int, hint_liq: int) -> float:
-	var r: float = 0.90
-	if ChunkData.is_ore(mat_id):
-		r = 0.44
-	else:
-		match mat_id:
-			ChunkData.MaterialType.ROCK:      r = 0.92
-			ChunkData.MaterialType.SLAG:      r = 0.88
-			ChunkData.MaterialType.HARD_ROCK: r = 0.52
-			ChunkData.MaterialType.BASALT:    r = 0.34
-			ChunkData.MaterialType.BEDROCK:   r = 0.22
-			_:                                r = 0.88
-	if hint_liq == ChunkData.LiquidType.WATER:
-		r = maxf(0.18, r - 0.32)
-	return r
-
-
-# Единое направление выноса подошвы наружу из стены для ребра ячейки.
-# Градиент плотности считается по общим узлам сетки, поэтому соседние клетки
-# и соседние чанки дают на общей вершине один и тот же вектор — без V-щелей
-# на углах и границах чанков.
-static func _edge_outward_dir(data: ChunkData, cx: int, cz: int, edge: int) -> Vector3:
-	var gx: float = 0.0
-	var gz: float = 0.0
-	var max_i: int = ChunkData.GRID_SIZE - 1
-	match edge:
-		0, 2:
-			var ez: int = cz if edge == 0 else cz + 1
-			gx = float(data.get_density(cx + 1, ez) - data.get_density(cx, ez))
-			if ez > 0 and ez < max_i:
-				gz = 0.5 * (
-					float(data.get_density(cx, ez + 1) - data.get_density(cx, ez - 1)) +
-					float(data.get_density(cx + 1, ez + 1) - data.get_density(cx + 1, ez - 1))
-				)
-		1, 3:
-			var ex: int = cx + 1 if edge == 1 else cx
-			gz = float(data.get_density(ex, cz + 1) - data.get_density(ex, cz))
-			if ex > 0 and ex < max_i:
-				gx = 0.5 * (
-					float(data.get_density(ex + 1, cz) - data.get_density(ex - 1, cz)) +
-					float(data.get_density(ex + 1, cz + 1) - data.get_density(ex - 1, cz + 1))
-				)
-	var v := Vector3(-gx, 0.0, -gz)
-	if v.length_squared() < 1e-6:
-		return Vector3.ZERO
-	return v.normalized()
 
 
 static func _decor_hash(wx: int, wz: int, salt: int) -> float:
@@ -171,97 +113,49 @@ static func _decor_hash(wx: int, wz: int, salt: int) -> float:
 	return float(h % 100000) / 100000.0
 
 
-static var _rows_cache: PackedFloat32Array = PackedFloat32Array()
-const FH_ROW_LEN: int = ChunkData.CHUNK_SIZE + 1
-
-
-static func _row(data: ChunkData, x: int) -> int:
-	var total: int = FH_ROW_LEN * FH_ROW_LEN
-	if _rows_cache.size() != total:
-		_rows_cache.resize(total)
-		_rows_cache.fill(NAN)
-	var off: int = x * FH_ROW_LEN
-	if is_nan(_rows_cache[off]):
-		for z in range(FH_ROW_LEN):
-			_rows_cache[off + z] = data.get_floor_height(x, z)
-	return off
-
-
-static func _sample_floor_height(data: ChunkData, lx: float, lz: float) -> float:
-	var fi_x: int = floori(clampf(lx, 0.0, float(ChunkData.CHUNK_SIZE)))
-	var fi_z: int = floori(clampf(lz, 0.0, float(ChunkData.CHUNK_SIZE)))
-	var x0: int = clampi(fi_x, 0, ChunkData.CHUNK_SIZE - 1)
-	var z0: int = clampi(fi_z, 0, ChunkData.CHUNK_SIZE - 1)
-	var fx: float = clampf(lx - float(x0), 0.0, 1.0)
-	var fz: float = clampf(lz - float(z0), 0.0, 1.0)
-	var r0: int = _row(data, x0)
-	var r1: int = _row(data, x0 + 1)
-	var h00: float = _rows_cache[r0 + z0]
-	var h10: float = _rows_cache[r1 + z0]
-	var h01: float = _rows_cache[r0 + z0 + 1]
-	var h11: float = _rows_cache[r1 + z0 + 1]
+# ─── Высота пола ──────────────────────────────────────────────
+# Билинейно по узлам floor_height; на ребре ячейки это линейная интерполяция
+# соседних узлов, поэтому стены/крышки/жидкость стыкуются с полом без щелей.
+static func _floor_y_at(data: ChunkData, lx: float, lz: float) -> float:
+	var maxc: float = float(ChunkData.CHUNK_SIZE)
+	var x: float = clampf(lx, 0.0, maxc)
+	var z: float = clampf(lz, 0.0, maxc)
+	var ix: int = mini(int(floor(x)), ChunkData.CHUNK_SIZE - 1)
+	var iz: int = mini(int(floor(z)), ChunkData.CHUNK_SIZE - 1)
+	var fx: float = x - float(ix)
+	var fz: float = z - float(iz)
+	var h00: float = data.get_floor_height(ix, iz)
+	var h10: float = data.get_floor_height(ix + 1, iz)
+	var h01: float = data.get_floor_height(ix, iz + 1)
+	var h11: float = data.get_floor_height(ix + 1, iz + 1)
 	return lerpf(lerpf(h00, h10, fx), lerpf(h01, h11, fx), fz)
 
 
-static func build_floor_mesh(data: ChunkData) -> Dictionary:
-	var vertices: PackedVector3Array = PackedVector3Array()
-	var normals: PackedVector3Array = PackedVector3Array()
-	var faces: PackedVector3Array = PackedVector3Array()
-
-	var vpos: PackedVector3Array = PackedVector3Array()
-	vpos.resize(ChunkData.GRID_SIZE * ChunkData.GRID_SIZE)
-	var vnrm: PackedVector3Array = PackedVector3Array()
-	vnrm.resize(ChunkData.GRID_SIZE * ChunkData.GRID_SIZE)
-
-	for gz in range(ChunkData.GRID_SIZE):
-		for gx in range(ChunkData.GRID_SIZE):
-			var idx: int = gz * ChunkData.GRID_SIZE + gx
-			var h: float = data.get_floor_height(gx, gz)
-			vpos[idx] = Vector3(float(gx), h, float(gz))
-			var xl: int = maxi(gx - 1, 0)
-			var xr: int = mini(gx + 1, ChunkData.GRID_SIZE - 1)
-			var zd: int = maxi(gz - 1, 0)
-			var zu: int = mini(gz + 1, ChunkData.GRID_SIZE - 1)
-			var dx: float = (data.get_floor_height(xr, gz) - data.get_floor_height(xl, gz)) / float(maxi(xr - xl, 1))
-			var dz: float = (data.get_floor_height(gx, zu) - data.get_floor_height(gx, zd)) / float(maxi(zu - zd, 1))
-			vnrm[idx] = Vector3(-dx, 1.0, -dz).normalized()
-
-	for cz in range(ChunkData.CHUNK_SIZE):
-		for cx in range(ChunkData.CHUNK_SIZE):
-			var i00: int = cz * ChunkData.GRID_SIZE + cx
-			var i10: int = i00 + 1
-			var i01: int = i00 + ChunkData.GRID_SIZE
-			var i11: int = i01 + 1
-			for tri in [[i00, i10, i11], [i00, i11, i01]]:
-				for vi in tri:
-					vertices.append(vpos[vi])
-					normals.append(vnrm[vi])
-			for tri_back in [[i00, i11, i01], [i00, i10, i11]]:
-				for vi in tri_back:
-					faces.append(vpos[vi])
-
-	var mesh := ArrayMesh.new()
-	if vertices.size() > 0:
-		var arrays: Array = []
-		arrays.resize(Mesh.ARRAY_MAX)
-		arrays[Mesh.ARRAY_VERTEX] = vertices
-		arrays[Mesh.ARRAY_NORMAL] = normals
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	return {"mesh": mesh, "collision_faces": faces}
+static func _wall_top(fh: float) -> float:
+	return CAP_Y + fh * TOP_FOLLOW
 
 
-static func _collision_pad(seg_len: float) -> float:
-	if seg_len < 0.08:
-		return 0.0
-	return clampf(seg_len * 0.5 - 0.02, COLLISION_END_PAD_MIN, seg_len * 0.5)
+# Вершина стены: шумовое смещение считаем как раньше (по номинальной высоте слоя),
+# затем растягиваем слой между полом (fh) и срезом (top).
+static func _wall_vertex(base: Vector3, fh: float, top: float, layer_y: float, noise: FastNoiseLite, strength: float, origin: Vector3) -> Vector3:
+	var p: Vector3 = _offset_noise(base, layer_y, noise, strength, origin)
+	var k: float = p.y / CAP_Y
+	return Vector3(p.x, fh + (top - fh) * k, p.z)
 
 
-static func _wall_top_shift(fh: float) -> float:
-	return CAP_Y + fh * 0.45
+static func _material_roughness(mat_id: int) -> float:
+	if ChunkData.is_ore(mat_id):
+		return 0.55
+	match mat_id:
+		ChunkData.MaterialType.ROCK:      return 0.86
+		ChunkData.MaterialType.HARD_ROCK: return 0.68
+		ChunkData.MaterialType.BEDROCK:   return 0.30
+		ChunkData.MaterialType.BASALT:    return 0.34
+		ChunkData.MaterialType.SLAG:      return 0.92
+		_:                                return 0.86
 
 
 static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfig = null) -> Dictionary:
-	_rows_cache = PackedFloat32Array()
 	var vertices: PackedVector3Array = PackedVector3Array()
 	var normals: PackedVector3Array = PackedVector3Array()
 	var colors: PackedColorArray = PackedColorArray()
@@ -303,43 +197,15 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 	var dust_base: Color = (biome.floor_primary if biome else Color(0.20, 0.17, 0.15)).lerp(rock_col, 0.35)
 	var biome_lvl: int = biome.level if biome else 1
 
-	var grid_total: int = ChunkData.GRID_SIZE * ChunkData.GRID_SIZE
-	var density: PackedByteArray = _iso_field(data.density)["density"]
-	var cases: PackedByteArray = PackedByteArray()
-	cases.resize(ChunkData.CHUNK_SIZE * ChunkData.CHUNK_SIZE)
-	for cz in range(ChunkData.CHUNK_SIZE):
-		var row_i: int = cz * ChunkData.GRID_SIZE
-		var row_u: int = (cz + 1) * ChunkData.GRID_SIZE
-		for cx in range(ChunkData.CHUNK_SIZE):
-			var d_bl: bool = density[row_i + cx] >= ISO_LEVEL
-			var d_br: bool = density[row_i + cx + 1] >= ISO_LEVEL
-			var d_tr: bool = density[row_u + cx + 1] >= ISO_LEVEL
-			var d_tl: bool = density[row_u + cx] >= ISO_LEVEL
-			cases[cz * ChunkData.CHUNK_SIZE + cx] = (
-				(1 if d_bl else 0) | ((1 if d_br else 0) << 1)
-				| ((1 if d_tr else 0) << 2) | ((1 if d_tl else 0) << 3)
-			)
-
-	var edge_pts: PackedVector3Array = PackedVector3Array()
-	edge_pts.resize(grid_total)
-	var edge_computed: PackedByteArray = PackedByteArray()
-	edge_computed.resize(grid_total)
-	edge_computed.fill(0)
-
-	var corners: PackedVector3Array = PackedVector3Array()
-	corners.resize(grid_total)
-	for i in range(grid_total):
-		corners[i] = Vector3(float(i % ChunkData.GRID_SIZE), 0.0, float(i / ChunkData.GRID_SIZE))
-
 	for cz in range(ChunkData.CHUNK_SIZE):
 		for cx in range(ChunkData.CHUNK_SIZE):
-			var cell_case: int = int(cases[cz * ChunkData.CHUNK_SIZE + cx])
+			var cell_case: int = _get_cell_case(data, cx, cz)
 
 			if cell_case == 0:
 				var wx_i: int = int(chunk_origin.x) + cx
 				var wz_i: int = int(chunk_origin.z) + cz
 				var r_gate: float = _decor_hash(wx_i, wz_i, 11)
-				if r_gate >= 0.28:
+				if r_gate >= 0.16:
 					continue
 				if Vector2(float(wx_i) + 0.5, float(wz_i) + 0.5).length() <= 3.6:
 					continue
@@ -347,20 +213,19 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 					continue
 
 				var near_wall: bool = _is_adjacent_to_wall(data, cx, cz)
-				if not near_wall and r_gate >= 0.10:
+				if not near_wall and r_gate >= 0.045:
 					continue
 
 				var r_kind: float = _decor_hash(wx_i, wz_i, 29)
 				var ox_p: float = 0.20 + _decor_hash(wx_i, wz_i, 71) * 0.60
 				var oz_p: float = 0.20 + _decor_hash(wx_i, wz_i, 97) * 0.60
 				var yaw: float = _decor_hash(wx_i, wz_i, 131) * TAU
-				var fy: float = _sample_floor_height(data, float(cx) + ox_p, float(cz) + oz_p)
 
 				if r_kind < 0.54:
 					if floor_rocks.size() < max_rocks:
 						var sc: float = 0.35 + _decor_hash(wx_i, wz_i, 113) * (0.48 if near_wall else 0.32)
 						var pitch: float = (_decor_hash(wx_i, wz_i, 149) - 0.5) * 0.45
-						var ppos := Vector3(float(cx) + ox_p, fy + 0.025 * sc, float(cz) + oz_p)
+						var ppos := Vector3(float(cx) + ox_p, _floor_y_at(data, float(cx) + ox_p, float(cz) + oz_p) + 0.025 * sc, float(cz) + oz_p)
 						var basis := Basis.from_euler(Vector3(pitch, yaw, 0.0)).scaled(Vector3(sc * 1.12, sc * 0.52, sc * 0.88))
 						floor_rocks.append(Transform3D(basis, ppos))
 						var rc: Color = rock_col.lerp(hard_col, _decor_hash(wx_i, wz_i, 167))
@@ -370,7 +235,7 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 				elif r_kind < 0.84:
 					if floor_dust.size() < max_dust:
 						var dsc: float = 0.55 + _decor_hash(wx_i, wz_i, 241) * 0.65
-						var dpos := Vector3(float(cx) + ox_p, fy + 0.015, float(cz) + oz_p)
+						var dpos := Vector3(float(cx) + ox_p, _floor_y_at(data, float(cx) + ox_p, float(cz) + oz_p) + 0.015, float(cz) + oz_p)
 						var dbasis := Basis.from_euler(Vector3(0.0, yaw, 0.0)).scaled(Vector3(dsc * 1.15, 0.50 + r_gate * 2.0, dsc))
 						floor_dust.append(Transform3D(dbasis, dpos))
 						var dc: Color = _shade_color(dust_base, 0.72 + r_gate * 0.8, 0.0)
@@ -380,86 +245,59 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 					if floor_details.size() < max_details:
 						var bsc: float = 0.48 + _decor_hash(wx_i, wz_i, 331) * 0.55
 						var bpitch: float = (_decor_hash(wx_i, wz_i, 359) - 0.5) * 0.28
-						var bpos := Vector3(float(cx) + ox_p, fy + 0.055 * bsc, float(cz) + oz_p)
+						var bpos := Vector3(float(cx) + ox_p, _floor_y_at(data, float(cx) + ox_p, float(cz) + oz_p) + 0.055 * bsc, float(cz) + oz_p)
 						var bbasis := Basis.from_euler(Vector3(bpitch, yaw, 0.0)).scaled(Vector3(bsc, bsc * 1.05, bsc))
 						floor_details.append(Transform3D(bbasis, bpos))
 						floor_detail_colors.append(_biome_detail_color(biome_lvl, biome))
 				continue
 
 			var segments: Array = [] if cell_case == 15 else SEGMENT_TABLE[cell_case]
-			var hint_liq: int = ChunkData.LiquidType.NONE
-			if not segments.is_empty():
-				hint_liq = _get_nearby_liquid_hint(data, cx, cz)
 
 			for seg in segments:
 				var e1: int = seg[0]
 				var e2: int = seg[1]
 
-				var p1_2d: Vector3 = _edge_point(data, cx, cz, e1, edge_pts, edge_computed)
-				var p2_2d: Vector3 = _edge_point(data, cx, cz, e2, edge_pts, edge_computed)
+				var p1_2d: Vector3 = _edge_point_world(data, cx, cz, e1)
+				var p2_2d: Vector3 = _edge_point_world(data, cx, cz, e2)
 				var mat_id: int = _get_segment_material(data, cx, cz, e1, e2)
 				var c_base: Color = _material_color(mat_id, biome)
+				var rough: float = _material_roughness(mat_id)
 
+				var hint_liq: int = _get_nearby_liquid_hint(data, cx, cz)
 				if hint_liq == ChunkData.LiquidType.WATER:
-					var wet_t: float = 0.52 if _is_near_pressurized_water(data, cx, cz) else 0.35
-					c_base = c_base.lerp(Color(0.10, 0.44, 0.62) if wet_t > 0.4 else Color(0.14, 0.34, 0.48), wet_t)
+					c_base = c_base.lerp(Color(0.14, 0.34, 0.48), 0.35)
+					rough = maxf(0.16, rough - 0.30)   # мокрая стена блестит
 				elif hint_liq == ChunkData.LiquidType.LAVA:
 					c_base = c_base.lerp(Color(0.85, 0.28, 0.06), 0.42)
+				c_base.a = rough
 
-				var out1: Vector3 = _edge_outward_dir(data, cx, cz, e1)
-				var out2: Vector3 = _edge_outward_dir(data, cx, cz, e2)
-				var floor_col: Color = biome.floor_primary if biome else Color(0.22, 0.19, 0.16)
-				var mat_rough: float = _material_roughness(mat_id, hint_liq)
-				var fh1: float = _sample_floor_height(data, p1_2d.x, p1_2d.z)
-				var fh2: float = _sample_floor_height(data, p2_2d.x, p2_2d.z)
-				var fh_mid: float = (fh1 + fh2) * 0.5
-				var fh_lo: float = minf(fh1, fh2)
+				var fh1: float = _floor_y_at(data, p1_2d.x, p1_2d.z)
+				var fh2: float = _floor_y_at(data, p2_2d.x, p2_2d.z)
+				var top1: float = _wall_top(fh1)
+				var top2: float = _wall_top(fh2)
 
-				for layer in range(4):
+				for layer in range(3):
 					var y_bottom: float = LAYER_Y[layer]
 					var y_top: float = LAYER_Y[layer + 1]
 					var sb: float = LAYER_STRENGTH[layer]
 					var st: float = LAYER_STRENGTH[layer + 1]
-					var sk_b: float = LAYER_SKIRT_OUT[layer]
-					var sk_t: float = LAYER_SKIRT_OUT[layer + 1]
-					var t_lo: float = clampf(y_bottom / CAP_Y, 0.0, 1.0)
-					var t_hi: float = clampf(y_top / CAP_Y, 0.0, 1.0)
-					var w_b: float = lerpf(1.0, 0.45, t_lo)
-					var w_t: float = lerpf(1.0, 0.45, t_hi)
-					var y1b: float = y_bottom + fh1 * w_b
-					var y2b: float = y_bottom + fh2 * w_b
-					var y1t: float = y_top + fh1 * w_t
-					var y2t: float = y_top + fh2 * w_t
-					if layer == 0:
-						y1b -= SOLE_SINK
-						y2b -= SOLE_SINK
 
-					var p1b: Vector3 = _offset_noise(p1_2d + out1 * sk_b, y1b, noise, sb, chunk_origin)
-					var p1t: Vector3 = _offset_noise(p1_2d + out1 * sk_t, y1t, noise, st, chunk_origin)
-					var p2b: Vector3 = _offset_noise(p2_2d + out2 * sk_b, y2b, noise, sb, chunk_origin)
-					var p2t: Vector3 = _offset_noise(p2_2d + out2 * sk_t, y2t, noise, st, chunk_origin)
+					var p1b: Vector3 = _wall_vertex(p1_2d, fh1, top1, y_bottom, noise, sb, chunk_origin)
+					var p1t: Vector3 = _wall_vertex(p1_2d, fh1, top1, y_top, noise, st, chunk_origin)
+					var p2b: Vector3 = _wall_vertex(p2_2d, fh2, top2, y_bottom, noise, sb, chunk_origin)
+					var p2t: Vector3 = _wall_vertex(p2_2d, fh2, top2, y_top, noise, st, chunk_origin)
 
 					var v0: Vector3 = p1b
 					var v1: Vector3 = p2b
 					var v2: Vector3 = p2t
 					var v3: Vector3 = p1t
-					var n1_raw: Vector3 = (v2 - v0).cross(v1 - v0)
-					var n2_raw: Vector3 = (v3 - v0).cross(v2 - v0)
-					var tri1_ok: bool = n1_raw.length_squared() > 1e-10
-					var tri2_ok: bool = n2_raw.length_squared() > 1e-10
-					if not tri1_ok and not tri2_ok:
+					var n1: Vector3 = (v2 - v0).cross(v1 - v0).normalized()
+					var n2: Vector3 = (v3 - v0).cross(v2 - v0).normalized()
+					if n1.length_squared() < 0.5 or n2.length_squared() < 0.5:
 						continue
-					var n1: Vector3 = n1_raw.normalized() if tri1_ok else n2_raw.normalized()
-					var n2: Vector3 = n2_raw.normalized() if tri2_ok else n1_raw.normalized()
 
-					var m_bot: float = [0.62, 0.80, 0.92, 1.00][layer]
-					var m_top: float = [0.80, 0.92, 1.00, 1.14][layer]
-					var f_bot: float = [0.68, 0.26, 0.00, 0.00][layer]
-					var f_top: float = [0.26, 0.00, 0.00, 0.00][layer]
-					var col_b: Color = c_base.lerp(floor_col, f_bot)
-					var col_t: Color = c_base.lerp(floor_col, f_top)
-					var r_bot: float = lerpf(mat_rough, 0.94, f_bot * 0.7)
-					var r_top: float = lerpf(mat_rough, 0.94, f_top * 0.7)
+					var m_bot: float = [0.46, 0.88, 1.00][layer]
+					var m_top: float = [0.88, 1.00, 1.16][layer]
 
 					var tc1: Vector3 = (v0 + v1 + v2) / 3.0 + chunk_origin
 					var tc2: Vector3 = (v0 + v2 + v3) / 3.0 + chunk_origin
@@ -468,59 +306,33 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 					var vv1: float = fn.get_noise_3d(tc1.x, tc1.y * 1.5, tc1.z) * 0.14 + strata1
 					var vv2: float = fn.get_noise_3d(tc2.x, tc2.y * 1.5, tc2.z) * 0.14 + strata2
 
-					var c1_bot: Color = _shade_color(col_b, m_bot, vv1, r_bot)
-					var c1_top: Color = _shade_color(col_t, m_top, vv1, r_top)
-					var c2_bot: Color = _shade_color(col_b, m_bot, vv2, r_bot)
-					var c2_top: Color = _shade_color(col_t, m_top, vv2, r_top)
+					var c1_bot: Color = _shade_color(c_base, m_bot, vv1)
+					var c1_top: Color = _shade_color(c_base, m_top, vv1)
+					var c2_bot: Color = _shade_color(c_base, m_bot, vv2)
+					var c2_top: Color = _shade_color(c_base, m_top, vv2)
 
-					if tri1_ok:
-						vertices.append(v0); vertices.append(v1); vertices.append(v2)
-						normals.append(n1); normals.append(n1); normals.append(n1)
-						colors.append(c1_bot); colors.append(c1_bot); colors.append(c1_top)
+					vertices.append(v0); vertices.append(v1); vertices.append(v2)
+					normals.append(n1); normals.append(n1); normals.append(n1)
+					colors.append(c1_bot); colors.append(c1_bot); colors.append(c1_top)
 
-					if tri2_ok:
-						vertices.append(v0); vertices.append(v2); vertices.append(v3)
-						normals.append(n2); normals.append(n2); normals.append(n2)
-						colors.append(c2_bot); colors.append(c2_top); colors.append(c2_top)
+					vertices.append(v0); vertices.append(v2); vertices.append(v3)
+					normals.append(n2); normals.append(n2); normals.append(n2)
+					colors.append(c2_bot); colors.append(c2_top); colors.append(c2_top)
 
 				var cseg_dir: Vector3 = p2_2d - p1_2d
 				if cseg_dir.length_squared() < 1e-8:
 					continue
-				var cdir_n: Vector3 = cseg_dir.normalized()
-				var cnorm: Vector3 = Vector3.UP.cross(cdir_n).normalized()
-				var c_seg_len: float = cseg_dir.length()
-				var c_pad_len: float = _collision_pad(c_seg_len)
-				var c_pad: Vector3 = cdir_n * c_pad_len
-				var c_th: Vector3 = cnorm * COLLISION_HALF_THICK
-				var c_y_lo: float = fh_lo - 0.5
-				var c_y1t: float = _wall_top_shift(fh1) + 0.6
-				var c_y2t: float = _wall_top_shift(fh2) + 0.6
-				var cp1: Vector3 = p1_2d - c_pad
-				var cp2: Vector3 = p2_2d + c_pad
-				var a_b := Vector3(cp1.x - c_th.x, c_y_lo, cp1.z - c_th.z)
-				var a_t := Vector3(cp1.x - c_th.x, c_y1t, cp1.z - c_th.z)
-				var b_b := Vector3(cp2.x - c_th.x, c_y_lo, cp2.z - c_th.z)
-				var b_t := Vector3(cp2.x - c_th.x, c_y2t, cp2.z - c_th.z)
-				var c_b := Vector3(cp1.x + c_th.x, c_y_lo, cp1.z + c_th.z)
-				var c_t := Vector3(cp1.x + c_th.x, c_y1t, cp1.z + c_th.z)
-				var d_b := Vector3(cp2.x + c_th.x, c_y_lo, cp2.z + c_th.z)
-				var d_t := Vector3(cp2.x + c_th.x, c_y2t, cp2.z + c_th.z)
-				collision_verts.append(a_b); collision_verts.append(b_b); collision_verts.append(b_t)
-				collision_verts.append(a_b); collision_verts.append(b_t); collision_verts.append(a_t)
-				collision_verts.append(c_b); collision_verts.append(d_t); collision_verts.append(d_b)
-				collision_verts.append(c_b); collision_verts.append(c_t); collision_verts.append(d_t)
-				if c_pad_len > 1e-6:
-					collision_verts.append(a_b); collision_verts.append(a_t); collision_verts.append(c_t)
-					collision_verts.append(a_b); collision_verts.append(c_t); collision_verts.append(c_b)
-					collision_verts.append(b_b); collision_verts.append(d_t); collision_verts.append(b_t)
-					collision_verts.append(b_b); collision_verts.append(d_b); collision_verts.append(d_t)
-				collision_verts.append(a_t); collision_verts.append(b_t); collision_verts.append(d_t)
-				collision_verts.append(a_t); collision_verts.append(d_t); collision_verts.append(c_t)
-				collision_verts.append(a_b); collision_verts.append(d_b); collision_verts.append(b_b)
-				collision_verts.append(a_b); collision_verts.append(c_b); collision_verts.append(d_b)
+				var cnorm: Vector3 = Vector3.UP.cross(cseg_dir.normalized()).normalized()
+				var c1b := Vector3(p1_2d.x, fh1, p1_2d.z)
+				var c1t := Vector3(p1_2d.x, top1, p1_2d.z)
+				var c2b := Vector3(p2_2d.x, fh2, p2_2d.z)
+				var c2t := Vector3(p2_2d.x, top2, p2_2d.z)
+				collision_verts.append(c1b); collision_verts.append(c2b); collision_verts.append(c2t)
+				collision_verts.append(c1b); collision_verts.append(c2t); collision_verts.append(c1t)
 
 				if ChunkData.is_ore(mat_id):
 					var mid: Vector3 = (p1_2d + p2_2d) * 0.5
+					var fh_mid: float = _floor_y_at(data, mid.x, mid.z)
 					var oc: Color = _ore_color(mat_id)
 					var em_alpha: float = _ore_emission_alpha(mat_id)
 					var archetype: int = _ore_archetype(mat_id)
@@ -530,7 +342,7 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 					var rs: int = abs(cx * 37 + cz * 17 + mat_id * 1013)
 
 					if em_alpha >= 0.30 and ore_lights.size() < 3:
-						var lpos := Vector3(mid.x + cnorm.x * 0.45, 0.85 + fh_mid, mid.z + cnorm.z * 0.45)
+						var lpos := Vector3(mid.x + cnorm.x * 0.45, fh_mid + 0.85, mid.z + cnorm.z * 0.45)
 						var too_close: bool = false
 						for existing in ore_lights:
 							if lpos.distance_squared_to(existing["pos"] as Vector3) < 25.0:
@@ -550,7 +362,7 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 								var ch_y: float = 0.62 + float((rs + k * 53) % 100) / 100.0 * 1.15
 								var ca: float = -0.26 + float(k) * (0.52 / maxf(1.0, float(needles - 1)))
 								var cpos: Vector3 = mid + sdir * ca + cnorm * 0.08
-								cpos.y = ch_y + fh_mid
+								cpos.y = fh_mid + ch_y
 								var csc: float = 0.62 + float((cx * 11 + cz * 23 + k * 29) % 100) / 100.0 * 0.60
 								var cyaw: float = cnorm_yaw + (float(k) - 0.5) * 0.62
 								var cpitch: float = 0.65 + float((cx * 7 + cz * 19 + k * 13) % 100) / 100.0 * 0.50
@@ -565,7 +377,7 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 								var mh: float = 0.45 + float((rs + k * 71) % 100) / 100.0 * 0.85
 								var ma: float = -0.20 + float(k) * 0.40
 								var mpos: Vector3 = mid + sdir * ma + cnorm * 0.04
-								mpos.y = mh + fh_mid
+								mpos.y = fh_mid + mh
 								var msc: float = 0.85 + float((cx * 13 + cz * 31 + k * 17) % 100) / 100.0 * 0.70
 								var myaw: float = cnorm_yaw + (float(k) - 0.5) * 0.35
 								var mpitch: float = -0.25 + float((cx * 5 + cz * 23 + k * 11) % 100) / 100.0 * 0.50
@@ -581,7 +393,7 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 								var bh: float = 0.35 + float((rs + k * 41) % 100) / 100.0 * 0.90
 								var ba: float = -0.24 + float(k) * (0.48 / maxf(1.0, float(blobs - 1)))
 								var bpos: Vector3 = mid + sdir * ba + cnorm * 0.10
-								bpos.y = bh + fh_mid
+								bpos.y = fh_mid + bh
 								var bsc: float = 0.70 + float((cx * 17 + cz * 29 + k * 37) % 100) / 100.0 * 0.80
 								var byaw: float = cnorm_yaw + (float(k) - 0.5) * 0.90
 								var bt: Transform3D = Transform3D(
@@ -591,10 +403,7 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 								ore_blobs.append(bt)
 								ore_blob_colors.append(packed)
 
-			if cell_case == 14:
-				_add_cc14_skirt(data, cx, cz, edge_pts, edge_computed, vertices, normals, colors)
-			if cell_case != 15 and CAP_TABLE.has(cell_case):
-				_add_cap(data, cx, cz, cell_case, noise, chunk_origin, fn, vertices, normals, colors, edge_pts, edge_computed, corners)
+			_add_cap(data, cx, cz, cell_case, noise, chunk_origin, fn, vertices, normals, colors)
 
 	var mesh := ArrayMesh.new()
 	if vertices.size() == 0:
@@ -708,81 +517,112 @@ static func _ore_emission_alpha(mat_id: int) -> float:
 			return 0.18
 
 
+# Поверхность жидкости: дно узла + тонкая плёнка; чаши рек/озёр/колодцев (level >= 18,
+# та же формула basin_t, что при генерации floor_height) поднимаются почти до кромки.
+static func _liquid_y(data: ChunkData, gx: int, gz: int, level: int) -> float:
+	var y: float = data.get_floor_height(gx, gz) + LIQUID_SKIN
+	if level >= 18:
+		y += LIQUID_BASIN_LIFT * clampf(float(level - 15) / 110.0, 0.0, 1.0)
+	return y
+
+
+# Меш и коллизия пола по floor_height (узел сетки = вершина). Строится на ВСЕ ячейки,
+# даже под породой: пол строится один раз, а стену потом можно выкопать.
+static func build_floor_mesh(data: ChunkData) -> Dictionary:
+	var gs: int = ChunkData.GRID_SIZE
+	var cs_i: int = ChunkData.CHUNK_SIZE
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	verts.resize(gs * gs)
+	norms.resize(gs * gs)
+	uvs.resize(gs * gs)
+	for z in range(gs):
+		for x in range(gs):
+			var i: int = z * gs + x
+			verts[i] = Vector3(float(x), data.get_floor_height(x, z), float(z))
+			uvs[i] = Vector2(float(x), float(z))
+			var hl: float = data.get_floor_height(maxi(x - 1, 0), z)
+			var hr: float = data.get_floor_height(mini(x + 1, gs - 1), z)
+			var hd: float = data.get_floor_height(x, maxi(z - 1, 0))
+			var hu: float = data.get_floor_height(x, mini(z + 1, gs - 1))
+			var dx: float = float(mini(x + 1, gs - 1) - maxi(x - 1, 0))
+			var dz: float = float(mini(z + 1, gs - 1) - maxi(z - 1, 0))
+			norms[i] = Vector3(-(hr - hl) / dx, 1.0, -(hu - hd) / dz).normalized()
+
+	var indices := PackedInt32Array()
+	var faces := PackedVector3Array()
+	for z in range(cs_i):
+		for x in range(cs_i):
+			var i00: int = z * gs + x
+			var i10: int = i00 + 1
+			var i01: int = i00 + gs
+			var i11: int = i01 + 1
+			# Порядок (v00, v10, v11) — лицевая сторона вверх (по часовой при взгляде сверху).
+			indices.append(i00); indices.append(i10); indices.append(i11)
+			indices.append(i00); indices.append(i11); indices.append(i01)
+			faces.append(verts[i00]); faces.append(verts[i10]); faces.append(verts[i11])
+			faces.append(verts[i00]); faces.append(verts[i11]); faces.append(verts[i01])
+
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return {"mesh": mesh, "collision_faces": faces}
+
+
 static func build_liquid_mesh(data: ChunkData) -> ArrayMesh:
 	var vertices: PackedVector3Array = PackedVector3Array()
 	var normals: PackedVector3Array = PackedVector3Array()
 	var colors: PackedColorArray = PackedColorArray()
 
-	var levels: PackedByteArray = data.liquid_level
-	var any_liquid: bool = false
-	for b in levels:
-		if b >= 5:
-			any_liquid = true
-			break
-	if not any_liquid:
-		return ArrayMesh.new()
-
-	var n: int = ChunkData.GRID_SIZE
-	var corners: Array[Vector3] = []
-	corners.resize(n * n)
-	var open_flags: PackedByteArray = PackedByteArray()
-	open_flags.resize(n * n)
-
-	for gz in range(n):
-		for gx in range(n):
-			var s: Vector3 = _corner_liquid_sample(data, gx, gz)
-			var limit: float = _dry_surface_limit(data, gx, gz)
-			corners[gz * n + gx] = Vector3(s.x, minf(s.y, limit), s.z)
-			open_flags[gz * n + gx] = 1 \
-				if data.is_valid(gx, gz) and levels[gz * n + gx] >= 5 \
-				and data.get_density(gx, gz) < ISO_LEVEL else 0
-
 	for cz in range(ChunkData.CHUNK_SIZE):
 		for cx in range(ChunkData.CHUNK_SIZE):
-			var l00: int = int(levels[cz * n + cx])
-			var l10: int = int(levels[cz * n + cx + 1])
-			var l11: int = int(levels[(cz + 1) * n + cx + 1])
-			var l01: int = int(levels[(cz + 1) * n + cx])
+			var l00: int = data.get_liquid_level(cx,     cz    )
+			var l10: int = data.get_liquid_level(cx + 1, cz    )
+			var l11: int = data.get_liquid_level(cx + 1, cz + 1)
+			var l01: int = data.get_liquid_level(cx,     cz + 1)
 
 			if l00 < 5 and l10 < 5 and l11 < 5 and l01 < 5:
 				continue
 
-			if not (open_flags[cz * n + cx] or open_flags[cz * n + cx + 1]
-					or open_flags[(cz + 1) * n + cx + 1] or open_flags[(cz + 1) * n + cx]):
-				continue
+			var t00: int = data.get_liquid_type(cx,     cz    )
+			var t10: int = data.get_liquid_type(cx + 1, cz    )
+			var t11: int = data.get_liquid_type(cx + 1, cz + 1)
+			var t01: int = data.get_liquid_type(cx,     cz + 1)
 
-			var s00: Vector3 = corners[cz * n + cx]
-			var s10: Vector3 = corners[cz * n + cx + 1]
-			var s11: Vector3 = corners[(cz + 1) * n + cx + 1]
-			var s01: Vector3 = corners[(cz + 1) * n + cx]
+			var is_lava: float = 1.0 if (
+				t00 == ChunkData.LiquidType.LAVA or
+				t10 == ChunkData.LiquidType.LAVA or
+				t11 == ChunkData.LiquidType.LAVA or
+				t01 == ChunkData.LiquidType.LAVA
+			) else 0.0
 
-			var v0 := Vector3(cx,     s00.y, cz    )
-			var v1 := Vector3(cx + 1, s10.y, cz    )
-			var v2 := Vector3(cx + 1, s11.y, cz + 1)
-			var v3 := Vector3(cx,     s01.y, cz + 1)
+			var n00: float = float(l00) / 255.0
+			var n10: float = float(l10) / 255.0
+			var n11: float = float(l11) / 255.0
+			var n01: float = float(l01) / 255.0
 
-			var c0 := Color(s00.z, s00.x, 0.0, 1.0)
-			var c1 := Color(s10.z, s10.x, 0.0, 1.0)
-			var c2 := Color(s11.z, s11.x, 0.0, 1.0)
-			var c3 := Color(s01.z, s01.x, 0.0, 1.0)
+			var v0 := Vector3(cx,     _liquid_y(data, cx,     cz,     l00), cz    )
+			var v1 := Vector3(cx + 1, _liquid_y(data, cx + 1, cz,     l10), cz    )
+			var v2 := Vector3(cx + 1, _liquid_y(data, cx + 1, cz + 1, l11), cz + 1)
+			var v3 := Vector3(cx,     _liquid_y(data, cx,     cz + 1, l01), cz + 1)
 
-			var n_a: Vector3 = (v2 - v0).cross(v1 - v0).normalized()
-			var n_b: Vector3 = (v3 - v0).cross(v2 - v0).normalized()
-			if n_a.y < 0.0:
-				n_a = -n_a
-			if n_b.y < 0.0:
-				n_b = -n_b
-			if n_a.length_squared() < 0.5:
-				n_a = Vector3.UP
-			if n_b.length_squared() < 0.5:
-				n_b = Vector3.UP
+			var c0 := Color(is_lava, n00, 0.0, 1.0)
+			var c1 := Color(is_lava, n10, 0.0, 1.0)
+			var c2 := Color(is_lava, n11, 0.0, 1.0)
+			var c3 := Color(is_lava, n01, 0.0, 1.0)
 
 			vertices.append(v0); vertices.append(v1); vertices.append(v2)
-			normals.append(n_a); normals.append(n_a); normals.append(n_a)
+			normals.append(Vector3.UP); normals.append(Vector3.UP); normals.append(Vector3.UP)
 			colors.append(c0); colors.append(c1); colors.append(c2)
 
 			vertices.append(v0); vertices.append(v2); vertices.append(v3)
-			normals.append(n_b); normals.append(n_b); normals.append(n_b)
+			normals.append(Vector3.UP); normals.append(Vector3.UP); normals.append(Vector3.UP)
 			colors.append(c0); colors.append(c2); colors.append(c3)
 
 	var mesh := ArrayMesh.new()
@@ -798,202 +638,49 @@ static func build_liquid_mesh(data: ChunkData) -> ArrayMesh:
 	return mesh
 
 
-static func liquid_surface_offset(lvl: int) -> float:
-	if lvl < 5:
-		return 0.02
-	if lvl <= 145:
-		return 0.14 + (float(lvl) / 145.0) * 0.22
-	return 0.36 + pow(float(lvl - 145) / 110.0, 1.15) * 0.95
-
-
-static func liquid_surface_y(lvl: int) -> float:
-	return liquid_surface_offset(lvl)
-
-
-static func _dry_surface_limit(data: ChunkData, gx: int, gz: int) -> float:
-	var fh: float = data.get_floor_height(gx, gz)
-	if data.is_valid(gx, gz) and data.get_density(gx, gz) >= ISO_LEVEL:
-		if _cell_has_open_liquid(data, clampi(gx, 0, ChunkData.CHUNK_SIZE - 1), clampi(gz, 0, ChunkData.CHUNK_SIZE - 1)):
-			return fh + 1.40
-		return fh + 0.02
-	return fh + 0.44
-
-
-static func _cell_has_open_liquid(data: ChunkData, cx: int, cz: int) -> bool:
-	for dz in range(2):
-		for dx in range(2):
-			var x: int = cx + dx
-			var z: int = cz + dz
-			if not data.is_valid(x, z):
-				continue
-			if data.get_liquid_level(x, z) < 5:
-				continue
-			if data.get_density(x, z) < ISO_LEVEL:
-				return true
-	return false
-
-
-static func _corner_liquid_sample(data: ChunkData, gx: int, gz: int) -> Vector3:
-	var sum_lvl: float = 0.0
-	var sum_y: float = 0.0
-	var wet: int = 0
-	var lava: int = 0
-	for dz in range(-1, 1):
-		for dx in range(-1, 1):
-			var x: int = gx + dx
-			var z: int = gz + dz
-			if not data.is_valid(x, z):
-				continue
-			var lvl: int = data.get_liquid_level(x, z)
-			if lvl < 5:
-				continue
-			wet += 1
-			sum_lvl += float(lvl)
-			sum_y += data.get_floor_height(x, z) + liquid_surface_offset(lvl)
-			if data.get_liquid_type(x, z) == ChunkData.LiquidType.LAVA:
-				lava += 1
-	if wet == 0 and data.is_valid(gx, gz) and data.get_density(gx, gz) >= ISO_LEVEL:
-		var best_lvl: int = 0
-		var best_x: int = gx
-		var best_z: int = gz
-		for dz in range(-1, 1):
-			for dx in range(-1, 1):
-				var x: int = gx + dx
-				var z: int = gz + dz
-				if not data.is_valid(x, z):
-					continue
-				if data.get_density(x, z) >= ISO_LEVEL:
-					continue
-				var lvl_open: int = data.get_liquid_level(x, z)
-				if lvl_open < 5:
-					continue
-				if lvl_open > best_lvl:
-					best_lvl = lvl_open
-					best_x = x
-					best_z = z
-				if data.get_liquid_type(x, z) == ChunkData.LiquidType.LAVA:
-					lava = 1
-		if best_lvl >= 5:
-			wet = 1
-			sum_lvl = float(best_lvl)
-			sum_y = data.get_floor_height(best_x, best_z) + liquid_surface_offset(best_lvl)
-	if wet == 0:
-		return Vector3(0.0, 0.02, 0.0)
-	var n: float = sum_lvl / float(wet) / 255.0
-	var y: float = sum_y / float(wet)
-	return Vector3(n, y, 1.0 if lava > 0 else 0.0)
-
-
-static func _corner_is_lava(data: ChunkData, gx: int, gz: int) -> bool:
-	for dz in range(-1, 1):
-		for dx in range(-1, 1):
-			var x: int = gx + dx
-			var z: int = gz + dz
-			if data.is_valid(x, z) and data.get_liquid_level(x, z) >= 5 \
-				and data.get_liquid_type(x, z) == ChunkData.LiquidType.LAVA:
-				return true
-	return false
-
-
-static func _is_near_pressurized_water(data: ChunkData, cx: int, cz: int) -> bool:
+static func _get_nearby_liquid_hint(data: ChunkData, cx: int, cz: int) -> int:
+	var best: int = ChunkData.LiquidType.NONE
 	for dz in range(-1, 3):
 		for dx in range(-1, 3):
 			var gx: int = cx + dx
 			var gz: int = cz + dz
 			if not data.is_valid(gx, gz):
 				continue
-			if data.get_liquid_type(gx, gz) == ChunkData.LiquidType.WATER \
-				and data.get_liquid_level(gx, gz) >= 190:
-				return true
-	return false
-
-
-static func _get_nearby_liquid_hint(data: ChunkData, cx: int, cz: int) -> int:
-	var levels: PackedByteArray = data.liquid_level
-	var types: PackedByteArray = data.liquid_type
-	var best: int = ChunkData.LiquidType.NONE
-	for dz in range(-1, 3):
-		var gz: int = cz + dz
-		if gz < 0 or gz >= ChunkData.GRID_SIZE:
-			continue
-		for dx in range(-1, 3):
-			var gx: int = cx + dx
-			if gx < 0 or gx >= ChunkData.GRID_SIZE:
-				continue
-			var idx: int = gz * ChunkData.GRID_SIZE + gx
-			if levels[idx] < 60:
-				continue
-			var lt: int = int(types[idx])
-			if lt == ChunkData.LiquidType.LAVA:
-				return ChunkData.LiquidType.LAVA
-			if lt == ChunkData.LiquidType.WATER:
-				best = ChunkData.LiquidType.WATER
+			if data.get_liquid_level(gx, gz) >= 60:
+				var lt: int = data.get_liquid_type(gx, gz)
+				if lt == ChunkData.LiquidType.LAVA:
+					return ChunkData.LiquidType.LAVA
+				if lt == ChunkData.LiquidType.WATER:
+					best = ChunkData.LiquidType.WATER
 	return best
 
 
 static func _get_cell_case(data: ChunkData, cx: int, cz: int) -> int:
-	var d: PackedByteArray = _iso_field(data.density)["density"]
-	var n: int = ChunkData.GRID_SIZE
-	var bl: int = 1 if d[cz * n + cx] >= ISO_LEVEL else 0
-	var br: int = 1 if d[cz * n + cx + 1] >= ISO_LEVEL else 0
-	var c_tr: int = 1 if d[(cz + 1) * n + cx + 1] >= ISO_LEVEL else 0
-	var tl: int = 1 if d[(cz + 1) * n + cx] >= ISO_LEVEL else 0
+	var bl: int = 1 if data.get_density(cx,     cz    ) >= ISO_LEVEL else 0
+	var br: int = 1 if data.get_density(cx + 1, cz    ) >= ISO_LEVEL else 0
+	var c_tr: int = 1 if data.get_density(cx + 1, cz + 1) >= ISO_LEVEL else 0
+	var tl: int = 1 if data.get_density(cx,     cz + 1) >= ISO_LEVEL else 0
 	return (bl << 0) | (br << 1) | (c_tr << 2) | (tl << 3)
 
 
-static func _iso_field(raw: PackedByteArray) -> Dictionary:
-	var n: int = ChunkData.GRID_SIZE
-	var dense: PackedByteArray = raw.duplicate()
-	var iso: PackedByteArray = PackedByteArray()
-	iso.resize(dense.size())
-	var any_iso: bool = false
-	for k in range(dense.size()):
-		if dense[k] == ISO_LEVEL:
-			iso[k] = 1
-			any_iso = true
-	if any_iso:
-		for k in range(dense.size()):
-			if iso[k] == 0:
-				continue
-			var sum: int = 0
-			var cnt: int = 0
-			var gx: int = k % n
-			var gz: int = k / n
-			for dz in range(-1, 2):
-				var nz: int = gz + dz
-				if nz < 0 or nz >= n:
-					continue
-				for dx in range(-1, 2):
-					var nx: int = gx + dx
-					if nx < 0 or nx >= n:
-						continue
-					var ni: int = nz * n + nx
-					if iso[ni] != 0 or dense[ni] < ISO_LEVEL:
-						continue
-					sum += int(dense[ni])
-					cnt += 1
-			dense[k] = clampi(sum / cnt, ISO_LEVEL + 1, 255) if cnt > 0 else ISO_LEVEL - 1
-	return {"density": dense}
-
-
 static func _edge_point_world(data: ChunkData, cx: int, cz: int, edge: int) -> Vector3:
-	var d: PackedByteArray = _iso_field(data.density)["density"]
 	match edge:
 		0:
-			return Vector3(cx + _lerp_factor(float(d[cz * ChunkData.GRID_SIZE + cx]),
-				float(d[cz * ChunkData.GRID_SIZE + cx + 1])), 0.0, cz)
+			var da: float = data.get_density(cx, cz)
+			var db: float = data.get_density(cx + 1, cz)
+			return Vector3(cx + _lerp_factor(da, db), 0.0, cz)
 		1:
-			return Vector3(cx + 1, 0.0, cz + _lerp_factor(
-				float(d[cz * ChunkData.GRID_SIZE + cx + 1]),
-				float(d[(cz + 1) * ChunkData.GRID_SIZE + cx + 1])))
+			var da: float = data.get_density(cx + 1, cz)
+			var db: float = data.get_density(cx + 1, cz + 1)
+			return Vector3(cx + 1, 0.0, cz + _lerp_factor(da, db))
 		2:
-			return Vector3(cx + 1 - _lerp_factor(
-				float(d[(cz + 1) * ChunkData.GRID_SIZE + cx + 1]),
-				float(d[(cz + 1) * ChunkData.GRID_SIZE + cx])), 0.0, cz + 1)
+			var da: float = data.get_density(cx + 1, cz + 1)
+			var db: float = data.get_density(cx, cz + 1)
+			return Vector3(cx + 1 - _lerp_factor(da, db), 0.0, cz + 1)
 		3:
-			return Vector3(cx, 0.0, cz + 1 - _lerp_factor(
-				float(d[(cz + 1) * ChunkData.GRID_SIZE + cx]),
-				float(d[cz * ChunkData.GRID_SIZE + cx])))
+			var da: float = data.get_density(cx, cz + 1)
+			var db: float = data.get_density(cx, cz)
+			return Vector3(cx, 0.0, cz + 1 - _lerp_factor(da, db))
 		_:
 			return Vector3.ZERO
 
@@ -1057,6 +744,9 @@ static func _material_color(mat_id: int, biome: BiomeConfig = null) -> Color:
 
 
 static func _get_segment_material(data: ChunkData, cx: int, cz: int, e1: int, e2: int) -> int:
+	# Сегмент стены примыкает к углам ячейки на рёбрах e1/e2. Проверяем ВСЕ
+	# твёрдые углы: пока в стене остаётся хоть один рудный узел, сегмент должен
+	# красить стену и растить кристаллы именно этой руды (приоритет над породой).
 	var fallback: int = ChunkData.MaterialType.ROCK
 	var found_any: bool = false
 	for e in [e1, e2]:
@@ -1093,14 +783,12 @@ static func _add_cap(
 	vertices: PackedVector3Array,
 	normals: PackedVector3Array,
 	colors: PackedColorArray,
-	edge_pts: PackedVector3Array,
-	edge_computed: PackedByteArray,
-	corners: PackedVector3Array,
 ) -> void:
 	if cell_case == 0 or not CAP_TABLE.has(cell_case):
 		return
 
-	var base: int = cz * ChunkData.GRID_SIZE + cx
+	var corners := _corner_positions(cx, cz)
+	var edge_pts := _edge_positions(data, cx, cz)
 
 	for polygon_raw in CAP_TABLE[cell_case]:
 		var poly_size: int = polygon_raw.size() / 2
@@ -1111,14 +799,10 @@ static func _add_cap(
 		for vi in range(poly_size):
 			var typ: int = polygon_raw[vi * 2]
 			var idx: int = polygon_raw[vi * 2 + 1]
-			var pos: Vector3
-			if typ == 0:
-				pos = corners[base + [0, 1, ChunkData.GRID_SIZE + 1, ChunkData.GRID_SIZE][idx]]
-			else:
-				pos = _edge_point(data, cx, cz, idx, edge_pts, edge_computed)
-			var cap_fh: float = _sample_floor_height(data, pos.x, pos.z)
-			pos.y = _wall_top_shift(cap_fh)
-			poly_verts.append(_offset_noise(pos, _wall_top_shift(cap_fh), noise, LAYER_STRENGTH[4], chunk_origin))
+			var pos: Vector3 = corners[idx] if typ == 0 else edge_pts[idx]
+			var cp: Vector3 = _offset_noise(pos, CAP_Y, noise, LAYER_STRENGTH[3], chunk_origin)
+			cp.y = _wall_top(_floor_y_at(data, pos.x, pos.z))
+			poly_verts.append(cp)
 
 		var anchor: Vector3 = poly_verts[0]
 		for vi in range(1, poly_size - 1):
@@ -1126,66 +810,26 @@ static func _add_cap(
 			var v2: Vector3 = poly_verts[vi + 1]
 			var tc: Vector3 = (anchor + v1 + v2) / 3.0 + chunk_origin
 			var cv: float = fn.get_noise_3d(tc.x * 0.6, 0.0, tc.z * 0.6) * 0.022
-			var cap_col: Color = _shade_color(CAP_COLOR, 1.0, cv, 0.98)
+			var cap_col: Color = _shade_color(CAP_COLOR, 1.0, cv)
 
 			vertices.append(anchor); vertices.append(v1); vertices.append(v2)
 			normals.append(Vector3.UP); normals.append(Vector3.UP); normals.append(Vector3.UP)
 			colors.append(cap_col); colors.append(cap_col); colors.append(cap_col)
 
 
-static func _add_cc14_skirt(
-	data: ChunkData,
-	cx: int, cz: int,
-	edge_pts: PackedVector3Array,
-	edge_computed: PackedByteArray,
-	vertices: PackedVector3Array,
-	normals: PackedVector3Array,
-	colors: PackedColorArray
-) -> void:
-	var corner: Vector3 = Vector3(float(cx), 0.0, float(cz + 1))
-	var e2: Vector3 = _edge_point(data, cx, cz, 2, edge_pts, edge_computed)
-	var e3: Vector3 = _edge_point(data, cx, cz, 3, edge_pts, edge_computed)
-	var fh_e2: float = _sample_floor_height(data, e2.x, e2.z)
-	var fh_e3: float = _sample_floor_height(data, e3.x, e3.z)
-	var fh_c: float = _sample_floor_height(data, corner.x, corner.z)
-	var y_lo: float = minf(minf(fh_e2, fh_e3), fh_c) - 0.5
-	var y_hi: float = _wall_top_shift(maxf(maxf(fh_e2, fh_e3), fh_c)) + 0.55
-	var col: Color = _material_color(ChunkData.MaterialType.ROCK)
-	for pair in [[corner, e2], [corner, e3]]:
-		var a: Vector3 = pair[0]
-		var b: Vector3 = pair[1]
-		var bot_a := Vector3(a.x, y_lo, a.z)
-		var bot_b := Vector3(b.x, y_lo, b.z)
-		var top_a := Vector3(a.x, y_hi, a.z)
-		var top_b := Vector3(b.x, y_hi, b.z)
-		var nrm: Vector3 = (bot_b - bot_a).cross(top_a - bot_a)
-		if nrm.length_squared() < 1e-12:
-			continue
-		nrm = nrm.normalized()
-		var tri: Array[Vector3] = [bot_a, bot_b, top_b, bot_a, top_b, top_a]
-		for v in tri:
-			vertices.append(v)
-			normals.append(nrm)
-			colors.append(_shade_color(col, 0.78, 0.0, 0.9))
-	var cap_v: Array[Vector3] = [
-		Vector3(corner.x, y_hi, corner.z),
-		Vector3(e2.x, y_hi, e2.z),
-		Vector3(e3.x, y_hi, e3.z),
-	]
-	vertices.append(cap_v[0]); vertices.append(cap_v[1]); vertices.append(cap_v[2])
-	for k in range(3):
-		normals.append(Vector3.UP)
-		colors.append(_shade_color(CAP_COLOR, 1.0, 0.0, 0.98))
+static func _corner_positions(cx: int, cz: int) -> PackedVector3Array:
+	var r := PackedVector3Array()
+	r.resize(4)
+	r[0] = Vector3(cx, 0.0, cz)
+	r[1] = Vector3(cx + 1, 0.0, cz)
+	r[2] = Vector3(cx + 1, 0.0, cz + 1)
+	r[3] = Vector3(cx, 0.0, cz + 1)
+	return r
 
 
-static func _edge_point(
-	data: ChunkData, cx: int, cz: int, edge: int,
-	edge_pts: PackedVector3Array, edge_computed: PackedByteArray
-) -> Vector3:
-	var idx: int = cz * ChunkData.GRID_SIZE + cx + [0, 1, ChunkData.GRID_SIZE + 1, ChunkData.GRID_SIZE][edge]
-	if edge_computed[idx] != 0:
-		return edge_pts[idx]
-	var p: Vector3 = _edge_point_world(data, cx, cz, edge)
-	edge_pts[idx] = p
-	edge_computed[idx] = 1
-	return p
+static func _edge_positions(data: ChunkData, cx: int, cz: int) -> PackedVector3Array:
+	var r := PackedVector3Array()
+	r.resize(4)
+	for e in range(4):
+		r[e] = _edge_point_world(data, cx, cz, e)
+	return r

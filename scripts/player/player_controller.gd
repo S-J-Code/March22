@@ -169,11 +169,13 @@ func _ready() -> void:
 	_camera_pivot = $CameraPivot as Node3D
 	_camera = $CameraPivot/Camera3D as Camera3D
 	_visuals = $Visuals as Node3D
-
 	up_direction = Vector3.UP
+	safe_margin = 0.001
 	floor_stop_on_slope = true
-	floor_constant_speed = true
-	wall_min_slide_angle = 0.0
+	floor_constant_speed = false
+	floor_block_on_wall = false
+	max_slides = 12
+	wall_min_slide_angle = deg_to_rad(15.0)
 
 	_ensure_input_actions()
 
@@ -712,7 +714,6 @@ func use_slot_item(container_id: String, idx: int, from_hotbar: bool = false) ->
 func use_backpack_item(bp_idx: int) -> void:
 	use_slot_item("backpack", bp_idx)
 
-
 func _unhandled_input(event: InputEvent) -> void:
 	if is_dead:
 		return
@@ -829,7 +830,6 @@ func add_camera_shake(intensity: float, duration: float = 0.45) -> void:
 	_cam_shake_trauma = clampf(maxf(_cam_shake_trauma, intensity), 0.0, 1.2)
 	_cam_shake_decay = maxf(0.8, 1.0 / maxf(duration, 0.1))
 
-
 func _physics_process(delta: float) -> void:
 	if is_dead:
 		velocity.x = 0.0
@@ -842,7 +842,7 @@ func _physics_process(delta: float) -> void:
 		velocity.y -= gravity_force * delta
 	elif not is_inventory_open and Input.is_action_just_pressed("move_jump"):
 		velocity.y = jump_velocity
-
+	velocity.y = clampf(velocity.y, -40.0, jump_velocity)
 	var input_dir: Vector2 = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	var sprint_intent: bool = not is_inventory_open and Input.is_action_pressed("move_sprint") \
 		and input_dir.length_squared() > 0.01 and _action_timer <= 0.0
@@ -911,16 +911,29 @@ func _physics_process(delta: float) -> void:
 	var enc: Dictionary = stats.get_encumbrance_info(inventory.get_total_weight()) if (stats and inventory) else {}
 	var enc_tier: int = int(enc.get("tier", 0))
 
-	var horiz_vel: Vector3 = locomotion.compute_horizontal_velocity(
-		velocity, direction, effective_speed, enc_tier, _liquid_type, delta, is_sneaking)
+	var wall_n: Vector3 = get_wall_normal() if is_on_wall() else Vector3.ZERO
 	if _knockback.length_squared() < 0.001:
 		_loco_vel = Vector3(velocity.x, 0.0, velocity.z)
 	_loco_vel = locomotion.compute_horizontal_velocity(
-		_loco_vel, direction, effective_speed, enc_tier, _liquid_type, delta, is_sneaking)
+		_loco_vel, direction, effective_speed, enc_tier, _liquid_type, delta, is_sneaking, wall_n)
+
+	# Если упёрлись в стену и есть ввод — гарантируем плавное скольжение вдоль плоскости стены
+	if is_on_wall() and direction.length_squared() > 0.01:
+		var wn := Vector3(wall_n.x, 0.0, wall_n.z)
+		if wn.length_squared() > 0.0001:
+			wn = wn.normalized()
+			var slide_dir: Vector3 = direction.slide(wn)
+			if slide_dir.length_squared() > 0.001:
+				slide_dir = slide_dir.normalized()
+				var target_slide_vel: Vector3 = slide_dir * _loco_vel.length()
+				if _loco_vel.length() < target_slide_vel.length() * 0.8:
+					_loco_vel = _loco_vel.move_toward(target_slide_vel, effective_speed * 8.0 * delta)
+
 	velocity.x = _loco_vel.x + _knockback.x
 	velocity.z = _loco_vel.z + _knockback.z
 	move_and_slide()
 	_knockback = _knockback.move_toward(Vector3.ZERO, 14.0 * delta)
+	var anim_vel: Vector3 = get_real_velocity()
 
 	_update_footsteps(delta)
 
@@ -966,6 +979,7 @@ func _physics_process(delta: float) -> void:
 		and world_manager != null and inventory \
 		and inventory.consume_slag(delta * slag_dump_speed)
 
+	var was_digging: bool = _dig_particles != null and _dig_particles.emitting and _disin_active
 	if is_digging:
 		var drill_eff: float = InventoryComponent.get_efficiency_mult(inventory.get_selected_slot())
 		var drill_wear_bat_mult: float = 1.0 / maxf(drill_eff, 0.55)
@@ -974,6 +988,7 @@ func _physics_process(delta: float) -> void:
 				status_message.emit("Батарея разряжена! Используй аккумулятор", 2.0)
 				_last_warning_time = Time.get_ticks_msec()
 			_dig_particles.emitting = false
+			world_manager.flush_brush_queue()
 		else:
 			var dig_target: Vector3 = _get_dig_target()
 			var can_rock: bool = inventory.can_mine_rock()
@@ -986,16 +1001,32 @@ func _physics_process(delta: float) -> void:
 					status_message.emit(_disintegrator_blocked_text(has_ore, has_slag), 2.0)
 					_last_warning_time = Time.get_ticks_msec()
 				_dig_particles.emitting = false
+				world_manager.flush_brush_queue()
 			else:
 				var dig_power: float = -dig_strength * drill_eff * delta
 				if survival:
 					dig_power *= survival.get_dig_multiplier() * _drill_speed_mult()
-				var result: Dictionary = world_manager.apply_brush(dig_target, dig_radius, dig_power, -1, can_rock, can_ore)
+				world_manager.queue_brush(dig_target, dig_radius, dig_power, -1, can_rock, can_ore)
+				var batch_results: Array[Dictionary] = world_manager.flush_brush_queue()
+				var rock_units: float = 0.0
+				var ore_d: Dictionary = {}
+				var blocked_ore: bool = false
+				var blocked_rock: bool = false
+				for res: Dictionary in batch_results:
+					rock_units += float(res.get("rock_removed", 0))
+					var res_ore: Dictionary = res.get("ore_collected", {})
+					for k in res_ore:
+						ore_d[k] = ore_d.get(k, 0.0) + float(res_ore[k])
+					if bool(res.get("blocked_ore", false)):
+						blocked_ore = true
+					if bool(res.get("blocked_rock", false)):
+						blocked_rock = true
+
 				inventory.damage_item_durability("hotbar", inventory.selected_index, 0.275 * delta)
-				var rock_units: float = float(result.get("rock_removed", 0))
 				var rock_amt: float = rock_units * slag_fill_mult if can_rock else 0.0
-				var ore_d: Dictionary = result.get("ore_collected", {}) if can_ore else {}
-				_award_dig_xp(result.get("rock_removed", 0), ore_d)
+				if not can_ore:
+					ore_d.clear()
+				_award_dig_xp(rock_units, ore_d)
 				if rock_amt > 0.0:
 					inventory.add_slag(rock_amt)
 				if not ore_d.is_empty():
@@ -1012,11 +1043,10 @@ func _physics_process(delta: float) -> void:
 				# Подсказка — только когда бур реально упёрся в заблокированный
 				# материал. На стыке породы и жилы что-то одно копается — молчим.
 				if rock_units <= 0.0 and ore_d.is_empty() \
-						and (result.get("blocked_ore", false) or result.get("blocked_rock", false)) \
+						and (blocked_ore or blocked_rock) \
 						and Time.get_ticks_msec() - _last_warning_time > DIG_WARN_THROTTLE_MS:
 					status_message.emit(_disintegrator_blocked_text(
-						has_ore, has_slag,
-						result.get("blocked_ore", false), result.get("blocked_rock", false)), 2.0)
+						has_ore, has_slag, blocked_ore, blocked_rock), 2.0)
 					_last_warning_time = Time.get_ticks_msec()
 				if rock_units > 0.0 or ore_d.size() > 0:
 					_dig_particles.global_position = Vector3(dig_target.x, 0.7, dig_target.z)
@@ -1040,6 +1070,8 @@ func _physics_process(delta: float) -> void:
 			_dig_particles.global_position = Vector3(slag_target.x, 0.7, slag_target.z)
 			_dig_particles.emitting = true
 	else:
+		if was_digging and world_manager != null:
+			world_manager.flush_brush_queue()
 		_dig_particles.emitting = false
 
 	_laser_cd = maxf(_laser_cd - delta, 0.0)
@@ -1092,7 +1124,7 @@ func _physics_process(delta: float) -> void:
 		_model_rig.set_equipped_tool(_resolve_equipped_tool())
 		_model_rig.update_animation_v2(
 			delta,
-			velocity,
+			anim_vel,
 			-_visuals.global_transform.basis.z,
 			is_sprinting,
 			is_on_floor(),
@@ -1350,16 +1382,11 @@ func drop_selected_item() -> void:
 
 	var drop_meta: Dictionary = slot.get("meta", {}).duplicate() if slot.get("meta") else {}
 	var vel: Vector3 = _compute_throw_velocity(spawn_pos, 2.0, _get_throw_item_weight(item, 1, drop_meta))
-	if item.item_type == 1:
-		if inventory.consume_selected():
-			if _model_rig: _model_rig.play_throw_swing()
-			world_manager.spawn_flare(spawn_pos, vel)
-			if SoundManager.instance != null:
-				SoundManager.instance.play_3d("flare_ignite", spawn_pos, -4.0)
-	else:
-		if inventory.consume_selected():
-			if _model_rig: _model_rig.play_throw_swing()
-			world_manager.spawn_pickup(item, 1, spawn_pos, vel, drop_meta)
+	# Q — чистый сброс на пол без активации (файер не зажигается, динамит не поджигается).
+	# Активация предметов — ЛКМ через use_slot_item().
+	if inventory.consume_selected():
+		if _model_rig: _model_rig.play_throw_swing()
+		world_manager.spawn_pickup(item, 1, spawn_pos, vel, drop_meta)
 
 
 func _drop_flare() -> void:
@@ -1493,6 +1520,7 @@ func _reload_laser() -> void:
 	var it: ItemData = inventory.get_slot(tc, ti).get("item") as ItemData
 	if it != null:
 		_start_timed_action("reload_laser", 1.0, "Перезарядка лазера...", PlayerModelRig.ActionAnim.FIST_BUMP, tc, ti, it.id, true)
+
 
 func _is_dynamite_selected() -> bool:
 	if not inventory: return false

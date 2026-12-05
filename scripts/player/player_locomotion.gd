@@ -28,12 +28,12 @@ func compute_horizontal_velocity(
 	encumbrance_tier: int,
 	liquid_type: int,
 	delta: float,
-	is_sneaking: bool = false
+	is_sneaking: bool = false,
+	wall_normal: Vector3 = Vector3.ZERO
 ) -> Vector3:
 	var db: Variant = _db()
 	var mov: Dictionary = db.get_rpg_section("movement") if db != null else {}
 
-	# Множители инерции от веса и жидкости под ногами
 	var idx: int = clampi(encumbrance_tier, 0, 4)
 	var weight_inertia: float = [1.0, 0.90, 0.72, 0.55, 0.40][idx]
 	if db != null:
@@ -51,16 +51,23 @@ func compute_horizontal_velocity(
 	var base_fric: float = float(mov.get("base_friction", BASE_FRICTION))
 
 	var horiz := Vector3(current_vel.x, 0.0, current_vel.z)
-	var desired: Vector3 = wish_dir * (target_speed * liquid_mult)
+	var move_dir: Vector3 = wish_dir
+	if move_dir.length_squared() > 0.01 and wall_normal.length_squared() > 0.01:
+		var wn := Vector3(wall_normal.x, 0.0, wall_normal.z).normalized()
+		if move_dir.dot(wn) < 0.0:
+			var slid: Vector3 = move_dir.slide(wn)
+			if slid.length_squared() > 0.001:
+				move_dir = slid.normalized()
 
-	if wish_dir.length_squared() > 0.01:
+	var desired: Vector3 = move_dir * (target_speed * liquid_mult)
+
+	if move_dir.length_squared() > 0.01:
 		var accel: float = base_accel * weight_inertia * liquid_mult
-		horiz = horiz.move_toward(desired, accel * target_speed * delta * 0.35 + accel * delta)
+		horiz = horiz.move_toward(desired, (accel + target_speed * 1.5) * delta)
 	else:
 		var fric: float = base_fric * weight_inertia
-		# Крадёмся — гасим остаточную инерцию быстрее, шаг точный без проскальзывания.
 		if is_sneaking:
 			fric *= SNEAK_FRICTION_MULT
-		horiz = horiz.move_toward(Vector3.ZERO, fric * target_speed * delta * 0.30 + fric * delta)
+		horiz = horiz.move_toward(Vector3.ZERO, (fric + target_speed * 1.5) * delta)
 
 	return horiz

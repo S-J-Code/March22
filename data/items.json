@@ -137,7 +137,7 @@
 			"max_stack": 16.0,
 			"short_description": "Химическая сигнальная шашка.",
 			"short_label": "FLR",
-			"usage_hint": "Бросайте вперёд клавишей Q или через меню ПКМ.",
+			"usage_hint": "Выберите в хотбаре и нажмите ЛКМ для броска.",
 			"weight": 0.06
 		},
 		"injector_adrenaline": {

@@ -521,6 +521,14 @@ func _spawn_physical_debris(parent: Node, blast_pos: Vector3, rock_color: Color,
 
 
 func _spawn_scorch_mark(parent: Node, blast_pos: Vector3, blast_radius: float) -> void:
+	if parent == null or not is_instance_valid(parent) or not parent.is_inside_tree():
+		return
+
+	# Чистим уже освобождённые ссылки и соблюдаем лимит
+	for i in range(_active_scorches.size() - 1, -1, -1):
+		if not is_instance_valid(_active_scorches[i]):
+			_active_scorches.remove_at(i)
+
 	while _active_scorches.size() >= MAX_SCORCHES:
 		var old: Node3D = _active_scorches.pop_front()
 		if is_instance_valid(old):
@@ -541,13 +549,18 @@ func _spawn_scorch_mark(parent: Node, blast_pos: Vector3, blast_radius: float) -
 	mi.material_override = mat
 
 	parent.add_child(mi)
+	if not is_instance_valid(mi) or not mi.is_inside_tree():
+		return
+
 	mi.global_position = Vector3(blast_pos.x, 0.026, blast_pos.z)
 	mi.rotation.y = randf_range(0.0, TAU)
 	_active_scorches.append(mi)
 
 	var tw := mi.create_tween()
-	tw.tween_method(func(v: float): mat.set_shader_parameter("heat", v), 1.0, 0.0, 5.2).set_ease(Tween.EASE_OUT)
-
+	tw.tween_method(func(v: float):
+		if is_instance_valid(mi) and is_instance_valid(mat):
+			mat.set_shader_parameter("heat", v)
+	, 1.0, 0.0, 5.2).set_ease(Tween.EASE_OUT)
 
 func _push_wall_heat(blast_pos: Vector3, blast_radius: float) -> void:
 	var slot_name: String = "blast_0" if (_blast_slot_cursor % 2 == 0) else "blast_1"
