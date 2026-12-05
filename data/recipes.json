@@ -230,6 +230,10 @@
 			{
 				"count": 1.0,
 				"item_id": "mite_chitin"
+			},
+			{
+				"count": 1.0,
+				"item_id": "ore_vyaznik"
 			}
 		]
 	},

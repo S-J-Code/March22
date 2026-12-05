@@ -127,20 +127,45 @@ func _physics_process(_delta: float) -> bool:
 		ck(_count_in(inv, "ore_canister") == can_before, "лишняя канистра не появилась в рюкзаке")
 		ck(main.workbench_window._status_lbl.text.contains("Недостаточно"), "верстак сообщает о нехватке ресурсов")
 
-		# ── E. Полный ремонт костюма ──
+		# ── E. Пошаговый ремонт костюма (по 20% за нажатие) ──
 		var surv = main.player.survival
 		surv.integrity = 41.0
 		surv.breaches = 3
 		surv.breaches_changed.connect(func(count: int) -> void: breach_signal_last = count)
+
+		# Очистить сундук от остатков предыдущих тестов (вязник от крафта заплаток)
+		for i in range(chest.slots.size()):
+			chest.slots[i] = {"item": null, "count": 0, "meta": {}}
+		chest.loot_changed.emit()
+		chest._update_label()
+
+		# 1-е нажатие: 41% → 61%, тратим 2/1/1
 		chest._add_to_chest(OC.make_ore_item(CD.MaterialType.ORE_KORIT), 2, {})
 		chest._add_to_chest(_loot("mite_chitin", "Хитин клеща"), 1, {})
+		chest._add_to_chest(OC.make_ore_item(CD.MaterialType.ORE_VYAZNIK), 1, {})
 		main.workbench_window._on_repair_suit()
-		ck(is_equal_approx(surv.integrity, surv.max_integrity), "костюм восстановлен до %.0f%%" % surv.integrity)
-		ck(surv.breaches == 0, "пробоины заделаны (0)")
-		ck(breach_signal_last == 0,
-			"ремонт эмитит breaches_changed(0) — гасит частицы утечки (got %d)" % breach_signal_last)
-		ck(CraftRecipes.count_item_available("ore_korit", inv, chest) == 0, "Корит израсходован на ремонт")
-		ck(CraftRecipes.count_item_available("mite_chitin", inv, chest) == 0, "Хитин израсходован на ремонт")
+		ck(is_equal_approx(surv.integrity, 61.0), "1 шаг: 41%% → 61%%")
+		ck(surv.breaches == 0, "пробоины заделаны")
+		ck(breach_signal_last == 0, "breaches_changed эмит")
+
+		# 2-е нажатие: 61% → 81%
+		chest._add_to_chest(OC.make_ore_item(CD.MaterialType.ORE_KORIT), 2, {})
+		chest._add_to_chest(_loot("mite_chitin", "Хитин клеща"), 1, {})
+		chest._add_to_chest(OC.make_ore_item(CD.MaterialType.ORE_VYAZNIK), 1, {})
+		main.workbench_window._on_repair_suit()
+		ck(is_equal_approx(surv.integrity, 81.0), "2 шаг: 61%% → 81%%")
+
+		# 3-е нажатие: 81% → 100% (cap)
+		chest._add_to_chest(OC.make_ore_item(CD.MaterialType.ORE_KORIT), 2, {})
+		chest._add_to_chest(_loot("mite_chitin", "Хитин клеща"), 1, {})
+		chest._add_to_chest(OC.make_ore_item(CD.MaterialType.ORE_VYAZNIK), 1, {})
+		main.workbench_window._on_repair_suit()
+		ck(is_equal_approx(surv.integrity, surv.max_integrity), "3 шаг: 81%% → 100%% (cap)")
+
+		# Ресурсы израсходованы (6/3/3 всего)
+		ck(CraftRecipes.count_item_available("ore_korit", inv, chest) == 0, "Корит израсходовано")
+		ck(CraftRecipes.count_item_available("mite_chitin", inv, chest) == 0, "Хитин израсходован")
+		ck(CraftRecipes.count_item_available("ore_vyaznik", inv, chest) == 0, "Вязник израсходован")
 
 		# ── F. База знаний ──
 		var codex = main.codex_window

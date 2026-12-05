@@ -367,6 +367,15 @@ func repair_suit_full() -> void:
 	stats_changed.emit()
 
 
+# Пошаговый ремонт костюма на базе: +heal_amount% целостности (макс. max_integrity), зануление пробоин.
+func repair_suit_step(heal_amount: float = 20.0) -> void:
+	integrity = minf(integrity + heal_amount, max_integrity)
+	breaches = 0
+	suffocation_timer = 0.0
+	breaches_changed.emit(0)
+	stats_changed.emit()
+
+
 func refill_oxygen(amount: float) -> float:
 	if inventory:
 		var of: Vector2 = inventory.get_o2_fill()

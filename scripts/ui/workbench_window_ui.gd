@@ -1277,14 +1277,33 @@ func _on_repair_suit() -> void:
 	if _survival == null:
 		return
 	_play_battery_click()
-	if CraftRecipes.count_item_available("ore_korit", _inv, _chest) < CraftRecipes.SUIT_REPAIR_KORIT \
-		or CraftRecipes.count_item_available("mite_chitin", _inv, _chest) < CraftRecipes.SUIT_REPAIR_CHITIN:
-		_status_lbl.text = "Для ремонта нужны: Корит ×%d и Хитин клеща ×%d" % [CraftRecipes.SUIT_REPAIR_KORIT, CraftRecipes.SUIT_REPAIR_CHITIN]
+
+	# Уже 100%?
+	if _survival.integrity >= _survival.max_integrity - 0.1:
+		_status_lbl.text = "Костюм уже на 100%"
 		return
-	CraftRecipes.consume_item("ore_korit", CraftRecipes.SUIT_REPAIR_KORIT, _inv, _chest)
-	CraftRecipes.consume_item("mite_chitin", CraftRecipes.SUIT_REPAIR_CHITIN, _inv, _chest)
-	_survival.repair_suit_full()
-	_status_lbl.text = "Костюм полностью восстановлен (100%, пробоин: 0)!"
+
+	# Стоимость одного шага из recipes.json
+	var ingredients: Array[Dictionary] = CraftRecipes.get_suit_repair_ingredients()
+
+	# Проверка ресурсов
+	for ing in ingredients:
+		if CraftRecipes.count_item_available(ing.item_id, _inv, _chest) < ing.count:
+			var name_parts: Array[String] = []
+			for i in ingredients:
+				name_parts.append("%s ×%d" % [i.item_id, i.count])
+			var names = ", ".join(name_parts)
+			_status_lbl.text = "Недостаточно ресурсов: %s" % names
+			return
+
+	# Списать
+	for ing in ingredients:
+		CraftRecipes.consume_item(ing.item_id, ing.count, _inv, _chest)
+
+	# Починить через новый метод (+20%, не более max)
+	_survival.repair_suit_step(20.0)
+
+	_status_lbl.text = "Костюм восстановлен: %.0f%% (пробоин: 0)" % _survival.integrity
 	refresh()
 
 

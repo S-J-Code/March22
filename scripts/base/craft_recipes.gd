@@ -2,9 +2,6 @@ class_name CraftRecipes extends RefCounted
 # Рецепты крафта из лута монстров и очищенных руд на базе.
 # Читаются из GameDB (res://data/recipes.json) с безопасным фолбэком.
 
-const SUIT_REPAIR_KORIT: int = 2
-const SUIT_REPAIR_CHITIN: int = 1
-
 
 static func _db() -> Variant:
 	var loop := Engine.get_main_loop()
@@ -30,8 +27,9 @@ static func get_suit_repair_ingredients() -> Array[Dictionary]:
 			if not out.is_empty():
 				return out
 	return [
-		{"item_id": "ore_korit", "name": "Корит", "count": SUIT_REPAIR_KORIT},
-		{"item_id": "mite_chitin", "name": "Хитин клеща", "count": SUIT_REPAIR_CHITIN},
+		{"item_id": "ore_korit", "name": "Корит", "count": 2},
+		{"item_id": "mite_chitin", "name": "Хитин клеща", "count": 1},
+		{"item_id": "ore_vyaznik", "name": "Вязник", "count": 1},
 	]
 
 

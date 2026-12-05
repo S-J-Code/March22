@@ -702,7 +702,7 @@ func use_slot_item(container_id: String, idx: int, from_hotbar: bool = false) ->
 				return
 			var db: Variant = _db()
 			var dur: float = float(db.get_rpg_section("survival").get("patch_duration_sec", 1.5)) if db != null else 1.5
-			_start_timed_action("patch", dur, "Заклеивание пробоины...", PlayerModelRig.ActionAnim.CLAP_TINKER, c_id, c_idx, item.id, from_hotbar)
+			_start_timed_action("patch", dur, "Заклеивание пробоины...", PlayerModelRig.ActionAnim.PATCH_SUIT, c_id, c_idx, item.id, from_hotbar)
 		ItemData.ItemType.O2_TANK:
 			_start_timed_action("o2_swap", 1.6, "Замена баллона O2...", PlayerModelRig.ActionAnim.FIST_BUMP, c_id, c_idx, item.id, from_hotbar)
 		ItemData.ItemType.BATTERY:
