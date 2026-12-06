@@ -29,7 +29,7 @@ const ARCH_BLOBS: int = 2
 const DECOR_ROCKS: int = 10
 const DECOR_DUST: int = 11
 const DECOR_DETAILS: int = 12
-const MAX_ORE_LIGHTS_PER_CHUNK: int = 3
+const MAX_ORE_LIGHTS_PER_CHUNK: int = 5
 
 static var _meshes: Dictionary = {}
 static var _materials: Dictionary = {}

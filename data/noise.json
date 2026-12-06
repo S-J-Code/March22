@@ -1,27 +1,21 @@
 {
 	"base_radii": {
-		"step_walk": 2.5,
-		"step_sprint": 9.0,
-		"step_sneak": 0.8,
 		"drill_idle": 5.0,
-		"drill_rock": 12.0,
 		"drill_ore": 14.0,
-		"pickaxe_hit": 10.0,
-		"item_drop": 6.0,
-		"flare_land": 8.0,
-		"flamer": 18.0,
-		"laser": 26.0,
+		"drill_rock": 12.0,
 		"dynamite": 32.0,
+		"elevator": 20.0,
+		"flamer": 18.0,
+		"flare_land": 8.0,
+		"item_drop": 6.0,
+		"laser": 26.0,
+		"pickaxe_hit": 10.0,
 		"player_hurt": 12.0,
-		"elevator": 20.0
+		"step_sneak": 0.8,
+		"step_sprint": 7.0,
+		"step_walk": 2.5
 	},
-	"surface_multipliers": {
-		"stone": 1.0,
-		"dirt_dust": 0.7,
-		"slime": 0.8,
-		"water": 1.4,
-		"lava": 1.5
-	},
+	"continuous_interval": 0.4,
 	"encumbrance_multipliers": [
 		1.0,
 		1.15,
@@ -29,12 +23,18 @@
 		1.45,
 		1.6
 	],
+	"noise_dampener_mult": 0.5,
+	"occlusion_meters_per_cell": 2.5,
+	"surface_multipliers": {
+		"dirt_dust": 0.7,
+		"lava": 1.5,
+		"slime": 0.8,
+		"stone": 1.0,
+		"water": 1.4
+	},
 	"zone_multipliers": [
 		1.0,
 		1.0,
 		1.0
-	],
-	"noise_dampener_mult": 0.5,
-	"occlusion_meters_per_cell": 2.5,
-	"continuous_interval": 0.4
+	]
 }

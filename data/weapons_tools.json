@@ -1,8 +1,8 @@
 {
 	"disintegrator": {
 		"battery_drain_per_sec": 0.75,
-		"dig_radius": 1.35,
-		"dig_range": 1.6,
+		"dig_radius": 1.2,
+		"dig_range": 1.2,
 		"dig_strength": 75.0,
 		"ore_intake_rate": 0.06,
 		"slag_dump_speed": 50.0,
@@ -45,7 +45,7 @@
 	},
 	"flashlight": {
 		"battery_drain_per_sec": 0.06,
-		"low_battery_threshold": 15.0,
+		"low_battery_threshold": 10.0,
 		"main_energy": 7.5,
 		"spill_angle_deg": 62.0,
 		"spill_energy": 7.0,
@@ -62,28 +62,79 @@
 		"muzzle_forward": 0.7
 	},
 	"pickaxe_hatchet": {
+		"allowed_materials_by_level": {
+			"0": [
+				1.0,
+				5.0,
+				3.0,
+				7.0,
+				9.0
+			],
+			"1": [
+				1.0,
+				5.0,
+				3.0,
+				7.0,
+				9.0,
+				6.0,
+				10.0
+			],
+			"2": [
+				1.0,
+				5.0,
+				3.0,
+				7.0,
+				9.0,
+				6.0,
+				10.0,
+				2.0,
+				8.0,
+				11.0
+			],
+			"3": [
+				1.0,
+				5.0,
+				3.0,
+				7.0,
+				9.0,
+				6.0,
+				10.0,
+				2.0,
+				8.0,
+				11.0,
+				12.0
+			],
+			"4": [
+				1.0,
+				5.0,
+				3.0,
+				7.0,
+				9.0,
+				6.0,
+				10.0,
+				2.0,
+				8.0,
+				11.0,
+				12.0,
+				13.0,
+				14.0
+			]
+		},
+		"arc_half_angle_deg": 50.0,
+		"cooldown": 0.55,
 		"damage": 8.0,
 		"damage_per_upgrade": 1.5,
-		"weight_reduction_per_upgrade": 0.20,
-		"max_upgrade_tier": 4,
-		"cooldown": 0.55,
+		"dig_radius": 1.05,
+		"dig_range": 1.45,
+		"dig_strength": 52.0,
 		"exhausted_cooldown_mult": 1.35,
 		"exhausted_damage_mult": 0.65,
-		"range": 1.85,
-		"arc_half_angle_deg": 50.0,
 		"knockback": 4.2,
-		"stamina_cost": 10.0,
-		"dig_radius": 1.05,
-		"dig_strength": 52.0,
-		"dig_range": 1.45,
+		"max_upgrade_tier": 4.0,
 		"ore_dig_mult": 0.35,
 		"ore_drop_threshold": 180.0,
-		"allowed_materials_by_level": {
-			"0": [1, 5, 3, 7, 9],
-			"1": [1, 5, 3, 7, 9, 6, 10],
-			"2": [1, 5, 3, 7, 9, 6, 10, 2, 8, 11],
-			"3": [1, 5, 3, 7, 9, 6, 10, 2, 8, 11, 12],
-			"4": [1, 5, 3, 7, 9, 6, 10, 2, 8, 11, 12, 13, 14]
-		}
+		"range": 1.85,
+		"stamina_cost": 10.0,
+		"weight_reduction_per_upgrade": 0.2
 	}
 }

@@ -1534,24 +1534,43 @@ func _max_spent_flares() -> int:
 	return MAX_SPENT_FLARES
 
 
-func spawn_flare(spawn_pos: Vector3, throw_velocity: Vector3) -> void:
-	var FlareEntity = load("res://scripts/items/flare_entity.gd")
-	var live_flares: Array = []
-	for f in active_flares:
-		if is_instance_valid(f):
-			live_flares.append(f)
-	active_flares = live_flares
+func spawn_flare(spawn_pos: Vector3, throw_velocity: Vector3, burn_left: float = -1.0, lit: bool = true):
+	var FlareScript = load("res://scripts/items/flare_entity.gd")
+	active_flares = active_flares.filter(func(f): return is_instance_valid(f))
 	if active_flares.size() >= _max_active_flares():
 		var oldest = active_flares.pop_front()
 		if oldest and is_instance_valid(oldest):
 			oldest.extinguish_fast()
-	var flare = FlareEntity.new()
+	var flare = FlareScript.new()
+	flare.start_lit = lit
 	flare.position = spawn_pos
 	flare.linear_velocity = throw_velocity
 	flare.angular_velocity = Vector3(randf_range(-6, 6), randf_range(-6, 6), randf_range(-6, 6))
 	flare.flare_extinguished.connect(_on_flare_extinguished)
 	add_child(flare)
-	active_flares.append(flare)
+	if lit and burn_left > 0.0:
+		for prop in ["burn_left", "time_left", "burn_time_left"]:
+			if prop in flare:
+				flare.set(prop, burn_left)
+				break
+	if lit:
+		active_flares.append(flare)
+	return flare
+
+
+func spawn_spent_flare(pos: Vector3, yaw: float = 0.0) -> void:
+	var FlareScript = load("res://scripts/items/flare_entity.gd")
+	var flare = FlareScript.new()
+	flare.start_extinguished = true
+	flare.position = Vector3(pos.x, 0.08, pos.z)
+	flare.rotation = Vector3(0.0, yaw, 0.0)
+	add_child(flare)
+	_spent_flares.append(flare)
+	var lim: int = _max_spent_flares()
+	while _spent_flares.size() > lim:
+		var old = _spent_flares.pop_front()
+		if is_instance_valid(old):
+			old.queue_free()
 
 
 func export_flare_markers() -> Array:

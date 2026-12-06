@@ -5,17 +5,17 @@ class_name PlayerController extends CharacterBody3D
 @export var sprint_multiplier: float = 1.55
 @export var jump_velocity: float = 5.6
 @export var gravity_force: float = 16.0
-@export var cam_rotate_speed: float = 2.5
+@export var cam_rotate_speed: float = 5.5
 @export var cam_mouse_sensitivity: float = 0.005
-@export var visuals_turn_speed: float = 12.0
+@export var visuals_turn_speed: float = 5.5
 
-@export var dig_radius: float = 1.35
-@export var dig_strength: float = 220.0
-@export var dig_range: float = 1.6
-const ORE_INTAKE_RATE: float = 0.02
+@export var dig_radius: float = 1.2
+@export var dig_strength: float = 75.0
+@export var dig_range: float = 1.2
+const ORE_INTAKE_RATE: float = 0.06
 # Троттлинг подсказок «контейнер не установлен / полон» при бурении.
 const DIG_WARN_THROTTLE_MS: int = 1750
-const STEP_VOLUME_DB: float = -15.0
+const STEP_VOLUME_DB: float = -20.0
 
 @export var slag_radius: float = 1.2
 @export var slag_strength: float = 260.0
@@ -23,16 +23,16 @@ const STEP_VOLUME_DB: float = -15.0
 @export var slag_fill_mult: float = 0.012
 @export var slag_dump_speed: float = 50.0
 
-@export var zoom_min: float = 3.8
-@export var zoom_max: float = 22.0
+@export var zoom_min: float = 4.5
+@export var zoom_max: float = 17.5
 const BUILD_ZOOM_EXTRA: float = 3.5  # отдаление камеры в режиме строительства
 @export var zoom_step: float = 1.25
 @export var zoom_smooth: float = 10.0
 # Динамический наклон: вблизи камера спускается за спину и смотрит вглубь тоннеля,
 # издалека поднимается в тактический вид сверху.
-@export var zoom_pitch_close_deg: float = 28.0   # угол при максимальном приближении
+@export var zoom_pitch_close_deg: float = 30.0   # угол при максимальном приближении
 @export var zoom_pitch_far_deg: float = 52.0     # угол при отдалении
-@export var cam_look_height_close: float = 1.15  # точка фокуса на уровне плеч вблизи
+@export var cam_look_height_close: float = 1.10  # точка фокуса на уровне плеч вблизи
 @export var cam_look_height_far: float = 0.25    # точка фокуса ближе к полу издалека
 
 @export var min_throw_distance: float = 0.8
@@ -44,6 +44,13 @@ const FLARE_THROW_WEIGHT: float = 0.06
 @export var laser_combat_height: float = 0.5
 @export var laser_muzzle_forward: float = 0.7
 var _laser_cd: float = 0.0
+
+# ── Зажжённый файер в руке ──
+var _flare_lit: bool = false
+var _flare_time_left: float = 0.0
+var _flare_container: String = ""
+var _flare_index: int = -1
+var _flare_sel: int = -1
 
 # ── Кирка-топорик (ближний бой + медленное копание мягкой породы) ──
 var _melee_cd: float = 0.0
@@ -139,7 +146,7 @@ var _dig_battery_per_sec: float = 0.65
 var _ore_intake_rate: float = ORE_INTAKE_RATE
 var _flash_drain_per_sec: float = 0.06
 var _flash_low_bat: float = 15.0
-var _laser_damage: float = 10.0
+var _laser_damage: float = 5.0
 var _flame_light_energy: float = 4.5
 var _rock_density_per_xp: float = 200.0
 var _flare_throw_weight: float = FLARE_THROW_WEIGHT
@@ -164,6 +171,129 @@ static func _db() -> Variant:
 		return (loop as SceneTree).root.get_node_or_null("GameDB")
 	return null
 
+func _selected_item() -> ItemData:
+	if inventory == null:
+		return null
+	return inventory.get_selected_slot().get("item") as ItemData
+
+
+func _is_flare_selected() -> bool:
+	var it: ItemData = _selected_item()
+	return it != null and it.item_type == ItemData.ItemType.FLARE
+
+
+# Курсор над UI, над предметом/станком/трупом в мире или открыт инвентарь: клик в мир не идёт
+func _pointer_blocks_world_click() -> bool:
+	if is_inventory_open or build_mode_active:
+		return true
+	if get_viewport().gui_get_hovered_control() != null:
+		return true
+	if _hovered_world_target != null and is_instance_valid(_hovered_world_target):
+		return true
+	return false
+
+
+func _is_holdable_item(it: ItemData) -> bool:
+	if it == null:
+		return false
+	match it.item_type:
+		ItemData.ItemType.ORE_CANISTER, ItemData.ItemType.SLAG_CANISTER, ItemData.ItemType.BACKPACK, \
+		ItemData.ItemType.TOOL_DRILL, ItemData.ItemType.LASER_PISTOL, \
+		ItemData.ItemType.FLAMETHROWER, ItemData.ItemType.MELEE_PICKAXE:
+			return false
+	return true
+
+
+func _flare_burn_total() -> float:
+	var db: Variant = _db()
+	if db != null:
+		return float(db.get_weapon("flare").get("burn_time_sec", 150.0))
+	return 150.0
+
+
+func _slot_is_flare() -> bool:
+	if inventory == null or _flare_container.is_empty():
+		return false
+	var it: ItemData = inventory.get_slot(_flare_container, _flare_index).get("item") as ItemData
+	return it != null and it.item_type == ItemData.ItemType.FLARE
+
+
+func _clear_held_flare() -> void:
+	_flare_lit = false
+	_flare_time_left = 0.0
+	_flare_container = ""
+	_flare_index = -1
+	_flare_sel = -1
+
+
+func _light_held_flare() -> void:
+	if _flare_lit or inventory == null or not _is_flare_selected():
+		return
+	var t: Dictionary = inventory.get_selected_target()
+	_flare_container = str(t.get("container", ""))
+	_flare_index = int(t.get("index", -1))
+	if _flare_container.is_empty() or _flare_index < 0:
+		return
+	_flare_sel = inventory.selected_index
+	_flare_lit = true
+	_flare_time_left = _flare_burn_total()
+	if SoundManager.instance != null:
+		SoundManager.instance.play_3d("flare_ignite", global_position, -4.0)
+	status_message.emit("Файер зажжён", 1.2)
+
+
+func _tick_held_flare(delta: float) -> void:
+	if not _flare_lit:
+		return
+	if not _slot_is_flare():
+		_clear_held_flare()          # файер убрали из слота руками (drag&drop и т.п.)
+		return
+	if inventory.selected_index != _flare_sel:
+		_put_down_held_flare()       # переключили слот: кладём горящий файер на пол
+		return
+	_flare_time_left -= delta
+	if _flare_time_left <= 0.0:
+		_burn_out_held_flare()
+
+
+# Горящий файер кладётся под ноги с остатком горения
+func _put_down_held_flare() -> void:
+	var left: float = _flare_time_left
+	var c: String = _flare_container
+	var i: int = _flare_index
+	_clear_held_flare()
+	if world_manager == null:
+		return
+	if inventory.consume_from_slot(c, i, 1):
+		var fwd: Vector3 = -_visuals.global_transform.basis.z
+		fwd.y = 0.0
+		var pos: Vector3 = global_position + fwd.normalized() * 0.5 + Vector3(0, 0.3, 0)
+		world_manager.spawn_flare(pos, fwd.normalized() * 0.6, left)
+		status_message.emit("Файер оставлен на полу", 1.2)
+
+
+# Таймер вышел: файер гаснет, персонаж бросает его на пол как отработанный
+func _burn_out_held_flare() -> void:
+	var c: String = _flare_container
+	var i: int = _flare_index
+	_clear_held_flare()
+	if not inventory.consume_from_slot(c, i, 1):
+		return
+	if world_manager != null:
+		var fwd: Vector3 = -_visuals.global_transform.basis.z
+		fwd.y = 0.0
+		var pos: Vector3 = global_position + fwd.normalized() * 0.55
+		world_manager.spawn_spent_flare(pos, randf() * TAU)
+		if _model_rig:
+			_model_rig.play_throw_swing()
+	status_message.emit("Файер догорел", 1.5)
+
+
+func _sync_held_item_visual() -> void:
+	if _model_rig == null:
+		return
+	var it: ItemData = _selected_item()
+	_model_rig.set_held_item(it if _is_holdable_item(it) else null, _flare_lit, _flare_time_left)
 
 func _ready() -> void:
 	_camera_pivot = $CameraPivot as Node3D
@@ -684,8 +814,15 @@ func use_slot_item(container_id: String, idx: int, from_hotbar: bool = false) ->
 
 	match item.item_type:
 		ItemData.ItemType.FLARE:
+			if world_manager == null:
+				status_message.emit("Здесь нельзя бросить файер", 1.2)
+				return
+			var lit_here: bool = _flare_lit and c_id == _flare_container and c_idx == _flare_index
+			var left: float = _flare_time_left if lit_here else -1.0
 			if inventory.consume_from_slot(c_id, c_idx, 1):
-				_drop_flare()
+				if lit_here:
+					_clear_held_flare()
+				_drop_flare(left)
 		ItemData.ItemType.DYNAMITE:
 			_throw_dynamite(c_id, c_idx)
 		ItemData.ItemType.RATION:
@@ -717,31 +854,49 @@ func use_backpack_item(bp_idx: int) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if is_dead:
 		return
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
-		if _hovered_world_target != null and is_instance_valid(_hovered_world_target):
-			if _hovered_in_range:
-				if _hovered_world_target.is_in_group("base_stations"):
-					if _hovered_world_target.has_method("interact"):
-						_hovered_world_target.call("interact", self)
+
+	# Файер: ЛКМ — бросок, ПКМ — зажечь в руке. Через unhandled_input клик, съеденный
+	# окном UI, сюда не приходит; плюс явно не бросаем, если курсор над предметом в мире.
+	if event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			if _hovered_world_target != null and is_instance_valid(_hovered_world_target):
+				if _hovered_in_range:
+					if _hovered_world_target.is_in_group("base_stations"):
+						if _hovered_world_target.has_method("interact"):
+							_hovered_world_target.call("interact", self)
+						get_viewport().set_input_as_handled()
+						return
+					elif _hovered_world_target.is_in_group("world_pickups"):
+						if _hovered_world_target.try_pickup(inventory):
+							status_message.emit("Предмет подобран", 1.2)
+						else:
+							status_message.emit("Нет места в рюкзаке!", 1.5)
+						get_viewport().set_input_as_handled()
+						return
+					elif _hovered_world_target.is_in_group("lootable_corpses"):
+						corpse_loot_requested.emit(_hovered_world_target)
+						get_viewport().set_input_as_handled()
+						return
+				else:
+					status_message.emit("Подойдите ближе!", 1.0)
 					get_viewport().set_input_as_handled()
 					return
-				elif _hovered_world_target.is_in_group("world_pickups"):
-					if _hovered_world_target.try_pickup(inventory):
-						status_message.emit("Предмет подобран", 1.2)
-					else:
-						status_message.emit("Нет места в рюкзаке!", 1.5)
-					get_viewport().set_input_as_handled()
-					return
-				elif _hovered_world_target.is_in_group("lootable_corpses"):
-					corpse_loot_requested.emit(_hovered_world_target)
-					get_viewport().set_input_as_handled()
-					return
-			else:
-				status_message.emit("Подойдите ближе!", 1.0)
+
+			if not _pointer_blocks_world_click() and _action_timer <= 0.0 and _is_flare_selected():
+				use_slot_item("hotbar", inventory.selected_index, true)
 				get_viewport().set_input_as_handled()
 				return
+		elif event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			_target_zoom = clampf(_target_zoom - zoom_step, zoom_min, zoom_max + _build_zoom_extra)
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			_target_zoom = clampf(_target_zoom + zoom_step, zoom_min, zoom_max + _build_zoom_extra)
 
-	if event is InputEventKey and event.is_pressed():
+	if event is InputEventKey and event.is_pressed() and not event.echo:
+		if event.physical_keycode == KEY_E:
+			if not _pointer_blocks_world_click() and _action_timer <= 0.0 and _is_flare_selected() and not _flare_lit:
+				_light_held_flare()
+				get_viewport().set_input_as_handled()
+				return
 		match event.physical_keycode:
 			KEY_F:
 				is_flashlight_on = not is_flashlight_on
@@ -968,7 +1123,7 @@ func _physics_process(delta: float) -> void:
 		and not hovering_interactable and _action_timer <= 0.0
 
 	var lmb_pressed: bool = can_use_world_lmb and Input.is_action_just_pressed("action_dig")
-	if lmb_pressed and inventory and survival:
+	if lmb_pressed and inventory and survival and not _is_flare_selected():
 		_use_selected_item()
 
 	var is_digging: bool = can_use_world_lmb and Input.is_action_pressed("action_dig") \
@@ -1118,7 +1273,8 @@ func _physics_process(delta: float) -> void:
 			var noz: Vector3 = _model_rig.get_drill_nozzle_world_pos() if _model_rig else Vector3.ZERO
 			_disintegrator_vfx.set_suction_state(false, noz, Vector3.ZERO)
 		_disin_active = false
-
+	_tick_held_flare(delta)
+	_sync_held_item_visual()
 	if _model_rig:
 		_model_rig.set_action_anim(_action_anim if _action_timer > 0.0 else PlayerModelRig.ActionAnim.NONE)
 		_model_rig.set_equipped_tool(_resolve_equipped_tool())
@@ -1370,33 +1526,78 @@ func _rotate_visuals_toward(target: Vector3, delta: float) -> void:
 
 
 func drop_selected_item() -> void:
-	if not inventory or not world_manager: return
-	var slot = inventory.get_selected_slot()
-	var item = slot.get("item")
-	if not item or not item.can_drop or slot.get("count", 0) <= 0: return
+	if inventory == null or world_manager == null:
+		return
+
+	var target: Dictionary = inventory.get_selected_target()
+	var tc: String = str(target.get("container", ""))
+	var ti: int = int(target.get("index", -1))
+	if tc.is_empty() or ti < 0:
+		return
+
+	var slot: Dictionary = inventory.get_slot(tc, ti)
+	var item: ItemData = slot.get("item") as ItemData
+	if item == null or not item.can_drop or int(slot.get("count", 0)) <= 0:
+		return
+
+	var slot_meta: Dictionary = (slot.get("meta", {}) as Dictionary).duplicate(true)
 
 	var dir: Vector3 = -_visuals.global_transform.basis.z
 	dir.y = 0.0
-	dir = dir.normalized()
-	var spawn_pos: Vector3 = global_position + dir * 0.65 + Vector3(0, 0.3, 0)
+	if dir.length_squared() < 0.0001:
+		dir = Vector3.FORWARD
+	else:
+		dir = dir.normalized()
+	var spawn_pos: Vector3 = global_position + dir * 0.65 + Vector3(0.0, 0.3, 0.0)
 
-	var drop_meta: Dictionary = slot.get("meta", {}).duplicate() if slot.get("meta") else {}
-	var vel: Vector3 = _compute_throw_velocity(spawn_pos, 2.0, _get_throw_item_weight(item, 1, drop_meta))
-	# Q — чистый сброс на пол без активации (файер не зажигается, динамит не поджигается).
-	# Активация предметов — ЛКМ через use_slot_item().
-	if inventory.consume_selected():
-		if _model_rig: _model_rig.play_throw_swing()
-		world_manager.spawn_pickup(item, 1, spawn_pos, vel, drop_meta)
+	if item.item_type == ItemData.ItemType.FLARE:
+		var is_spent: bool = bool(slot_meta.get("spent", false)) or bool(slot_meta.get("burned", false))
+		if slot_meta.has("burn_left") and float(slot_meta.get("burn_left", 0.0)) <= 0.0:
+			is_spent = true
+		if is_spent:
+			status_message.emit("Перегоревший файер нельзя сбросить", 1.2)
+			return
+
+		var lit_here: bool = _flare_lit and tc == _flare_container and ti == _flare_index and _flare_time_left > 0.0
+		if lit_here:
+			var left: float = _flare_time_left
+			var flare_vel: Vector3 = _compute_throw_velocity(spawn_pos, 1.2, _flare_throw_weight)
+			if inventory.consume_from_slot(tc, ti, 1):
+				_clear_held_flare()
+				if _model_rig:
+					_model_rig.play_throw_swing()
+				world_manager.spawn_flare(spawn_pos, flare_vel, left)
+				if SoundManager.instance != null:
+					SoundManager.instance.play_3d("flare_ignite", spawn_pos, -4.0)
+			return
+
+		var clean_meta: Dictionary = slot_meta.duplicate(true)
+		clean_meta.erase("lit")
+		clean_meta.erase("burn_left")
+		clean_meta.erase("spent")
+		clean_meta.erase("burned")
+		var pickup_vel: Vector3 = _compute_throw_velocity(spawn_pos, 2.0, _get_throw_item_weight(item, 1, clean_meta))
+		if inventory.consume_from_slot(tc, ti, 1):
+			if _model_rig:
+				_model_rig.play_throw_swing()
+			world_manager.spawn_pickup(item, 1, spawn_pos, pickup_vel, clean_meta)
+		return
+
+	var drop_vel: Vector3 = _compute_throw_velocity(spawn_pos, 2.0, _get_throw_item_weight(item, 1, slot_meta))
+	if inventory.consume_from_slot(tc, ti, 1):
+		if _model_rig:
+			_model_rig.play_throw_swing()
+		world_manager.spawn_pickup(item, 1, spawn_pos, drop_vel, slot_meta)
 
 
-func _drop_flare() -> void:
+func _drop_flare(burn_left: float = -1.0) -> void:
 	if not world_manager: return
 	var dir: Vector3 = -_visuals.global_transform.basis.z
 	dir.y = 0.0
 	dir = dir.normalized()
 	var spawn_pos: Vector3 = global_position + dir * 0.65 + Vector3(0, 0.3, 0)
 	var vel: Vector3 = _compute_throw_velocity(spawn_pos, 1.2, _flare_throw_weight)
-	world_manager.spawn_flare(spawn_pos, vel)
+	world_manager.spawn_flare(spawn_pos, vel, burn_left)
 	if _model_rig: _model_rig.play_throw_swing()
 	if SoundManager.instance != null:
 		SoundManager.instance.play_3d("flare_ignite", spawn_pos, -4.0)
@@ -1875,6 +2076,7 @@ func _on_player_died() -> void:
 	if is_dead:
 		return
 	is_dead = true
+	_clear_held_flare()
 	_cancel_timed_action()
 	is_inventory_open = false
 	inventory_toggled.emit(false)
@@ -2038,7 +2240,7 @@ func _resolve_equipped_tool() -> int:
 		ItemData.ItemType.LASER_PISTOL: return PlayerModelRig.EquippedTool.PISTOL
 		ItemData.ItemType.FLAMETHROWER: return PlayerModelRig.EquippedTool.FLAMETHROWER
 		ItemData.ItemType.MELEE_PICKAXE: return PlayerModelRig.EquippedTool.PICKAXE
-		_: return PlayerModelRig.EquippedTool.NONE
+		_: return PlayerModelRig.EquippedTool.ITEM if _is_holdable_item(it) else PlayerModelRig.EquippedTool.NONE
 
 
 func _compute_throw_velocity(spawn_pos: Vector3, linear_damp_val: float, item_weight_kg: float = 0.2) -> Vector3:

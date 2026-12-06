@@ -4,11 +4,13 @@ class_name PlayerModelRig extends Node3D
 # стойками (бег, бур, пистолет, огнемёт, присед, усталость) и моделями оружия в руках.
 # Ориентация корня: лицо/прицел смотрит в -Z. Точка опоры (0, 0, 0) — под подошвами.
 
-enum EquippedTool { NONE, DRILL, PISTOL, FLAMETHROWER, PICKAXE }
+enum EquippedTool { NONE, DRILL, PISTOL, FLAMETHROWER, PICKAXE, ITEM }
 enum ActionAnim { NONE, PATCH_SUIT, FIST_BUMP, DRINK_EAT, INJECT }
 
 var _action_anim: ActionAnim = ActionAnim.NONE
 var _action_anim_t: float = 0.0
+
+var _held_flare_rig: Dictionary = {}
 
 # ── Полевая заплатка: лоскут в правой руке и «прилепленный» на рукав левой ──
 const PATCH_CYCLE: float = 2.3
@@ -53,6 +55,11 @@ var _pistol_equipped: bool = false
 var _recoil: float = 0.0
 var _flash_timer: float = 0.0
 var _drill_spin: float = 0.0
+
+var _held_item_node: Node3D
+var _held_key: String = ""
+var _held_tip_mat: StandardMaterial3D   # только у файера
+var _held_light: OmniLight3D            # только у файера
 
 # ── Рюкзак и колбы-контейнеры за спиной (появляются по экипировке) ──
 var _backpack_node: Node3D
@@ -258,6 +265,7 @@ func _build_rig() -> void:
 	_build_drill()
 	_build_flamethrower()
 	_build_pickaxe()
+	_build_held_item_root()
 	_build_patch()
 
 	# ══ НОГИ ══
@@ -268,6 +276,72 @@ func _build_rig() -> void:
 	_leg_r = _build_leg(true)
 	_leg_r.position = Vector3(0.13, -0.06, 0.0)
 	_hips.add_child(_leg_r)
+
+
+func _build_held_item_root() -> void:
+	_held_item_node = Node3D.new()
+	_held_item_node.name = "HeldItem"
+	_held_item_node.position = Vector3(0.0, -0.25, -0.02)
+	_held_item_node.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+	_held_item_node.visible = false
+	_forearm_r.add_child(_held_item_node)
+
+
+# Вызывается контроллером каждый кадр. Модель пересобирается только при смене предмета.
+func set_held_item(item: ItemData, lit: bool = false, burn_left: float = -1.0) -> void:
+	if _held_item_node == null:
+		return
+	var key: String = ""
+	if item != null:
+		key = "%s|%d" % [item.id, int(item.item_type)]
+	if key != _held_key:
+		_held_key = key
+		_rebuild_held_item(item)
+
+	if not _held_flare_rig.is_empty():
+		FlareVisual.apply_state(_held_flare_rig, lit, false, burn_left, 8.0)
+
+
+func _rebuild_held_item(item: ItemData) -> void:
+	_held_flare_rig.clear()
+	for ch in _held_item_node.get_children():
+		_held_item_node.remove_child(ch)
+		ch.queue_free()
+	_held_tip_mat = null
+	_held_light = null
+	if item == null:
+		return
+
+	var col: Color = item.icon_color
+	var body := _make_mat(col, 0.6, 0.1)
+	var p: Node3D = _held_item_node
+
+	match item.item_type:
+		ItemData.ItemType.FLARE:
+			_held_flare_rig = FlareVisual.build_visual(p, 0.55, true, 2.4, false)
+			var f_root := _held_flare_rig.get("root") as Node3D
+			if f_root != null:
+				f_root.position = Vector3(0.0, 0.02, -0.02)
+				f_root.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+		ItemData.ItemType.DYNAMITE:
+			_add_cyl(p, 0.032, 0.032, 0.20, Vector3(0.0, 0.02, -0.10), _make_mat(Color(0.8, 0.15, 0.1), 0.7, 0.0), Vector3(90, 0, 0))
+			_add_cyl(p, 0.006, 0.006, 0.07, Vector3(0.0, 0.02, -0.235), _mat_dark, Vector3(90, 0, 0))
+		ItemData.ItemType.WATER_PACK:
+			_add_cyl(p, 0.045, 0.045, 0.14, Vector3(0.0, 0.02, -0.08), body, Vector3(90, 0, 0))
+		ItemData.ItemType.O2_TANK:
+			_add_cyl(p, 0.04, 0.04, 0.22, Vector3(0.0, 0.02, -0.12), body, Vector3(90, 0, 0))
+			_add_cyl(p, 0.02, 0.02, 0.03, Vector3(0.0, 0.02, -0.25), _mat_metal, Vector3(90, 0, 0))
+		ItemData.ItemType.INJECTOR_ADRENALINE, ItemData.ItemType.INJECTOR_COAGULANT:
+			_add_cyl(p, 0.017, 0.017, 0.14, Vector3(0.0, 0.02, -0.09), _mat_metal, Vector3(90, 0, 0))
+			_add_cyl(p, 0.019, 0.019, 0.07, Vector3(0.0, 0.02, -0.07), body, Vector3(90, 0, 0))
+			_add_cyl(p, 0.004, 0.004, 0.05, Vector3(0.0, 0.02, -0.20), _mat_metal, Vector3(90, 0, 0))
+		ItemData.ItemType.BATTERY:
+			_add_box(p, Vector3(0.07, 0.10, 0.05), Vector3(0.0, 0.03, -0.06), body)
+			_add_box(p, Vector3(0.03, 0.02, 0.03), Vector3(0.0, 0.03, -0.10), _mat_metal)
+		ItemData.ItemType.RATION, ItemData.ItemType.PATCH_KIT:
+			_add_box(p, Vector3(0.10, 0.05, 0.14), Vector3(0.0, 0.03, -0.08), body)
+		_:
+			_add_box(p, Vector3(0.09, 0.09, 0.09), Vector3(0.0, 0.03, -0.07), body)
 
 # ═══════════════════════════════════════════════════════════════
 #  Рюкзак и две колбы за спиной (спина — +Z, лицо — -Z)
@@ -678,6 +752,8 @@ func set_equipped_tool(tool: EquippedTool) -> void:
 		_flamer_node.visible = show_tool and (tool == EquippedTool.FLAMETHROWER)
 	if _pickaxe_node:
 		_pickaxe_node.visible = show_tool and (tool == EquippedTool.PICKAXE)
+	if _held_item_node:
+		_held_item_node.visible = show_tool and (tool == EquippedTool.ITEM)
 
 
 func play_throw_swing() -> void:
@@ -692,8 +768,11 @@ func set_action_anim(anim: ActionAnim) -> void:
 	if _action_anim != anim:
 		_action_anim = anim
 		_action_anim_t = 0.0
+	
 	# На время возни руками временно прячем инструмент, чтобы не торчал сквозь ладони
 	var hide_tool: bool = (_action_anim != ActionAnim.NONE)
+	if _held_item_node:
+		_held_item_node.visible = (not hide_tool) and (_equipped_tool == EquippedTool.ITEM)
 	if _pistol_node:
 		_pistol_node.visible = (not hide_tool) and (_equipped_tool == EquippedTool.PISTOL)
 	if _drill_node:
@@ -1113,6 +1192,12 @@ func update_animation_v2(
 			_arm_l.rotation.x = lerpf(_arm_l.rotation.x, 0.28 - sway * 0.6, arm_blend)
 			_arm_l.rotation.z = lerpf(_arm_l.rotation.z, 0.14, arm_blend)
 			_forearm_l.rotation.x = lerpf(_forearm_l.rotation.x, 0.65, arm_blend)
+			
+		EquippedTool.ITEM:
+			_arm_r.rotation.x = lerpf(_arm_r.rotation.x, 0.95 + sway, arm_blend)
+			_arm_r.rotation.z = lerpf(_arm_r.rotation.z, -0.14, arm_blend)
+			_forearm_r.rotation.x = lerpf(_forearm_r.rotation.x, 1.25, arm_blend)
+			_animate_free_left_arm(horiz_speed, is_sprinting, blend)
 
 		EquippedTool.DRILL:
 			var dig_jitter: float = sin(_walk_phase * 7.0) * 0.035 if is_drilling else 0.0

@@ -656,10 +656,6 @@ func consume_from_slot(container_id: String, idx: int, amount: int = 1) -> bool:
 	s["count"] = int(s["count"]) - amount
 	var old_id: String = it.id
 	if int(s["count"]) <= 0:
-		var it_type: int = it.item_type
-		if it_type == ItemDataGd.ItemType.O2_TANK or it_type == ItemDataGd.ItemType.BATTERY:
-			pass
-		else:
 			set_slot_direct(c_id, c_idx, _empty_slot())
 			_relink_or_clear_empty_ref(c_id, c_idx, old_id)
 	inventory_changed.emit()

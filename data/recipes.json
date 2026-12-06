@@ -429,15 +429,15 @@
 			"id": "craft_dynamite",
 			"ingredients": [
 				{
-					"count": 3.0,
+					"count": 5.0,
 					"item_id": "ore_vyaznik"
 				},
 				{
-					"count": 2.0,
+					"count": 15.0,
 					"item_id": "ore_lumit"
 				},
 				{
-					"count": 1.0,
+					"count": 5.0,
 					"item_id": "ore_korit"
 				}
 			],
@@ -504,12 +504,12 @@
 			"id": "craft_pickaxe_hatchet",
 			"ingredients": [
 				{
-					"count": 4.0,
+					"count": 2.0,
 					"item_id": "ore_korit"
 				},
 				{
-					"count": 2.0,
-					"item_id": "mite_chitin"
+					"count": 1.0,
+					"item_id": "mite_legs"
 				}
 			],
 			"out_count": 1.0,
@@ -518,6 +518,26 @@
 				"upgrade_lvl": 0
 			},
 			"title": "Кирка-топорик"
+		},
+		{
+			"category": "Оружие",
+			"id": "craft_disintegrator",
+			"ingredients": [
+				{
+					"count": 5.0,
+					"item_id": "ore_korit"
+				},
+				{
+					"count": 10.0,
+					"item_id": "ore_lumit"
+				}
+			],
+			"out_count": 1.0,
+			"out_item_id": "tool_drill",
+			"out_meta": {
+				"upgrade_lvl": 0
+			},
+			"title": "Дезинтегратор"
 		},
 		{
 			"category": "Еда и вода",

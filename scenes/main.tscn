@@ -1,11 +1,10 @@
-[gd_scene load_steps=4 format=3 uid="uid://main"]
+[gd_scene format=3 uid="uid://main"]
 
 [ext_resource type="PackedScene" uid="uid://player" path="res://scenes/player.tscn" id="1_player"]
 [ext_resource type="Script" uid="uid://he80rg0wdkdi" path="res://scripts/main.gd" id="3_main"]
 
 [sub_resource type="Environment" id="MainEnv"]
 background_mode = 1
-background_color = Color(0, 0, 0, 1)
 ambient_light_color = Color(0.05490196, 0.0627451, 0.08627451, 1)
 ambient_light_sky_contribution = 0.0
 ambient_light_energy = 0.71
@@ -16,11 +15,11 @@ glow_levels/3 = 0.0
 glow_levels/4 = 0.0
 glow_strength = 0.8
 
-[node name="Main" type="Node3D"]
+[node name="Main" type="Node3D" unique_id=634415232]
 script = ExtResource("3_main")
 
-[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=307099894]
 environment = SubResource("MainEnv")
 
-[node name="Player" parent="." instance=ExtResource("1_player")]
+[node name="Player" parent="." unique_id=2038230794 instance=ExtResource("1_player")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.8, 0)

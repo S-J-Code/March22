@@ -1,47 +1,5 @@
 {
 	"items": {
-		"bat_echo_gland": {
-			"can_drop": true,
-			"detailed_description": "Тёплая биолюминесцентная железа, реагирующая на вибрации породы.",
-			"display_name": "Эхо-железа",
-			"icon_color": "#66bff2",
-			"item_type": "MONSTER_LOOT",
-			"max_capacity": 100.0,
-			"max_charge": 100.0,
-			"max_stack": 16.0,
-			"short_description": "Орган ультразвуковой навигации.",
-			"short_label": "ECH",
-			"usage_hint": "Компонент для инъектора «Био-эхолокатор».",
-			"weight": 0.1
-		},
-		"bat_meat": {
-			"can_drop": true,
-			"detailed_description": "Плотные грудные мышцы пещерного нетопыря. После термической обработки на верстаке дают сразу двойную порцию пайка.",
-			"display_name": "Филе нетопыря",
-			"icon_color": "#9e3b46",
-			"item_type": "MONSTER_LOOT",
-			"max_capacity": 100.0,
-			"max_charge": 100.0,
-			"max_stack": 16.0,
-			"short_description": "Питательное сырое мясо летучей твари.",
-			"short_label": "BMT",
-			"usage_hint": "Используется на Верстаке для приготовления сухпайков.",
-			"weight": 0.12
-		},
-		"bat_wing": {
-			"can_drop": true,
-			"detailed_description": "Тонкая, но герметичная ткань, способная удерживать перепад давления.",
-			"display_name": "Перепонка крыла",
-			"icon_color": "#614d73",
-			"item_type": "MONSTER_LOOT",
-			"max_capacity": 100.0,
-			"max_charge": 100.0,
-			"max_stack": 16.0,
-			"short_description": "Эластичная кожаная мембрана летучей твари.",
-			"short_label": "WNG",
-			"usage_hint": "Подходит для изготовления заплаток и баллонов O2.",
-			"weight": 0.06
-		},
 		"backpack_basic": {
 			"can_drop": true,
 			"detailed_description": "Стандартный шахтёрский рюкзак на 10 ячеек. Расширяется на верстаке базы.",
@@ -84,6 +42,48 @@
 			"usage_hint": "Экипируется в слот рюкзака; расширяется на верстаке.",
 			"weight": 1.5
 		},
+		"bat_echo_gland": {
+			"can_drop": true,
+			"detailed_description": "Тёплая биолюминесцентная железа, реагирующая на вибрации породы.",
+			"display_name": "Эхо-железа",
+			"icon_color": "#66bff2",
+			"item_type": "MONSTER_LOOT",
+			"max_capacity": 100.0,
+			"max_charge": 100.0,
+			"max_stack": 16.0,
+			"short_description": "Орган ультразвуковой навигации.",
+			"short_label": "ECH",
+			"usage_hint": "Компонент для инъектора «Био-эхолокатор».",
+			"weight": 0.1
+		},
+		"bat_meat": {
+			"can_drop": true,
+			"detailed_description": "Плотные грудные мышцы пещерного нетопыря. После термической обработки на верстаке дают сразу двойную порцию пайка.",
+			"display_name": "Филе нетопыря",
+			"icon_color": "#9e3b46",
+			"item_type": "MONSTER_LOOT",
+			"max_capacity": 100.0,
+			"max_charge": 100.0,
+			"max_stack": 16.0,
+			"short_description": "Питательное сырое мясо летучей твари.",
+			"short_label": "BMT",
+			"usage_hint": "Используется на Верстаке для приготовления сухпайков.",
+			"weight": 0.12
+		},
+		"bat_wing": {
+			"can_drop": true,
+			"detailed_description": "Тонкая, но герметичная ткань, способная удерживать перепад давления.",
+			"display_name": "Перепонка крыла",
+			"icon_color": "#614d73",
+			"item_type": "MONSTER_LOOT",
+			"max_capacity": 100.0,
+			"max_charge": 100.0,
+			"max_stack": 16.0,
+			"short_description": "Эластичная кожаная мембрана летучей твари.",
+			"short_label": "WNG",
+			"usage_hint": "Подходит для изготовления заплаток и баллонов O2.",
+			"weight": 0.06
+		},
 		"battery": {
 			"can_drop": true,
 			"detailed_description": "Питает фонарь, дезинтегратор и перезаряжает лазерный пистолет. Заряжается Люмитом на базе.",
@@ -97,6 +97,20 @@
 			"short_label": "BAT",
 			"usage_hint": "Установите в слот питания или нажмите R с лазером в руках.",
 			"weight": 1.0
+		},
+		"crawler_finger": {
+			"can_drop": true,
+			"detailed_description": "Пятисуставчатый палец слепыша-ползуна: кость на удивление крепкая, а на кончике запеклась тёмная кровь, будто существо копалось ею в камне.",
+			"display_name": "Костяной палец",
+			"icon_color": "#cfc6b0",
+			"item_type": "MONSTER_LOOT",
+			"max_capacity": 100.0,
+			"max_charge": 100.0,
+			"max_stack": 16.0,
+			"short_description": "Удлинённая фаланга слепыша со спёкшейся кровью у когтя.",
+			"short_label": "FNG",
+			"usage_hint": "Материал для усиленных заплаток и апгрейдов костюма на Верстаке.",
+			"weight": 0.09
 		},
 		"dynamite": {
 			"can_drop": true,
@@ -312,7 +326,7 @@
 			"can_drop": true,
 			"detailed_description": "Восстанавливает +45 сытости и +5 гидратации. Голод замедляет бег и ускоряет расход O2.",
 			"display_name": "Сухпаёк",
-			"food_restore": 45.0,
+			"food_restore": 30.0,
 			"icon_color": "#b38033",
 			"item_type": "RATION",
 			"max_capacity": 100.0,
@@ -339,7 +353,7 @@
 			"weight": 2.0
 		},
 		"tool_drill": {
-			"can_drop": false,
+			"can_drop": true,
 			"detailed_description": "Разрушает породу и распределяет её по бакам шлака и руды. Работает от аккумулятора костюма.",
 			"display_name": "Дезинтегратор",
 			"icon_color": "#d9a626",
@@ -350,7 +364,21 @@
 			"short_description": "Шахтёрский пылесос-дезинтегратор.",
 			"short_label": "BUR",
 			"usage_hint": "Удерживайте ЛКМ для бурения, V / СКМ — для сброса шлака.",
-			"weight": 1.4
+			"weight": 2.5
+		},
+		"torn_cloth": {
+			"can_drop": true,
+			"detailed_description": "Кусок рабочего комбинезона, который ползун таскал на себе так долго, что ткань срослась с его телом. Оранжевая полоса ещё отражает свет фонаря.",
+			"display_name": "Лоскут комбинезона",
+			"icon_color": "#a86b3e",
+			"item_type": "MONSTER_LOOT",
+			"max_capacity": 100.0,
+			"max_charge": 100.0,
+			"max_stack": 16.0,
+			"short_description": "Пропитанная сыростью ткань диггера со светоотражающей полосой.",
+			"short_label": "CLT",
+			"usage_hint": "Материал для рюкзака и крафта глушителя шума.",
+			"weight": 0.1
 		},
 		"water_pack": {
 			"can_drop": true,
@@ -368,34 +396,6 @@
 			"water_restore": 50.0,
 			"weight": 0.35
 		},
-		"crawler_finger": {
-			"can_drop": true,
-			"detailed_description": "Пятисуставчатый палец слепыша-ползуна: кость на удивление крепкая, а на кончике запеклась тёмная кровь, будто существо копалось ею в камне.",
-			"display_name": "Костяной палец",
-			"icon_color": "#cfc6b0",
-			"item_type": "MONSTER_LOOT",
-			"max_capacity": 100.0,
-			"max_charge": 100.0,
-			"max_stack": 16.0,
-			"short_description": "Удлинённая фаланга слепыша со спёкшейся кровью у когтя.",
-			"short_label": "FNG",
-			"usage_hint": "Материал для усиленных заплаток и апгрейдов костюма на Верстаке.",
-			"weight": 0.09
-		},
-		"torn_cloth": {
-			"can_drop": true,
-			"detailed_description": "Кусок рабочего комбинезона, который ползун таскал на себе так долго, что ткань срослась с его телом. Оранжевая полоса ещё отражает свет фонаря.",
-			"display_name": "Лоскут комбинезона",
-			"icon_color": "#a86b3e",
-			"item_type": "MONSTER_LOOT",
-			"max_capacity": 100.0,
-			"max_charge": 100.0,
-			"max_stack": 16.0,
-			"short_description": "Пропитанная сыростью ткань диггера со светоотражающей полосой.",
-			"short_label": "CLT",
-			"usage_hint": "Материал для рюкзака и крафта глушителя шума.",
-			"weight": 0.1
-		},
 		"wreck_chassis": {
 			"can_drop": true,
 			"detailed_description": "Силовой блок шасси экспедиционного вездехода. Обгоревший по краям, но рама и крепления целы — без него машину не собрать.",
@@ -409,6 +409,20 @@
 			"short_label": "CHS",
 			"usage_hint": "Деталь вездехода. Чертёж сборки — в Кодексе.",
 			"weight": 8.0
+		},
+		"wreck_drill_head": {
+			"can_drop": true,
+			"detailed_description": "Массивная бур-голова «Якорь» с закалёнными зубьями. Ею предшественники пытались пробиться глубже любого Рубца.",
+			"display_name": "Бур-голова «Якорь»",
+			"icon_color": "#d9a626",
+			"item_type": "GENERIC",
+			"max_capacity": 100.0,
+			"max_charge": 100.0,
+			"max_stack": 1.0,
+			"short_description": "Передний бур вездехода.",
+			"short_label": "DRL",
+			"usage_hint": "Деталь вездехода. Чертёж сборки — в Кодексе.",
+			"weight": 9.0
 		},
 		"wreck_reactor": {
 			"can_drop": true,
@@ -437,34 +451,34 @@
 			"short_label": "TRK",
 			"usage_hint": "Деталь вездехода. Чертёж сборки — в Кодексе.",
 			"weight": 7.0
-		},
-		"wreck_drill_head": {
-			"can_drop": true,
-			"detailed_description": "Массивная бур-голова «Якорь» с закалёнными зубьями. Ею предшественники пытались пробиться глубже любого Рубца.",
-			"display_name": "Бур-голова «Якорь»",
-			"icon_color": "#d9a626",
-			"item_type": "GENERIC",
-			"max_capacity": 100.0,
-			"max_charge": 100.0,
-			"max_stack": 1.0,
-			"short_description": "Передний бур вездехода.",
-			"short_label": "DRL",
-			"usage_hint": "Деталь вездехода. Чертёж сборки — в Кодексе.",
-			"weight": 9.0
 		}
 	},
 	"starter_backpack": [
 		{
-			"count": 1,
-			"hotbar": 4,
+			"count": 1.0,
+			"hotbar": 4.0,
 			"id": "battery",
-			"slot": 4
+			"slot": 4.0
 		}
 	],
 	"starter_belt": [
-		{ "slot": 0, "id": "flare", "count": 6, "hotbar": 2 },
-		{ "slot": 1, "id": "patch_kit", "count": 5, "hotbar": 3 },
-		{ "slot": 2, "id": "pickaxe_hatchet", "count": 1 }
+		{
+			"count": 6.0,
+			"hotbar": 2.0,
+			"id": "flare",
+			"slot": 0.0
+		},
+		{
+			"count": 5.0,
+			"hotbar": 3.0,
+			"id": "patch_kit",
+			"slot": 1.0
+		},
+		{
+			"count": 1.0,
+			"id": "pickaxe_hatchet",
+			"slot": 2.0
+		}
 	],
 	"starter_chest": [],
 	"starter_equipment": {
@@ -483,7 +497,7 @@
 			}
 		},
 		"hand_left": {
-			"hotbar": 1,
+			"hotbar": 1.0,
 			"id": "laser_pistol",
 			"meta": {
 				"charge": 100.0,
@@ -492,7 +506,7 @@
 			}
 		},
 		"hand_right": {
-			"hotbar": 0,
+			"hotbar": 0.0,
 			"id": "tool_drill",
 			"meta": {}
 		},

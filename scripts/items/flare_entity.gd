@@ -7,6 +7,7 @@ class_name FlareEntity extends RigidBody3D
 @export var fade_duration: float = 10.0
 
 var is_burning: bool = true
+var start_lit: bool = true
 var _time_left: float = 45.0
 var _base_energy: float = 3.5
 var start_extinguished: bool = false
@@ -39,6 +40,8 @@ func _init() -> void:
 	mass = 0.5
 
 
+var _flare_rig: Dictionary = {}
+
 func _ready() -> void:
 	_time_left = randf_range(min_lifetime, max_lifetime)
 	add_to_group("flares")
@@ -56,59 +59,19 @@ func _ready() -> void:
 	add_child(col)
 	col.owner = self
 
-	var mesh := CylinderMesh.new()
-	mesh.top_radius = 0.075
-	mesh.bottom_radius = 0.075
-	mesh.height = 0.3
-	_body_mesh = MeshInstance3D.new()
-	_body_mesh.mesh = mesh
-	_body_mesh.name = "Mesh"
-	_body_mat = StandardMaterial3D.new()
-	_body_mat.albedo_color = Color(0.85, 0.20, 0.12)
-	_body_mat.roughness = 0.5
-	_body_mat.emission_enabled = true
-	_body_mat.emission = Color(1.0, 0.25, 0.1)
-	_body_mat.emission_energy_multiplier = 4.0
-	_body_mesh.material_override = _body_mat
-	_body_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(_body_mesh)
-	_body_mesh.owner = self
+	_flare_rig = FlareVisual.build_visual(self, 1.0, true, _base_energy, false)
+	_body_mesh = _flare_rig.get("body_mesh")
+	_body_mat = _flare_rig.get("body_mat")
+	_marker_ring = _flare_rig.get("marker_ring")
+	_marker_mat = _flare_rig.get("marker_mat")
+	_light = _flare_rig.get("light")
 
-	var ring_mesh := CylinderMesh.new()
-	ring_mesh.top_radius = 0.082
-	ring_mesh.bottom_radius = 0.082
-	ring_mesh.height = 0.06
-	_marker_ring = MeshInstance3D.new()
-	_marker_ring.mesh = ring_mesh
-	_marker_ring.name = "MarkerRing"
-	_marker_ring.position = Vector3(0.0, 0.05, 0.0)
-	_marker_mat = StandardMaterial3D.new()
-	_marker_mat.albedo_color = Color(0.95, 0.45, 0.18)
-	_marker_mat.roughness = 0.35
-	_marker_mat.emission_enabled = true
-	_marker_mat.emission = Color(0.85, 0.32, 0.12)
-	_marker_mat.emission_energy_multiplier = 0.55
-	_marker_ring.material_override = _marker_mat
-	_marker_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(_marker_ring)
-	_marker_ring.owner = self
+	var initial_lit: bool = is_burning and start_lit and not start_extinguished
+	FlareVisual.apply_state(_flare_rig, initial_lit, start_extinguished or not start_lit, _time_left, fade_duration)
 
-	_light = OmniLight3D.new()
-	_light.name = "FlareLight"
-	_light.position = Vector3(0.0, 0.24, 0.0)
-	_light.light_color = Color(1.0, 0.35, 0.2)
-	_light.light_energy = _base_energy
-	_light.omni_range = 10.0
-	_light.omni_attenuation = 1.5
-	_light.shadow_enabled = false
-	_light.light_volumetric_fog_energy = 1.35
-	if DisplayServer.get_name() != "headless":
-		_light.shadow_enabled = true
-		_light.shadow_bias = 0.06
-		_light.shadow_blur = 1.6
-	add_child(_light)
-	_light.owner = self
-
+	if not start_lit and not start_extinguished:
+		_landing_done = true
+		_become_spent_marker(false)
 	if start_extinguished:
 		_landing_done = true
 		_become_spent_marker(false)
@@ -117,14 +80,14 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	if not _landing_done and absf(linear_velocity.y) > 1.2:
-		_was_airborne = true
-
 	if not is_burning:
 		if not freeze and linear_velocity.length_squared() < 0.01:
 			freeze = true
 			set_process(false)
 		return
+
+	if not _landing_done and absf(linear_velocity.y) > 1.2:
+		_was_airborne = true
 
 	_time_left -= delta
 	if _time_left <= 0.0:
@@ -140,17 +103,19 @@ func _process(delta: float) -> void:
 
 func _become_spent_marker(emit_sig: bool = true) -> void:
 	is_burning = false
+	FlareVisual.apply_state(_flare_rig, false, true)
+
 	if _light:
 		_light.light_energy = 0.0
 		_light.shadow_enabled = false
 		_light.light_volumetric_fog_energy = 0.0
 		_light.visible = false
+	if _body_mat:
+		_body_mat.emission_enabled = false
+		_body_mat.roughness = 0.9
+	if _marker_mat:
+		_marker_mat.emission_energy_multiplier = 0.35
 
-	_body_mat.albedo_color = Color(0.18, 0.17, 0.17)
-	_body_mat.emission_enabled = false
-	_body_mat.roughness = 0.9
-
-	_marker_mat.emission_energy_multiplier = 0.35
 	if emit_sig:
 		flare_extinguished.emit(self)
 
