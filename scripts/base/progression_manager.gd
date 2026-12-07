@@ -185,6 +185,8 @@ func can_buy_upgrade(upgrade_id: String, inv: InventoryComponent, chest: BaseSta
 
 
 func buy_upgrade(upgrade_id: String, inv: InventoryComponent, chest: BaseStationsImpl.BaseChest) -> bool:
+	if not ["drill", "suit", "armor", "flashlight", "boots", "sorter"].has(upgrade_id):
+		return false
 	if not can_buy_upgrade(upgrade_id, inv, chest):
 		return false
 	for ing in get_upgrade_recipe(upgrade_id):
