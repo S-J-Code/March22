@@ -31,7 +31,7 @@ func _init() -> void:
 	bg.bg_color = Color(0.018, 0.024, 0.038, 0.99)
 	add_theme_stylebox_override("panel", bg)
 
-	# Неброский процедурный задник: затемнённые геометрические склоны и линии.
+	# Атмосферный процедурный фон: глубокая шахта, слои скал и тёплая лампа.
 	var art := Control.new()
 	art.name = "Backdrop"
 	art.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -39,15 +39,33 @@ func _init() -> void:
 	add_child(art)
 	art.draw.connect(func():
 		var s := art.size
-		art.draw_rect(Rect2(Vector2.ZERO, s), Color(0.025, 0.035, 0.052))
-		art.draw_rect(Rect2(Vector2(0, s.y * 0.70), Vector2(s.x, s.y * 0.30)), Color(0.035, 0.047, 0.064))
-		var left := PackedVector2Array([Vector2(0, s.y * 0.65), Vector2(s.x * 0.13, s.y * 0.39), Vector2(s.x * 0.29, s.y * 0.58), Vector2(s.x * 0.43, s.y * 0.44), Vector2(s.x * 0.56, s.y * 0.68)])
-		art.draw_colored_polygon(left, Color(0.055, 0.073, 0.091))
-		var right := PackedVector2Array([Vector2(s.x * 0.53, s.y * 0.68), Vector2(s.x * 0.70, s.y * 0.42), Vector2(s.x * 0.83, s.y * 0.57), Vector2(s.x, s.y * 0.35), Vector2(s.x, s.y)])
-		art.draw_colored_polygon(right, Color(0.045, 0.061, 0.079))
-		for i in range(7):
-			var x := s.x * (0.08 + float(i) * 0.145)
-			art.draw_line(Vector2(x, s.y * 0.78), Vector2(x + s.x * 0.07, s.y * 0.78), Color(0.19, 0.25, 0.29, 0.45), 1.0)
+		# Холодный градиент глубины несколькими крупными слоями.
+		art.draw_rect(Rect2(Vector2.ZERO, s), Color(0.012, 0.018, 0.030))
+		art.draw_rect(Rect2(Vector2(0, s.y * 0.40), Vector2(s.x, s.y * 0.60)), Color(0.025, 0.035, 0.050))
+		# Далёкие стены пещеры.
+		var far_wall := PackedVector2Array([
+			Vector2(0, s.y * 0.57), Vector2(s.x * 0.08, s.y * 0.42), Vector2(s.x * 0.17, s.y * 0.48),
+			Vector2(s.x * 0.28, s.y * 0.31), Vector2(s.x * 0.38, s.y * 0.47), Vector2(s.x * 0.51, s.y * 0.36),
+			Vector2(s.x * 0.63, s.y * 0.49), Vector2(s.x * 0.77, s.y * 0.30), Vector2(s.x * 0.89, s.y * 0.45),
+			Vector2(s.x, s.y * 0.34), Vector2(s.x, s.y * 0.74), Vector2(0, s.y * 0.76)])
+		art.draw_colored_polygon(far_wall, Color(0.045, 0.060, 0.078))
+		# Передние скальные выступы и уступы.
+		var left_rock := PackedVector2Array([Vector2(0, s.y * 0.70), Vector2(s.x * 0.10, s.y * 0.54), Vector2(s.x * 0.20, s.y * 0.65), Vector2(s.x * 0.31, s.y * 0.52), Vector2(s.x * 0.42, s.y * 0.73), Vector2(s.x * 0.34, s.y), Vector2(0, s.y)])
+		art.draw_colored_polygon(left_rock, Color(0.030, 0.044, 0.060))
+		var right_rock := PackedVector2Array([Vector2(s.x * 0.67, s.y * 0.72), Vector2(s.x * 0.79, s.y * 0.52), Vector2(s.x * 0.88, s.y * 0.62), Vector2(s.x, s.y * 0.47), Vector2(s.x, s.y), Vector2(s.x * 0.72, s.y)])
+		art.draw_colored_polygon(right_rock, Color(0.025, 0.038, 0.053))
+		# Неровные трещины и тонкие холодные контуры скал.
+		for i in range(8):
+			var x := s.x * (0.04 + float(i) * 0.13)
+			art.draw_line(Vector2(x, s.y * 0.70), Vector2(x + s.x * 0.035, s.y * 0.63), Color(0.12, 0.16, 0.19, 0.35), 1.0)
+		# Тёплый световой ореол вокруг подвесной лампы справа.
+		var lamp_pos := Vector2(s.x * 0.84, s.y * 0.27)
+		for radius in [100.0, 72.0, 48.0, 26.0]:
+			art.draw_circle(lamp_pos + Vector2(0, 28), radius, Color(0.72, 0.42, 0.15, 0.025))
+		art.draw_line(lamp_pos + Vector2(0, -s.y * 0.10), lamp_pos + Vector2(0, -5), Color(0.22, 0.25, 0.27), 2.0)
+		art.draw_rect(Rect2(lamp_pos + Vector2(-7, -5), Vector2(14, 24)), Color(0.16, 0.13, 0.09))
+		art.draw_rect(Rect2(lamp_pos + Vector2(-5, 0), Vector2(10, 15)), Color(0.95, 0.63, 0.25))
+		art.draw_circle(lamp_pos + Vector2(0, 9), 20, Color(0.95, 0.62, 0.25, 0.10))
 	)
 	art.queue_redraw()
 
