@@ -1036,11 +1036,53 @@ func _upgrade_bonus_text(upgrade_id: String) -> String:
 	match upgrade_id:
 		"drill":
 			return "Скорость бурения x%.2f, расход батареи бура x%.2f" % [_progression.get_drill_speed_mult(), _progression.get_drill_battery_mult()]
-		"suit":
-			return "Целостность %.0f, шанс пробоины x%.2f, урон лавы x%.2f" % [_progression.get_suit_max_integrity(), _progression.get_breach_chance_mult(), _progression.get_lava_damage_mult()]
+		"armor", "suit":
+			return "Целостность скафандра: %.0f ед. • шанс пробоины снижен на %.0f%%" % [
+				_progression.get_suit_max_integrity(),
+				(1.0 - _progression.get_breach_chance_mult()) * 100.0
+			]
+		"flashlight":
+			return "Дальность луча: +%.0f%% • сила свечения: +%.0f%%" % [
+				(_progression.get_flashlight_range_mult() - 1.0) * 100.0,
+				(_progression.get_flashlight_energy_mult() - 1.0) * 100.0
+			]
+		"boots":
+			return "Снижение урона от лавы: %.0f%%" % [(1.0 - _progression.get_lava_damage_mult()) * 100.0]
 		"sorter":
 			return "Переработка руды %.1f ед/с" % _progression.get_sorter_speed()
 	return ""
+
+
+func _add_progression_upgrade_card(target: VBoxContainer, upgrade_id: String, title_text: String, icon_id: String, prominent: bool = false) -> void:
+	var tier: int = _progression.get_upgrade_tier(upgrade_id)
+	var card := _make_upgrade_card(
+		"%s — Тир %d/%d" % [title_text, tier, ProgressionManager.MAX_UPGRADE_TIER],
+		_upgrade_bonus_text(upgrade_id),
+		icon_id
+	)
+	if prominent:
+		var st := StyleBoxFlat.new()
+		st.bg_color = Color(0.075, 0.15, 0.18, 0.98)
+		st.border_color = Color(0.24, 0.78, 0.82, 0.95)
+		st.set_border_width_all(2)
+		st.set_corner_radius_all(7)
+		st.set_content_margin_all(10)
+		(card["card"] as PanelContainer).add_theme_stylebox_override("panel", st)
+		(card["title"] as Label).add_theme_font_size_override("font_size", 15)
+		(card["bonus"] as Label).add_theme_font_size_override("font_size", 12)
+
+	var btn: Button = card["btn"]
+	var rec: Array[Dictionary] = _progression.get_upgrade_recipe(upgrade_id)
+	if rec.is_empty():
+		_set_cost_text(card, "Максимальный тир достигнут.", Color(0.75, 0.90, 0.75))
+		btn.text = "МАКС"
+		btn.disabled = true
+	else:
+		var can: bool = _progression.can_buy_upgrade(upgrade_id, _inv, _chest)
+		_swap_cost_to_chips(card, rec)
+		btn.disabled = not can
+		btn.pressed.connect(_on_buy_upgrade.bind(upgrade_id))
+	target.add_child(card["card"])
 
 
 func _render_upgrades(target: VBoxContainer = null) -> void:
@@ -1058,33 +1100,55 @@ func _render_upgrades(target: VBoxContainer = null) -> void:
 		target.add_child(l)
 		return
 
-	var defs: Array = [
-		["drill", "Бур-дезинтегратор", "tool_drill"],
-		["suit", "Скафандр диггера", "o2_tank"],
-		["sorter", "Рудный сортировщик", "ore_canister"],
-	]
-	for d in defs:
-		var uid: String = str(d[0])
-		var tier: int = _progression.get_upgrade_tier(uid)
-		var card := _make_upgrade_card(
-			"%s — Тир %d/%d" % [str(d[1]), tier, ProgressionManager.MAX_UPGRADE_TIER],
-			_upgrade_bonus_text(uid),
-			str(d[2])
-		)
-		var btn: Button = card["btn"]
-		var rec: Array[Dictionary] = _progression.get_upgrade_recipe(uid)
-		if rec.is_empty():
-			_set_cost_text(card, "Максимальный тир достигнут.", Color(0.75, 0.90, 0.75))
-			btn.text = "МАКС"
-			btn.disabled = true
-		else:
-			var can: bool = _progression.can_buy_upgrade(uid, _inv, _chest)
-			_swap_cost_to_chips(card, rec)
-			btn.disabled = not can
-			btn.pressed.connect(_on_buy_upgrade.bind(uid))
-		target.add_child(card["card"])
+	# Главный блок вкладки: три независимых модуля скафандра.
+	var suit_panel := PanelContainer.new()
+	var suit_style := StyleBoxFlat.new()
+	suit_style.bg_color = Color(0.055, 0.105, 0.14, 0.98)
+	suit_style.border_color = Color(0.20, 0.72, 0.78, 1.0)
+	suit_style.set_border_width_all(2)
+	suit_style.set_corner_radius_all(9)
+	suit_style.set_content_margin_all(12)
+	suit_panel.add_theme_stylebox_override("panel", suit_style)
+	target.add_child(suit_panel)
 
-	# ── Улучшение надетого рюкзака (+1 ячейка за шаг, макс. +5) ──
+	var suit_box := VBoxContainer.new()
+	suit_box.add_theme_constant_override("separation", 9)
+	suit_panel.add_child(suit_box)
+
+	var suit_title := Label.new()
+	suit_title.text = "МОДЕРНИЗАЦИЯ СКАФАНДРА"
+	suit_title.add_theme_font_size_override("font_size", 18)
+	suit_title.modulate = Color(0.48, 0.91, 0.91)
+	suit_box.add_child(suit_title)
+
+	var suit_desc := Label.new()
+	suit_desc.text = "Основные системы выживания: защита корпуса, освещение и термозащита ног. Каждый модуль прокачивается независимо."
+	suit_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	suit_desc.add_theme_font_size_override("font_size", 12)
+	suit_desc.modulate = Color(0.76, 0.86, 0.90)
+	suit_box.add_child(suit_desc)
+
+	_add_progression_upgrade_card(suit_box, "armor", "Усиление корпуса", "o2_tank", true)
+	_add_progression_upgrade_card(suit_box, "flashlight", "Оптика фонаря", "battery", true)
+	_add_progression_upgrade_card(suit_box, "boots", "Термостойкие ботинки", "ore_kriolit", true)
+
+	var equipment_title := Label.new()
+	equipment_title.text = "МОДИФИКАЦИИ ПРЕДМЕТОВ"
+	equipment_title.add_theme_font_size_override("font_size", 16)
+	equipment_title.modulate = Color(0.94, 0.77, 0.40)
+	target.add_child(equipment_title)
+
+	var equipment_desc := Label.new()
+	equipment_desc.text = "Улучшения инструментов и оборудования базы."
+	equipment_desc.add_theme_font_size_override("font_size", 11)
+	equipment_desc.modulate = UITheme.COL_TEXT_MUTED
+	target.add_child(equipment_desc)
+
+	_add_progression_upgrade_card(target, "drill", "Бур-дезинтегратор", "tool_drill")
+	_add_progression_upgrade_card(target, "sorter", "Рудный сортировщик", "ore_canister")
+
+
+# ── Улучшение надетого рюкзака (+1 ячейка за шаг, макс. +5) ──
 	if _inv != null:
 		var bp_item: ItemData = _inv.backpack_equip_slot.get("item") as ItemData
 		var bp_icon_id: String = bp_item.id if bp_item != null else "backpack_basic"
