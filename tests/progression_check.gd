@@ -137,7 +137,21 @@ func _unit_checks() -> void:
 	ck(is_equal_approx(_pm.get_suit_max_integrity(), 125.0), "макс. целостность 125")
 	# player_rpg.json: suit_breach_reduction_per_tier = 0.05 -> на тире 2 множитель 0.95
 	ck(is_equal_approx(_pm.get_breach_chance_mult(), 0.95), "шанс пробоины x0.95")
-	ck(is_equal_approx(_pm.get_lava_damage_mult(), 0.82), "урон лавы x0.82")
+	ck(is_equal_approx(_pm.get_lava_damage_mult(), 1.0), "броня не меняет урон лавы — это отдельный модуль ботинок")
+
+	# ── Отдельные модули фонаря и ботинок ──
+	_chest._add_to_chest(OreCatalog.make_ore_item(ChunkData.MaterialType.ORE_KORIT), 6, {})
+	_chest._add_to_chest(OreCatalog.make_ore_item(ChunkData.MaterialType.ORE_LUMIT), 8, {})
+	ck(_pm.buy_upgrade("flashlight", _inv, _chest), "апгрейд фонаря куплен")
+	ck(_pm.flashlight_tier == 2, "фонарь перешёл на тир 2")
+	ck(is_equal_approx(_pm.get_flashlight_range_mult(), 1.12), "дальность фонаря выросла на 12%")
+	ck(is_equal_approx(_pm.get_flashlight_energy_mult(), 1.15), "сила свечения выросла на 15%")
+
+	_chest._add_to_chest(OreCatalog.make_ore_item(ChunkData.MaterialType.ORE_KORIT), 6, {})
+	_chest._add_to_chest(OreCatalog.make_ore_item(ChunkData.MaterialType.ORE_VYAZNIK), 8, {})
+	ck(_pm.buy_upgrade("boots", _inv, _chest), "апгрейд ботинок куплен")
+	ck(_pm.boots_tier == 2, "ботинки перешли на тир 2")
+	ck(is_equal_approx(_pm.get_lava_damage_mult(), 0.82), "ботинки уменьшают урон лавы на 18%")
 
 	# ── Апгрейд Сортировщика ──
 	_chest._add_to_chest(OreCatalog.make_ore_item(ChunkData.MaterialType.ORE_KORIT), 8, {})
@@ -183,7 +197,8 @@ func _unit_checks() -> void:
 	ck(sm.load_game(TEST_SLOT), "тестовый слот читается")
 	sm.restore_progression(pm2)
 	ck(pm2.max_unlocked_level == 2, "открытые уровни пережили сохранение")
-	ck(pm2.drill_tier == 2 and pm2.suit_tier == 2 and pm2.sorter_tier == 2, "тиры апгрейдов пережили сохранение")
+	ck(pm2.drill_tier == 2 and pm2.suit_tier == 2 and pm2.sorter_tier == 2, "тиры старых апгрейдов пережили сохранение")
+	ck(pm2.flashlight_tier == 2 and pm2.boots_tier == 2, "тиры фонаря и ботинок пережили сохранение")
 
 	# Старый сейв знал только max_unlocked_level
 	sm.data.erase("progression")
@@ -195,6 +210,7 @@ func _unit_checks() -> void:
 	sm.restore_progression(pm3)
 	ck(pm3.max_unlocked_level == 4, "старый сейв с max_unlocked_level не теряет прогресс")
 	ck(pm3.drill_tier == 1, "без данных прогрессии тиры стартуют с 1")
+	ck(pm3.flashlight_tier == 1 and pm3.boots_tier == 1, "новые модули старого сейва стартуют с 1")
 	DirAccess.remove_absolute("user://saves/%s.json" % TEST_SLOT)
 
 
