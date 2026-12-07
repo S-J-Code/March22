@@ -471,6 +471,12 @@ func _build_repair_tab() -> void:
 
 func _build_upgrade_tab() -> void:
 	var box := _make_tab_vbox("UpgradeTab", UPGRADE_TAB)
+	var hint := Label.new()
+	hint.text = "Сначала модернизируйте системы скафандра, затем улучшайте инструменты и предметы."
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.add_theme_font_size_override("font_size", 11)
+	hint.modulate = UITheme.COL_TEXT_MUTED
+	box.add_child(hint)
 	_upgrade_list = _add_list_scroll(box, 270)
 
 
