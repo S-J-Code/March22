@@ -1248,68 +1248,68 @@ func _render_upgrades(target: VBoxContainer = null) -> void:
 
 func _find_pickaxe_level(db: Variant) -> int:
 	if _inv == null:
-	return -1
+		return -1
 	for c_id in ["hand_right", "hand_left", "belt", "chest", "backpack"]:
-	var slots: Array = []
-	if c_id in InventoryComponent.SINGLE_EQUIP_CONTAINERS:
-	slots = [_inv.get_slot(c_id, 0)]
-	else:
-	slots = _inv._get_array_for_container(c_id)
-	for s in slots:
-	if not (s is Dictionary):
-	continue
-	var it: ItemData = s.get("item") as ItemData
-	if it != null and it.item_type == ItemData.ItemType.MELEE_PICKAXE:
-	return int((s.get("meta", {}) as Dictionary).get("upgrade_lvl", 0))
+		var slots: Array = []
+		if c_id in InventoryComponent.SINGLE_EQUIP_CONTAINERS:
+			slots = [_inv.get_slot(c_id, 0)]
+		else:
+			slots = _inv._get_array_for_container(c_id)
+		for slot in slots:
+			if not (slot is Dictionary):
+				continue
+			var it: ItemData = slot.get("item") as ItemData
+			if it != null and it.item_type == ItemData.ItemType.MELEE_PICKAXE:
+				return int((slot.get("meta", {}) as Dictionary).get("upgrade_lvl", 0))
 	return -1
 
 
-	# Рецепт постоянного апгрейда из GameDB: {item_id, name, count}
+# Рецепт постоянного апгрейда из GameDB: {item_id, name, count}
 func _get_base_upgrade_recipe(upgrade_id: String, tier: int) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var db: Variant = _db()
 	if db == null:
-	return out
+		return out
 	var by_id: Dictionary = db.recipes_db.get("base_upgrades", {}).get(upgrade_id, {})
 	var raw: Variant = by_id.get(str(tier), [])
 	if raw is Array:
-	for ing in (raw as Array):
-	if ing is Dictionary:
-	var iid: String = str(ing.get("item_id", ""))
-	out.append({
-	"item_id": iid,
-	"name": db.get_item_display_name(iid),
-	"count": int(ing.get("count", 1)),
-	})
+		for ing in (raw as Array):
+			if ing is Dictionary:
+				var iid: String = str(ing.get("item_id", ""))
+				out.append({
+					"item_id": iid,
+					"name": db.get_item_display_name(iid),
+					"count": int(ing.get("count", 1)),
+				})
 	return out
 
 
 func _on_upgrade_pickaxe(container_id: String, idx: int) -> void:
 	if _inv == null:
-	return
+		return
 	var pk_max_tier: int = 4
 	var db: Variant = _db()
 	if db != null:
-	pk_max_tier = int(db.get_weapon("pickaxe_hatchet").get("max_upgrade_tier", 4))
+		pk_max_tier = int(db.get_weapon("pickaxe_hatchet").get("max_upgrade_tier", 4))
 	var lvl: int = int((_inv.get_slot(container_id, idx).get("meta", {}) as Dictionary).get("upgrade_lvl", 0))
 	if lvl >= pk_max_tier:
-	_status_lbl.text = "Достигнут максимальный уровень кирки (+%d)." % pk_max_tier
-	return
+		_status_lbl.text = "Достигнут максимальный уровень кирки (+%d)." % pk_max_tier
+		return
 	var rec: Array[Dictionary] = _get_base_upgrade_recipe("pickaxe_hatchet", lvl + 1)
 	if rec.is_empty():
-	_status_lbl.text = "Рецепт улучшения кирки не найден."
-	return
-	# Сначала проверяем все ингредиенты, чтобы не списать половину ресурсов
+		_status_lbl.text = "Рецепт улучшения кирки не найден."
+		return
+	# Сначала проверяем все ингредиенты, чтобы не списать половину ресурсов.
 	for ing in rec:
-	if CraftRecipes.count_item_available(ing["item_id"], _inv, _chest) < int(ing["count"]):
-	_status_lbl.text = "Недостаточно ресурсов для улучшения кирки!"
-	refresh()
-	return
+		if CraftRecipes.count_item_available(ing["item_id"], _inv, _chest) < int(ing["count"]):
+			_status_lbl.text = "Недостаточно ресурсов для улучшения кирки!"
+			refresh()
+			return
 	for ing in rec:
-	CraftRecipes.consume_item(ing["item_id"], int(ing["count"]), _inv, _chest)
+		CraftRecipes.consume_item(ing["item_id"], int(ing["count"]), _inv, _chest)
 	if _inv.upgrade_pickaxe_in_slot(container_id, idx):
-	_play_battery_click()
-	_status_lbl.text = "Кирка-топорик улучшена до +%d." % (lvl + 1)
+		_play_battery_click()
+		_status_lbl.text = "Кирка-топорик улучшена до +%d." % (lvl + 1)
 	refresh()
 
 
