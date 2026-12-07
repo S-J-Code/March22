@@ -1148,7 +1148,7 @@ func _render_upgrades(target: VBoxContainer = null) -> void:
 	_add_progression_upgrade_card(target, "sorter", "Рудный сортировщик", "ore_canister")
 
 
-				# ── Улучшение надетого рюкзака (+1 ячейка за шаг, макс. +5) ──
+					# ── Улучшение надетого рюкзака (+1 ячейка за шаг, макс. +5) ──
 	if _inv != null:
 	var bp_item: ItemData = _inv.backpack_equip_slot.get("item") as ItemData
 	var bp_icon_id: String = bp_item.id if bp_item != null else "backpack_basic"
@@ -1194,7 +1194,7 @@ func _render_upgrades(target: VBoxContainer = null) -> void:
 	refresh()
 	)
 	target.add_child(bp_card["card"])
-	
+
 	# ── Улучшение кирки-топорика (+1 уровень за шаг, макс. +4) ──
 	if _inv != null:
 	var pk_max_tier: int = 4
@@ -1248,9 +1248,9 @@ func _render_upgrades(target: VBoxContainer = null) -> void:
 	pk_btn.disabled = not pk_can
 	pk_btn.pressed.connect(_on_upgrade_pickaxe.bind(str(pk["container"]), int(pk["index"])))
 	target.add_child(pk_card["card"])
-	
-	
-	# Уровень кирки в инвентаре независимо от того, можно ли её ещё улучшать (-1 = нет кирки).
+
+
+# Уровень кирки в инвентаре независимо от того, можно ли её ещё улучшать (-1 = нет кирки).
 func _find_pickaxe_level(db: Variant) -> int:
 if _inv == null:
 return -1
