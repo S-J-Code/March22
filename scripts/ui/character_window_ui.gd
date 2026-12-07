@@ -90,6 +90,10 @@ func _input(event: InputEvent) -> void:
 		KEY_3: hb_idx = 2
 		KEY_4: hb_idx = 3
 		KEY_5: hb_idx = 4
+		KEY_6: hb_idx = 5
+		KEY_7: hb_idx = 6
+		KEY_8: hb_idx = 7
+		KEY_9: hb_idx = 8
 	if hb_idx != -1:
 		inventory.set_hotbar_link_ref(hb_idx, str(hov["container"]), int(hov["index"]))
 		get_viewport().set_input_as_handled()
