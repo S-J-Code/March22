@@ -107,8 +107,6 @@ func get_upgrade_tier(upgrade_id: String) -> int:
 	match upgrade_id:
 		"drill": return drill_tier
 		"suit", "armor": return armor_tier
-		"flashlight": return flashlight_tier
-		"boots": return boots_tier
 		"sorter": return sorter_tier
 		_: return 1
 
@@ -184,8 +182,6 @@ func buy_upgrade(upgrade_id: String, inv: InventoryComponent, chest: BaseStation
 		"suit", "armor":
 			armor_tier += 1
 			suit_tier = armor_tier
-		"flashlight": flashlight_tier += 1
-		"boots": boots_tier += 1
 		"sorter": sorter_tier += 1
 		_: return false
 	progression_changed.emit()
@@ -247,9 +243,6 @@ func get_save_data() -> Dictionary:
 		"max_unlocked_level": max_unlocked_level,
 		"drill_tier": drill_tier,
 		"suit_tier": armor_tier,
-		"armor_tier": armor_tier,
-		"flashlight_tier": flashlight_tier,
-		"boots_tier": boots_tier,
 		"sorter_tier": sorter_tier,
 	}
 
@@ -258,9 +251,7 @@ func load_save_data(d: Dictionary) -> void:
 	var mt: int = _max_tier()
 	max_unlocked_level = clampi(int(d.get("max_unlocked_level", 1)), 1, MAX_LEVEL)
 	drill_tier = clampi(int(d.get("drill_tier", 1)), 1, mt)
-	armor_tier = clampi(int(d.get("armor_tier", d.get("suit_tier", 1))), 1, mt)
-	suit_tier = armor_tier
-	flashlight_tier = clampi(int(d.get("flashlight_tier", 1)), 1, mt)
-	boots_tier = clampi(int(d.get("boots_tier", 1)), 1, mt)
+	suit_tier = clampi(int(d.get("suit_tier", 1)), 1, mt)
+	armor_tier = suit_tier
 	sorter_tier = clampi(int(d.get("sorter_tier", 1)), 1, mt)
 	progression_changed.emit()
