@@ -1352,56 +1352,45 @@ func _craft_recipe(rec: Dictionary) -> void:
 
 func _on_repair_suit() -> void:
 	if _survival == null:
-	return
+		return
 	_play_battery_click()
 
-	# Уже 100%?
-	if _survival.integrity >= _survival.max_integrity - 0.1:
-	_status_lbl.text = "Костюм уже на 100%"
-	return
+	if _survival.integrity >= _survival.max_integrity - 0.1 and _survival.breaches <= 0:
+		_status_lbl.text = "Костюм уже полностью исправен."
+		return
 
-	# Стоимость одного шага из recipes.json
 	var ingredients: Array[Dictionary] = CraftRecipes.get_suit_repair_ingredients()
-
-	# Проверка ресурсов
 	for ing in ingredients:
-	if CraftRecipes.count_item_available(ing.item_id, _inv, _chest) < ing.count:
-	var name_parts: Array[String] = []
-	for i in ingredients:
-	name_parts.append("%s ×%d" % [i.item_id, i.count])
-	var names = ", ".join(name_parts)
-	_status_lbl.text = "Недостаточно ресурсов: %s" % names
-	return
+		if CraftRecipes.count_item_available(ing.item_id, _inv, _chest) < ing.count:
+			var name_parts: Array[String] = []
+			for item in ingredients:
+				name_parts.append("%s ×%d" % [item.item_id, item.count])
+			_status_lbl.text = "Недостаточно ресурсов: %s" % ", ".join(name_parts)
+			return
 
-	# Списать
 	for ing in ingredients:
-	CraftRecipes.consume_item(ing.item_id, ing.count, _inv, _chest)
+		CraftRecipes.consume_item(ing.item_id, ing.count, _inv, _chest)
 
-	# Починить через новый метод (+20%, не более max)
-	_survival.repair_suit_step(20.0)
-
-	_status_lbl.text = "Костюм восстановлен: %.0f%% (пробоин: 0)" % _survival.integrity
+	_survival.repair_suit_full()
+	_status_lbl.text = "Скафандр полностью восстановлен и герметизирован."
 	refresh()
 
 
-	# ── Вкладка «Ремонт»: восстановление прочности снаряжения ─────
-
 func _render_repair_list(target: VBoxContainer = null) -> void:
 	if target == null:
-	target = _repair_list
+		target = _repair_list
 	if target == null:
-	return
+		return
 	for ch in target.get_children():
-	ch.queue_free()
+		ch.queue_free()
 	if _inv == null:
-	return
+		return
 
 	target.add_child(_make_suit_repair_card())
 	target.add_child(_make_repair_cell_card())
 	target.add_child(HSeparator.new())
 
 	var damaged: Array[Dictionary] = _inv.get_damaged_items()
-
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 10)
 	var info := Label.new()
@@ -1414,9 +1403,9 @@ func _render_repair_list(target: VBoxContainer = null) -> void:
 
 	var can_repair_any: bool = false
 	for entry in damaged:
-	if _can_afford_cost(entry["cost"] as Array):
-	can_repair_any = true
-	break
+		if _can_afford_cost(entry["cost"] as Array):
+			can_repair_any = true
+			break
 
 	var all_btn := Button.new()
 	all_btn.text = "Починить всё"
@@ -1428,19 +1417,18 @@ func _render_repair_list(target: VBoxContainer = null) -> void:
 	target.add_child(top)
 
 	if damaged.is_empty():
-	var ok_lbl := Label.new()
-	ok_lbl.text = "Всё снаряжение полностью исправно (100%)."
-	ok_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	ok_lbl.modulate = UITheme.COL_GOOD
-	target.add_child(ok_lbl)
-	return
+		var ok_lbl := Label.new()
+		ok_lbl.text = "Всё снаряжение полностью исправно (100%)."
+		ok_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		ok_lbl.modulate = UITheme.COL_GOOD
+		target.add_child(ok_lbl)
+		return
 
 	for entry in damaged:
-	var can_afford: bool = _can_afford_cost(entry["cost"] as Array)
-	target.add_child(_make_repair_card(entry, can_afford))
+		var can_afford: bool = _can_afford_cost(entry["cost"] as Array)
+		target.add_child(_make_repair_card(entry, can_afford))
 
 
-	# Обратная совместимость: старый вызов рендерил ремонт в общий список.
 func _render_repair() -> void:
 	_render_repair_list(_repair_list)
 
