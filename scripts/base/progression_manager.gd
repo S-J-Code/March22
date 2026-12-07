@@ -155,16 +155,6 @@ func get_upgrade_recipe(upgrade_id: String) -> Array[Dictionary]:
 			match cur:
 				1: return [{"item_id": "ore_korit", "name": "Корит", "count": 6}, {"item_id": "ore_vyaznik", "name": "Вязник", "count": 8}]
 				2: return [{"item_id": "ore_valf", "name": "Вальф", "count": 8}, {"item_id": "ore_kriolit", "name": "Криолит", "count": 4}]
-			_: return [{"item_id": "ore_piroklast", "name": "Пирокласт", "count": 10}, {"item_id": "ore_kriolit", "name": "Криолит", "count": 8}]
-		"flashlight":
-			match cur:
-				1: return [{"item_id": "ore_korit", "name": "Корит", "count": 6}, {"item_id": "ore_lumit", "name": "Люмит", "count": 8}]
-				2: return [{"item_id": "ore_valf", "name": "Вальф", "count": 8}, {"item_id": "ore_lumit", "name": "Люмит", "count": 12}]
-				_: return [{"item_id": "ore_piroklast", "name": "Пирокласт", "count": 10}, {"item_id": "ore_aurit", "name": "Аурит", "count": 6}]
-		"boots":
-			match cur:
-				1: return [{"item_id": "ore_korit", "name": "Корит", "count": 6}, {"item_id": "ore_vyaznik", "name": "Вязник", "count": 8}]
-				2: return [{"item_id": "ore_valf", "name": "Вальф", "count": 8}, {"item_id": "ore_kriolit", "name": "Криолит", "count": 4}]
 				_: return [{"item_id": "ore_piroklast", "name": "Пирокласт", "count": 10}, {"item_id": "ore_kriolit", "name": "Криолит", "count": 8}]
 		"sorter":
 			match cur:
