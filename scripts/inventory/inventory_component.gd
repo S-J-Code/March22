@@ -3,7 +3,7 @@ extends Node
 
 const ItemDataGd = preload("res://scripts/inventory/item_data.gd")
 
-const HOTBAR_SIZE: int = 5
+const HOTBAR_SIZE: int = 9
 const CHEST_SIZE: int = 2
 const BELT_SIZE: int = 4
 const MAX_BACKPACK_BONUS_SLOTS: int = 5
@@ -21,7 +21,7 @@ var backpack_slots: Array[Dictionary] = []
 var chest_slots: Array[Dictionary] = []
 var belt_slots: Array[Dictionary] = []
 
-# Ссылки хотбара 1..5: {"container": "hand_right"|"hand_left"|"chest"|"belt"|"backpack", "index": int}
+# Ссылки хотбара 1..9: {"container": "hand_right"|"hand_left"|"chest"|"belt"|"backpack", "index": int}
 var hotbar_links: Array[Dictionary] = []
 var selected_index: int = 0:
 	set(v):
