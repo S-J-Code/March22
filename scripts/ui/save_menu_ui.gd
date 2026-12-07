@@ -226,6 +226,3 @@ func _show_notice(message: String) -> void:
 	_title_label.text = "MARCH 22"
 	_subtitle_label.text = "ЭКСПЕДИЦИЯ НАЧИНАЕТСЯ С ТИШИНЫ"
 	_notice.text = message
-
-
-
