@@ -65,7 +65,7 @@ var _last_focus_chunk: Vector2i = Vector2i.ZERO
 const _MAX_LOAD_PER_FRAME: int = 1
 
 var _pathfinds_this_tick: int = 0
-const MAX_PATHFINDS_PER_TICK: int = 2
+const MAX_PATHFINDS_PER_TICK: int = 12
 
 # ─── Фолбэк-константы (переопределяются из GameDB) ────────────
 const ORE_SECTOR_SIZE: float = 14.0
