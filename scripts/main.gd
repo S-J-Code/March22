@@ -435,13 +435,13 @@ func _reset_to_main_menu(save_current_session: bool) -> void:
 
 
 func _on_main_menu_settings_requested() -> void:
-	# Оставляем вход для отдельного окна настроек; пока сообщаем о недоступности.
-	pass
+	# Окно настроек подключается отдельным шагом; сигнал не должен менять игровой поток.
+	return
 
 
 func _on_main_menu_multiplayer_requested() -> void:
 	# Сетевой режим требует отдельной реализации транспорта и синхронизации мира.
-	pass
+	return
 
 
 func _on_save_and_menu_requested() -> void:
