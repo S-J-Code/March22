@@ -908,6 +908,14 @@ func _unhandled_input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 				return
 		match event.physical_keycode:
+			KEY_6:
+				if inventory != null: inventory.select_slot(5)
+			KEY_7:
+				if inventory != null: inventory.select_slot(6)
+			KEY_8:
+				if inventory != null: inventory.select_slot(7)
+			KEY_9:
+				if inventory != null: inventory.select_slot(8)
 			KEY_F:
 				is_flashlight_on = not is_flashlight_on
 				status_message.emit("Фонарь включён" if is_flashlight_on else "Фонарь выключен", 1.2)
@@ -2324,6 +2332,10 @@ func _ensure_input_actions() -> void:
 		"hotbar_3":         [["key", KEY_3]],
 		"hotbar_4":         [["key", KEY_4]],
 		"hotbar_5":         [["key", KEY_5]],
+		"hotbar_6":         [["key", KEY_6]],
+		"hotbar_7":         [["key", KEY_7]],
+		"hotbar_8":         [["key", KEY_8]],
+		"hotbar_9":         [["key", KEY_9]],
 		"item_drop":        [["key", KEY_Q]],
 		"item_pickup":      [["key", KEY_E]],
 	}
