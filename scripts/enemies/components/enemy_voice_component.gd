@@ -80,59 +80,87 @@ func _load_config() -> void:
 func tick(delta: float) -> bool:
 	if host == null or not is_instance_valid(host) or host.is_dead():
 		return false
-	var st: int = int(host.state)
-	if st == EnemyBase.State.DEAD:
+
+	if host.state == EnemyBase.State.DEAD:
 		return false
 
-	# Δ движения: в headless-фикстурах хост часто «телепортируют» — не звучим на прыжки.
 	var pos_now: Vector3 = host.global_position
 	var moved: float = 0.0
+
 	if _has_last_pos:
-		moved = Vector2(pos_now.x - _last_pos.x, pos_now.z - _last_pos.z).length()
+		moved = Vector2(
+			pos_now.x - _last_pos.x,
+			pos_now.z - _last_pos.z
+		).length()
+
 	_last_pos = pos_now
 	_has_last_pos = true
-	var is_moving: bool = moved <= 1.5
+
+	# Реальное движение, а не телепортация или дрожание координат.
+	var is_moving: bool = moved > 0.02
 
 	_los_cd -= delta
+
 	if _los_cd <= 0.0:
 		_los_cd = LOS_INTERVAL
 		_refresh_los()
 
 	var sm := SoundManager.instance
+
 	if sm == null:
 		return false
 
-	# 1. Погоня/обыск без LOS: ритмичные шаги по скорости.
-	if (st == EnemyBase.State.CHASE or st == EnemyBase.State.INVESTIGATE) and not has_los and move_sound != "":
-		if not is_moving:
-			return false
-		_move_accum += delta
-		var speed: float = maxf(host.get_move_speed(), 0.1)
-		if _move_accum >= clampf(1.6 / speed, 0.22, 1.2):
-			_move_accum = 0.0
-			if _play(move_sound, SoundManager.PRIO_MOVE):
-				last_voice_reason = "move"
-				return true
+	var st: int = int(host.state)
+
+	# Звуки движения во время преследования и расследования шума.
+	if st == EnemyBase.State.CHASE \
+			or st == EnemyBase.State.INVESTIGATE:
+
+		if not has_los and move_sound != "":
+			if not is_moving:
+				_move_accum = 0.0
+				return false
+
+			_move_accum += delta
+
+			var speed: float = maxf(host.get_move_speed(), 0.1)
+			var interval: float = clampf(1.6 / speed, 0.22, 1.2)
+
+			if _move_accum >= interval:
+				_move_accum = 0.0
+
+				if _play(move_sound, SoundManager.PRIO_MOVE):
+					last_voice_reason = "move"
+					return true
+
 		return false
 
-	# 2. Спокойный голос во время IDLE/RETURN (тишина — тоже часть хоррора).
-	if st == EnemyBase.State.IDLE or st == EnemyBase.State.RETURN:
+	# В спокойных состояниях не допускаем сохранения таймера
+	# звуков движения.
+	_move_accum = 0.0
+
+	if st == EnemyBase.State.IDLE \
+			or st == EnemyBase.State.RETURN:
+
 		next_voice_in -= delta
+
 		if next_voice_in > 0.0:
 			return false
+
 		var unseen: float = 1.6 if not has_los else 1.0
+
 		next_voice_in = randf_range(5.0, 12.0) * unseen
+
 		if idle_sound == "":
 			return false
+
 		if not has_los and randf() > 0.85:
-			# За стеной не каждый раз подаёт голос: тишина работает лучше.
 			return false
+
 		if _play(idle_sound, SoundManager.PRIO_IDLE):
 			last_voice_reason = "idle"
 			return true
-		return false
 
-	# 3. В прямой видимости врагу нечего «говорить» — зритель и так видит позу.
 	return false
 
 
