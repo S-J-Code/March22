@@ -1315,20 +1315,20 @@ func _on_upgrade_pickaxe(container_id: String, idx: int) -> void:
 
 func _on_buy_upgrade(upgrade_id: String) -> void:
 	if _progression == null:
-	return
+		return
 	if _progression.buy_upgrade(upgrade_id, _inv, _chest):
-	_status_lbl.text = "Улучшение установлено: %s -> тир %d" % [upgrade_id, _progression.get_upgrade_tier(upgrade_id)]
-	_apply_progression_bonuses()
+		_status_lbl.text = "Улучшение установлено: %s -> тир %d" % [upgrade_id, _progression.get_upgrade_tier(upgrade_id)]
+		_apply_progression_bonuses()
 	else:
-	_status_lbl.text = "Недостаточно ресурсов для улучшения!"
+		_status_lbl.text = "Недостаточно ресурсов для улучшения!"
 	refresh()
 
 
 func _apply_progression_bonuses() -> void:
 	if _progression == null:
-	return
+		return
 	if _survival:
-	_survival.bind_progression(_progression)
+		_survival.bind_progression(_progression)
 
 
 func _craft_recipe(rec: Dictionary) -> void:
