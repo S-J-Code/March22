@@ -9,7 +9,10 @@ const MAX_UPGRADE_TIER: int = 4
 
 var max_unlocked_level: int = 1
 var drill_tier: int = 1
-var suit_tier: int = 1
+var suit_tier: int = 1 # Legacy alias for armor_tier.
+var armor_tier: int = 1
+var flashlight_tier: int = 1
+var boots_tier: int = 1
 var sorter_tier: int = 1
 
 const ELEVATOR_UNLOCK_RECIPES: Dictionary = {
@@ -103,7 +106,9 @@ func unlock_next_level(inv: InventoryComponent, chest: BaseStationsImpl.BaseChes
 func get_upgrade_tier(upgrade_id: String) -> int:
 	match upgrade_id:
 		"drill": return drill_tier
-		"suit": return suit_tier
+		"suit", "armor": return armor_tier
+		"flashlight": return flashlight_tier
+		"boots": return boots_tier
 		"sorter": return sorter_tier
 		_: return 1
 
@@ -136,11 +141,21 @@ func get_upgrade_recipe(upgrade_id: String) -> Array[Dictionary]:
 				1: return [{"item_id": "ore_korit", "name": "Корит", "count": 10}, {"item_id": "ore_lumit", "name": "Люмит", "count": 6}]
 				2: return [{"item_id": "ore_valf", "name": "Вальф", "count": 12}, {"item_id": "ore_aurit", "name": "Аурит", "count": 4}]
 				_: return [{"item_id": "ore_piroklast", "name": "Пирокласт", "count": 14}, {"item_id": "ore_aurit", "name": "Аурит", "count": 8}]
-		"suit":
+		"suit", "armor":
 			match cur:
 				1: return [{"item_id": "ore_korit", "name": "Корит", "count": 8}, {"item_id": "mite_chitin", "name": "Хитин клеща", "count": 4}, {"item_id": "ore_vyaznik", "name": "Вязник", "count": 6}]
 				2: return [{"item_id": "ore_valf", "name": "Вальф", "count": 10}, {"item_id": "bat_wing", "name": "Перепонка крыла", "count": 4}, {"item_id": "ore_aurit", "name": "Аурит", "count": 3}]
 				_: return [{"item_id": "ore_piroklast", "name": "Пирокласт", "count": 12}, {"item_id": "ore_kriolit", "name": "Криолит", "count": 6}]
+		"flashlight":
+			match cur:
+				1: return [{"item_id": "ore_korit", "name": "Корит", "count": 6}, {"item_id": "ore_lumit", "name": "Люмит", "count": 8}]
+				2: return [{"item_id": "ore_valf", "name": "Вальф", "count": 8}, {"item_id": "ore_lumit", "name": "Люмит", "count": 12}]
+				_: return [{"item_id": "ore_piroklast", "name": "Пирокласт", "count": 10}, {"item_id": "ore_aurit", "name": "Аурит", "count": 6}]
+		"boots":
+			match cur:
+				1: return [{"item_id": "ore_korit", "name": "Корит", "count": 6}, {"item_id": "ore_vyaznik", "name": "Вязник", "count": 8}]
+				2: return [{"item_id": "ore_valf", "name": "Вальф", "count": 8}, {"item_id": "ore_kriolit", "name": "Криолит", "count": 4}]
+			_: return [{"item_id": "ore_piroklast", "name": "Пирокласт", "count": 10}, {"item_id": "ore_kriolit", "name": "Криолит", "count": 8}]
 		"sorter":
 			match cur:
 				1: return [{"item_id": "ore_korit", "name": "Корит", "count": 8}, {"item_id": "ore_lumit", "name": "Люмит", "count": 4}]
@@ -166,7 +181,11 @@ func buy_upgrade(upgrade_id: String, inv: InventoryComponent, chest: BaseStation
 		CraftRecipes.consume_item(ing["item_id"], int(ing["count"]), inv, chest)
 	match upgrade_id:
 		"drill": drill_tier += 1
-		"suit": suit_tier += 1
+		"suit", "armor":
+			armor_tier += 1
+			suit_tier = armor_tier
+		"flashlight": flashlight_tier += 1
+		"boots": boots_tier += 1
 		"sorter": sorter_tier += 1
 		_: return false
 	progression_changed.emit()
@@ -189,21 +208,31 @@ func get_drill_battery_mult() -> float:
 
 func get_suit_max_integrity() -> float:
 	var per_t: float = float(_tier_cfg().get("suit_integrity_per_tier", 25.0))
-	return 100.0 + float(suit_tier - 1) * per_t
+	return 100.0 + float(armor_tier - 1) * per_t
 
 
 func get_breach_chance_mult() -> float:
 	var cfg: Dictionary = _tier_cfg()
-	var red: float = float(cfg.get("suit_breach_reduction_per_tier", 0.12))
+	var red: float = float(cfg.get("suit_breach_reduction_per_tier", 0.05))
 	var min_m: float = float(cfg.get("suit_breach_min_mult", 0.55))
-	return maxf(min_m, 1.0 - float(suit_tier - 1) * red)
+	return maxf(min_m, 1.0 - float(armor_tier - 1) * red)
 
 
 func get_lava_damage_mult() -> float:
 	var cfg: Dictionary = _tier_cfg()
-	var red: float = float(cfg.get("suit_lava_reduction_per_tier", 0.18))
-	var min_m: float = float(cfg.get("suit_lava_min_mult", 0.45))
-	return maxf(min_m, 1.0 - float(suit_tier - 1) * red)
+	var red: float = float(cfg.get("boots_lava_reduction_per_tier", 0.18))
+	var min_m: float = float(cfg.get("boots_lava_min_mult", 0.45))
+	return maxf(min_m, 1.0 - float(boots_tier - 1) * red)
+
+
+func get_flashlight_range_mult() -> float:
+	var per_t: float = float(_tier_cfg().get("flashlight_range_per_tier", 0.12))
+	return 1.0 + float(flashlight_tier - 1) * per_t
+
+
+func get_flashlight_energy_mult() -> float:
+	var per_t: float = float(_tier_cfg().get("flashlight_energy_per_tier", 0.15))
+	return 1.0 + float(flashlight_tier - 1) * per_t
 
 
 func get_sorter_speed() -> float:
@@ -217,7 +246,10 @@ func get_save_data() -> Dictionary:
 	return {
 		"max_unlocked_level": max_unlocked_level,
 		"drill_tier": drill_tier,
-		"suit_tier": suit_tier,
+		"suit_tier": armor_tier,
+		"armor_tier": armor_tier,
+		"flashlight_tier": flashlight_tier,
+		"boots_tier": boots_tier,
 		"sorter_tier": sorter_tier,
 	}
 
@@ -226,6 +258,9 @@ func load_save_data(d: Dictionary) -> void:
 	var mt: int = _max_tier()
 	max_unlocked_level = clampi(int(d.get("max_unlocked_level", 1)), 1, MAX_LEVEL)
 	drill_tier = clampi(int(d.get("drill_tier", 1)), 1, mt)
-	suit_tier = clampi(int(d.get("suit_tier", 1)), 1, mt)
+	armor_tier = clampi(int(d.get("armor_tier", d.get("suit_tier", 1))), 1, mt)
+	suit_tier = armor_tier
+	flashlight_tier = clampi(int(d.get("flashlight_tier", 1)), 1, mt)
+	boots_tier = clampi(int(d.get("boots_tier", 1)), 1, mt)
 	sorter_tier = clampi(int(d.get("sorter_tier", 1)), 1, mt)
 	progression_changed.emit()
