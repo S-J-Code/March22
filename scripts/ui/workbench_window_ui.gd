@@ -1354,7 +1354,6 @@ func _on_repair_suit() -> void:
 	if _survival == null:
 		return
 	_play_battery_click()
-
 	if _survival.integrity >= _survival.max_integrity - 0.1 and _survival.breaches <= 0:
 		_status_lbl.text = "Костюм уже полностью исправен."
 		return
@@ -1367,13 +1366,67 @@ func _on_repair_suit() -> void:
 				name_parts.append("%s ×%d" % [item.item_id, item.count])
 			_status_lbl.text = "Недостаточно ресурсов: %s" % ", ".join(name_parts)
 			return
-
 	for ing in ingredients:
 		CraftRecipes.consume_item(ing.item_id, ing.count, _inv, _chest)
 
 	_survival.repair_suit_full()
 	_status_lbl.text = "Скафандр полностью восстановлен и герметизирован."
 	refresh()
+
+
+func _render_repair_list(target: VBoxContainer = null) -> void:
+	if target == null:
+		target = _repair_list
+	if target == null:
+		return
+	for ch in target.get_children():
+		ch.queue_free()
+	if _inv == null:
+		return
+
+	target.add_child(_make_suit_repair_card())
+	target.add_child(_make_repair_cell_card())
+	target.add_child(HSeparator.new())
+	var damaged: Array[Dictionary] = _inv.get_damaged_items()
+
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 10)
+	var info := Label.new()
+	info.text = "Восстановление прочности снаряжения (инвентарь + сундук базы)"
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info.add_theme_font_size_override("font_size", 11)
+	info.modulate = UITheme.COL_TEXT_MUTED
+	top.add_child(info)
+
+	var can_repair_any: bool = false
+	for entry in damaged:
+		if _can_afford_cost(entry["cost"] as Array):
+			can_repair_any = true
+			break
+
+	var all_btn := Button.new()
+	all_btn.text = "Починить всё"
+	all_btn.custom_minimum_size = Vector2(120, 30)
+	all_btn.focus_mode = Control.FOCUS_NONE
+	all_btn.disabled = not can_repair_any
+	all_btn.pressed.connect(_on_repair_all_pressed)
+	top.add_child(all_btn)
+	target.add_child(top)
+
+	if damaged.is_empty():
+		var ok_lbl := Label.new()
+		ok_lbl.text = "Всё снаряжение полностью исправно (100%)."
+		ok_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		ok_lbl.modulate = UITheme.COL_GOOD
+		target.add_child(ok_lbl)
+		return
+
+	for entry in damaged:
+		var can_afford: bool = _can_afford_cost(entry["cost"] as Array)
+		target.add_child(_make_repair_card(entry, can_afford))
+
+
 
 
 func _render_repair_list(target: VBoxContainer = null) -> void:
