@@ -50,7 +50,8 @@ func _init() -> void:
 	corpse_display_name = "Твой оживший труп"
 	xp_reward = 60
 	center_offset = 0.85
-	spawn_height = 0.05
+	# Даём капсуле запас над неровным полом; физика опустит зомби на поверхность.
+	spawn_height = 0.45
 	move_speed_factor = 0.42
 	direct_chase_range = 10.0
 	hit_knockback = 1.0
