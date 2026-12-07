@@ -1333,14 +1333,14 @@ func _apply_progression_bonuses() -> void:
 
 func _craft_recipe(rec: Dictionary) -> void:
 	if _inv == null:
-	return
+		return
 	for ing in rec["ingredients"]:
-	if CraftRecipes.count_item_available(ing["item_id"], _inv, _chest) < int(ing["count"]):
-	_status_lbl.text = "Недостаточно ресурсов!"
-	refresh()
-	return
+		if CraftRecipes.count_item_available(ing["item_id"], _inv, _chest) < int(ing["count"]):
+			_status_lbl.text = "Недостаточно ресурсов!"
+			refresh()
+			return
 	for ing in rec["ingredients"]:
-	CraftRecipes.consume_item(ing["item_id"], int(ing["count"]), _inv, _chest)
+		CraftRecipes.consume_item(ing["item_id"], int(ing["count"]), _inv, _chest)
 
 	var make_fn: Callable = rec["make_item"]
 	var item: ItemData = make_fn.call() as ItemData
