@@ -1120,7 +1120,7 @@ func _physics_process(delta: float) -> void:
 
 	var slot_changed: bool = false
 	if not is_inventory_open:
-		for i in range(5):
+		for i in range(InventoryComponent.HOTBAR_SIZE):
 			if Input.is_action_just_pressed("hotbar_" + str(i + 1)):
 				if inventory:
 					inventory.select_slot(i)
