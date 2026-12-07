@@ -226,3 +226,91 @@ func _show_notice(message: String) -> void:
 	_title_label.text = "MARCH 22"
 	_subtitle_label.text = "ЭКСПЕДИЦИЯ НАЧИНАЕТСЯ С ТИШИНЫ"
 	_notice.text = message
+
+
+
+func _make_slot_card(slot_id: String, num: int) -> PanelContainer:
+	var card := PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.custom_minimum_size = Vector2(200, 210)
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	card.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+			_selected_slot = slot_id
+			refresh_slot_info()
+	)
+
+	var vb := VBoxContainer.new()
+	vb.name = "Box"
+	vb.add_theme_constant_override("separation", 6)
+	card.add_child(vb)
+
+	var h := Label.new()
+	h.name = "Header"
+	h.text = "ЭКСПЕДИЦИЯ #%d" % num
+	h.add_theme_font_size_override("font_size", 15)
+	vb.add_child(h)
+
+	var body := Label.new()
+	body.name = "Body"
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_theme_font_size_override("font_size", 12)
+	vb.add_child(body)
+
+	return card
+
+
+func get_selected_slot() -> String:
+	return _selected_slot
+
+
+func refresh_slot_info() -> void:
+	if save_manager == null or _cards.is_empty():
+		return
+
+	for i in range(1, 4):
+		var slot_id: String = "slot_%d" % i
+		var card: PanelContainer = _cards[slot_id]
+		var is_sel: bool = (slot_id == _selected_slot)
+		var exists: bool = save_manager.has_save(slot_id)
+
+		var st := StyleBoxFlat.new()
+		st.bg_color = Color(0.13, 0.16, 0.22, 0.98) if is_sel else Color(0.09, 0.11, 0.15, 0.95)
+		st.border_color = Color(0.95, 0.72, 0.22, 1.0) if is_sel else Color(0.24, 0.30, 0.40, 0.75)
+		st.set_border_width_all(2 if is_sel else 1)
+		st.set_corner_radius_all(6)
+		st.set_content_margin_all(12)
+		card.add_theme_stylebox_override("panel", st)
+
+		var body: Label = card.get_node("Box/Body") as Label
+		if exists:
+			var f := FileAccess.open(save_manager.get_slot_path(slot_id), FileAccess.READ)
+			var parsed: Variant = JSON.parse_string(f.get_as_text()) if f else {}
+			if f:
+				f.close()
+			var d: Dictionary = parsed if typeof(parsed) == TYPE_DICTIONARY else {}
+			var mseed: int = int(d.get("master_seed", 0))
+			var clvl: int = int(d.get("current_level", 0))
+			var max_l: int = int(d.get("max_unlocked_level", 1))
+			var created: String = str(d.get("created_at", "")).left(16)
+			body.text = "Локация: %s\nМакс. глубина: -%d\nСид: %d\nСоздано: %s" % [
+				("База" if clvl == 0 else "Уровень -%d" % clvl), max_l, mseed, created
+			]
+			body.modulate = Color(0.84, 0.90, 0.96)
+		else:
+			body.text = "Пустой слот\n\nНажмите «Новая игра», чтобы создать новый подземный мир из 5 уровней."
+			body.modulate = Color(0.52, 0.58, 0.66)
+
+	var sel_exists: bool = save_manager.has_save(_selected_slot)
+	_continue_btn.disabled = not sel_exists
+	_delete_btn.disabled = not sel_exists
+	_new_btn.text = "Перезаписать" if sel_exists else "Новая игра"
+	_detail_lbl.text = "Выбран %s (%s)" % [_selected_slot.to_upper(), "есть сохранение" if sel_exists else "свободен"]
+
+
+func _on_delete_slot() -> void:
+	if save_manager == null or not save_manager.has_save(_selected_slot):
+		return
+	DirAccess.remove_absolute(save_manager.get_slot_path(_selected_slot))
+	refresh_slot_info()
