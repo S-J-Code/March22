@@ -1,7 +1,7 @@
 class_name HotbarUI extends CanvasLayer
 
-# Ширина отдельной полоски выносливости: 5 слотов по 58 px + 4 зазора по 6 px + блок кнопок (92) + зазор
-const HOTBAR_BAR_WIDTH: float = 412.0
+# Ширина полоски выносливости под 9 слотов хотбара.
+const HOTBAR_BAR_WIDTH: float = 590.0
 
 
 class HotbarSlotButton extends Button:
@@ -53,6 +53,7 @@ var survival: SuitSurvivalComponent
 var stats: PlayerStatsComponent
 
 var _charge_bars: Array[ProgressBar] = []
+var _durability_bars: Array[ProgressBar] = []
 var _fill_normal: StyleBoxFlat
 var _fill_low: StyleBoxFlat
 
@@ -453,7 +454,7 @@ func _ready() -> void:
 	bar_bg.bg_color = Color(0.05, 0.06, 0.09, 0.9)
 	bar_bg.set_corner_radius_all(2)
 
-	for i in range(5):
+	for i in range(InventoryComponent.HOTBAR_SIZE):
 		var btn := HotbarSlotButton.new()
 		btn.slot_index = i
 		btn.inventory = inventory
@@ -474,8 +475,8 @@ func _ready() -> void:
 		cbar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 		cbar.offset_left = 5
 		cbar.offset_right = -5
-		cbar.offset_top = -4
-		cbar.offset_bottom = -1
+		cbar.offset_top = -7
+		cbar.offset_bottom = -4
 		cbar.max_value = 100.0
 		cbar.show_percentage = false
 		cbar.visible = false
@@ -484,6 +485,21 @@ func _ready() -> void:
 		cbar.add_theme_stylebox_override("fill", _fill_normal)
 		btn.add_child(cbar)
 		_charge_bars.append(cbar)
+
+		var durability_bar := ProgressBar.new()
+		durability_bar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+		durability_bar.offset_left = 5
+		durability_bar.offset_right = -5
+		durability_bar.offset_top = -3
+		durability_bar.offset_bottom = -1
+		durability_bar.max_value = 100.0
+		durability_bar.show_percentage = false
+		durability_bar.visible = false
+		durability_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		durability_bar.add_theme_stylebox_override("background", bar_bg)
+		durability_bar.add_theme_stylebox_override("fill", _fill_normal)
+		btn.add_child(durability_bar)
+		_durability_bars.append(durability_bar)
 
 		var tex_rect := TextureRect.new()
 		tex_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -525,23 +541,7 @@ func _ready() -> void:
 		btn.add_child(meta_lbl)
 		_slot_meta_labels.append(meta_lbl)
 
-	var vb_btns := VBoxContainer.new()
-	vb_btns.add_theme_constant_override("separation", 4)
-	vb_btns.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_drop_btn = Button.new()
-	_drop_btn.text = "Q: Бросить"
-	_drop_btn.custom_minimum_size = Vector2(92, 27)
-	_drop_btn.focus_mode = Control.FOCUS_NONE
-	_drop_btn.pressed.connect(_on_drop_pressed)
-	vb_btns.add_child(_drop_btn)
 
-	_tab_btn = Button.new()
-	_tab_btn.text = "TAB: Сумка"
-	_tab_btn.custom_minimum_size = Vector2(92, 27)
-	_tab_btn.focus_mode = Control.FOCUS_NONE
-	_tab_btn.pressed.connect(_on_tab_pressed)
-	vb_btns.add_child(_tab_btn)
-	h_hot.add_child(vb_btns)
 
 	# ═══════════════════════════════════════════
 	#  ЗОНА В — Правый нижний угол (контейнеры)
@@ -772,6 +772,7 @@ func _refresh() -> void:
 			break
 		var btn := _slot_buttons[i]
 		var cbar: ProgressBar = _charge_bars[i] if i < _charge_bars.size() else null
+		var durability_bar: ProgressBar = _durability_bars[i] if i < _durability_bars.size() else null
 		var slot: Dictionary = inventory.get_slot("hotbar", i)
 		var item: ItemData = slot.get("item") as ItemData
 		var has_charge: bool = false
@@ -793,7 +794,7 @@ func _refresh() -> void:
 		_slot_sigs[i] = sig
 		if item:
 			var cnt: int = int(slot.get("count", 0))
-			var sub: String = str(cnt) if cnt > 1 else ""
+			var sub: String = str(cnt)
 			var t: int = item.item_type
 			if t == ItemData.ItemType.O2_TANK or t == ItemData.ItemType.BATTERY \
 				or t == ItemData.ItemType.LASER_PISTOL or t == ItemData.ItemType.FLAMETHROWER:
@@ -842,6 +843,12 @@ func _refresh() -> void:
 			btn.self_modulate = Color(0.55, 0.55, 0.6)
 		if cbar:
 			cbar.visible = has_charge
+		if durability_bar:
+			var has_durability: bool = InventoryComponent.has_durability_type(item.item_type)
+			var dur_pct: float = InventoryComponent.get_durability_ratio(slot) * 100.0
+			durability_bar.value = dur_pct
+			durability_bar.add_theme_stylebox_override("fill", _fill_low if dur_pct < 20.0 else _fill_normal)
+			durability_bar.visible = has_durability
 
 
 func _highlight_slot(idx: int) -> void:
