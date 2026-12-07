@@ -1435,26 +1435,26 @@ func _render_repair() -> void:
 
 func _can_afford_cost(cost: Array) -> bool:
 	if cost.is_empty():
-	return false
+		return false
 	for ing in cost:
-	var iid: String = str(ing["item_id"])
-	var need: int = int(ing["count"])
-	if CraftRecipes.count_item_available(iid, _inv, _chest) < need:
-	return false
+		var iid: String = str(ing["item_id"])
+		var need: int = int(ing["count"])
+		if CraftRecipes.count_item_available(iid, _inv, _chest) < need:
+			return false
 	return true
 
 
 func _format_repair_cost(cost: Array) -> String:
 	var parts: PackedStringArray = []
 	for ing in cost:
-	var iid: String = str(ing["item_id"])
-	var need: int = int(ing["count"])
-	var have: int = CraftRecipes.count_item_available(iid, _inv, _chest)
-	var label_name: String = iid
-	var db: Variant = _db()
-	if db != null:
-	label_name = str(db.get_item_display_name(iid))
-	parts.append("%s %d/%d" % [label_name, have, need])
+		var iid: String = str(ing["item_id"])
+		var need: int = int(ing["count"])
+		var have: int = CraftRecipes.count_item_available(iid, _inv, _chest)
+		var label_name: String = iid
+		var db: Variant = _db()
+		if db != null:
+			label_name = str(db.get_item_display_name(iid))
+		parts.append("%s %d/%d" % [label_name, have, need])
 	return ", ".join(parts)
 
 
