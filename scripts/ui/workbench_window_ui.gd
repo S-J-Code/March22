@@ -1537,20 +1537,20 @@ func _make_repair_cell_card() -> PanelContainer:
 
 func _refresh_repair_cell() -> void:
 	if _repair_cell_name_lbl == null or not is_instance_valid(_repair_cell_name_lbl):
-	return
+		return
 	if _repair_slot_ui != null:
-	_repair_slot_ui.refresh()
+		_repair_slot_ui.refresh()
 	var sd: Dictionary = {}
 	if _station != null and is_instance_valid(_station):
-	sd = _station.get_loot_slot(BaseStationsImpl.WorkbenchStation.REPAIR_SLOT_IDX)
+		sd = _station.get_loot_slot(BaseStationsImpl.WorkbenchStation.REPAIR_SLOT_IDX)
 	var it: ItemData = sd.get("item") as ItemData
 	if it == null:
-	_repair_cell_name_lbl.text = "Перетащите сюда баллон, аккумулятор, оружие, канистру или рюкзак"
-	_repair_cell_name_lbl.modulate = UITheme.COL_TEXT_MUTED
-	_repair_cell_bar.visible = false
-	_repair_cell_sub_lbl.text = ""
-	_repair_cell_btn.disabled = true
-	return
+		_repair_cell_name_lbl.text = "Перетащите сюда баллон, аккумулятор, оружие, канистру или рюкзак"
+		_repair_cell_name_lbl.modulate = UITheme.COL_TEXT_MUTED
+		_repair_cell_bar.visible = false
+		_repair_cell_sub_lbl.text = ""
+		_repair_cell_btn.disabled = true
+		return
 	var ratio: float = InventoryComponent.get_durability_ratio(sd)
 	var eff: float = InventoryComponent.get_efficiency_mult(sd)
 	var cost: Array = InventoryComponent.get_repair_cost(sd)
@@ -1560,46 +1560,45 @@ func _refresh_repair_cell() -> void:
 	_repair_cell_bar.value = ratio * 100.0
 	_repair_cell_bar.modulate = UITheme.COL_GOOD if ratio > 0.55 else (UITheme.COL_WARN if ratio > 0.25 else UITheme.COL_DANGER)
 	if cost.is_empty():
-	_repair_cell_sub_lbl.text = "Прочность: %d%%  |  Эффективность: %d%%  |  Ремонт не требуется" % [
-	roundi(ratio * 100.0), roundi(eff * 100.0)]
-	_repair_cell_sub_lbl.modulate = UITheme.COL_TEXT_MUTED
-	_repair_cell_btn.disabled = true
-	return
+		_repair_cell_sub_lbl.text = "Прочность: %d%%  |  Эффективность: %d%%  |  Ремонт не требуется" % [
+			roundi(ratio * 100.0), roundi(eff * 100.0)]
+		_repair_cell_sub_lbl.modulate = UITheme.COL_TEXT_MUTED
+		_repair_cell_btn.disabled = true
+		return
 	var affordable: bool = _can_afford_cost(cost)
 	_repair_cell_sub_lbl.text = "Прочность: %d%%  |  Эффективность: %d%%  |  Цена: %s" % [
-	roundi(ratio * 100.0), roundi(eff * 100.0), _format_repair_cost(cost)]
+		roundi(ratio * 100.0), roundi(eff * 100.0), _format_repair_cost(cost)]
 	_repair_cell_sub_lbl.modulate = UITheme.COL_TEXT_MUTED if affordable else UITheme.COL_DANGER
 	_repair_cell_btn.disabled = not affordable
 
 
 func _on_repair_cell_pressed() -> void:
 	if _station == null or not is_instance_valid(_station) or _inv == null:
-	return
+		return
 	_play_battery_click()
 	var msg: String = _station.repair_item_in_repair_slot(_inv, _chest)
 	if _status_lbl != null:
-	_status_lbl.text = msg
+		_status_lbl.text = msg
 	_refresh_repair_cell()
 	refresh()
 
 
 func _make_suit_repair_card() -> PanelContainer:
 	var c: Dictionary = _make_service_card(
-	"Полный ремонт скафандра",
-	"Восстанавливает целостность костюма до 100% и полностью герметизирует все пробоины.",
-	"Отремонтировать"
+		"Полный ремонт скафандра",
+		"Восстанавливает целостность костюма до 100% и полностью герметизирует все пробоины.",
+		"Отремонтировать"
 	)
 	var vb: VBoxContainer = c["vb"]
-	# Ингредиенты ремонта — иконками, сразу видно, чего не хватает.
 	vb.add_child(_make_ingredient_chips(CraftRecipes.get_suit_repair_ingredients()))
 	var enough: bool = _can_afford_cost(CraftRecipes.get_suit_repair_ingredients())
 	var pct: int = 100
 	var breaches: int = 0
 	var full: bool = true
 	if _survival != null:
-	pct = roundi(_survival.integrity / maxf(_survival.max_integrity, 0.01) * 100.0)
-	breaches = int(_survival.breaches)
-	full = pct >= 100 and breaches == 0
+		pct = roundi(_survival.integrity / maxf(_survival.max_integrity, 0.01) * 100.0)
+		breaches = int(_survival.breaches)
+		full = pct >= 100 and breaches == 0
 	var st := Label.new()
 	st.text = "Костюм: %d%%, пробоин: %d" % [pct, breaches]
 	st.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
