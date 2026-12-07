@@ -1690,19 +1690,20 @@ func _on_repair_single_pressed(cid: String, idx: int) -> void:
 
 func _on_repair_all_pressed() -> void:
 	if _inv == null:
-	return
+		return
 	var repaired_count: int = 0
 	for entry in _inv.get_damaged_items():
-	var cost: Array = entry["cost"] as Array
-	if not _can_afford_cost(cost):
-	continue
-	for ing in cost:
-	CraftRecipes.consume_item(str(ing["item_id"]), int(ing["count"]), _inv, _chest)
-	if _inv.repair_item_in_slot(str(entry["container"]), int(entry["index"])):
-	repaired_count += 1
+		var cost: Array = entry["cost"] as Array
+		if not _can_afford_cost(cost):
+			continue
+		for ing in cost:
+			CraftRecipes.consume_item(str(ing["item_id"]), int(ing["count"]), _inv, _chest)
+		if _inv.repair_item_in_slot(str(entry["container"]), int(entry["index"])):
+			repaired_count += 1
 	if repaired_count > 0:
-	_play_battery_click()
-	_status_lbl.text = "Отремонтировано предметов: %d" % repaired_count
-	refresh()
+		_play_battery_click()
+		_status_lbl.text = "Отремонтировано предметов: %d" % repaired_count
+		refresh()
 	else:
-	_status_lbl.text = "Недостаточно ресурсов для ремонта"
+		_status_lbl.text = "Недостаточно ресурсов для ремонта"
+		refresh()
