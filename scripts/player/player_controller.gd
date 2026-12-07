@@ -133,6 +133,7 @@ var _base_flash_energy: float = 5.5
 var _base_spill_energy: float = 1.5
 var _base_flash_range: float = 19.0
 var _base_spill_range: float = 12.5
+var _base_flashlight_configured: bool = false
 var _action_timer: float = 0.0
 var _action_duration: float = 0.0
 var _action_label: String = ""
@@ -538,6 +539,7 @@ func _apply_db_config() -> void:
 		_base_spill_energy = float(fl.get("spill_energy", _base_spill_energy))
 		_base_flash_range = float(fl.get("spot_range", _base_flash_range))
 		_base_spill_range = float(fl.get("spill_range", _base_spill_range))
+		_base_flashlight_configured = true
 		var flash_node := _visuals.get_node_or_null("Flashlight") as SpotLight3D
 		if flash_node:
 			flash_node.light_energy = _base_flash_energy
@@ -2086,6 +2088,13 @@ func _tick_flashlight(delta: float) -> void:
 	var spill: SpotLight3D = _visuals.get_node_or_null("FlashlightSpill") as SpotLight3D
 	if not flash or not spill:
 		return
+
+	if not _base_flashlight_configured:
+		_base_flash_energy = flash.light_energy
+		_base_spill_energy = spill.light_energy
+		_base_flash_range = flash.spot_range
+		_base_spill_range = spill.spot_range
+		_base_flashlight_configured = true
 
 	if not is_flashlight_on:
 		flash.visible = false
