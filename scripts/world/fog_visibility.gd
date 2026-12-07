@@ -129,25 +129,38 @@ func _update_culling() -> void:
 
 func _cull_group(group_name: String, pp: Vector3, use_los: bool) -> void:
 	var r2: float = CULL_RADIUS * CULL_RADIUS
+
 	for n in get_tree().get_nodes_in_group(group_name):
 		var n3 := n as Node3D
+
 		if n3 == null or not is_instance_valid(n3):
 			continue
+
 		var op: Vector3 = n3.global_position
-		# Дешёвая проверка дистанции первой; LOS (дорогой) — только внутри радиуса.
+
 		var hidden: bool
-		if Vector2(op.x, op.z).distance_squared_to(Vector2(pp.x, pp.z)) > r2:
+
+		if Vector2(op.x, op.z).distance_squared_to(
+				Vector2(pp.x, pp.z)
+		) > r2:
 			hidden = true
 		else:
-			hidden = use_los and not bool(world_manager.call("has_grid_los", pp, op))
-		if hidden:
-			culled_hidden += 1
+			hidden = use_los and not bool(
+				world_manager.call("has_grid_los", pp, op)
+			)
+
+		culled_hidden += int(hidden)
+
 		n3.visible = not hidden
-		# Живым врагам в IDLE за стеной не крутим анимацию крыльев/лапок
+
+		# Не допускаем зависания анимации после перехода IDLE -> CHASE
+		# у скрытого врага.
 		if n is EnemyBase:
 			var e := n as EnemyBase
-			if e.state == EnemyBase.State.IDLE:
-				e.set_process(not hidden)
+
+			# set_process отвечает за процедурную анимацию в _process(),
+			# а AI продолжает работать через _physics_process().
+			e.set_process(not hidden)
 
 
 func _cull_flares(pp: Vector3) -> void:

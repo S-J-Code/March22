@@ -49,19 +49,30 @@ func _prune() -> void:
 func _process(delta: float) -> void:
 	if voices.is_empty():
 		return
+
 	_prune()
+
 	if voices.is_empty():
 		return
+
 	ticks += 1
 	last_trigger_count = 0
+
 	var budget: int = _max_triggers_per_tick()
+
+	# Важно: тикаем ВСЕХ врагов, даже если лимит звуков исчерпан.
+	# Иначе таймеры не обновляются и голоса скапливаются.
 	for v in voices:
+		if not is_instance_valid(v):
+			continue
+
 		var voice := v as EnemyVoiceComponent
 		if voice == null:
 			continue
-		if budget <= 0:
-			break
-		if voice.tick(delta):
+
+		var played: bool = voice.tick(delta, budget > 0)
+
+		if played:
 			last_trigger_count += 1
 			budget -= 1
 

@@ -77,7 +77,7 @@ func _load_config() -> void:
 
 
 # Тик из EnemyAudioScheduler. Возвращает true, если в этом кадре проигран звук.
-func tick(delta: float) -> bool:
+func tick(delta: float, allow_sound: bool = true) -> bool:
 	if host == null or not is_instance_valid(host) or host.is_dead():
 		return false
 
@@ -128,7 +128,10 @@ func tick(delta: float) -> bool:
 
 			if _move_accum >= interval:
 				_move_accum = 0.0
-
+				
+				if not allow_sound:
+					return false
+				
 				if _play(move_sound, SoundManager.PRIO_MOVE):
 					last_voice_reason = "move"
 					return true
@@ -156,7 +159,8 @@ func tick(delta: float) -> bool:
 
 		if not has_los and randf() > 0.85:
 			return false
-
+		if not allow_sound:
+			return false
 		if _play(idle_sound, SoundManager.PRIO_IDLE):
 			last_voice_reason = "idle"
 			return true
