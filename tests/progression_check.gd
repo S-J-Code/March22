@@ -168,7 +168,7 @@ func _unit_checks() -> void:
 	surv.set_process(false)
 	surv.bind_progression(_pm)
 	ck(is_equal_approx(surv.max_integrity, 125.0), "SuitSurvivalComponent берёт целостность из тира")
-	ck(surv.breach_chance_mult < 1.0 and surv.lava_damage_mult < 1.0, "штрафы пробоины и лавы снижены")
+	ck(surv.breach_chance_mult < 1.0 and is_equal_approx(surv.lava_damage_mult, 0.82), "броня снижает пробоины, а ботинки отдельно снижают урон лавы")
 	surv.breach_chance_mult = 0.0
 	var any_breach: bool = false
 	for i in range(50):
