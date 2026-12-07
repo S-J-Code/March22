@@ -1671,17 +1671,17 @@ func _make_repair_card(entry: Dictionary, can_afford: bool) -> PanelContainer:
 
 func _on_repair_single_pressed(cid: String, idx: int) -> void:
 	if _inv == null:
-	return
+		return
 	var sd: Dictionary = _inv.get_slot(cid, idx)
 	var item: ItemData = sd.get("item") as ItemData
 	if item == null:
-	return
+		return
 	var cost: Array = InventoryComponent.get_repair_cost(sd)
 	if not _can_afford_cost(cost):
-	_status_lbl.text = "Недостаточно ресурсов для ремонта %s" % item.display_name
-	return
+		_status_lbl.text = "Недостаточно ресурсов для ремонта %s" % item.display_name
+		return
 	for ing in cost:
-	CraftRecipes.consume_item(str(ing["item_id"]), int(ing["count"]), _inv, _chest)
+		CraftRecipes.consume_item(str(ing["item_id"]), int(ing["count"]), _inv, _chest)
 	_inv.repair_item_in_slot(cid, idx)
 	_play_battery_click()
 	_status_lbl.text = "%s отремонтирован до 100%%" % item.display_name
