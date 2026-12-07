@@ -844,11 +844,14 @@ func _refresh() -> void:
 		if cbar:
 			cbar.visible = has_charge
 		if durability_bar:
-			var has_durability: bool = InventoryComponent.has_durability_type(item.item_type)
-			var dur_pct: float = InventoryComponent.get_durability_ratio(slot) * 100.0
-			durability_bar.value = dur_pct
-			durability_bar.add_theme_stylebox_override("fill", _fill_low if dur_pct < 20.0 else _fill_normal)
-			durability_bar.visible = has_durability
+			# Пустой слот не содержит ItemData: скрываем полосу и не обращаемся к item_type.
+			if item != null and InventoryComponent.has_durability_type(item.item_type):
+				var dur_pct: float = InventoryComponent.get_durability_ratio(slot) * 100.0
+				durability_bar.value = dur_pct
+				durability_bar.add_theme_stylebox_override("fill", _fill_low if dur_pct < 20.0 else _fill_normal)
+				durability_bar.visible = true
+			else:
+				durability_bar.visible = false
 
 
 func _highlight_slot(idx: int) -> void:
