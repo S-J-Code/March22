@@ -1149,579 +1149,578 @@ func _render_upgrades(target: VBoxContainer = null) -> void:
 
 
 	# ── Улучшение надетого рюкзака (+1 ячейка за шаг, макс. +5) ──
-	if _inv != null:
-		var bp_item: ItemData = _inv.backpack_equip_slot.get("item") as ItemData
-		var bp_icon_id: String = bp_item.id if bp_item != null else "backpack_basic"
-		if bp_item == null:
-			var empty_card := _make_upgrade_card(
-				"Расширение рюкзака",
-				"Наденьте рюкзак, чтобы добавить ячейки (до +5).",
-				bp_icon_id
-			)
-			_set_cost_text(empty_card, "Рюкзак не надет.", Color(0.75, 0.85, 0.95))
-			(empty_card["btn"] as Button).disabled = true
-			target.add_child(empty_card["card"])
-		else:
-			var cur_bonus: int = _inv.get_equipped_backpack_bonus()
-			var cur_cap: int = _inv.get_backpack_capacity()
-			var bp_card := _make_upgrade_card(
-				"Расширение рюкзака (%s) — +%d/%d" % [bp_item.display_name, cur_bonus, InventoryComponent.MAX_BACKPACK_BONUS_SLOTS],
-				"Текущая вместимость: %d ячеек. Каждый шаг добавляет +1 ячейку." % cur_cap,
-				bp_icon_id
-			)
-			var btn: Button = bp_card["btn"]
-			if not _inv.can_upgrade_equipped_backpack():
-				_set_cost_text(bp_card, "Достигнут максимум расширения (+5 ячеек).", Color(0.75, 0.90, 0.75))
-				btn.text = "МАКС"
-				btn.disabled = true
-			else:
-				var need_korit: int = 3 + cur_bonus * 2
-				var need_chitin: int = 1 + cur_bonus
-				var have_k: int = CraftRecipes.count_item_available("ore_korit", _inv, _chest)
-				var have_c: int = CraftRecipes.count_item_available("mite_chitin", _inv, _chest)
-				var can_bp: bool = have_k >= need_korit and have_c >= need_chitin
-				_swap_cost_to_chips(bp_card, [
-					{"item_id": "ore_korit", "name": _item_display_name("ore_korit"), "count": need_korit},
-					{"item_id": "mite_chitin", "name": _item_display_name("mite_chitin"), "count": need_chitin},
-				])
-				btn.disabled = not can_bp
-				btn.pressed.connect(func() -> void:
-					if CraftRecipes.consume_item("ore_korit", need_korit, _inv, _chest) \
-						and CraftRecipes.consume_item("mite_chitin", need_chitin, _inv, _chest):
-						_inv.upgrade_equipped_backpack()
-						_play_battery_click()
-						_status_lbl.text = "Рюкзак расширен! Теперь %d ячеек." % _inv.get_backpack_capacity()
-						refresh()
-				)
-			target.add_child(bp_card["card"])
-	
-	# ── Улучшение кирки-топорика (+1 уровень за шаг, макс. +4) ──
-	if _inv != null:
-		var pk_max_tier: int = 4
-		var db: Variant = _db()
-		if db != null:
-			pk_max_tier = int(db.get_weapon("pickaxe_hatchet").get("max_upgrade_tier", 4))
-		var pk: Dictionary = _inv.find_upgradable_pickaxe()
-		var pk_card := _make_upgrade_card(
-			"Улучшение кирки-топорика",
-			"Каждый уровень: +урон и −вес кирки (макс. +%d)." % pk_max_tier,
-			"pickaxe_hatchet"
+if _inv != null:
+	var bp_item: ItemData = _inv.backpack_equip_slot.get("item") as ItemData
+	var bp_icon_id: String = bp_item.id if bp_item != null else "backpack_basic"
+	if bp_item == null:
+		var empty_card := _make_upgrade_card(
+			"Расширение рюкзака",
+			"Наденьте рюкзак, чтобы добавить ячейки (до +5).",
+			bp_icon_id
 		)
-		var pk_btn: Button = pk_card["btn"]
-		if pk.is_empty():
-			# Кирки в инвентаре нет либо уже прокачана до предела — ищем её отдельно,
-			# чтобы дать точный статус вместо общего «не найдена или макс.».
-			var owned_lvl: int = _find_pickaxe_level(db)
-			if owned_lvl < 0:
-				_set_cost_text(pk_card, "Кирка-топорик не найдена", Color(0.75, 0.90, 0.75))
-			else:
-				_set_cost_text(pk_card, "Максимальный уровень (+%d) — доступны все тиры руд" % pk_max_tier, Color(0.75, 0.90, 0.75))
-			pk_btn.text = "МАКС"
-			pk_btn.disabled = true
+		_set_cost_text(empty_card, "Рюкзак не надет.", Color(0.75, 0.85, 0.95))
+		(empty_card["btn"] as Button).disabled = true
+		target.add_child(empty_card["card"])
+	else:
+		var cur_bonus: int = _inv.get_equipped_backpack_bonus()
+		var cur_cap: int = _inv.get_backpack_capacity()
+		var bp_card := _make_upgrade_card(
+			"Расширение рюкзака (%s) — +%d/%d" % [bp_item.display_name, cur_bonus, InventoryComponent.MAX_BACKPACK_BONUS_SLOTS],
+			"Текущая вместимость: %d ячеек. Каждый шаг добавляет +1 ячейку." % cur_cap,
+			bp_icon_id
+		)
+		var btn: Button = bp_card["btn"]
+		if not _inv.can_upgrade_equipped_backpack():
+			_set_cost_text(bp_card, "Достигнут максимум расширения (+5 ячеек).", Color(0.75, 0.90, 0.75))
+			btn.text = "МАКС"
+			btn.disabled = true
 		else:
-			var pk_lvl: int = int(pk["level"])
-			var next_lvl: int = pk_lvl + 1
-			var pk_item: ItemData = _inv.get_slot(str(pk["container"]), int(pk["index"])).get("item") as ItemData
-			var cur_stats: Dictionary = InventoryComponent.get_pickaxe_stats(pk_item, {"upgrade_lvl": pk_lvl})
-			var next_stats: Dictionary = InventoryComponent.get_pickaxe_stats(pk_item, {"upgrade_lvl": next_lvl})
-			(pk_card["title"] as Label).text = "Улучшение кирки-топорика — +%d -> +%d" % [pk_lvl, next_lvl]
-			# Что даёт следующий уровень: урон, вес и новые тиры добычи.
-			var unlock_lbl: Label = pk_card["bonus"]
-			unlock_lbl.text = "Урон: %.1f -> %.1f  |  Вес: %.2f -> %.2f кг\nОткроется: %s" % [
-				float(cur_stats["damage"]), float(next_stats["damage"]),
-				float(cur_stats["weight"]), float(next_stats["weight"]),
-				InventoryComponent.get_pickaxe_tier_unlock_label(next_lvl)
-			]
-			unlock_lbl.modulate = Color(0.74, 0.82, 0.92)
-			var pk_rec: Array[Dictionary] = _get_base_upgrade_recipe("pickaxe_hatchet", next_lvl)
-			if pk_rec.is_empty():
-				_set_cost_text(pk_card, "Максимальный уровень достигнут.", Color(0.75, 0.90, 0.75))
-				pk_btn.text = "МАКС"
-				pk_btn.disabled = true
-			else:
-				var pk_can: bool = true
-				for ing in pk_rec:
-					if CraftRecipes.count_item_available(ing["item_id"], _inv, _chest) < int(ing["count"]):
-						pk_can = false
-						break
-				_swap_cost_to_chips(pk_card, pk_rec)
-				pk_btn.disabled = not pk_can
-				pk_btn.pressed.connect(_on_upgrade_pickaxe.bind(str(pk["container"]), int(pk["index"])))
-		target.add_child(pk_card["card"])
-	
+			var need_korit: int = 3 + cur_bonus * 2
+			var need_chitin: int = 1 + cur_bonus
+			var have_k: int = CraftRecipes.count_item_available("ore_korit", _inv, _chest)
+			var have_c: int = CraftRecipes.count_item_available("mite_chitin", _inv, _chest)
+			var can_bp: bool = have_k >= need_korit and have_c >= need_chitin
+			_swap_cost_to_chips(bp_card, [
+				{"item_id": "ore_korit", "name": _item_display_name("ore_korit"), "count": need_korit},
+				{"item_id": "mite_chitin", "name": _item_display_name("mite_chitin"), "count": need_chitin},
+			])
+			btn.disabled = not can_bp
+			btn.pressed.connect(func() -> void:
+				if CraftRecipes.consume_item("ore_korit", need_korit, _inv, _chest) \
+					and CraftRecipes.consume_item("mite_chitin", need_chitin, _inv, _chest):
+					_inv.upgrade_equipped_backpack()
+					_play_battery_click()
+					_status_lbl.text = "Рюкзак расширен! Теперь %d ячеек." % _inv.get_backpack_capacity()
+					refresh()
+			)
+		target.add_child(bp_card["card"])
 
-	# Уровень кирки в инвентаре независимо от того, можно ли её ещё улучшать (-1 = нет кирки).
-	func _find_pickaxe_level(db: Variant) -> int:
-	if _inv == null:
-		return -1
-	for c_id in ["hand_right", "hand_left", "belt", "chest", "backpack"]:
-		var slots: Array = []
-		if c_id in InventoryComponent.SINGLE_EQUIP_CONTAINERS:
-			slots = [_inv.get_slot(c_id, 0)]
-		else:
-			slots = _inv._get_array_for_container(c_id)
-		for s in slots:
-			if not (s is Dictionary):
-				continue
-			var it: ItemData = s.get("item") as ItemData
-			if it != null and it.item_type == ItemData.ItemType.MELEE_PICKAXE:
-				return int((s.get("meta", {}) as Dictionary).get("upgrade_lvl", 0))
-	return -1
-	
-	
-	# Рецепт постоянного апгрейда из GameDB: {item_id, name, count}
-	func _get_base_upgrade_recipe(upgrade_id: String, tier: int) -> Array[Dictionary]:
-	var out: Array[Dictionary] = []
-	var db: Variant = _db()
-	if db == null:
-		return out
-	var by_id: Dictionary = db.recipes_db.get("base_upgrades", {}).get(upgrade_id, {})
-	var raw: Variant = by_id.get(str(tier), [])
-	if raw is Array:
-		for ing in (raw as Array):
-			if ing is Dictionary:
-				var iid: String = str(ing.get("item_id", ""))
-				out.append({
-					"item_id": iid,
-					"name": db.get_item_display_name(iid),
-					"count": int(ing.get("count", 1)),
-				})
-	return out
-	
-	
-	func _on_upgrade_pickaxe(container_id: String, idx: int) -> void:
-	if _inv == null:
-		return
+# ── Улучшение кирки-топорика (+1 уровень за шаг, макс. +4) ──
+if _inv != null:
 	var pk_max_tier: int = 4
 	var db: Variant = _db()
 	if db != null:
 		pk_max_tier = int(db.get_weapon("pickaxe_hatchet").get("max_upgrade_tier", 4))
-	var lvl: int = int((_inv.get_slot(container_id, idx).get("meta", {}) as Dictionary).get("upgrade_lvl", 0))
-	if lvl >= pk_max_tier:
-		_status_lbl.text = "Достигнут максимальный уровень кирки (+%d)." % pk_max_tier
-		return
-	var rec: Array[Dictionary] = _get_base_upgrade_recipe("pickaxe_hatchet", lvl + 1)
-	if rec.is_empty():
-		_status_lbl.text = "Рецепт улучшения кирки не найден."
-		return
-	# Сначала проверяем все ингредиенты, чтобы не списать половину ресурсов
-	for ing in rec:
-		if CraftRecipes.count_item_available(ing["item_id"], _inv, _chest) < int(ing["count"]):
-			_status_lbl.text = "Недостаточно ресурсов для улучшения кирки!"
-			refresh()
-			return
-	for ing in rec:
-		CraftRecipes.consume_item(ing["item_id"], int(ing["count"]), _inv, _chest)
-	if _inv.upgrade_pickaxe_in_slot(container_id, idx):
-		_play_battery_click()
-		_status_lbl.text = "Кирка-топорик улучшена до +%d." % (lvl + 1)
-	refresh()
-	
-	
-	func _on_buy_upgrade(upgrade_id: String) -> void:
-	if _progression == null:
-		return
-	if _progression.buy_upgrade(upgrade_id, _inv, _chest):
-		_status_lbl.text = "Улучшение установлено: %s -> тир %d" % [upgrade_id, _progression.get_upgrade_tier(upgrade_id)]
-		_apply_progression_bonuses()
-	else:
-		_status_lbl.text = "Недостаточно ресурсов для улучшения!"
-	refresh()
-	
-	
-	func _apply_progression_bonuses() -> void:
-	if _progression == null:
-		return
-	if _survival:
-		_survival.bind_progression(_progression)
-	
-	
-	func _craft_recipe(rec: Dictionary) -> void:
-	if _inv == null:
-		return
-	for ing in rec["ingredients"]:
-		if CraftRecipes.count_item_available(ing["item_id"], _inv, _chest) < int(ing["count"]):
-			_status_lbl.text = "Недостаточно ресурсов!"
-			refresh()
-			return
-	for ing in rec["ingredients"]:
-		CraftRecipes.consume_item(ing["item_id"], int(ing["count"]), _inv, _chest)
-	
-	var make_fn: Callable = rec["make_item"]
-	var item: ItemData = make_fn.call() as ItemData
-	var meta: Dictionary = (rec.get("out_meta", {}) as Dictionary).duplicate(true)
-	var rem: int = _inv.add_item(item, int(rec.get("out_count", 1)), meta)
-	_status_lbl.text = ("Создано: %s" % rec["title"]) if rem == 0 else "Рюкзак переполнен!"
-	refresh()
-	
-	
-	func _on_repair_suit() -> void:
-	if _survival == null:
-		return
-	_play_battery_click()
-	
-	# Уже 100%?
-	if _survival.integrity >= _survival.max_integrity - 0.1:
-		_status_lbl.text = "Костюм уже на 100%"
-		return
-	
-	# Стоимость одного шага из recipes.json
-	var ingredients: Array[Dictionary] = CraftRecipes.get_suit_repair_ingredients()
-	
-	# Проверка ресурсов
-	for ing in ingredients:
-		if CraftRecipes.count_item_available(ing.item_id, _inv, _chest) < ing.count:
-			var name_parts: Array[String] = []
-			for i in ingredients:
-				name_parts.append("%s ×%d" % [i.item_id, i.count])
-			var names = ", ".join(name_parts)
-			_status_lbl.text = "Недостаточно ресурсов: %s" % names
-			return
-	
-	# Списать
-	for ing in ingredients:
-		CraftRecipes.consume_item(ing.item_id, ing.count, _inv, _chest)
-	
-	# Починить через новый метод (+20%, не более max)
-	_survival.repair_suit_step(20.0)
-	
-	_status_lbl.text = "Костюм восстановлен: %.0f%% (пробоин: 0)" % _survival.integrity
-	refresh()
-	
-	
-	# ── Вкладка «Ремонт»: восстановление прочности снаряжения ─────
-	
-	func _render_repair_list(target: VBoxContainer = null) -> void:
-	if target == null:
-		target = _repair_list
-	if target == null:
-		return
-	for ch in target.get_children():
-		ch.queue_free()
-	if _inv == null:
-		return
-	
-	target.add_child(_make_suit_repair_card())
-	target.add_child(_make_repair_cell_card())
-	target.add_child(HSeparator.new())
-	
-	var damaged: Array[Dictionary] = _inv.get_damaged_items()
-	
-	var top := HBoxContainer.new()
-	top.add_theme_constant_override("separation", 10)
-	var info := Label.new()
-	info.text = "Восстановление прочности снаряжения (инвентарь + сундук базы)"
-	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	info.add_theme_font_size_override("font_size", 11)
-	info.modulate = UITheme.COL_TEXT_MUTED
-	top.add_child(info)
-	
-	var can_repair_any: bool = false
-	for entry in damaged:
-		if _can_afford_cost(entry["cost"] as Array):
-			can_repair_any = true
-			break
-	
-	var all_btn := Button.new()
-	all_btn.text = "Починить всё"
-	all_btn.custom_minimum_size = Vector2(120, 30)
-	all_btn.focus_mode = Control.FOCUS_NONE
-	all_btn.disabled = not can_repair_any
-	all_btn.pressed.connect(_on_repair_all_pressed)
-	top.add_child(all_btn)
-	target.add_child(top)
-	
-	if damaged.is_empty():
-		var ok_lbl := Label.new()
-		ok_lbl.text = "Всё снаряжение полностью исправно (100%)."
-		ok_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		ok_lbl.modulate = UITheme.COL_GOOD
-		target.add_child(ok_lbl)
-		return
-	
-	for entry in damaged:
-		var can_afford: bool = _can_afford_cost(entry["cost"] as Array)
-		target.add_child(_make_repair_card(entry, can_afford))
-	
-	
-	# Обратная совместимость: старый вызов рендерил ремонт в общий список.
-	func _render_repair() -> void:
-	_render_repair_list(_repair_list)
-	
-	
-	func _can_afford_cost(cost: Array) -> bool:
-	if cost.is_empty():
-		return false
-	for ing in cost:
-		var iid: String = str(ing["item_id"])
-		var need: int = int(ing["count"])
-		if CraftRecipes.count_item_available(iid, _inv, _chest) < need:
-			return false
-	return true
-	
-	
-	func _format_repair_cost(cost: Array) -> String:
-	var parts: PackedStringArray = []
-	for ing in cost:
-		var iid: String = str(ing["item_id"])
-		var need: int = int(ing["count"])
-		var have: int = CraftRecipes.count_item_available(iid, _inv, _chest)
-		var label_name: String = iid
-		var db: Variant = _db()
-		if db != null:
-			label_name = str(db.get_item_display_name(iid))
-		parts.append("%s %d/%d" % [label_name, have, need])
-	return ", ".join(parts)
-	
-	
-	func _make_service_card(title_text: String, desc: String, btn_text: String) -> Dictionary:
-	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", UITheme.make_box(UITheme.COL_BG_CARD, UITheme.COL_BORDER, 1, 6, 10, 8))
-	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 10)
-	card.add_child(hb)
-	var vb := VBoxContainer.new()
-	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vb.add_theme_constant_override("separation", 3)
-	hb.add_child(vb)
-	var title := Label.new()
-	title.text = title_text
-	title.add_theme_font_size_override("font_size", 13)
-	vb.add_child(title)
-	var d := Label.new()
-	d.text = desc
-	d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	d.add_theme_font_size_override("font_size", 11)
-	d.modulate = UITheme.COL_TEXT_MUTED
-	vb.add_child(d)
-	var btn := Button.new()
-	btn.text = btn_text
-	btn.custom_minimum_size = Vector2(140, 36)
-	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	btn.focus_mode = Control.FOCUS_NONE
-	hb.add_child(btn)
-	return {"card": card, "vb": vb, "btn": btn}
-	
-	
-	func _make_repair_cell_card() -> PanelContainer:
-	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", UITheme.make_box(UITheme.COL_BG_CARD, UITheme.COL_BORDER, 1, 6, 10, 8))
-	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 10)
-	card.add_child(hb)
-	
-	_repair_slot_ui = _make_slot_ui(BaseStationsImpl.WorkbenchStation.REPAIR_SLOT_IDX)
-	hb.add_child(_repair_slot_ui)
-	
-	var vb := VBoxContainer.new()
-	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vb.add_theme_constant_override("separation", 3)
-	hb.add_child(vb)
-	
-	var title := Label.new()
-	title.text = "Ячейка ремонта снаряжения"
-	title.add_theme_font_size_override("font_size", 13)
-	vb.add_child(title)
-	
-	_repair_cell_name_lbl = Label.new()
-	_repair_cell_name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_repair_cell_name_lbl.add_theme_font_size_override("font_size", 12)
-	vb.add_child(_repair_cell_name_lbl)
-	
-	_repair_cell_bar = ProgressBar.new()
-	_repair_cell_bar.custom_minimum_size = Vector2(0, 8)
-	_repair_cell_bar.max_value = 100.0
-	_repair_cell_bar.show_percentage = false
-	vb.add_child(_repair_cell_bar)
-	
-	_repair_cell_sub_lbl = Label.new()
-	_repair_cell_sub_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_repair_cell_sub_lbl.add_theme_font_size_override("font_size", 11)
-	vb.add_child(_repair_cell_sub_lbl)
-	
-	_repair_cell_btn = Button.new()
-	_repair_cell_btn.text = "Починить"
-	_repair_cell_btn.custom_minimum_size = Vector2(120, 36)
-	_repair_cell_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_repair_cell_btn.focus_mode = Control.FOCUS_NONE
-	_repair_cell_btn.pressed.connect(_on_repair_cell_pressed)
-	hb.add_child(_repair_cell_btn)
-	
-	_refresh_repair_cell()
-	return card
-	
-	
-	func _refresh_repair_cell() -> void:
-	if _repair_cell_name_lbl == null or not is_instance_valid(_repair_cell_name_lbl):
-		return
-	if _repair_slot_ui != null:
-		_repair_slot_ui.refresh()
-	var sd: Dictionary = {}
-	if _station != null and is_instance_valid(_station):
-		sd = _station.get_loot_slot(BaseStationsImpl.WorkbenchStation.REPAIR_SLOT_IDX)
-	var it: ItemData = sd.get("item") as ItemData
-	if it == null:
-		_repair_cell_name_lbl.text = "Перетащите сюда баллон, аккумулятор, оружие, канистру или рюкзак"
-		_repair_cell_name_lbl.modulate = UITheme.COL_TEXT_MUTED
-		_repair_cell_bar.visible = false
-		_repair_cell_sub_lbl.text = ""
-		_repair_cell_btn.disabled = true
-		return
-	var ratio: float = InventoryComponent.get_durability_ratio(sd)
-	var eff: float = InventoryComponent.get_efficiency_mult(sd)
-	var cost: Array = InventoryComponent.get_repair_cost(sd)
-	_repair_cell_name_lbl.text = it.display_name
-	_repair_cell_name_lbl.modulate = UITheme.COL_TEXT
-	_repair_cell_bar.visible = true
-	_repair_cell_bar.value = ratio * 100.0
-	_repair_cell_bar.modulate = UITheme.COL_GOOD if ratio > 0.55 else (UITheme.COL_WARN if ratio > 0.25 else UITheme.COL_DANGER)
-	if cost.is_empty():
-		_repair_cell_sub_lbl.text = "Прочность: %d%%  |  Эффективность: %d%%  |  Ремонт не требуется" % [
-			roundi(ratio * 100.0), roundi(eff * 100.0)]
-		_repair_cell_sub_lbl.modulate = UITheme.COL_TEXT_MUTED
-		_repair_cell_btn.disabled = true
-		return
-	var affordable: bool = _can_afford_cost(cost)
-	_repair_cell_sub_lbl.text = "Прочность: %d%%  |  Эффективность: %d%%  |  Цена: %s" % [
-		roundi(ratio * 100.0), roundi(eff * 100.0), _format_repair_cost(cost)]
-	_repair_cell_sub_lbl.modulate = UITheme.COL_TEXT_MUTED if affordable else UITheme.COL_DANGER
-	_repair_cell_btn.disabled = not affordable
-	
-	
-	func _on_repair_cell_pressed() -> void:
-	if _station == null or not is_instance_valid(_station) or _inv == null:
-		return
-	_play_battery_click()
-	var msg: String = _station.repair_item_in_repair_slot(_inv, _chest)
-	if _status_lbl != null:
-		_status_lbl.text = msg
-	_refresh_repair_cell()
-	refresh()
-	
-	
-	func _make_suit_repair_card() -> PanelContainer:
-	var c: Dictionary = _make_service_card(
-		"Полный ремонт скафандра",
-		"Восстанавливает целостность костюма до 100% и полностью герметизирует все пробоины.",
-		"Отремонтировать"
+	var pk: Dictionary = _inv.find_upgradable_pickaxe()
+	var pk_card := _make_upgrade_card(
+		"Улучшение кирки-топорика",
+		"Каждый уровень: +урон и −вес кирки (макс. +%d)." % pk_max_tier,
+		"pickaxe_hatchet"
 	)
-	var vb: VBoxContainer = c["vb"]
-	# Ингредиенты ремонта — иконками, сразу видно, чего не хватает.
-	vb.add_child(_make_ingredient_chips(CraftRecipes.get_suit_repair_ingredients()))
-	var enough: bool = _can_afford_cost(CraftRecipes.get_suit_repair_ingredients())
-	var pct: int = 100
-	var breaches: int = 0
-	var full: bool = true
-	if _survival != null:
-		pct = roundi(_survival.integrity / maxf(_survival.max_integrity, 0.01) * 100.0)
-		breaches = int(_survival.breaches)
-		full = pct >= 100 and breaches == 0
-	var st := Label.new()
-	st.text = "Костюм: %d%%, пробоин: %d" % [pct, breaches]
-	st.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	st.add_theme_font_size_override("font_size", 11)
-	st.modulate = UITheme.COL_GOOD if enough else UITheme.COL_DANGER
-	vb.add_child(st)
-	var btn: Button = c["btn"]
-	btn.disabled = not enough or full
-	btn.pressed.connect(_on_repair_suit)
-	return c["card"] as PanelContainer
-	
-	
-	func _make_repair_card(entry: Dictionary, can_afford: bool) -> PanelContainer:
-	var item: ItemData = entry["item"] as ItemData
-	var ratio: float = float(entry["ratio"])
-	var eff: float = float(entry["efficiency"])
-	var cid: String = str(entry["container"])
-	var idx: int = int(entry["index"])
+	var pk_btn: Button = pk_card["btn"]
+	if pk.is_empty():
+		# Кирки в инвентаре нет либо уже прокачана до предела — ищем её отдельно,
+		# чтобы дать точный статус вместо общего «не найдена или макс.».
+		var owned_lvl: int = _find_pickaxe_level(db)
+		if owned_lvl < 0:
+			_set_cost_text(pk_card, "Кирка-топорик не найдена", Color(0.75, 0.90, 0.75))
+		else:
+			_set_cost_text(pk_card, "Максимальный уровень (+%d) — доступны все тиры руд" % pk_max_tier, Color(0.75, 0.90, 0.75))
+		pk_btn.text = "МАКС"
+		pk_btn.disabled = true
+	else:
+		var pk_lvl: int = int(pk["level"])
+		var next_lvl: int = pk_lvl + 1
+		var pk_item: ItemData = _inv.get_slot(str(pk["container"]), int(pk["index"])).get("item") as ItemData
+		var cur_stats: Dictionary = InventoryComponent.get_pickaxe_stats(pk_item, {"upgrade_lvl": pk_lvl})
+		var next_stats: Dictionary = InventoryComponent.get_pickaxe_stats(pk_item, {"upgrade_lvl": next_lvl})
+		(pk_card["title"] as Label).text = "Улучшение кирки-топорика — +%d -> +%d" % [pk_lvl, next_lvl]
+		# Что даёт следующий уровень: урон, вес и новые тиры добычи.
+		var unlock_lbl: Label = pk_card["bonus"]
+		unlock_lbl.text = "Урон: %.1f -> %.1f  |  Вес: %.2f -> %.2f кг\nОткроется: %s" % [
+			float(cur_stats["damage"]), float(next_stats["damage"]),
+			float(cur_stats["weight"]), float(next_stats["weight"]),
+			InventoryComponent.get_pickaxe_tier_unlock_label(next_lvl)
+		]
+		unlock_lbl.modulate = Color(0.74, 0.82, 0.92)
+		var pk_rec: Array[Dictionary] = _get_base_upgrade_recipe("pickaxe_hatchet", next_lvl)
+		if pk_rec.is_empty():
+			_set_cost_text(pk_card, "Максимальный уровень достигнут.", Color(0.75, 0.90, 0.75))
+			pk_btn.text = "МАКС"
+			pk_btn.disabled = true
+		else:
+			var pk_can: bool = true
+			for ing in pk_rec:
+				if CraftRecipes.count_item_available(ing["item_id"], _inv, _chest) < int(ing["count"]):
+					pk_can = false
+					break
+			_swap_cost_to_chips(pk_card, pk_rec)
+			pk_btn.disabled = not pk_can
+			pk_btn.pressed.connect(_on_upgrade_pickaxe.bind(str(pk["container"]), int(pk["index"])))
+	target.add_child(pk_card["card"])
+
+
+# Уровень кирки в инвентаре независимо от того, можно ли её ещё улучшать (-1 = нет кирки).
+func _find_pickaxe_level(db: Variant) -> int:
+if _inv == null:
+	return -1
+for c_id in ["hand_right", "hand_left", "belt", "chest", "backpack"]:
+	var slots: Array = []
+	if c_id in InventoryComponent.SINGLE_EQUIP_CONTAINERS:
+		slots = [_inv.get_slot(c_id, 0)]
+	else:
+		slots = _inv._get_array_for_container(c_id)
+	for s in slots:
+		if not (s is Dictionary):
+			continue
+		var it: ItemData = s.get("item") as ItemData
+		if it != null and it.item_type == ItemData.ItemType.MELEE_PICKAXE:
+			return int((s.get("meta", {}) as Dictionary).get("upgrade_lvl", 0))
+return -1
+
+
+# Рецепт постоянного апгрейда из GameDB: {item_id, name, count}
+func _get_base_upgrade_recipe(upgrade_id: String, tier: int) -> Array[Dictionary]:
+var out: Array[Dictionary] = []
+var db: Variant = _db()
+if db == null:
+	return out
+var by_id: Dictionary = db.recipes_db.get("base_upgrades", {}).get(upgrade_id, {})
+var raw: Variant = by_id.get(str(tier), [])
+if raw is Array:
+	for ing in (raw as Array):
+		if ing is Dictionary:
+			var iid: String = str(ing.get("item_id", ""))
+			out.append({
+				"item_id": iid,
+				"name": db.get_item_display_name(iid),
+				"count": int(ing.get("count", 1)),
+			})
+return out
+
+
+func _on_upgrade_pickaxe(container_id: String, idx: int) -> void:
+if _inv == null:
+	return
+var pk_max_tier: int = 4
+var db: Variant = _db()
+if db != null:
+	pk_max_tier = int(db.get_weapon("pickaxe_hatchet").get("max_upgrade_tier", 4))
+var lvl: int = int((_inv.get_slot(container_id, idx).get("meta", {}) as Dictionary).get("upgrade_lvl", 0))
+if lvl >= pk_max_tier:
+	_status_lbl.text = "Достигнут максимальный уровень кирки (+%d)." % pk_max_tier
+	return
+var rec: Array[Dictionary] = _get_base_upgrade_recipe("pickaxe_hatchet", lvl + 1)
+if rec.is_empty():
+	_status_lbl.text = "Рецепт улучшения кирки не найден."
+	return
+# Сначала проверяем все ингредиенты, чтобы не списать половину ресурсов
+for ing in rec:
+	if CraftRecipes.count_item_available(ing["item_id"], _inv, _chest) < int(ing["count"]):
+		_status_lbl.text = "Недостаточно ресурсов для улучшения кирки!"
+		refresh()
+		return
+for ing in rec:
+	CraftRecipes.consume_item(ing["item_id"], int(ing["count"]), _inv, _chest)
+if _inv.upgrade_pickaxe_in_slot(container_id, idx):
+	_play_battery_click()
+	_status_lbl.text = "Кирка-топорик улучшена до +%d." % (lvl + 1)
+refresh()
+
+
+func _on_buy_upgrade(upgrade_id: String) -> void:
+if _progression == null:
+	return
+if _progression.buy_upgrade(upgrade_id, _inv, _chest):
+	_status_lbl.text = "Улучшение установлено: %s -> тир %d" % [upgrade_id, _progression.get_upgrade_tier(upgrade_id)]
+	_apply_progression_bonuses()
+else:
+	_status_lbl.text = "Недостаточно ресурсов для улучшения!"
+refresh()
+
+
+func _apply_progression_bonuses() -> void:
+if _progression == null:
+	return
+if _survival:
+	_survival.bind_progression(_progression)
+
+
+func _craft_recipe(rec: Dictionary) -> void:
+if _inv == null:
+	return
+for ing in rec["ingredients"]:
+	if CraftRecipes.count_item_available(ing["item_id"], _inv, _chest) < int(ing["count"]):
+		_status_lbl.text = "Недостаточно ресурсов!"
+		refresh()
+		return
+for ing in rec["ingredients"]:
+	CraftRecipes.consume_item(ing["item_id"], int(ing["count"]), _inv, _chest)
+
+var make_fn: Callable = rec["make_item"]
+var item: ItemData = make_fn.call() as ItemData
+var meta: Dictionary = (rec.get("out_meta", {}) as Dictionary).duplicate(true)
+var rem: int = _inv.add_item(item, int(rec.get("out_count", 1)), meta)
+_status_lbl.text = ("Создано: %s" % rec["title"]) if rem == 0 else "Рюкзак переполнен!"
+refresh()
+
+
+func _on_repair_suit() -> void:
+if _survival == null:
+	return
+_play_battery_click()
+
+# Уже 100%?
+if _survival.integrity >= _survival.max_integrity - 0.1:
+	_status_lbl.text = "Костюм уже на 100%"
+	return
+
+# Стоимость одного шага из recipes.json
+var ingredients: Array[Dictionary] = CraftRecipes.get_suit_repair_ingredients()
+
+# Проверка ресурсов
+for ing in ingredients:
+	if CraftRecipes.count_item_available(ing.item_id, _inv, _chest) < ing.count:
+		var name_parts: Array[String] = []
+		for i in ingredients:
+			name_parts.append("%s ×%d" % [i.item_id, i.count])
+		var names = ", ".join(name_parts)
+		_status_lbl.text = "Недостаточно ресурсов: %s" % names
+		return
+
+# Списать
+for ing in ingredients:
+	CraftRecipes.consume_item(ing.item_id, ing.count, _inv, _chest)
+
+# Починить через новый метод (+20%, не более max)
+_survival.repair_suit_step(20.0)
+
+_status_lbl.text = "Костюм восстановлен: %.0f%% (пробоин: 0)" % _survival.integrity
+refresh()
+
+
+# ── Вкладка «Ремонт»: восстановление прочности снаряжения ─────
+
+func _render_repair_list(target: VBoxContainer = null) -> void:
+if target == null:
+	target = _repair_list
+if target == null:
+	return
+for ch in target.get_children():
+	ch.queue_free()
+if _inv == null:
+	return
+
+target.add_child(_make_suit_repair_card())
+target.add_child(_make_repair_cell_card())
+target.add_child(HSeparator.new())
+
+var damaged: Array[Dictionary] = _inv.get_damaged_items()
+
+var top := HBoxContainer.new()
+top.add_theme_constant_override("separation", 10)
+var info := Label.new()
+info.text = "Восстановление прочности снаряжения (инвентарь + сундук базы)"
+info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+info.add_theme_font_size_override("font_size", 11)
+info.modulate = UITheme.COL_TEXT_MUTED
+top.add_child(info)
+
+var can_repair_any: bool = false
+for entry in damaged:
+	if _can_afford_cost(entry["cost"] as Array):
+		can_repair_any = true
+		break
+
+var all_btn := Button.new()
+all_btn.text = "Починить всё"
+all_btn.custom_minimum_size = Vector2(120, 30)
+all_btn.focus_mode = Control.FOCUS_NONE
+all_btn.disabled = not can_repair_any
+all_btn.pressed.connect(_on_repair_all_pressed)
+top.add_child(all_btn)
+target.add_child(top)
+
+if damaged.is_empty():
+	var ok_lbl := Label.new()
+	ok_lbl.text = "Всё снаряжение полностью исправно (100%)."
+	ok_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ok_lbl.modulate = UITheme.COL_GOOD
+	target.add_child(ok_lbl)
+	return
+
+for entry in damaged:
+	var can_afford: bool = _can_afford_cost(entry["cost"] as Array)
+	target.add_child(_make_repair_card(entry, can_afford))
+
+
+# Обратная совместимость: старый вызов рендерил ремонт в общий список.
+func _render_repair() -> void:
+_render_repair_list(_repair_list)
+
+
+func _can_afford_cost(cost: Array) -> bool:
+if cost.is_empty():
+	return false
+for ing in cost:
+	var iid: String = str(ing["item_id"])
+	var need: int = int(ing["count"])
+	if CraftRecipes.count_item_available(iid, _inv, _chest) < need:
+		return false
+return true
+
+
+func _format_repair_cost(cost: Array) -> String:
+var parts: PackedStringArray = []
+for ing in cost:
+	var iid: String = str(ing["item_id"])
+	var need: int = int(ing["count"])
+	var have: int = CraftRecipes.count_item_available(iid, _inv, _chest)
+	var label_name: String = iid
+	var db: Variant = _db()
+	if db != null:
+		label_name = str(db.get_item_display_name(iid))
+	parts.append("%s %d/%d" % [label_name, have, need])
+return ", ".join(parts)
+
+
+func _make_service_card(title_text: String, desc: String, btn_text: String) -> Dictionary:
+var card := PanelContainer.new()
+card.add_theme_stylebox_override("panel", UITheme.make_box(UITheme.COL_BG_CARD, UITheme.COL_BORDER, 1, 6, 10, 8))
+var hb := HBoxContainer.new()
+hb.add_theme_constant_override("separation", 10)
+card.add_child(hb)
+var vb := VBoxContainer.new()
+vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+vb.add_theme_constant_override("separation", 3)
+hb.add_child(vb)
+var title := Label.new()
+title.text = title_text
+title.add_theme_font_size_override("font_size", 13)
+vb.add_child(title)
+var d := Label.new()
+d.text = desc
+d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+d.add_theme_font_size_override("font_size", 11)
+d.modulate = UITheme.COL_TEXT_MUTED
+vb.add_child(d)
+var btn := Button.new()
+btn.text = btn_text
+btn.custom_minimum_size = Vector2(140, 36)
+btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+btn.focus_mode = Control.FOCUS_NONE
+hb.add_child(btn)
+return {"card": card, "vb": vb, "btn": btn}
+
+
+func _make_repair_cell_card() -> PanelContainer:
+var card := PanelContainer.new()
+card.add_theme_stylebox_override("panel", UITheme.make_box(UITheme.COL_BG_CARD, UITheme.COL_BORDER, 1, 6, 10, 8))
+var hb := HBoxContainer.new()
+hb.add_theme_constant_override("separation", 10)
+card.add_child(hb)
+
+_repair_slot_ui = _make_slot_ui(BaseStationsImpl.WorkbenchStation.REPAIR_SLOT_IDX)
+hb.add_child(_repair_slot_ui)
+
+var vb := VBoxContainer.new()
+vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+vb.add_theme_constant_override("separation", 3)
+hb.add_child(vb)
+
+var title := Label.new()
+title.text = "Ячейка ремонта снаряжения"
+title.add_theme_font_size_override("font_size", 13)
+vb.add_child(title)
+
+_repair_cell_name_lbl = Label.new()
+_repair_cell_name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+_repair_cell_name_lbl.add_theme_font_size_override("font_size", 12)
+vb.add_child(_repair_cell_name_lbl)
+
+_repair_cell_bar = ProgressBar.new()
+_repair_cell_bar.custom_minimum_size = Vector2(0, 8)
+_repair_cell_bar.max_value = 100.0
+_repair_cell_bar.show_percentage = false
+vb.add_child(_repair_cell_bar)
+
+_repair_cell_sub_lbl = Label.new()
+_repair_cell_sub_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+_repair_cell_sub_lbl.add_theme_font_size_override("font_size", 11)
+vb.add_child(_repair_cell_sub_lbl)
+
+_repair_cell_btn = Button.new()
+_repair_cell_btn.text = "Починить"
+_repair_cell_btn.custom_minimum_size = Vector2(120, 36)
+_repair_cell_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+_repair_cell_btn.focus_mode = Control.FOCUS_NONE
+_repair_cell_btn.pressed.connect(_on_repair_cell_pressed)
+hb.add_child(_repair_cell_btn)
+
+_refresh_repair_cell()
+return card
+
+
+func _refresh_repair_cell() -> void:
+if _repair_cell_name_lbl == null or not is_instance_valid(_repair_cell_name_lbl):
+	return
+if _repair_slot_ui != null:
+	_repair_slot_ui.refresh()
+var sd: Dictionary = {}
+if _station != null and is_instance_valid(_station):
+	sd = _station.get_loot_slot(BaseStationsImpl.WorkbenchStation.REPAIR_SLOT_IDX)
+var it: ItemData = sd.get("item") as ItemData
+if it == null:
+	_repair_cell_name_lbl.text = "Перетащите сюда баллон, аккумулятор, оружие, канистру или рюкзак"
+	_repair_cell_name_lbl.modulate = UITheme.COL_TEXT_MUTED
+	_repair_cell_bar.visible = false
+	_repair_cell_sub_lbl.text = ""
+	_repair_cell_btn.disabled = true
+	return
+var ratio: float = InventoryComponent.get_durability_ratio(sd)
+var eff: float = InventoryComponent.get_efficiency_mult(sd)
+var cost: Array = InventoryComponent.get_repair_cost(sd)
+_repair_cell_name_lbl.text = it.display_name
+_repair_cell_name_lbl.modulate = UITheme.COL_TEXT
+_repair_cell_bar.visible = true
+_repair_cell_bar.value = ratio * 100.0
+_repair_cell_bar.modulate = UITheme.COL_GOOD if ratio > 0.55 else (UITheme.COL_WARN if ratio > 0.25 else UITheme.COL_DANGER)
+if cost.is_empty():
+	_repair_cell_sub_lbl.text = "Прочность: %d%%  |  Эффективность: %d%%  |  Ремонт не требуется" % [
+		roundi(ratio * 100.0), roundi(eff * 100.0)]
+	_repair_cell_sub_lbl.modulate = UITheme.COL_TEXT_MUTED
+	_repair_cell_btn.disabled = true
+	return
+var affordable: bool = _can_afford_cost(cost)
+_repair_cell_sub_lbl.text = "Прочность: %d%%  |  Эффективность: %d%%  |  Цена: %s" % [
+	roundi(ratio * 100.0), roundi(eff * 100.0), _format_repair_cost(cost)]
+_repair_cell_sub_lbl.modulate = UITheme.COL_TEXT_MUTED if affordable else UITheme.COL_DANGER
+_repair_cell_btn.disabled = not affordable
+
+
+func _on_repair_cell_pressed() -> void:
+if _station == null or not is_instance_valid(_station) or _inv == null:
+	return
+_play_battery_click()
+var msg: String = _station.repair_item_in_repair_slot(_inv, _chest)
+if _status_lbl != null:
+	_status_lbl.text = msg
+_refresh_repair_cell()
+refresh()
+
+
+func _make_suit_repair_card() -> PanelContainer:
+var c: Dictionary = _make_service_card(
+	"Полный ремонт скафандра",
+	"Восстанавливает целостность костюма до 100% и полностью герметизирует все пробоины.",
+	"Отремонтировать"
+)
+var vb: VBoxContainer = c["vb"]
+# Ингредиенты ремонта — иконками, сразу видно, чего не хватает.
+vb.add_child(_make_ingredient_chips(CraftRecipes.get_suit_repair_ingredients()))
+var enough: bool = _can_afford_cost(CraftRecipes.get_suit_repair_ingredients())
+var pct: int = 100
+var breaches: int = 0
+var full: bool = true
+if _survival != null:
+	pct = roundi(_survival.integrity / maxf(_survival.max_integrity, 0.01) * 100.0)
+	breaches = int(_survival.breaches)
+	full = pct >= 100 and breaches == 0
+var st := Label.new()
+st.text = "Костюм: %d%%, пробоин: %d" % [pct, breaches]
+st.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+st.add_theme_font_size_override("font_size", 11)
+st.modulate = UITheme.COL_GOOD if enough else UITheme.COL_DANGER
+vb.add_child(st)
+var btn: Button = c["btn"]
+btn.disabled = not enough or full
+btn.pressed.connect(_on_repair_suit)
+return c["card"] as PanelContainer
+
+
+func _make_repair_card(entry: Dictionary, can_afford: bool) -> PanelContainer:
+var item: ItemData = entry["item"] as ItemData
+var ratio: float = float(entry["ratio"])
+var eff: float = float(entry["efficiency"])
+var cid: String = str(entry["container"])
+var idx: int = int(entry["index"])
+var cost: Array = entry["cost"] as Array
+
+var card := PanelContainer.new()
+card.add_theme_stylebox_override("panel", UITheme.make_box(UITheme.COL_BG_CARD, UITheme.COL_BORDER, 1, 6, 10, 8))
+
+var hb := HBoxContainer.new()
+hb.add_theme_constant_override("separation", 10)
+card.add_child(hb)
+
+var icon_box := _make_item_icon(item.id, 36, 1, item.display_name)
+hb.add_child(icon_box)
+
+var vb := VBoxContainer.new()
+vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+vb.add_theme_constant_override("separation", 3)
+hb.add_child(vb)
+
+var title := Label.new()
+title.text = "%s  [%s]" % [item.display_name, InventoryComponent.get_container_display_name(cid)]
+title.add_theme_font_size_override("font_size", 13)
+vb.add_child(title)
+
+var bar := ProgressBar.new()
+bar.custom_minimum_size = Vector2(0, 8)
+bar.max_value = 100.0
+bar.value = ratio * 100.0
+bar.show_percentage = false
+var bar_col: Color = UITheme.COL_GOOD if ratio > 0.55 else (UITheme.COL_WARN if ratio > 0.25 else UITheme.COL_DANGER)
+bar.modulate = bar_col
+vb.add_child(bar)
+
+var sub := Label.new()
+sub.text = "Прочность: %d%%  |  Эффективность: %d%%" % [roundi(ratio * 100.0), roundi(eff * 100.0)]
+sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+sub.add_theme_font_size_override("font_size", 11)
+sub.modulate = UITheme.COL_TEXT_MUTED
+vb.add_child(sub)
+
+# Цена ремонта — иконками: видно, что можно позволить, не читая строку.
+vb.add_child(_make_ingredient_chips(cost))
+
+var btn := Button.new()
+btn.text = "Починить"
+btn.custom_minimum_size = Vector2(96, 34)
+btn.focus_mode = Control.FOCUS_NONE
+btn.disabled = not can_afford
+btn.pressed.connect(_on_repair_single_pressed.bind(cid, idx))
+hb.add_child(btn)
+
+return card
+
+
+func _on_repair_single_pressed(cid: String, idx: int) -> void:
+if _inv == null:
+	return
+var sd: Dictionary = _inv.get_slot(cid, idx)
+var item: ItemData = sd.get("item") as ItemData
+if item == null:
+	return
+var cost: Array = InventoryComponent.get_repair_cost(sd)
+if not _can_afford_cost(cost):
+	_status_lbl.text = "Недостаточно ресурсов для ремонта %s" % item.display_name
+	return
+for ing in cost:
+	CraftRecipes.consume_item(str(ing["item_id"]), int(ing["count"]), _inv, _chest)
+_inv.repair_item_in_slot(cid, idx)
+_play_battery_click()
+_status_lbl.text = "%s отремонтирован до 100%%" % item.display_name
+refresh()
+
+
+func _on_repair_all_pressed() -> void:
+if _inv == null:
+	return
+var repaired_count: int = 0
+for entry in _inv.get_damaged_items():
 	var cost: Array = entry["cost"] as Array
-	
-	var card := PanelContainer.new()
-	card.add_theme_stylebox_override("panel", UITheme.make_box(UITheme.COL_BG_CARD, UITheme.COL_BORDER, 1, 6, 10, 8))
-	
-	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 10)
-	card.add_child(hb)
-	
-	var icon_box := _make_item_icon(item.id, 36, 1, item.display_name)
-	hb.add_child(icon_box)
-	
-	var vb := VBoxContainer.new()
-	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vb.add_theme_constant_override("separation", 3)
-	hb.add_child(vb)
-	
-	var title := Label.new()
-	title.text = "%s  [%s]" % [item.display_name, InventoryComponent.get_container_display_name(cid)]
-	title.add_theme_font_size_override("font_size", 13)
-	vb.add_child(title)
-	
-	var bar := ProgressBar.new()
-	bar.custom_minimum_size = Vector2(0, 8)
-	bar.max_value = 100.0
-	bar.value = ratio * 100.0
-	bar.show_percentage = false
-	var bar_col: Color = UITheme.COL_GOOD if ratio > 0.55 else (UITheme.COL_WARN if ratio > 0.25 else UITheme.COL_DANGER)
-	bar.modulate = bar_col
-	vb.add_child(bar)
-	
-	var sub := Label.new()
-	sub.text = "Прочность: %d%%  |  Эффективность: %d%%" % [roundi(ratio * 100.0), roundi(eff * 100.0)]
-	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	sub.add_theme_font_size_override("font_size", 11)
-	sub.modulate = UITheme.COL_TEXT_MUTED
-	vb.add_child(sub)
-	
-	# Цена ремонта — иконками: видно, что можно позволить, не читая строку.
-	vb.add_child(_make_ingredient_chips(cost))
-	
-	var btn := Button.new()
-	btn.text = "Починить"
-	btn.custom_minimum_size = Vector2(96, 34)
-	btn.focus_mode = Control.FOCUS_NONE
-	btn.disabled = not can_afford
-	btn.pressed.connect(_on_repair_single_pressed.bind(cid, idx))
-	hb.add_child(btn)
-	
-	return card
-	
-	
-	func _on_repair_single_pressed(cid: String, idx: int) -> void:
-	if _inv == null:
-		return
-	var sd: Dictionary = _inv.get_slot(cid, idx)
-	var item: ItemData = sd.get("item") as ItemData
-	if item == null:
-		return
-	var cost: Array = InventoryComponent.get_repair_cost(sd)
 	if not _can_afford_cost(cost):
-		_status_lbl.text = "Недостаточно ресурсов для ремонта %s" % item.display_name
-		return
+		continue
 	for ing in cost:
 		CraftRecipes.consume_item(str(ing["item_id"]), int(ing["count"]), _inv, _chest)
-	_inv.repair_item_in_slot(cid, idx)
+	if _inv.repair_item_in_slot(str(entry["container"]), int(entry["index"])):
+		repaired_count += 1
+if repaired_count > 0:
 	_play_battery_click()
-	_status_lbl.text = "%s отремонтирован до 100%%" % item.display_name
+	_status_lbl.text = "Отремонтировано предметов: %d" % repaired_count
 	refresh()
-	
-	
-	func _on_repair_all_pressed() -> void:
-	if _inv == null:
-		return
-	var repaired_count: int = 0
-	for entry in _inv.get_damaged_items():
-		var cost: Array = entry["cost"] as Array
-		if not _can_afford_cost(cost):
-			continue
-		for ing in cost:
-			CraftRecipes.consume_item(str(ing["item_id"]), int(ing["count"]), _inv, _chest)
-		if _inv.repair_item_in_slot(str(entry["container"]), int(entry["index"])):
-			repaired_count += 1
-	if repaired_count > 0:
-		_play_battery_click()
-		_status_lbl.text = "Отремонтировано предметов: %d" % repaired_count
-		refresh()
-	else:
-		_status_lbl.text = "Недостаточно ресурсов для ремонта"
-	
+else:
+	_status_lbl.text = "Недостаточно ресурсов для ремонта"
