@@ -121,6 +121,16 @@ void fragment() {
 	float detail = mix(rock_detail, 1.0, is_cap);
 
 	vec3 base_rgb = clamp(COLOR.rgb, vec3(0.0), vec3(1.0));
+
+	// Дополнительная многомасштабная окраска породы: только локальный контраст,
+	// без подъёма общей яркости и без изменения чёрного тумана.
+	float mineral_macro = _wnoise3(world_pos * vec3(0.34, 0.52, 0.34));
+	float mineral_mid = _wnoise3(world_pos * 1.65 + vec3(8.3, 2.1, 5.7));
+	float mineral_fine = _wnoise3(world_pos * 7.4 + vec3(3.2, 9.1, 1.7));
+	float mineral_mask = clamp((mineral_macro - 0.48) * 0.24
+		+ (mineral_mid - 0.5) * 0.11 + (mineral_fine - 0.5) * 0.045, -0.10, 0.10);
+	base_rgb *= 1.0 + mineral_mask * (1.0 - is_cap);
+
 	vec3 col = base_rgb * ao * fog_vis * detail;
 
 	// 5. Верхняя шапка породы И зона полного тумана — строго чистый чёрный.

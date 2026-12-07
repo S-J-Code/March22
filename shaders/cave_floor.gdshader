@@ -256,12 +256,21 @@ void fragment() {
 		NORMAL = normalize((VIEW_MATRIX * vec4(n_w, 0.0)).xyz);
 	}
 
+	// Мелкое природное зерно и пятнистость: слегка меняют тон и roughness,
+	// но не осветляют материал и не затрагивают туман войны.
+	float grain_a = gnoise(wp * 12.5 + vec2(19.2, 4.7));
+	float grain_b = gnoise(wp * 27.0 + vec2(-7.4, 13.6));
+	float micro_grain = clamp((grain_a - 0.5) * 0.075 + (grain_b - 0.5) * 0.035, -0.045, 0.045);
+	col *= 1.0 + micro_grain;
+	col = mix(col, col * 0.88, smoothstep(0.72, 0.90, grain_a) * 0.10 * detail);
+
 	ALBEDO = col * fog_vis;
 	EMISSION = emit * fog_vis;
 
 	float wet = (biome_level <= 2) ? accent_mask * 0.25 : 0.0;
 	float rough = clamp(0.90 - wet + peb * 0.03 - worn * 0.10 + dust_mask * 0.05 - slime_mask * 0.30
-		+ crack * 0.06 - vein * 0.25 - fleck * 0.35, 0.18, 0.96);
+		+ crack * 0.06 - vein * 0.25 - fleck * 0.35
+		+ (grain_b - 0.5) * 0.06, 0.18, 0.96);
 	ROUGHNESS = mix(1.0, rough, spec_fade);
 	METALLIC = (biome_level == 4) ? 0.12 : 0.03;
 	SPECULAR = spec_fade * 0.7;
