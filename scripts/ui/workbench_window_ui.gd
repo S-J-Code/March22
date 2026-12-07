@@ -882,12 +882,13 @@ func _render_craft_list(list: VBoxContainer, cat: String, empty_text: String) ->
 
 func _make_craft_card(rec: Dictionary) -> PanelContainer:
 	var card := PanelContainer.new()
+	var is_bio: bool = str(rec.get("category", "")) == "Био-лаб"
 	var st := StyleBoxFlat.new()
-	st.bg_color = Color(0.11, 0.13, 0.17, 0.95)
-	st.border_color = Color(0.28, 0.34, 0.42, 0.8)
+	st.bg_color = Color(0.075, 0.14, 0.17, 0.98) if is_bio else Color(0.11, 0.13, 0.17, 0.95)
+	st.border_color = Color(0.20, 0.72, 0.78, 0.88) if is_bio else Color(0.28, 0.34, 0.42, 0.8)
 	st.set_border_width_all(1)
-	st.set_corner_radius_all(4)
-	st.set_content_margin_all(8)
+	st.set_corner_radius_all(6)
+	st.set_content_margin_all(10)
 	card.add_theme_stylebox_override("panel", st)
 
 	var row := HBoxContainer.new()
@@ -915,6 +916,23 @@ func _make_craft_card(rec: Dictionary) -> PanelContainer:
 	title.text = "%s  [%s]" % [rec["title"], rec["category"]]
 	title.add_theme_font_size_override("font_size", 13)
 	info.add_child(title)
+
+	# Био-лаборатория: назначение препарата видно прямо в карточке крафта.
+	var bio_desc: String = ""
+	match str(rec.get("id", "")):
+		"craft_adrenaline":
+			bio_desc = "СТИМУЛЯТОР • 45 сек\n+30% к скорости бега и +35% к бурению. Побочный эффект: расход O₂ увеличивается на 25%."
+		"craft_coagulant":
+			bio_desc = "ЭКСТРЕННАЯ ГЕРМЕТИЗАЦИЯ • 60 сек\nСнижает утечку кислорода через пробоины на 60% и защищает от спор."
+		"craft_echolocator":
+			bio_desc = "СЕНСОРНОЕ УСИЛЕНИЕ\nУсиливает восприятие в темноте. Синтезируется из эхо-железы нетопыря."
+	if not bio_desc.is_empty():
+		var desc := Label.new()
+		desc.text = bio_desc
+		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		desc.add_theme_font_size_override("font_size", 11)
+		desc.modulate = Color(0.55, 0.88, 0.92)
+		info.add_child(desc)
 
 	var can_craft: bool = true
 	for ing in rec["ingredients"]:
