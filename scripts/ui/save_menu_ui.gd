@@ -207,6 +207,7 @@ func show_main() -> void:
 
 
 func show_slots(mode: String) -> void:
+	_notice.text = ""
 	_mode = mode
 	_main_actions.visible = false
 	_slot_shell.visible = true
@@ -220,6 +221,10 @@ func show_slots(mode: String) -> void:
 
 
 func _show_notice(message: String) -> void:
+	_main_actions.visible = true
+	_slot_shell.visible = false
+	_title_label.text = "MARCH 22"
+	_subtitle_label.text = "ЭКСПЕДИЦИЯ НАЧИНАЕТСЯ С ТИШИНЫ"
 	_notice.text = message
 
 
