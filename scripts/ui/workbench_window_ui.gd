@@ -1148,77 +1148,77 @@ func _render_upgrades(target: VBoxContainer = null) -> void:
 	_add_progression_upgrade_card(target, "sorter", "Рудный сортировщик", "ore_canister")
 
 
-			# ── Улучшение надетого рюкзака (+1 ячейка за шаг, макс. +5) ──
-if _inv != null:
-var bp_item: ItemData = _inv.backpack_equip_slot.get("item") as ItemData
-var bp_icon_id: String = bp_item.id if bp_item != null else "backpack_basic"
-if bp_item == null:
+				# ── Улучшение надетого рюкзака (+1 ячейка за шаг, макс. +5) ──
+	if _inv != null:
+	var bp_item: ItemData = _inv.backpack_equip_slot.get("item") as ItemData
+	var bp_icon_id: String = bp_item.id if bp_item != null else "backpack_basic"
+	if bp_item == null:
 	var empty_card := _make_upgrade_card(
-		"Расширение рюкзака",
-		"Наденьте рюкзак, чтобы добавить ячейки (до +5).",
-		bp_icon_id
+	"Расширение рюкзака",
+	"Наденьте рюкзак, чтобы добавить ячейки (до +5).",
+	bp_icon_id
 	)
 	_set_cost_text(empty_card, "Рюкзак не надет.", Color(0.75, 0.85, 0.95))
 	(empty_card["btn"] as Button).disabled = true
 	target.add_child(empty_card["card"])
-else:
+	else:
 	var cur_bonus: int = _inv.get_equipped_backpack_bonus()
 	var cur_cap: int = _inv.get_backpack_capacity()
 	var bp_card := _make_upgrade_card(
-		"Расширение рюкзака (%s) — +%d/%d" % [bp_item.display_name, cur_bonus, InventoryComponent.MAX_BACKPACK_BONUS_SLOTS],
-		"Текущая вместимость: %d ячеек. Каждый шаг добавляет +1 ячейку." % cur_cap,
-		bp_icon_id
+	"Расширение рюкзака (%s) — +%d/%d" % [bp_item.display_name, cur_bonus, InventoryComponent.MAX_BACKPACK_BONUS_SLOTS],
+	"Текущая вместимость: %d ячеек. Каждый шаг добавляет +1 ячейку." % cur_cap,
+	bp_icon_id
 	)
 	var btn: Button = bp_card["btn"]
 	if not _inv.can_upgrade_equipped_backpack():
-		_set_cost_text(bp_card, "Достигнут максимум расширения (+5 ячеек).", Color(0.75, 0.90, 0.75))
-		btn.text = "МАКС"
-		btn.disabled = true
+	_set_cost_text(bp_card, "Достигнут максимум расширения (+5 ячеек).", Color(0.75, 0.90, 0.75))
+	btn.text = "МАКС"
+	btn.disabled = true
 	else:
-		var need_korit: int = 3 + cur_bonus * 2
-		var need_chitin: int = 1 + cur_bonus
-		var have_k: int = CraftRecipes.count_item_available("ore_korit", _inv, _chest)
-		var have_c: int = CraftRecipes.count_item_available("mite_chitin", _inv, _chest)
-		var can_bp: bool = have_k >= need_korit and have_c >= need_chitin
-		_swap_cost_to_chips(bp_card, [
-			{"item_id": "ore_korit", "name": _item_display_name("ore_korit"), "count": need_korit},
-			{"item_id": "mite_chitin", "name": _item_display_name("mite_chitin"), "count": need_chitin},
-		])
-		btn.disabled = not can_bp
-		btn.pressed.connect(func() -> void:
-			if CraftRecipes.consume_item("ore_korit", need_korit, _inv, _chest) \
-				and CraftRecipes.consume_item("mite_chitin", need_chitin, _inv, _chest):
-				_inv.upgrade_equipped_backpack()
-				_play_battery_click()
-				_status_lbl.text = "Рюкзак расширен! Теперь %d ячеек." % _inv.get_backpack_capacity()
-				refresh()
-		)
+	var need_korit: int = 3 + cur_bonus * 2
+	var need_chitin: int = 1 + cur_bonus
+	var have_k: int = CraftRecipes.count_item_available("ore_korit", _inv, _chest)
+	var have_c: int = CraftRecipes.count_item_available("mite_chitin", _inv, _chest)
+	var can_bp: bool = have_k >= need_korit and have_c >= need_chitin
+	_swap_cost_to_chips(bp_card, [
+	{"item_id": "ore_korit", "name": _item_display_name("ore_korit"), "count": need_korit},
+	{"item_id": "mite_chitin", "name": _item_display_name("mite_chitin"), "count": need_chitin},
+	])
+	btn.disabled = not can_bp
+	btn.pressed.connect(func() -> void:
+	if CraftRecipes.consume_item("ore_korit", need_korit, _inv, _chest) \
+	and CraftRecipes.consume_item("mite_chitin", need_chitin, _inv, _chest):
+	_inv.upgrade_equipped_backpack()
+	_play_battery_click()
+	_status_lbl.text = "Рюкзак расширен! Теперь %d ячеек." % _inv.get_backpack_capacity()
+	refresh()
+	)
 	target.add_child(bp_card["card"])
-
-# ── Улучшение кирки-топорика (+1 уровень за шаг, макс. +4) ──
-if _inv != null:
-var pk_max_tier: int = 4
-var db: Variant = _db()
-if db != null:
+	
+	# ── Улучшение кирки-топорика (+1 уровень за шаг, макс. +4) ──
+	if _inv != null:
+	var pk_max_tier: int = 4
+	var db: Variant = _db()
+	if db != null:
 	pk_max_tier = int(db.get_weapon("pickaxe_hatchet").get("max_upgrade_tier", 4))
-var pk: Dictionary = _inv.find_upgradable_pickaxe()
-var pk_card := _make_upgrade_card(
+	var pk: Dictionary = _inv.find_upgradable_pickaxe()
+	var pk_card := _make_upgrade_card(
 	"Улучшение кирки-топорика",
 	"Каждый уровень: +урон и −вес кирки (макс. +%d)." % pk_max_tier,
 	"pickaxe_hatchet"
-)
-var pk_btn: Button = pk_card["btn"]
-if pk.is_empty():
+	)
+	var pk_btn: Button = pk_card["btn"]
+	if pk.is_empty():
 	# Кирки в инвентаре нет либо уже прокачана до предела — ищем её отдельно,
 	# чтобы дать точный статус вместо общего «не найдена или макс.».
 	var owned_lvl: int = _find_pickaxe_level(db)
 	if owned_lvl < 0:
-		_set_cost_text(pk_card, "Кирка-топорик не найдена", Color(0.75, 0.90, 0.75))
+	_set_cost_text(pk_card, "Кирка-топорик не найдена", Color(0.75, 0.90, 0.75))
 	else:
-		_set_cost_text(pk_card, "Максимальный уровень (+%d) — доступны все тиры руд" % pk_max_tier, Color(0.75, 0.90, 0.75))
+	_set_cost_text(pk_card, "Максимальный уровень (+%d) — доступны все тиры руд" % pk_max_tier, Color(0.75, 0.90, 0.75))
 	pk_btn.text = "МАКС"
 	pk_btn.disabled = true
-else:
+	else:
 	var pk_lvl: int = int(pk["level"])
 	var next_lvl: int = pk_lvl + 1
 	var pk_item: ItemData = _inv.get_slot(str(pk["container"]), int(pk["index"])).get("item") as ItemData
@@ -1228,29 +1228,29 @@ else:
 	# Что даёт следующий уровень: урон, вес и новые тиры добычи.
 	var unlock_lbl: Label = pk_card["bonus"]
 	unlock_lbl.text = "Урон: %.1f -> %.1f  |  Вес: %.2f -> %.2f кг\nОткроется: %s" % [
-		float(cur_stats["damage"]), float(next_stats["damage"]),
-		float(cur_stats["weight"]), float(next_stats["weight"]),
-		InventoryComponent.get_pickaxe_tier_unlock_label(next_lvl)
+	float(cur_stats["damage"]), float(next_stats["damage"]),
+	float(cur_stats["weight"]), float(next_stats["weight"]),
+	InventoryComponent.get_pickaxe_tier_unlock_label(next_lvl)
 	]
 	unlock_lbl.modulate = Color(0.74, 0.82, 0.92)
 	var pk_rec: Array[Dictionary] = _get_base_upgrade_recipe("pickaxe_hatchet", next_lvl)
 	if pk_rec.is_empty():
-		_set_cost_text(pk_card, "Максимальный уровень достигнут.", Color(0.75, 0.90, 0.75))
-		pk_btn.text = "МАКС"
-		pk_btn.disabled = true
+	_set_cost_text(pk_card, "Максимальный уровень достигнут.", Color(0.75, 0.90, 0.75))
+	pk_btn.text = "МАКС"
+	pk_btn.disabled = true
 	else:
-		var pk_can: bool = true
-		for ing in pk_rec:
-			if CraftRecipes.count_item_available(ing["item_id"], _inv, _chest) < int(ing["count"]):
-				pk_can = false
-				break
-		_swap_cost_to_chips(pk_card, pk_rec)
-		pk_btn.disabled = not pk_can
-		pk_btn.pressed.connect(_on_upgrade_pickaxe.bind(str(pk["container"]), int(pk["index"])))
-target.add_child(pk_card["card"])
-
-
-# Уровень кирки в инвентаре независимо от того, можно ли её ещё улучшать (-1 = нет кирки).
+	var pk_can: bool = true
+	for ing in pk_rec:
+	if CraftRecipes.count_item_available(ing["item_id"], _inv, _chest) < int(ing["count"]):
+	pk_can = false
+	break
+	_swap_cost_to_chips(pk_card, pk_rec)
+	pk_btn.disabled = not pk_can
+	pk_btn.pressed.connect(_on_upgrade_pickaxe.bind(str(pk["container"]), int(pk["index"])))
+	target.add_child(pk_card["card"])
+	
+	
+	# Уровень кирки в инвентаре независимо от того, можно ли её ещё улучшать (-1 = нет кирки).
 func _find_pickaxe_level(db: Variant) -> int:
 if _inv == null:
 return -1
@@ -1262,10 +1262,10 @@ else:
 slots = _inv._get_array_for_container(c_id)
 for s in slots:
 if not (s is Dictionary):
-	continue
+continue
 var it: ItemData = s.get("item") as ItemData
 if it != null and it.item_type == ItemData.ItemType.MELEE_PICKAXE:
-	return int((s.get("meta", {}) as Dictionary).get("upgrade_lvl", 0))
+return int((s.get("meta", {}) as Dictionary).get("upgrade_lvl", 0))
 return -1
 
 
@@ -1280,12 +1280,12 @@ var raw: Variant = by_id.get(str(tier), [])
 if raw is Array:
 for ing in (raw as Array):
 if ing is Dictionary:
-	var iid: String = str(ing.get("item_id", ""))
-	out.append({
-		"item_id": iid,
-		"name": db.get_item_display_name(iid),
-		"count": int(ing.get("count", 1)),
-	})
+var iid: String = str(ing.get("item_id", ""))
+out.append({
+"item_id": iid,
+"name": db.get_item_display_name(iid),
+"count": int(ing.get("count", 1)),
+})
 return out
 
 
@@ -1373,7 +1373,7 @@ for ing in ingredients:
 if CraftRecipes.count_item_available(ing.item_id, _inv, _chest) < ing.count:
 var name_parts: Array[String] = []
 for i in ingredients:
-	name_parts.append("%s ×%d" % [i.item_id, i.count])
+name_parts.append("%s ×%d" % [i.item_id, i.count])
 var names = ", ".join(name_parts)
 _status_lbl.text = "Недостаточно ресурсов: %s" % names
 return
