@@ -126,6 +126,8 @@ var _aim_world_pos: Vector3 = Vector3.ZERO
 var is_inventory_open: bool = false
 var is_dead: bool = false
 var is_flashlight_on: bool = true
+var _echolocator_light: OmniLight3D = null
+var _echolocator_was_active: bool = false
 var is_sneaking: bool = false
 var _base_flash_energy: float = 5.5
 var _base_spill_energy: float = 1.5
@@ -756,6 +758,12 @@ func _complete_timed_action(data: Dictionary) -> void:
 					SoundManager.instance.play_2d("injector_use", -5.0, 0.05, 120)
 				survival.apply_buff("adrenaline", _get_buff_dur("adrenaline_duration", 45.0))
 				status_message.emit("Адреналин: +скорость, +расход O2", 2.0)
+		"echolocator":
+			if inventory.consume_from_slot(c_id, c_idx, 1):
+				if SoundManager.instance != null:
+					SoundManager.instance.play_2d("injector_use", -5.0, 0.05, 120)
+				survival.apply_buff("echolocator", 35.0)
+				status_message.emit("Био-эхолокатор: слабое ночное зрение активировано", 2.5)
 		"coagulant":
 			if inventory.consume_from_slot(c_id, c_idx, 1):
 				if SoundManager.instance != null:
@@ -832,7 +840,9 @@ func use_slot_item(container_id: String, idx: int, from_hotbar: bool = false) ->
 		ItemData.ItemType.INJECTOR_ADRENALINE:
 			_start_timed_action("adrenaline", 0.9, "Вводим Адреналин...", PlayerModelRig.ActionAnim.INJECT, c_id, c_idx, item.id, from_hotbar)
 		ItemData.ItemType.INJECTOR_COAGULANT:
-			_start_timed_action("coagulant", 0.9, "Вводим Коагулянт...", PlayerModelRig.ActionAnim.INJECT, c_id, c_idx, item.id, from_hotbar)
+			var injector_action: String = "echolocator" if item.id == "injector_echolocator" else "coagulant"
+			var injector_label: String = "Вводим Био-эхолокатор..." if injector_action == "echolocator" else "Вводим Коагулянт..."
+			_start_timed_action(injector_action, 0.9, injector_label, PlayerModelRig.ActionAnim.INJECT, c_id, c_idx, item.id, from_hotbar)
 		ItemData.ItemType.PATCH_KIT:
 			if survival.breaches <= 0:
 				status_message.emit("Нет пробоин для ремонта", 1.2)
@@ -1110,6 +1120,7 @@ func _physics_process(delta: float) -> void:
 	if slot_changed and _action_timer > 0.0 and bool(_action_data.get("from_hotbar", false)):
 		_cancel_timed_action("Действие прервано!")
 
+	_tick_echolocator(delta)
 	_tick_flashlight(delta)
 
 	_update_world_hover()
@@ -2030,6 +2041,24 @@ func _use_selected_item() -> void:
 	if not inventory:
 		return
 	use_slot_item("hotbar", inventory.selected_index, true)
+
+
+func _tick_echolocator(delta: float) -> void:
+	var active: bool = survival != null and survival.has_buff("echolocator")
+	if active:
+		if _echolocator_light == null or not is_instance_valid(_echolocator_light):
+			_echolocator_light = OmniLight3D.new()
+			_echolocator_light.name = "BioEcholocatorGlow"
+			_echolocator_light.light_color = Color(0.20, 0.68, 0.82)
+			_echolocator_light.light_energy = 0.48
+			_echolocator_light.omni_range = 5.2
+			_echolocator_light.shadow_enabled = false
+			_visuals.add_child(_echolocator_light)
+			_echolocator_light.position = Vector3(0.0, 1.15, 0.0)
+		_echolocator_light.light_energy = lerpf(0.35, 0.55, 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.002))
+	elif _echolocator_light != null and is_instance_valid(_echolocator_light):
+		_echolocator_light.queue_free()
+		_echolocator_light = null
 
 
 func _tick_flashlight(delta: float) -> void:
