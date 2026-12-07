@@ -131,6 +131,8 @@ var _echolocator_was_active: bool = false
 var is_sneaking: bool = false
 var _base_flash_energy: float = 5.5
 var _base_spill_energy: float = 1.5
+var _base_flash_range: float = 19.0
+var _base_spill_range: float = 12.5
 var _action_timer: float = 0.0
 var _action_duration: float = 0.0
 var _action_label: String = ""
@@ -534,15 +536,17 @@ func _apply_db_config() -> void:
 		_flash_low_bat = float(fl.get("low_battery_threshold", 15.0))
 		_base_flash_energy = float(fl.get("main_energy", _base_flash_energy))
 		_base_spill_energy = float(fl.get("spill_energy", _base_spill_energy))
+		_base_flash_range = float(fl.get("spot_range", _base_flash_range))
+		_base_spill_range = float(fl.get("spill_range", _base_spill_range))
 		var flash_node := _visuals.get_node_or_null("Flashlight") as SpotLight3D
 		if flash_node:
 			flash_node.light_energy = _base_flash_energy
-			flash_node.spot_range = float(fl.get("spot_range", flash_node.spot_range))
+			flash_node.spot_range = _base_flash_range * _flashlight_range_mult()
 			flash_node.spot_angle = float(fl.get("spot_angle_deg", flash_node.spot_angle))
 		var spill_node := _visuals.get_node_or_null("FlashlightSpill") as SpotLight3D
 		if spill_node:
 			spill_node.light_energy = _base_spill_energy
-			spill_node.spot_range = float(fl.get("spill_range", spill_node.spot_range))
+			spill_node.spot_range = _base_spill_range * _flashlight_range_mult()
 			spill_node.spot_angle = float(fl.get("spill_angle_deg", spill_node.spot_angle))
 
 	# Дезинтегратор
@@ -2069,6 +2073,14 @@ func _tick_echolocator(delta: float) -> void:
 		_echolocator_light = null
 
 
+func _flashlight_range_mult() -> float:
+	return progression.get_flashlight_range_mult() if progression != null else 1.0
+
+
+func _flashlight_energy_mult() -> float:
+	return progression.get_flashlight_energy_mult() if progression != null else 1.0
+
+
 func _tick_flashlight(delta: float) -> void:
 	var flash: SpotLight3D = _visuals.get_node_or_null("Flashlight") as SpotLight3D
 	var spill: SpotLight3D = _visuals.get_node_or_null("FlashlightSpill") as SpotLight3D
@@ -2079,6 +2091,9 @@ func _tick_flashlight(delta: float) -> void:
 		flash.visible = false
 		spill.visible = false
 		return
+
+	flash.spot_range = _base_flash_range * _flashlight_range_mult()
+	spill.spot_range = _base_spill_range * _flashlight_range_mult()
 
 	if not survival:
 		return
@@ -2092,21 +2107,21 @@ func _tick_flashlight(delta: float) -> void:
 	elif bat < _flash_low_bat:
 		var flicker: float = 1.0 + sin(Time.get_ticks_msec() * 0.03) * 0.25
 		var ratio: float = bat / maxf(_flash_low_bat, 1.0)
-		flash.light_energy = _base_flash_energy * flicker * ratio
-		spill.light_energy = _base_spill_energy * flicker * ratio
+		flash.light_energy = _base_flash_energy * _flashlight_energy_mult() * flicker * ratio
+		spill.light_energy = _base_spill_energy * _flashlight_energy_mult() * flicker * ratio
 		flash.visible = true
 		spill.visible = true
 	elif _in_water_with_breach:
 		var short_flicker: float = 0.25 if sin(Time.get_ticks_msec() * 0.045) > 0.35 else 1.0
 		flash.visible = true
 		spill.visible = true
-		flash.light_energy = _base_flash_energy * short_flicker
-		spill.light_energy = _base_spill_energy * short_flicker
+		flash.light_energy = _base_flash_energy * _flashlight_energy_mult() * short_flicker
+		spill.light_energy = _base_spill_energy * _flashlight_energy_mult() * short_flicker
 	else:
 		flash.visible = true
 		spill.visible = true
-		flash.light_energy = _base_flash_energy
-		spill.light_energy = _base_spill_energy
+		flash.light_energy = _base_flash_energy * _flashlight_energy_mult()
+		spill.light_energy = _base_spill_energy * _flashlight_energy_mult()
 
 
 func _on_player_died() -> void:
