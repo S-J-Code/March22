@@ -1550,14 +1550,12 @@ func _refresh_repair_cell() -> void:
 	_repair_cell_bar.value = ratio * 100.0
 	_repair_cell_bar.modulate = UITheme.COL_GOOD if ratio > 0.55 else (UITheme.COL_WARN if ratio > 0.25 else UITheme.COL_DANGER)
 	if cost.is_empty():
-		_repair_cell_sub_lbl.text = "Прочность: %d%%  |  Эффективность: %d%%  |  Ремонт не требуется" % [
-			roundi(ratio * 100.0), roundi(eff * 100.0)]
+		_repair_cell_sub_lbl.text = "Прочность: %d%%  |  Эффективность: %d%%  |  Ремонт не требуется" % [roundi(ratio * 100.0), roundi(eff * 100.0)]
 		_repair_cell_sub_lbl.modulate = UITheme.COL_TEXT_MUTED
 		_repair_cell_btn.disabled = true
 		return
 	var affordable: bool = _can_afford_cost(cost)
-	_repair_cell_sub_lbl.text = "Прочность: %d%%  |  Эффективность: %d%%  |  Цена: %s" % [
-		roundi(ratio * 100.0), roundi(eff * 100.0), _format_repair_cost(cost)]
+	_repair_cell_sub_lbl.text = "Прочность: %d%%  |  Эффективность: %d%%  |  Цена: %s" % [roundi(ratio * 100.0), roundi(eff * 100.0), _format_repair_cost(cost)]
 	_repair_cell_sub_lbl.modulate = UITheme.COL_TEXT_MUTED if affordable else UITheme.COL_DANGER
 	_repair_cell_btn.disabled = not affordable
 
