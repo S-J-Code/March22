@@ -235,6 +235,8 @@ func _ready() -> void:
 	save_menu.save_manager = save_manager
 	save_menu.start_new_game_requested.connect(_on_start_new_game)
 	save_menu.load_game_requested.connect(_on_load_game)
+	save_menu.settings_requested.connect(_on_main_menu_settings_requested)
+	save_menu.multiplayer_requested.connect(_on_main_menu_multiplayer_requested)
 	ui_layer.add_child(save_menu)
 
 	codex_window = CodexWindowUI.new()
@@ -289,6 +291,7 @@ func _ready() -> void:
 	_set_gameplay_active(false)
 	save_menu.refresh_slot_info()
 	save_menu.visible = true
+	save_menu.show_main()
 
 
 func _on_player_status_message(text: String, duration: float = 2.0) -> void:
@@ -426,7 +429,19 @@ func _reset_to_main_menu(save_current_session: bool) -> void:
 	_live_doppelgangers.clear()
 	_set_gameplay_active(false)
 	save_menu.refresh_slot_info()
+	save_menu.show_main()
 	save_menu.visible = true
+
+
+
+func _on_main_menu_settings_requested() -> void:
+	# Оставляем вход для отдельного окна настроек; пока сообщаем о недоступности.
+	pass
+
+
+func _on_main_menu_multiplayer_requested() -> void:
+	# Сетевой режим требует отдельной реализации транспорта и синхронизации мира.
+	pass
 
 
 func _on_save_and_menu_requested() -> void:
