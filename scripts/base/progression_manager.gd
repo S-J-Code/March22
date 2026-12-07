@@ -107,6 +107,8 @@ func get_upgrade_tier(upgrade_id: String) -> int:
 	match upgrade_id:
 		"drill": return drill_tier
 		"suit", "armor": return armor_tier
+		"flashlight": return flashlight_tier
+		"boots": return boots_tier
 		"sorter": return sorter_tier
 		_: return 1
 
@@ -154,6 +156,16 @@ func get_upgrade_recipe(upgrade_id: String) -> Array[Dictionary]:
 				1: return [{"item_id": "ore_korit", "name": "Корит", "count": 6}, {"item_id": "ore_vyaznik", "name": "Вязник", "count": 8}]
 				2: return [{"item_id": "ore_valf", "name": "Вальф", "count": 8}, {"item_id": "ore_kriolit", "name": "Криолит", "count": 4}]
 			_: return [{"item_id": "ore_piroklast", "name": "Пирокласт", "count": 10}, {"item_id": "ore_kriolit", "name": "Криолит", "count": 8}]
+		"flashlight":
+			match cur:
+				1: return [{"item_id": "ore_korit", "name": "Корит", "count": 6}, {"item_id": "ore_lumit", "name": "Люмит", "count": 8}]
+				2: return [{"item_id": "ore_valf", "name": "Вальф", "count": 8}, {"item_id": "ore_lumit", "name": "Люмит", "count": 12}]
+				_: return [{"item_id": "ore_piroklast", "name": "Пирокласт", "count": 10}, {"item_id": "ore_aurit", "name": "Аурит", "count": 6}]
+		"boots":
+			match cur:
+				1: return [{"item_id": "ore_korit", "name": "Корит", "count": 6}, {"item_id": "ore_vyaznik", "name": "Вязник", "count": 8}]
+				2: return [{"item_id": "ore_valf", "name": "Вальф", "count": 8}, {"item_id": "ore_kriolit", "name": "Криолит", "count": 4}]
+				_: return [{"item_id": "ore_piroklast", "name": "Пирокласт", "count": 10}, {"item_id": "ore_kriolit", "name": "Криолит", "count": 8}]
 		"sorter":
 			match cur:
 				1: return [{"item_id": "ore_korit", "name": "Корит", "count": 8}, {"item_id": "ore_lumit", "name": "Люмит", "count": 4}]
@@ -182,6 +194,8 @@ func buy_upgrade(upgrade_id: String, inv: InventoryComponent, chest: BaseStation
 		"suit", "armor":
 			armor_tier += 1
 			suit_tier = armor_tier
+		"flashlight": flashlight_tier += 1
+		"boots": boots_tier += 1
 		"sorter": sorter_tier += 1
 		_: return false
 	progression_changed.emit()
@@ -243,6 +257,9 @@ func get_save_data() -> Dictionary:
 		"max_unlocked_level": max_unlocked_level,
 		"drill_tier": drill_tier,
 		"suit_tier": armor_tier,
+		"armor_tier": armor_tier,
+		"flashlight_tier": flashlight_tier,
+		"boots_tier": boots_tier,
 		"sorter_tier": sorter_tier,
 	}
 
@@ -251,7 +268,9 @@ func load_save_data(d: Dictionary) -> void:
 	var mt: int = _max_tier()
 	max_unlocked_level = clampi(int(d.get("max_unlocked_level", 1)), 1, MAX_LEVEL)
 	drill_tier = clampi(int(d.get("drill_tier", 1)), 1, mt)
-	suit_tier = clampi(int(d.get("suit_tier", 1)), 1, mt)
-	armor_tier = suit_tier
+	armor_tier = clampi(int(d.get("armor_tier", d.get("suit_tier", 1))), 1, mt)
+	suit_tier = armor_tier
+	flashlight_tier = clampi(int(d.get("flashlight_tier", 1)), 1, mt)
+	boots_tier = clampi(int(d.get("boots_tier", 1)), 1, mt)
 	sorter_tier = clampi(int(d.get("sorter_tier", 1)), 1, mt)
 	progression_changed.emit()
