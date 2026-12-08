@@ -85,6 +85,8 @@ func _ready() -> void:
 	Net.handshake_succeeded.connect(_on_network_handshake_succeeded)
 	Net.peer_left.connect(_on_network_peer_left)
 	Net.session_ended.connect(_on_network_session_ended)
+	Net.connection_status_changed.connect(_on_network_status_changed)
+	Net.peer_joined.connect(_on_network_peer_joined)
 
 	save_manager = SaveManager.new()
 	save_manager.name = "SaveManager"
@@ -452,6 +454,23 @@ func _on_main_menu_settings_requested() -> void:
 
 func _on_main_menu_multiplayer_requested() -> void:
 	return
+
+func _on_network_status_changed(status: String) -> void:
+	if save_menu == null:
+		return
+	match status:
+		"connected":
+		 save_menu.show_network_status("Связь установлена · проверяем версию протокола...")
+		"handshake_ok":
+		 save_menu.show_network_status("СОЕДИНЕНИЕ УСТАНОВЛЕНО · протокол совместим")
+		"connection_failed":
+		 save_menu.show_network_status("ОШИБКА ПОДКЛЮЧЕНИЯ · проверьте IP и брандмауэр")
+		"server_disconnected":
+		 save_menu.show_network_status("ХОСТ ОТКЛЮЧИЛСЯ")
+
+func _on_network_peer_joined(peer_id: int) -> void:
+	if save_menu != null and Net.mode == Net.MODE_HOST:
+		save_menu.show_network_status("КЛИЕНТ %d ПОДКЛЮЧИЛСЯ · проверяем протокол..." % peer_id)
 
 func _on_network_host_requested() -> void:
 	var result: Error = Net.host_session()
