@@ -1713,7 +1713,7 @@ func _on_network_base_chest_snapshot_received(snapshot: Dictionary) -> void:
 	base_world.chest.load_save_data(snapshot)
 	_applying_network_chest_snapshot = false
 
-func _on_network_base_chest_change_requested(_peer_id: int, snapshot: Dictionary) -> void:
+func _on_network_base_chest_change_requested(_peer_id: int, snapshot: Dictionary, expected_revision: int, request_id: int) -> void:
 	if Net.mode != Net.MODE_HOST or base_world == null or base_world.chest == null:
 		return
 	# Клиент присылает актуальное содержимое после локального действия.
