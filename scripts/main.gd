@@ -970,7 +970,7 @@ func _process(_delta: float) -> void:
 		_network_pose_timer += _delta
 		if _network_pose_timer >= 0.05:
 			_network_pose_timer = 0.0
-			Net.send_player_pose(player.global_position, player.global_rotation.y)
+			Net.send_player_pose(player.global_position, player.global_rotation.y, player.is_flashlight_on)
 
 	if player and world_manager and current_level > 0:
 		world_manager.update_chunks_around([player.global_position])
@@ -1649,9 +1649,9 @@ func _on_network_handshake_succeeded(peer_id: int) -> void:
 	network_player_spawner.call("spawn_remote_avatar", peer_id, spawn_pos, 0.0)
 
 
-func _on_network_player_pose_received(peer_id: int, world_position: Vector3, yaw: float) -> void:
+func _on_network_player_pose_received(peer_id: int, world_position: Vector3, yaw: float, flashlight_on: bool) -> void:
 	if network_player_spawner != null and peer_id != multiplayer.get_unique_id():
-		network_player_spawner.call("update_remote_pose", peer_id, world_position, yaw)
+		network_player_spawner.call("update_remote_pose", peer_id, world_position, yaw, flashlight_on)
 
 func _on_network_peer_left(peer_id: int) -> void:
 	if network_player_spawner != null:
