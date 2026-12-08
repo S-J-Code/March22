@@ -87,6 +87,7 @@ func _ready() -> void:
 	Net.session_ended.connect(_on_network_session_ended)
 	Net.connection_status_changed.connect(_on_network_status_changed)
 	Net.peer_joined.connect(_on_network_peer_joined)
+	Net.shared_expedition_started.connect(_on_shared_expedition_started)
 
 	save_manager = SaveManager.new()
 	save_manager.name = "SaveManager"
@@ -250,6 +251,7 @@ func _ready() -> void:
 	save_menu.multiplayer_requested.connect(_on_main_menu_multiplayer_requested)
 	save_menu.network_host_requested.connect(_on_network_host_requested)
 	save_menu.network_join_requested.connect(_on_network_join_requested)
+	save_menu.network_start_requested.connect(_on_network_start_requested)
 	ui_layer.add_child(save_menu)
 
 	codex_window = CodexWindowUI.new()
@@ -479,6 +481,15 @@ func _on_network_host_requested() -> void:
 	else:
 		save_menu.show_network_status("Не удалось создать сервер (код %d)" % result)
 
+func _on_network_start_requested() -> void:
+	if Net.mode != Net.MODE_HOST or not Net.handshake_complete:
+		save_menu.show_network_status("Сначала создайте HOST и дождитесь подключения клиента")
+		return
+	save_menu.show_slots("new")
+
+func _on_shared_expedition_started(slot: String, seed: int) -> void:
+	_on_start_new_game(slot, seed, false)
+
 func _on_network_join_requested(address: String) -> void:
 	var result: Error = Net.join_session(address)
 	if result == OK:
@@ -497,8 +508,10 @@ func _notification(what: int) -> void:
 			_save_all_state()
 
 
-func _on_start_new_game(slot: String) -> void:
-	save_manager.create_new_game(slot)
+func _on_start_new_game(slot: String, shared_seed: int = 0, broadcast_start: bool = true) -> void:
+	save_manager.create_new_game(slot, shared_seed)
+	if broadcast_start and Net.mode == Net.MODE_HOST and Net.handshake_complete:
+		Net.broadcast_expedition_start(slot, int(save_manager.data.get("master_seed", 0)))
 	if player and player.inventory:
 		player.inventory.reset_to_starter()
 	if player and player.stats:
