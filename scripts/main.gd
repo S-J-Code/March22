@@ -6,6 +6,7 @@ const BASE_SCENE: PackedScene = preload("res://scenes/base.tscn")
 const MINE_SCENE: PackedScene = preload("res://scenes/mine_level.tscn")
 
 var players: Dictionary = {}
+var network_player_spawner: Node = null
 var ui_layer: CanvasLayer
 var world_hover_ui: WorldHoverUI
 var character_window: CharacterWindowUI
@@ -76,6 +77,14 @@ func _ready() -> void:
 
 	player.add_to_group("player")
 	players[1] = player
+
+	# Сетевые аватары изолированы от локального PlayerController.
+	network_player_spawner = load("res://scripts/networking/player_spawner.gd").new()
+	network_player_spawner.name = "NetworkPlayerSpawner"
+	add_child(network_player_spawner)
+	Net.handshake_succeeded.connect(_on_network_handshake_succeeded)
+	Net.peer_left.connect(_on_network_peer_left)
+	Net.session_ended.connect(_on_network_session_ended)
 
 	save_manager = SaveManager.new()
 	save_manager.name = "SaveManager"
@@ -1575,3 +1584,22 @@ func _on_context_menu_action(action_id: int, ctx: Dictionary) -> void:
 			if not uc.is_empty():
 				var res: Dictionary = player.inventory.unload_weapon_ref(uc, ui)
 				player.status_message.emit(str(res.get("msg", "")), 1.6)
+
+
+func _on_network_handshake_succeeded(peer_id: int) -> void:
+	if network_player_spawner == null or player == null:
+		return
+	# Пока создаём аватар в стартовой зоне рядом с локальным игроком.
+	# Точную позицию и движение подключим отдельным этапом репликации.
+	var spawn_pos: Vector3 = player.global_position + Vector3(2.0, 0.0, 0.0)
+	network_player_spawner.call("spawn_remote_avatar", peer_id, spawn_pos, 0.0)
+
+
+func _on_network_peer_left(peer_id: int) -> void:
+	if network_player_spawner != null:
+		network_player_spawner.call("despawn_remote_avatar", peer_id)
+
+
+func _on_network_session_ended() -> void:
+	if network_player_spawner != null:
+		network_player_spawner.call("clear_remote_avatars")
