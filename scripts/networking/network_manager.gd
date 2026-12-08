@@ -197,6 +197,8 @@ func _rpc_submit_player_pose(world_position: Vector3, yaw: float) -> void:
 	var sender_id: int = multiplayer.get_remote_sender_id()
 	if sender_id <= 1 or not connected_peers.has(sender_id):
 		return
+	# Host also needs to apply the client pose locally; rpc() only sends to remote peers.
+	player_pose_received.emit(sender_id, world_position, yaw)
 	_rpc_replicate_player_pose.rpc(sender_id, world_position, yaw)
 
 @rpc("authority", "call_remote", "unreliable")
