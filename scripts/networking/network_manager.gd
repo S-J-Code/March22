@@ -30,6 +30,7 @@ var remote_protocol_version: int = -1
 
 signal handshake_succeeded(peer_id: int)
 signal handshake_rejected(peer_id: int, reason: String)
+signal shared_expedition_started(slot: String, seed: int)
 
 
 
@@ -166,3 +167,15 @@ func _rpc_handshake_response(accepted: bool, server_version: int, reason: String
 		_set_status("handshake_rejected")
 		handshake_rejected.emit(1, reason)
 		leave_session()
+
+
+func broadcast_expedition_start(slot: String, seed: int) -> void:
+	if mode != MODE_HOST or not handshake_complete:
+		return
+	_rpc_shared_expedition_start.rpc(slot, seed)
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_shared_expedition_start(slot: String, seed: int) -> void:
+	if mode != MODE_CLIENT:
+		return
+	shared_expedition_started.emit(slot, seed)
