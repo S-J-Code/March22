@@ -230,29 +230,43 @@ func _rpc_shared_location_transition(location: int, mine_level: int) -> void:
 	shared_location_transition.emit(location, mine_level)
 
 
-func broadcast_base_chest_snapshot(snapshot: Dictionary) -> void:
+func broadcast_base_chest_snapshot(snapshot: Dictionary, revision: int) -> void:
 	if mode != MODE_HOST or not handshake_complete:
 		return
-	_rpc_base_chest_snapshot.rpc(snapshot)
+	base_chest_revision = revision
+	_rpc_base_chest_snapshot.rpc(snapshot, revision)
 
-func request_base_chest_change(snapshot: Dictionary) -> void:
+func request_base_chest_change(snapshot: Dictionary, expected_revision: int) -> void:
 	if mode != MODE_CLIENT or not handshake_complete:
 		return
-	_rpc_request_base_chest_change.rpc_id(1, snapshot)
+	_base_chest_request_id += 1
+	_rpc_request_base_chest_change.rpc_id(1, snapshot, expected_revision, _base_chest_request_id)
 
 @rpc("any_peer", "call_remote", "reliable")
-func _rpc_request_base_chest_change(snapshot: Dictionary) -> void:
+func _rpc_request_base_chest_change(snapshot: Dictionary, expected_revision: int, request_id: int) -> void:
 	if mode != MODE_HOST:
 		return
 	var sender_id: int = multiplayer.get_remote_sender_id()
 	if sender_id <= 1 or not connected_peers.has(sender_id):
 		return
-	base_chest_change_requested.emit(sender_id, snapshot)
+	base_chest_change_requested.emit(sender_id, snapshot, expected_revision, request_id)
 
 @rpc("authority", "call_remote", "reliable")
-func _rpc_base_chest_snapshot(snapshot: Dictionary) -> void:
+func _rpc_base_chest_snapshot(snapshot: Dictionary, revision: int) -> void:
 	if mode == MODE_CLIENT:
+		base_chest_revision = revision
 		base_chest_snapshot_received.emit(snapshot)
+		base_chest_revision_received.emit(revision)
+
+func reject_base_chest_transaction(request_id: int) -> void:
+	if mode != MODE_HOST:
+		return
+	_rpc_base_chest_transaction_rejected.rpc_id(multiplayer.get_remote_sender_id(), request_id, base_chest_revision)
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_base_chest_transaction_rejected(request_id: int, current_revision: int) -> void:
+	if mode == MODE_CLIENT:
+		base_chest_transaction_rejected.emit(request_id, current_revision)
 
 func request_elevator_action(action: String, value: int = 0) -> void:
 	if mode != MODE_CLIENT or not handshake_complete:
