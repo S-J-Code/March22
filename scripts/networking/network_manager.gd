@@ -270,11 +270,12 @@ func _rpc_base_chest_snapshot(snapshot: Dictionary, revision: int) -> void:
 		base_chest_revision_received.emit(revision)
 
 # Client submits an operation, never a client-authored chest snapshot.
-func request_base_chest_transaction(operation: Dictionary) -> void:
+func request_base_chest_transaction(operation: Dictionary) -> int:
 	if mode != MODE_CLIENT or not handshake_complete:
-		return
+		return -1
 	_base_chest_transaction_request_id += 1
 	_rpc_request_base_chest_transaction.rpc_id(1, operation, _base_chest_transaction_request_id)
+	return _base_chest_transaction_request_id
 
 @rpc("any_peer", "call_remote", "reliable")
 func _rpc_request_base_chest_transaction(operation: Dictionary, request_id: int) -> void:
