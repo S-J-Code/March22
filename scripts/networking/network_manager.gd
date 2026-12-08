@@ -24,6 +24,15 @@ var multiplayer_peer: MultiplayerPeer = null
 var session_status: String = "offline"
 var connected_peers: Dictionary = {}
 
+const PROTOCOL_VERSION: int = 1
+var handshake_complete: bool = false
+var remote_protocol_version: int = -1
+
+signal handshake_succeeded(peer_id: int)
+signal handshake_rejected(peer_id: int, reason: String)
+
+
+
 
 func _ready() -> void:
 	var api: MultiplayerAPI = get_tree().get_multiplayer()
@@ -121,14 +130,6 @@ func _on_server_disconnected() -> void:
 func _set_status(value: String) -> void:
 	session_status = value
 	connection_status_changed.emit(value)
-
-
-const PROTOCOL_VERSION: int = 1
-var handshake_complete: bool = false
-var remote_protocol_version: int = -1
-
-signal handshake_succeeded(peer_id: int)
-signal handshake_rejected(peer_id: int, reason: String)
 
 
 func _on_connected_to_server() -> void:
