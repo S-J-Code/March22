@@ -238,6 +238,12 @@ func show_slots(mode: String) -> void:
 	refresh_slot_info()
 
 
+func show_network_status(message: String) -> void:
+	_main_actions.visible = false
+	_slot_shell.visible = false
+	_network_shell.visible = true
+	_notice.text = message
+
 func _show_notice(message: String) -> void:
 	_main_actions.visible = true
 	_slot_shell.visible = false
