@@ -1726,9 +1726,26 @@ func _on_network_base_chest_transaction_requested(peer_id: int, operation: Dicti
 		return
 	var accepted := false
 	var reason := "invalid_operation"
+	# Client requests a single item from a chest slot. Host removes it from canonical state.
+	if str(operation.get("type", "")) == "chest_withdraw_one":
+		var expected_revision := int(operation.get("revision", -1))
+		var slot_idx := int(operation.get("slot", -1))
+		if expected_revision != _base_chest_revision:
+			reason = "stale_revision"
+		elif slot_idx < 0 or slot_idx >= 24:
+			reason = "slot_out_of_range"
+		else:
+			var withdraw_sd: Dictionary = base_world.chest.get_loot_slot(slot_idx)
+			if withdraw_sd.get("item") == null or int(withdraw_sd.get("count", 0)) <= 0:
+				reason = "empty_source"
+			else:
+				var withdraw_count := int(withdraw_sd.get("count", 0)) - 1
+				withdraw_sd["count"] = withdraw_count
+				base_world.chest.set_loot_slot(slot_idx, {"item": null, "count": 0, "meta": {}} if withdraw_count <= 0 else withdraw_sd)
+				accepted = true
 	# Initial supported operation: move/swap/merge between two authoritative
 	# slots in the shared chest. Client submits indices, never item contents.
-	if str(operation.get("type", "")) == "chest_slot_move":
+	elif str(operation.get("type", "")) == "chest_slot_move":
 		var expected_revision := int(operation.get("revision", -1))
 		var from_idx := int(operation.get("from", -1))
 		var to_idx := int(operation.get("to", -1))
