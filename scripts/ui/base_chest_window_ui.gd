@@ -4,6 +4,7 @@ var current_chest: BaseStationsImpl.BaseChest = null
 var _player_inventory: InventoryComponent = null
 var _grid: GridContainer
 var _slots_ui: Array[InventorySlotUI] = []
+var _pending_client_withdrawals: Dictionary = {}
 
 signal slot_hovered(slot_data: Dictionary, is_loot: bool)
 signal slot_unhovered()
@@ -44,6 +45,8 @@ func _init() -> void:
 
 func bind_player_inventory(inv: InventoryComponent) -> void:
 	_player_inventory = inv
+	if not Net.base_chest_transaction_result_received.is_connected(_on_network_transaction_result):
+		Net.base_chest_transaction_result_received.connect(_on_network_transaction_result)
 
 
 func open_for_chest(chest: BaseStationsImpl.BaseChest) -> void:
@@ -95,7 +98,16 @@ func refresh() -> void:
 
 
 func _on_slot_double_clicked(idx: int) -> void:
-	if Net.mode == Net.MODE_CLIENT or current_chest == null or _player_inventory == null:
+	if current_chest == null or _player_inventory == null:
+		return
+	if Net.mode == Net.MODE_CLIENT:
+		var client_sd: Dictionary = current_chest.get_loot_slot(idx)
+		var client_item: ItemData = client_sd.get("item") as ItemData
+		if client_item == null or not _has_room_for_one(client_item, client_sd.get("meta", {}) as Dictionary):
+			return
+		var request_id := Net.request_base_chest_transaction({"type": "chest_withdraw_one", "revision": Net.base_chest_revision, "slot": idx})
+		if request_id > 0:
+			_pending_client_withdrawals[request_id] = {"item": client_item, "meta": (client_sd.get("meta", {}) as Dictionary).duplicate(true)}
 		return
 	var sd: Dictionary = current_chest.get_loot_slot(idx)
 	var item: ItemData = sd.get("item") as ItemData
@@ -109,6 +121,34 @@ func _on_slot_double_clicked(idx: int) -> void:
 		sd["count"] = rem
 		current_chest.set_loot_slot(idx, sd)
 
+
+func _has_room_for_one(item: ItemData, meta: Dictionary) -> bool:
+	if item == null:
+		return false
+	if item.item_type == ItemData.ItemType.BACKPACK and _player_inventory.backpack_equip_slot.get("item") == null:
+		return true
+	if item.max_stack > 1 and meta.is_empty():
+		for container_id in ["belt", "chest", "backpack"]:
+			var slots: Array[Dictionary] = _player_inventory.belt_slots if container_id == "belt" else (_player_inventory.chest_slots if container_id == "chest" else _player_inventory.backpack_slots)
+			for slot_data in slots:
+				var existing: ItemData = slot_data.get("item") as ItemData
+				if existing != null and existing.id == item.id and int(slot_data.get("count", 0)) < item.max_stack and (slot_data.get("meta", {}) as Dictionary).is_empty():
+					return true
+	for container_id in ["backpack", "belt", "chest"]:
+		var slots: Array[Dictionary] = _player_inventory.belt_slots if container_id == "belt" else (_player_inventory.chest_slots if container_id == "chest" else _player_inventory.backpack_slots)
+		for slot_data in slots:
+			if slot_data.get("item") == null:
+				return true
+	return false
+
+
+func _on_network_transaction_result(request_id: int, accepted: bool, _snapshot: Dictionary, _revision: int, _reason: String) -> void:
+	if not _pending_client_withdrawals.has(request_id):
+		return
+	var pending: Dictionary = _pending_client_withdrawals[request_id]
+	_pending_client_withdrawals.erase(request_id)
+	if accepted and _player_inventory != null:
+		_player_inventory.add_item(pending.get("item") as ItemData, 1, pending.get("meta", {}) as Dictionary)
 
 func _on_deposit_ores() -> void:
 	if Net.mode == Net.MODE_CLIENT:
