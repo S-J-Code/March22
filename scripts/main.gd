@@ -96,6 +96,7 @@ func _ready() -> void:
 	Net.player_pose_received.connect(_on_network_player_pose_received)
 	Net.base_chest_snapshot_received.connect(_on_network_base_chest_snapshot_received)
 	Net.base_chest_change_requested.connect(_on_network_base_chest_change_requested)
+	Net.base_chest_transaction_requested.connect(_on_network_base_chest_transaction_requested)
 	Net.elevator_action_requested.connect(_on_network_elevator_action_requested)
 	Net.elevator_state_received.connect(_on_network_elevator_state_received)
 
@@ -1713,6 +1714,17 @@ func _on_network_base_chest_snapshot_received(snapshot: Dictionary) -> void:
 	_applying_network_chest_snapshot = true
 	base_world.chest.load_save_data(snapshot)
 	_applying_network_chest_snapshot = false
+
+func _on_network_base_chest_transaction_requested(peer_id: int, operation: Dictionary, request_id: int) -> void:
+	if Net.mode != Net.MODE_HOST or base_world == null or base_world.chest == null:
+		return
+	# The request protocol is wired separately from legacy snapshots. Until an
+	# operation passes host-side validation, return canonical state without mutation.
+	var snapshot: Dictionary = base_world.chest.get_save_data()
+	Net.send_base_chest_transaction_result(
+		peer_id, request_id, false, snapshot, _base_chest_revision, "operation_not_yet_supported"
+	)
+
 
 func _on_network_base_chest_change_requested(_peer_id: int, snapshot: Dictionary, expected_revision: int, request_id: int) -> void:
 	if Net.mode != Net.MODE_HOST or base_world == null or base_world.chest == null:
