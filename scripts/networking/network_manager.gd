@@ -31,6 +31,7 @@ var remote_protocol_version: int = -1
 signal handshake_succeeded(peer_id: int)
 signal handshake_rejected(peer_id: int, reason: String)
 signal shared_expedition_started(slot: String, seed: int)
+signal player_pose_received(peer_id: int, world_position: Vector3, yaw: float)
 
 
 
@@ -179,3 +180,27 @@ func _rpc_shared_expedition_start(slot: String, seed: int) -> void:
 	if mode != MODE_CLIENT:
 		return
 	shared_expedition_started.emit(slot, seed)
+
+
+func send_player_pose(world_position: Vector3, yaw: float) -> void:
+	if mode == MODE_OFFLINE or not handshake_complete:
+		return
+	if mode == MODE_HOST:
+		_rpc_replicate_player_pose.rpc(1, world_position, yaw)
+	elif mode == MODE_CLIENT:
+		_rpc_submit_player_pose.rpc_id(1, world_position, yaw)
+
+@rpc("any_peer", "call_remote", "unreliable")
+func _rpc_submit_player_pose(world_position: Vector3, yaw: float) -> void:
+	if mode != MODE_HOST:
+		return
+	var sender_id: int = multiplayer.get_remote_sender_id()
+	if sender_id <= 1 or not connected_peers.has(sender_id):
+		return
+	_rpc_replicate_player_pose.rpc(sender_id, world_position, yaw)
+
+@rpc("authority", "call_remote", "unreliable")
+func _rpc_replicate_player_pose(peer_id: int, world_position: Vector3, yaw: float) -> void:
+	if mode == MODE_OFFLINE:
+		return
+	player_pose_received.emit(peer_id, world_position, yaw)
