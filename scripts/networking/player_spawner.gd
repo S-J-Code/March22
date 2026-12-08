@@ -1,0 +1,40 @@
+extends Node
+## Создание и удаление визуальных сетевых аватаров.
+## Этот узел не управляет игровыми персонажами и не меняет офлайн-сцену.
+
+const AVATAR_SCENE: PackedScene = preload("res://scenes/network_player_avatar.tscn")
+
+var avatars_by_peer: Dictionary = {}
+
+func spawn_remote_avatar(peer_id: int, world_position: Vector3 = Vector3.ZERO, yaw: float = 0.0) -> Node3D:
+	if peer_id <= 0:
+		return null
+	if avatars_by_peer.has(peer_id):
+		var existing: Node3D = avatars_by_peer[peer_id] as Node3D
+		if is_instance_valid(existing):
+			existing.call("apply_network_pose", world_position, yaw)
+			return existing
+
+	var avatar := AVATAR_SCENE.instantiate() as Node3D
+	if avatar == null:
+		return null
+	avatar.name = "RemotePlayer_%d" % peer_id
+	add_child(avatar)
+	avatar.call("apply_network_pose", world_position, yaw)
+	avatars_by_peer[peer_id] = avatar
+	return avatar
+
+func update_remote_pose(peer_id: int, world_position: Vector3, yaw: float) -> void:
+	var avatar: Node3D = avatars_by_peer.get(peer_id) as Node3D
+	if avatar != null and is_instance_valid(avatar):
+		avatar.call("apply_network_pose", world_position, yaw)
+
+func despawn_remote_avatar(peer_id: int) -> void:
+	var avatar: Node3D = avatars_by_peer.get(peer_id) as Node3D
+	avatars_by_peer.erase(peer_id)
+	if avatar != null and is_instance_valid(avatar):
+		avatar.queue_free()
+
+func clear_remote_avatars() -> void:
+	for peer_id in avatars_by_peer.keys():
+		despawn_remote_avatar(int(peer_id))
