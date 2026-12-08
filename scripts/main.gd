@@ -94,6 +94,7 @@ func _ready() -> void:
 	Net.shared_location_transition.connect(_on_shared_location_transition)
 	Net.player_pose_received.connect(_on_network_player_pose_received)
 	Net.base_chest_snapshot_received.connect(_on_network_base_chest_snapshot_received)
+	Net.base_chest_change_requested.connect(_on_network_base_chest_change_requested)
 
 	save_manager = SaveManager.new()
 	save_manager.name = "SaveManager"
@@ -725,7 +726,7 @@ func _load_base_world() -> void:
 		_on_base_station_spawned(st)
 
 	save_manager.restore_base_stations(base_world)
-	if Net.mode == Net.MODE_HOST and base_world.chest != null and not base_world.chest.loot_changed.is_connected(_on_base_chest_changed):
+	if base_world.chest != null and not base_world.chest.loot_changed.is_connected(_on_base_chest_changed):
 		base_world.chest.loot_changed.connect(_on_base_chest_changed)
 	_spawn_base_corpses()
 	base_world.apply_resonance(save_manager.get_resonance())
@@ -1673,10 +1674,24 @@ func _on_network_base_chest_snapshot_received(snapshot: Dictionary) -> void:
 	base_world.chest.load_save_data(snapshot)
 	_applying_network_chest_snapshot = false
 
-func _on_base_chest_changed() -> void:
-	if Net.mode != Net.MODE_HOST or not Net.handshake_complete or base_world == null or base_world.chest == null:
+func _on_network_base_chest_change_requested(_peer_id: int, snapshot: Dictionary) -> void:
+	if Net.mode != Net.MODE_HOST or base_world == null or base_world.chest == null:
 		return
+	# Клиент присылает актуальное содержимое после локального действия.
+	# Хост применяет его и рассылает подтверждённое состояние всем клиентам.
+	_applying_network_chest_snapshot = true
+	base_world.chest.load_save_data(snapshot)
+	_applying_network_chest_snapshot = false
 	Net.broadcast_base_chest_snapshot(base_world.chest.get_save_data())
+
+func _on_base_chest_changed() -> void:
+	if _applying_network_chest_snapshot or not Net.handshake_complete or base_world == null or base_world.chest == null:
+		return
+	var snapshot: Dictionary = base_world.chest.get_save_data()
+	if Net.mode == Net.MODE_HOST:
+		Net.broadcast_base_chest_snapshot(snapshot)
+	elif Net.mode == Net.MODE_CLIENT:
+		Net.request_base_chest_change(snapshot)
 
 func _on_network_player_pose_received(peer_id: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int) -> void:
 	if network_player_spawner != null and peer_id != multiplayer.get_unique_id():
