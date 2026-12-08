@@ -9,7 +9,7 @@ var players: Dictionary = {}
 var network_player_spawner: Node = null
 var _network_pose_timer: float = 0.0
 var _applying_network_transition: bool = false
-var _applying_network_chest_snapshot: bool = false
+var _applying_network_chest_snapshot: bool = false\nvar _base_chest_revision: int = 0
 var ui_layer: CanvasLayer
 var world_hover_ui: WorldHoverUI
 var character_window: CharacterWindowUI
