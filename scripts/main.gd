@@ -1729,7 +1729,7 @@ func _on_network_base_chest_transaction_requested(peer_id: int, operation: Dicti
 	# Suppress per-slot chest signals while applying one atomic host transaction.
 	_applying_network_chest_snapshot = true
 	# Client requests a single item from a chest slot. Host removes it from canonical state.
-	if str(operation.get("type", "")) == "chest_withdraw_one":
+	if str(operation.get("type", "")) in ["chest_withdraw_one", "chest_withdraw"]:
 		var expected_revision := int(operation.get("revision", -1))
 		var slot_idx := int(operation.get("slot", -1))
 		if expected_revision != _base_chest_revision:
@@ -1741,10 +1741,15 @@ func _on_network_base_chest_transaction_requested(peer_id: int, operation: Dicti
 			if withdraw_sd.get("item") == null or int(withdraw_sd.get("count", 0)) <= 0:
 				reason = "empty_source"
 			else:
-				var withdraw_count := int(withdraw_sd.get("count", 0)) - 1
-				withdraw_sd["count"] = withdraw_count
-				base_world.chest.set_loot_slot(slot_idx, {"item": null, "count": 0, "meta": {}} if withdraw_count <= 0 else withdraw_sd)
-				accepted = true
+				var requested_count := 1 if str(operation.get("type", "")) == "chest_withdraw_one" else int(operation.get("count", 0))
+				var available_count := int(withdraw_sd.get("count", 0))
+				if requested_count <= 0 or requested_count > available_count:
+					reason = "invalid_count"
+				else:
+					var withdraw_count := available_count - requested_count
+					withdraw_sd["count"] = withdraw_count
+					base_world.chest.set_loot_slot(slot_idx, {"item": null, "count": 0, "meta": {}} if withdraw_count <= 0 else withdraw_sd)
+					accepted = true
 	# Initial supported operation: move/swap/merge between two authoritative
 	# slots in the shared chest. Client submits indices, never item contents.
 	elif str(operation.get("type", "")) == "chest_slot_move":
