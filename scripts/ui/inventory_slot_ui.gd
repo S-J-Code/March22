@@ -360,6 +360,11 @@ func _get_drag_data(_at_position: Vector2) -> Variant:
 
 
 func _can_drop_data(_at_position: Vector2, data: Variant) -> bool:
+	# Base chest is host-authoritative for now: prevent client-side local mutation until item transactions are implemented.
+	if Net.mode == Net.MODE_CLIENT and (container_id == "loot" or str((data as Dictionary).get("from_container", "")) == "loot"):
+		var owner: Node = loot_owner if container_id == "loot" else (data as Dictionary).get("loot_owner") as Node
+		if owner != null and str(owner.get("station_id")) == "base_chest":
+			return false
 	if not (data is Dictionary) or not data.has("from_container"):
 		return false
 	var from_c: String = str(data["from_container"])
@@ -392,6 +397,11 @@ func _can_drop_data(_at_position: Vector2, data: Variant) -> bool:
 
 
 func _drop_data(_at_position: Vector2, data: Variant) -> void:
+	# Safety guard mirrors _can_drop_data in case a drop event is forced programmatically.
+	if Net.mode == Net.MODE_CLIENT and (container_id == "loot" or str((data as Dictionary).get("from_container", "")) == "loot"):
+		var owner: Node = loot_owner if container_id == "loot" else (data as Dictionary).get("loot_owner") as Node
+		if owner != null and str(owner.get("station_id")) == "base_chest":
+			return
 	if not (data is Dictionary) or inventory == null:
 		return
 	var from_c: String = str(data["from_container"])
