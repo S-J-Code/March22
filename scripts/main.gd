@@ -8,6 +8,7 @@ const MINE_SCENE: PackedScene = preload("res://scenes/mine_level.tscn")
 var players: Dictionary = {}
 var network_player_spawner: Node = null
 var _network_pose_timer: float = 0.0
+var _applying_network_transition: bool = false
 var ui_layer: CanvasLayer
 var world_hover_ui: WorldHoverUI
 var character_window: CharacterWindowUI
@@ -89,6 +90,7 @@ func _ready() -> void:
 	Net.connection_status_changed.connect(_on_network_status_changed)
 	Net.peer_joined.connect(_on_network_peer_joined)
 	Net.shared_expedition_started.connect(_on_shared_expedition_started)
+	Net.shared_location_transition.connect(_on_shared_location_transition)
 	Net.player_pose_received.connect(_on_network_player_pose_received)
 
 	save_manager = SaveManager.new()
@@ -492,6 +494,13 @@ func _on_network_start_requested() -> void:
 func _on_shared_expedition_started(slot: String, seed: int) -> void:
 	_on_start_new_game(slot, seed, false)
 
+func _on_shared_location_transition(location: int, mine_level: int) -> void:
+	if location < Location.BASE or location > Location.MINE:
+		return
+	_applying_network_transition = true
+	_enter_location_session(location as Location, mine_level, true)
+	_applying_network_transition = false
+
 func _on_network_join_requested(address: String) -> void:
 	var result: Error = Net.join_session(address)
 	if result == OK:
@@ -586,6 +595,10 @@ func _enter_level_session(target_level: int, save_before_leave: bool = true) -> 
 func _enter_location_session(target_loc: Location, target_mine_level: int = 0, save_before_leave: bool = true) -> void:
 	if _is_transitioning:
 		return
+	if Net.mode == Net.MODE_CLIENT and not _applying_network_transition:
+		return
+	if Net.mode == Net.MODE_HOST and Net.handshake_complete and not _applying_network_transition:
+		Net.broadcast_location_transition(int(target_loc), target_mine_level)
 	if save_before_leave and _session_active:
 		_save_all_state()
 	_is_transitioning = true
