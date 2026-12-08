@@ -2179,6 +2179,9 @@ func revive_player() -> void:
 func get_camera_yaw() -> float:
 	return _camera_pivot.global_rotation.y if _camera_pivot else 0.0
 
+func get_visual_yaw() -> float:
+	return _visuals.global_rotation.y if _visuals else global_rotation.y
+
 
 func _on_breaches_changed(count: int) -> void:
 	if _leak_particles:
