@@ -462,11 +462,11 @@ func _on_network_status_changed(status: String) -> void:
 		"connected":
 			save_menu.show_network_status("Связь установлена · проверяем версию протокола...")
 		"handshake_ok":
-		 save_menu.show_network_status("СОЕДИНЕНИЕ УСТАНОВЛЕНО · протокол совместим")
+			save_menu.show_network_status("СОЕДИНЕНИЕ УСТАНОВЛЕНО · протокол совместим")
 		"connection_failed":
-		 save_menu.show_network_status("ОШИБКА ПОДКЛЮЧЕНИЯ · проверьте IP и брандмауэр")
+			save_menu.show_network_status("ОШИБКА ПОДКЛЮЧЕНИЯ · проверьте IP и брандмауэр")
 		"server_disconnected":
-		 save_menu.show_network_status("ХОСТ ОТКЛЮЧИЛСЯ")
+			save_menu.show_network_status("ХОСТ ОТКЛЮЧИЛСЯ")
 
 func _on_network_peer_joined(peer_id: int) -> void:
 	if save_menu != null and Net.mode == Net.MODE_HOST:
