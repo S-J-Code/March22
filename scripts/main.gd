@@ -1726,18 +1726,13 @@ func _on_network_base_chest_transaction_requested(peer_id: int, operation: Dicti
 	)
 
 
-func _on_network_base_chest_change_requested(_peer_id: int, snapshot: Dictionary, expected_revision: int, request_id: int) -> void:
+func _on_network_base_chest_change_requested(_peer_id: int, _snapshot: Dictionary, _expected_revision: int, request_id: int) -> void:
 	if Net.mode != Net.MODE_HOST or base_world == null or base_world.chest == null:
 		return
-	# Reject stale client state instead of overwriting newer host contents.
-	if expected_revision != _base_chest_revision:
-		Net.reject_base_chest_transaction(request_id)
-		Net.broadcast_base_chest_snapshot(base_world.chest.get_save_data(), _base_chest_revision)
-		return
-	_applying_network_chest_snapshot = true
-	base_world.chest.load_save_data(snapshot)
-	_applying_network_chest_snapshot = false
-	_base_chest_revision += 1
+	# Security boundary: clients must never submit a complete chest snapshot as
+	# authority. This legacy endpoint is deliberately reject-only; the new
+	# operation endpoint will validate individual moves and update host state.
+	Net.reject_base_chest_transaction(request_id)
 	Net.broadcast_base_chest_snapshot(base_world.chest.get_save_data(), _base_chest_revision)
 
 func _on_base_chest_changed() -> void:
