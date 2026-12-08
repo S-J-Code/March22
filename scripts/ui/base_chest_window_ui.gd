@@ -95,7 +95,7 @@ func refresh() -> void:
 
 
 func _on_slot_double_clicked(idx: int) -> void:
-	if current_chest == null or _player_inventory == null:
+	if Net.mode == Net.MODE_CLIENT or current_chest == null or _player_inventory == null:
 		return
 	var sd: Dictionary = current_chest.get_loot_slot(idx)
 	var item: ItemData = sd.get("item") as ItemData
@@ -140,5 +140,7 @@ func _on_deposit_ores() -> void:
 
 
 func _on_take_all() -> void:
+	if Net.mode == Net.MODE_CLIENT:
+		return
 	if current_chest and _player_inventory:
 		current_chest.withdraw_all_to_inventory(_player_inventory)
