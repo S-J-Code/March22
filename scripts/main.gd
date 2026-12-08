@@ -9,7 +9,8 @@ var players: Dictionary = {}
 var network_player_spawner: Node = null
 var _network_pose_timer: float = 0.0
 var _applying_network_transition: bool = false
-var _applying_network_chest_snapshot: bool = false\nvar _base_chest_revision: int = 0\nvar _base_chest_revision: int = 0
+var _applying_network_chest_snapshot: bool = false
+var _base_chest_revision: int = 0
 var ui_layer: CanvasLayer
 var world_hover_ui: WorldHoverUI
 var character_window: CharacterWindowUI
@@ -1716,21 +1717,26 @@ func _on_network_base_chest_snapshot_received(snapshot: Dictionary) -> void:
 func _on_network_base_chest_change_requested(_peer_id: int, snapshot: Dictionary, expected_revision: int, request_id: int) -> void:
 	if Net.mode != Net.MODE_HOST or base_world == null or base_world.chest == null:
 		return
-	# Клиент присылает актуальное содержимое после локального действия.
-	# Хост применяет его и рассылает подтверждённое состояние всем клиентам.
+	# Reject stale client state instead of overwriting newer host contents.
+	if expected_revision != _base_chest_revision:
+		Net.reject_base_chest_transaction(request_id)
+		Net.broadcast_base_chest_snapshot(base_world.chest.get_save_data(), _base_chest_revision)
+		return
 	_applying_network_chest_snapshot = true
 	base_world.chest.load_save_data(snapshot)
 	_applying_network_chest_snapshot = false
-	Net.broadcast_base_chest_snapshot(base_world.chest.get_save_data())
+	_base_chest_revision += 1
+	Net.broadcast_base_chest_snapshot(base_world.chest.get_save_data(), _base_chest_revision)
 
 func _on_base_chest_changed() -> void:
 	if _applying_network_chest_snapshot or not Net.handshake_complete or base_world == null or base_world.chest == null:
 		return
 	var snapshot: Dictionary = base_world.chest.get_save_data()
 	if Net.mode == Net.MODE_HOST:
-		Net.broadcast_base_chest_snapshot(snapshot)
+		_base_chest_revision += 1
+		Net.broadcast_base_chest_snapshot(snapshot, _base_chest_revision)
 	elif Net.mode == Net.MODE_CLIENT:
-		Net.request_base_chest_change(snapshot)
+		Net.request_base_chest_change(snapshot, _base_chest_revision)
 
 func _on_network_player_pose_received(peer_id: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int) -> void:
 	if network_player_spawner != null and peer_id != multiplayer.get_unique_id():
