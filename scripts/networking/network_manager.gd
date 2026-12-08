@@ -33,7 +33,11 @@ signal handshake_rejected(peer_id: int, reason: String)
 signal shared_expedition_started(slot: String, seed: int)
 signal shared_location_transition(location: int, mine_level: int)
 signal base_chest_snapshot_received(snapshot: Dictionary)
-signal base_chest_change_requested(peer_id: int, snapshot: Dictionary)
+signal base_chest_change_requested(peer_id: int, snapshot: Dictionary, expected_revision: int, request_id: int)
+signal base_chest_transaction_rejected(request_id: int, current_revision: int)
+signal base_chest_revision_received(revision: int)
+var base_chest_revision: int = 0
+var _base_chest_request_id: int = 0
 signal player_pose_received(peer_id: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int)
 
 signal elevator_action_requested(peer_id: int, action: String, value: int)
