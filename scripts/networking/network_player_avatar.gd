@@ -4,6 +4,20 @@ extends Node3D
 
 @onready var visuals: Node3D = $Visuals
 
+var target_position: Vector3 = Vector3.ZERO
+var target_yaw: float = 0.0
+var has_network_pose: bool = false
+
 func apply_network_pose(world_position: Vector3, yaw: float) -> void:
-	global_position = world_position
-	visuals.rotation.y = yaw
+	target_position = world_position
+	target_yaw = yaw
+	if not has_network_pose:
+		global_position = world_position
+		visuals.rotation.y = yaw
+		has_network_pose = true
+
+func _process(delta: float) -> void:
+	if not has_network_pose:
+		return
+	global_position = global_position.lerp(target_position, minf(delta * 12.0, 1.0))
+	visuals.rotation.y = lerp_angle(visuals.rotation.y, target_yaw, minf(delta * 12.0, 1.0))
