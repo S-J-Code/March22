@@ -9,6 +9,7 @@ var players: Dictionary = {}
 var network_player_spawner: Node = null
 var _network_pose_timer: float = 0.0
 var _applying_network_transition: bool = false
+var _applying_network_chest_snapshot: bool = false
 var ui_layer: CanvasLayer
 var world_hover_ui: WorldHoverUI
 var character_window: CharacterWindowUI
@@ -1668,7 +1669,9 @@ func _on_network_handshake_succeeded(peer_id: int) -> void:
 func _on_network_base_chest_snapshot_received(snapshot: Dictionary) -> void:
 	if base_world == null or base_world.chest == null:
 		return
+	_applying_network_chest_snapshot = true
 	base_world.chest.load_save_data(snapshot)
+	_applying_network_chest_snapshot = false
 
 func _on_base_chest_changed() -> void:
 	if Net.mode != Net.MODE_HOST or not Net.handshake_complete or base_world == null or base_world.chest == null:
