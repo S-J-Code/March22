@@ -106,9 +106,6 @@ func _on_peer_disconnected(peer_id: int) -> void:
 	peer_left.emit(peer_id)
 
 
-func _on_connected_to_server() -> void:
-	_set_status("connected")
-
 
 func _on_connection_failed() -> void:
 	_set_status("connection_failed")
@@ -124,3 +121,47 @@ func _on_server_disconnected() -> void:
 func _set_status(value: String) -> void:
 	session_status = value
 	connection_status_changed.emit(value)
+
+
+const PROTOCOL_VERSION: int = 1
+var handshake_complete: bool = false
+var remote_protocol_version: int = -1
+
+signal handshake_succeeded(peer_id: int)
+signal handshake_rejected(peer_id: int, reason: String)
+
+
+func _on_connected_to_server() -> void:
+	_set_status("connected")
+	handshake_complete = false
+	_rpc_handshake_request.rpc_id(1, PROTOCOL_VERSION)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_handshake_request(client_version: int) -> void:
+	if mode != MODE_HOST:
+		return
+	var sender_id: int = multiplayer.get_remote_sender_id()
+	if client_version != PROTOCOL_VERSION:
+		_rpc_handshake_response.rpc_id(sender_id, false, PROTOCOL_VERSION, "protocol_mismatch")
+		connected_peers.erase(sender_id)
+		handshake_rejected.emit(sender_id, "protocol_mismatch")
+		return
+	_rpc_handshake_response.rpc_id(sender_id, true, PROTOCOL_VERSION, "ok")
+	handshake_complete = true
+	handshake_succeeded.emit(sender_id)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_handshake_response(accepted: bool, server_version: int, reason: String) -> void:
+	if mode != MODE_CLIENT:
+		return
+	remote_protocol_version = server_version
+	handshake_complete = accepted and server_version == PROTOCOL_VERSION
+	if handshake_complete:
+		_set_status("handshake_ok")
+		handshake_succeeded.emit(1)
+	else:
+		_set_status("handshake_rejected")
+		handshake_rejected.emit(1, reason)
+		leave_session()
