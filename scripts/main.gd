@@ -1726,6 +1726,8 @@ func _on_network_base_chest_transaction_requested(peer_id: int, operation: Dicti
 		return
 	var accepted := false
 	var reason := "invalid_operation"
+	# Suppress per-slot chest signals while applying one atomic host transaction.
+	_applying_network_chest_snapshot = true
 	# Client requests a single item from a chest slot. Host removes it from canonical state.
 	if str(operation.get("type", "")) == "chest_withdraw_one":
 		var expected_revision := int(operation.get("revision", -1))
@@ -1778,6 +1780,7 @@ func _on_network_base_chest_transaction_requested(peer_id: int, operation: Dicti
 					accepted = true
 				else:
 					reason = "destination_rejected_item"
+	_applying_network_chest_snapshot = false
 	if accepted:
 		_base_chest_revision += 1
 	var snapshot: Dictionary = base_world.chest.get_save_data()
