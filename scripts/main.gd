@@ -246,6 +246,8 @@ func _ready() -> void:
 	save_menu.load_game_requested.connect(_on_load_game)
 	save_menu.settings_requested.connect(_on_main_menu_settings_requested)
 	save_menu.multiplayer_requested.connect(_on_main_menu_multiplayer_requested)
+	save_menu.network_host_requested.connect(_on_network_host_requested)
+	save_menu.network_join_requested.connect(_on_network_join_requested)
 	ui_layer.add_child(save_menu)
 
 	codex_window = CodexWindowUI.new()
@@ -449,8 +451,21 @@ func _on_main_menu_settings_requested() -> void:
 
 
 func _on_main_menu_multiplayer_requested() -> void:
-	# Сетевой режим требует отдельной реализации транспорта и синхронизации мира.
 	return
+
+func _on_network_host_requested() -> void:
+	var result: Error = Net.host_session()
+	if result == OK:
+		save_menu.show_network_status("ХОСТ ЗАПУЩЕН · порт %d · ожидаем подключение" % Net.DEFAULT_PORT)
+	else:
+		save_menu.show_network_status("Не удалось создать сервер (код %d)" % result)
+
+func _on_network_join_requested(address: String) -> void:
+	var result: Error = Net.join_session(address)
+	if result == OK:
+		save_menu.show_network_status("Подключаемся к %s:%d..." % [address, Net.DEFAULT_PORT])
+	else:
+		save_menu.show_network_status("Не удалось подключиться (код %d)" % result)
 
 
 func _on_save_and_menu_requested() -> void:
