@@ -36,6 +36,11 @@ signal base_chest_snapshot_received(snapshot: Dictionary)
 signal base_chest_change_requested(peer_id: int, snapshot: Dictionary, expected_revision: int, request_id: int)
 signal base_chest_transaction_rejected(request_id: int, current_revision: int)
 signal base_chest_revision_received(revision: int)
+# T-23: item-level chest transaction protocol. Legacy snapshot requests remain temporarily
+# available until the inventory UI is migrated in the following commits.
+signal base_chest_transaction_requested(peer_id: int, operation: Dictionary, request_id: int)
+signal base_chest_transaction_result_received(request_id: int, accepted: bool, snapshot: Dictionary, revision: int, reason: String)
+var _base_chest_transaction_request_id: int = 0
 var base_chest_revision: int = 0
 var _base_chest_request_id: int = 0
 signal player_pose_received(peer_id: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int)
@@ -255,6 +260,38 @@ func _rpc_request_base_chest_change(snapshot: Dictionary, expected_revision: int
 func _rpc_base_chest_snapshot(snapshot: Dictionary, revision: int) -> void:
 	if mode == MODE_CLIENT:
 		base_chest_revision = revision
+		base_chest_snapshot_received.emit(snapshot)
+		base_chest_revision_received.emit(revision)
+
+# Client submits an operation, never a client-authored chest snapshot.
+func request_base_chest_transaction(operation: Dictionary) -> void:
+	if mode != MODE_CLIENT or not handshake_complete:
+		return
+	_base_chest_transaction_request_id += 1
+	_rpc_request_base_chest_transaction.rpc_id(1, operation, _base_chest_transaction_request_id)
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_base_chest_transaction(operation: Dictionary, request_id: int) -> void:
+	if mode != MODE_HOST or not handshake_complete:
+		return
+	var sender_id: int = multiplayer.get_remote_sender_id()
+	if sender_id <= 1 or not connected_peers.has(sender_id):
+		return
+	base_chest_transaction_requested.emit(sender_id, operation, request_id)
+
+# Host returns authoritative state with every decision so clients can reconcile safely.
+func send_base_chest_transaction_result(peer_id: int, request_id: int, accepted: bool, snapshot: Dictionary, revision: int, reason: String = "") -> void:
+	if mode != MODE_HOST:
+		return
+	_rpc_base_chest_transaction_result.rpc_id(peer_id, request_id, accepted, snapshot, revision, reason)
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_base_chest_transaction_result(request_id: int, accepted: bool, snapshot: Dictionary, revision: int, reason: String) -> void:
+	if mode != MODE_CLIENT:
+		return
+	base_chest_revision = revision
+	base_chest_transaction_result_received.emit(request_id, accepted, snapshot, revision, reason)
+	if not accepted:
 		base_chest_snapshot_received.emit(snapshot)
 		base_chest_revision_received.emit(revision)
 
