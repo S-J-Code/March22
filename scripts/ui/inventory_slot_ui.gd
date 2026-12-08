@@ -304,7 +304,7 @@ func _gui_input(event: InputEvent) -> void:
 
 
 func _quick_transfer() -> bool:
-	if inventory == null:
+	if inventory == null or Net.mode == Net.MODE_CLIENT:
 		return false
 	var item: ItemData = _get_current_slot_data().get("item") as ItemData
 	if item == null:
@@ -398,6 +398,18 @@ func _drop_data(_at_position: Vector2, data: Variant) -> void:
 	var from_i: int = int(data["from_index"])
 	var src_loot: Node = data.get("loot_owner")
 	var drag_item: ItemData = data.get("item") as ItemData
+
+	# Network clients must not mutate shared chest or personal inventory locally.
+	# Chest-internal moves go through the host's revision-checked transaction.
+	if Net.mode == Net.MODE_CLIENT and (from_c == "loot" or container_id == "loot"):
+		if from_c == "loot" and container_id == "loot" and src_loot == loot_owner and src_loot != null:
+			Net.request_base_chest_transaction({
+				"type": "chest_slot_move",
+				"revision": Net.base_chest_revision,
+				"from": from_i,
+				"to": slot_index,
+			})
+		return
 
 	# 0. Батарея -> оружие
 	if drag_item != null and drag_item.item_type == ItemData.ItemType.BATTERY and from_c != "loot" and container_id != "loot":
