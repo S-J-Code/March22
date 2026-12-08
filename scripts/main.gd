@@ -460,7 +460,7 @@ func _on_network_status_changed(status: String) -> void:
 		return
 	match status:
 		"connected":
-		 save_menu.show_network_status("Связь установлена · проверяем версию протокола...")
+			save_menu.show_network_status("Связь установлена · проверяем версию протокола...")
 		"handshake_ok":
 		 save_menu.show_network_status("СОЕДИНЕНИЕ УСТАНОВЛЕНО · протокол совместим")
 		"connection_failed":
