@@ -1718,12 +1718,49 @@ func _on_network_base_chest_snapshot_received(snapshot: Dictionary) -> void:
 func _on_network_base_chest_transaction_requested(peer_id: int, operation: Dictionary, request_id: int) -> void:
 	if Net.mode != Net.MODE_HOST or base_world == null or base_world.chest == null:
 		return
-	# The request protocol is wired separately from legacy snapshots. Until an
-	# operation passes host-side validation, return canonical state without mutation.
+	var accepted := false
+	var reason := "invalid_operation"
+	# Initial supported operation: move/swap/merge between two authoritative
+	# slots in the shared chest. Client submits indices, never item contents.
+	if str(operation.get("type", "")) == "chest_slot_move":
+		var expected_revision := int(operation.get("revision", -1))
+		var from_idx := int(operation.get("from", -1))
+		var to_idx := int(operation.get("to", -1))
+		if expected_revision != _base_chest_revision:
+			reason = "stale_revision"
+		elif from_idx < 0 or from_idx >= 24 or to_idx < 0 or to_idx >= 24 or from_idx == to_idx:
+			reason = "slot_out_of_range"
+		else:
+			var src: Dictionary = base_world.chest.get_loot_slot(from_idx)
+			var dst: Dictionary = base_world.chest.get_loot_slot(to_idx)
+			var src_item: ItemData = src.get("item") as ItemData
+			var dst_item: ItemData = dst.get("item") as ItemData
+			if src_item == null or int(src.get("count", 0)) <= 0:
+				reason = "empty_source"
+			elif dst_item != null and src_item.id == dst_item.id and src_item.max_stack > 1 and src.get("meta", {}).is_empty() and dst.get("meta", {}).is_empty():
+				var space := src_item.max_stack - int(dst.get("count", 0))
+				if space > 0:
+					var moved := mini(int(src.get("count", 0)), space)
+					var next_src := src.duplicate(true)
+					var next_dst := dst.duplicate(true)
+					next_src["count"] = int(src.get("count", 0)) - moved
+					next_dst["count"] = int(dst.get("count", 0)) + moved
+					base_world.chest.set_loot_slot(from_idx, {"item": null, "count": 0, "meta": {}} if int(next_src["count"]) <= 0 else next_src)
+					base_world.chest.set_loot_slot(to_idx, next_dst)
+					accepted = true
+			else:
+				if dst_item == null or dst_item.max_stack <= 1 or base_world.chest.can_accept_loot_slot(from_idx, dst_item):
+					base_world.chest.set_loot_slot(from_idx, dst)
+					base_world.chest.set_loot_slot(to_idx, src)
+					accepted = true
+				else:
+					reason = "destination_rejected_item"
+	if accepted:
+		_base_chest_revision += 1
 	var snapshot: Dictionary = base_world.chest.get_save_data()
-	Net.send_base_chest_transaction_result(
-		peer_id, request_id, false, snapshot, _base_chest_revision, "operation_not_yet_supported"
-	)
+	if accepted:
+		Net.broadcast_base_chest_snapshot(snapshot, _base_chest_revision)
+	Net.send_base_chest_transaction_result(peer_id, request_id, accepted, snapshot, _base_chest_revision, "ok" if accepted else reason)
 
 
 func _on_network_base_chest_change_requested(_peer_id: int, _snapshot: Dictionary, _expected_revision: int, request_id: int) -> void:
