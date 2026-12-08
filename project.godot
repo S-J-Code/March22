@@ -24,6 +24,7 @@ config/icon="res://icon.svg"
 [autoload]
 
 GameDB="*uid://kadksvypitgb"
+Net="*res://scripts/networking/network_manager.gd"
 
 [display]
 
