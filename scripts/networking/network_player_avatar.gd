@@ -1,18 +1,15 @@
 extends Node3D
-## Лёгкий сетевой аватар: только визуальное представление, без ввода,
-## камеры, инвентаря, урона и локальной игровой симуляции.
+## Визуальный сетевой персонаж без локального управления и игровой симуляции.
 
 @onready var visuals: Node3D = $Visuals
-var model_rig: PlayerModelRig
-var target_moving: bool = false
-var target_equipped_tool: int = PlayerModelRig.EquippedTool.NONE
-var previous_position: Vector3 = Vector3.ZERO
+@onready var flashlight: SpotLight3D = $Visuals/Flashlight
+@onready var flashlight_spill: SpotLight3D = $Visuals/FlashlightSpill
 
+var model_rig: PlayerModelRig
 var target_position: Vector3 = Vector3.ZERO
 var target_yaw: float = 0.0
 var target_flashlight_on: bool = true
-@onready var flashlight: SpotLight3D = $Visuals/Flashlight
-@onready var flashlight_spill: SpotLight3D = $Visuals/FlashlightSpill
+var target_equipped_tool: int = PlayerModelRig.EquippedTool.NONE
 var has_network_pose: bool = false
 
 func _ready() -> void:
@@ -25,8 +22,11 @@ func apply_network_pose(world_position: Vector3, yaw: float, flashlight_on: bool
 	target_position = world_position
 	target_yaw = yaw
 	target_flashlight_on = flashlight_on
+	target_equipped_tool = equipped_tool
 	flashlight.visible = flashlight_on
 	flashlight_spill.visible = flashlight_on
+	if model_rig != null:
+		model_rig.set_equipped_tool(equipped_tool as PlayerModelRig.EquippedTool)
 	if not has_network_pose:
 		global_position = world_position
 		visuals.rotation.y = yaw
@@ -35,5 +35,10 @@ func apply_network_pose(world_position: Vector3, yaw: float, flashlight_on: bool
 func _process(delta: float) -> void:
 	if not has_network_pose:
 		return
+	var old_position: Vector3 = global_position
 	global_position = global_position.lerp(target_position, minf(delta * 12.0, 1.0))
 	visuals.rotation.y = lerp_angle(visuals.rotation.y, target_yaw, minf(delta * 12.0, 1.0))
+	if model_rig != null:
+		var move_velocity: Vector3 = (global_position - old_position) / maxf(delta, 0.001)
+		model_rig.set_equipped_tool(target_equipped_tool as PlayerModelRig.EquippedTool)
+		model_rig.update_animation_v2(delta, move_velocity, -visuals.global_transform.basis.z, false, true, 0.0)
