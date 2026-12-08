@@ -41,6 +41,9 @@ signal base_chest_revision_received(revision: int)
 signal base_chest_transaction_requested(peer_id: int, operation: Dictionary, request_id: int)
 signal base_chest_transaction_result_received(request_id: int, accepted: bool, snapshot: Dictionary, revision: int, reason: String)
 var _base_chest_transaction_request_id: int = 0
+# Monotonic request sequence per peer prevents replaying an already processed
+# reliable transaction packet after reconnect/resend.
+var _last_chest_transaction_request_by_peer: Dictionary = {}
 var base_chest_revision: int = 0
 var _base_chest_request_id: int = 0
 signal player_pose_received(peer_id: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int)
@@ -118,6 +121,8 @@ func leave_session() -> void:
 	multiplayer_peer = null
 	mode = MODE_OFFLINE
 	connected_peers.clear()
+	_last_chest_transaction_request_by_peer.clear()
+	handshake_complete = false
 	_set_status("offline")
 	session_ended.emit()
 
@@ -129,6 +134,7 @@ func _on_peer_connected(peer_id: int) -> void:
 
 func _on_peer_disconnected(peer_id: int) -> void:
 	connected_peers.erase(peer_id)
+	_last_chest_transaction_request_by_peer.erase(peer_id)
 	peer_left.emit(peer_id)
 
 
@@ -277,6 +283,14 @@ func _rpc_request_base_chest_transaction(operation: Dictionary, request_id: int)
 	var sender_id: int = multiplayer.get_remote_sender_id()
 	if sender_id <= 1 or not connected_peers.has(sender_id):
 		return
+	# Bound untrusted payload size/shape before handing it to gameplay code.
+	if request_id <= 0 or operation.size() > 12:
+		return
+	var last_id: int = int(_last_chest_transaction_request_by_peer.get(sender_id, 0))
+	if request_id <= last_id:
+		# Duplicate/out-of-order requests must never execute a second time.
+		return
+	_last_chest_transaction_request_by_peer[sender_id] = request_id
 	base_chest_transaction_requested.emit(sender_id, operation, request_id)
 
 # Host returns authoritative state with every decision so clients can reconcile safely.
