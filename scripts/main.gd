@@ -95,6 +95,7 @@ func _ready() -> void:
 	Net.shared_location_transition.connect(_on_shared_location_transition)
 	Net.player_pose_received.connect(_on_network_player_pose_received)
 	Net.base_chest_snapshot_received.connect(_on_network_base_chest_snapshot_received)
+	Net.base_chest_transaction_result_received.connect(_on_network_base_chest_transaction_result_received)
 	Net.base_chest_change_requested.connect(_on_network_base_chest_change_requested)
 	Net.base_chest_transaction_requested.connect(_on_network_base_chest_transaction_requested)
 	Net.elevator_action_requested.connect(_on_network_elevator_action_requested)
@@ -1707,6 +1708,11 @@ func _on_network_elevator_state_received(selected_level: int, max_unlocked_level
 	if base_world != null and is_instance_valid(base_world) and base_world.elevator_pad != null:
 		base_world.elevator_pad.selected_level = selected_mine_level
 	_sync_elevator_ui()
+
+func _on_network_base_chest_transaction_result_received(_request_id: int, accepted: bool, snapshot: Dictionary, _revision: int, _reason: String) -> void:
+	if accepted:
+		_on_network_base_chest_snapshot_received(snapshot)
+
 
 func _on_network_base_chest_snapshot_received(snapshot: Dictionary) -> void:
 	if base_world == null or base_world.chest == null:
