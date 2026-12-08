@@ -970,7 +970,7 @@ func _process(_delta: float) -> void:
 		_network_pose_timer += _delta
 		if _network_pose_timer >= 0.05:
 			_network_pose_timer = 0.0
-			Net.send_player_pose(player.global_position, player.global_rotation.y, player.is_flashlight_on)
+			Net.send_player_pose(player.global_position, player.get_visual_yaw(), player.is_flashlight_on)
 
 	if player and world_manager and current_level > 0:
 		world_manager.update_chunks_around([player.global_position])
