@@ -36,6 +36,9 @@ signal base_chest_snapshot_received(snapshot: Dictionary)
 signal base_chest_change_requested(peer_id: int, snapshot: Dictionary)
 signal player_pose_received(peer_id: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int)
 
+signal elevator_action_requested(peer_id: int, action: String, value: int)
+signal elevator_state_received(selected_level: int, max_unlocked_level: int)
+
 
 
 
@@ -246,3 +249,27 @@ func _rpc_request_base_chest_change(snapshot: Dictionary) -> void:
 func _rpc_base_chest_snapshot(snapshot: Dictionary) -> void:
 	if mode == MODE_CLIENT:
 		base_chest_snapshot_received.emit(snapshot)
+
+func request_elevator_action(action: String, value: int = 0) -> void:
+	if mode != MODE_CLIENT or not handshake_complete:
+		return
+	_rpc_request_elevator_action.rpc_id(1, action, value)
+
+func broadcast_elevator_state(selected_level: int, max_unlocked_level: int) -> void:
+	if mode != MODE_HOST or not handshake_complete:
+		return
+	_rpc_elevator_state.rpc(selected_level, max_unlocked_level)
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_elevator_action(action: String, value: int) -> void:
+	if mode != MODE_HOST or action not in ["step", "unlock", "descend", "return"]:
+		return
+	var sender_id: int = multiplayer.get_remote_sender_id()
+	if sender_id <= 1 or not connected_peers.has(sender_id):
+		return
+	elevator_action_requested.emit(sender_id, action, value)
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_elevator_state(selected_level: int, max_unlocked_level: int) -> void:
+	if mode == MODE_CLIENT:
+		elevator_state_received.emit(clampi(selected_level, 1, 5), clampi(max_unlocked_level, 1, 5))
