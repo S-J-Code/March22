@@ -95,6 +95,8 @@ func _ready() -> void:
 	Net.player_pose_received.connect(_on_network_player_pose_received)
 	Net.base_chest_snapshot_received.connect(_on_network_base_chest_snapshot_received)
 	Net.base_chest_change_requested.connect(_on_network_base_chest_change_requested)
+	Net.elevator_action_requested.connect(_on_network_elevator_action_requested)
+	Net.elevator_state_received.connect(_on_network_elevator_state_received)
 
 	save_manager = SaveManager.new()
 	save_manager.name = "SaveManager"
@@ -909,6 +911,9 @@ func _on_pad_level_changed(lvl: int, _depth_m: float) -> void:
 
 
 func _on_elevator_step_requested(delta_lvl: int) -> void:
+	if Net.mode == Net.MODE_CLIENT:
+		Net.request_elevator_action("step", delta_lvl)
+		return
 	if current_level == 0 and base_world != null and is_instance_valid(base_world) and base_world.elevator_pad != null:
 		base_world.elevator_pad.step_level(delta_lvl)
 		selected_mine_level = base_world.elevator_pad.selected_level
@@ -918,6 +923,9 @@ func _on_elevator_step_requested(delta_lvl: int) -> void:
 
 
 func _on_elevator_descend_requested(target_level: int) -> void:
+	if Net.mode == Net.MODE_CLIENT:
+		Net.request_elevator_action("descend", target_level)
+		return
 	if _is_transitioning:
 		return
 	if sound_manager:
@@ -931,6 +939,9 @@ func _on_elevator_descend_requested(target_level: int) -> void:
 
 
 func _on_return_to_base_requested() -> void:
+	if Net.mode == Net.MODE_CLIENT:
+		Net.request_elevator_action("return", 0)
+		return
 	if _is_transitioning:
 		return
 	if sound_manager:
@@ -1502,6 +1513,9 @@ func _apply_progression() -> void:
 
 
 func _on_elevator_unlock_requested() -> void:
+	if Net.mode == Net.MODE_CLIENT:
+		Net.request_elevator_action("unlock", 0)
+		return
 	if progression == null or player == null or player.inventory == null:
 		return
 	var chest: BaseStationsImpl.BaseChest = base_world.chest if (base_world != null and is_instance_valid(base_world)) else null
@@ -1513,6 +1527,8 @@ func _on_elevator_unlock_requested() -> void:
 	selected_mine_level = progression.max_unlocked_level
 	player.status_message.emit("Бур-лифт пробит! Открыт уровень -%d." % progression.max_unlocked_level, 3.0)
 	_sync_elevator_ui()
+	if Net.mode == Net.MODE_HOST:
+		Net.broadcast_elevator_state(selected_mine_level, progression.max_unlocked_level)
 
 
 func _on_world_hover_changed(target: Node, in_range: bool) -> void:
@@ -1666,6 +1682,29 @@ func _on_network_handshake_succeeded(peer_id: int) -> void:
 	var spawn_pos: Vector3 = player.global_position + Vector3(2.0, 0.0, 0.0)
 	network_player_spawner.call("spawn_remote_avatar", peer_id, spawn_pos, 0.0)
 
+
+
+func _on_network_elevator_action_requested(_peer_id: int, action: String, value: int) -> void:
+	if Net.mode != Net.MODE_HOST:
+		return
+	match action:
+		"step":
+			_on_elevator_step_requested(clampi(value, -1, 1))
+		"unlock":
+			_on_elevator_unlock_requested()
+		"descend":
+			_on_elevator_descend_requested(clampi(value, 1, SaveManager.MAX_MINE_LEVEL))
+		"return":
+			_on_return_to_base_requested()
+	Net.broadcast_elevator_state(selected_mine_level, progression.max_unlocked_level if progression != null else 1)
+
+func _on_network_elevator_state_received(selected_level: int, max_unlocked_level: int) -> void:
+	selected_mine_level = clampi(selected_level, 1, SaveManager.MAX_MINE_LEVEL)
+	if progression != null:
+		progression.max_unlocked_level = clampi(max_unlocked_level, 1, SaveManager.MAX_MINE_LEVEL)
+	if base_world != null and is_instance_valid(base_world) and base_world.elevator_pad != null:
+		base_world.elevator_pad.selected_level = selected_mine_level
+	_sync_elevator_ui()
 
 func _on_network_base_chest_snapshot_received(snapshot: Dictionary) -> void:
 	if base_world == null or base_world.chest == null:
