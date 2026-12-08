@@ -33,6 +33,7 @@ signal handshake_rejected(peer_id: int, reason: String)
 signal shared_expedition_started(slot: String, seed: int)
 signal shared_location_transition(location: int, mine_level: int)
 signal base_chest_snapshot_received(snapshot: Dictionary)
+signal base_chest_change_requested(peer_id: int, snapshot: Dictionary)
 signal player_pose_received(peer_id: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int)
 
 
@@ -226,6 +227,20 @@ func broadcast_base_chest_snapshot(snapshot: Dictionary) -> void:
 	if mode != MODE_HOST or not handshake_complete:
 		return
 	_rpc_base_chest_snapshot.rpc(snapshot)
+
+func request_base_chest_change(snapshot: Dictionary) -> void:
+	if mode != MODE_CLIENT or not handshake_complete:
+		return
+	_rpc_request_base_chest_change.rpc_id(1, snapshot)
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_base_chest_change(snapshot: Dictionary) -> void:
+	if mode != MODE_HOST:
+		return
+	var sender_id: int = multiplayer.get_remote_sender_id()
+	if sender_id <= 1 or not connected_peers.has(sender_id):
+		return
+	base_chest_change_requested.emit(sender_id, snapshot)
 
 @rpc("authority", "call_remote", "reliable")
 func _rpc_base_chest_snapshot(snapshot: Dictionary) -> void:
