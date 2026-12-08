@@ -7,6 +7,7 @@ const MINE_SCENE: PackedScene = preload("res://scenes/mine_level.tscn")
 
 var players: Dictionary = {}
 var network_player_spawner: Node = null
+var _network_pose_timer: float = 0.0
 var ui_layer: CanvasLayer
 var world_hover_ui: WorldHoverUI
 var character_window: CharacterWindowUI
@@ -88,6 +89,7 @@ func _ready() -> void:
 	Net.connection_status_changed.connect(_on_network_status_changed)
 	Net.peer_joined.connect(_on_network_peer_joined)
 	Net.shared_expedition_started.connect(_on_shared_expedition_started)
+	Net.player_pose_received.connect(_on_network_player_pose_received)
 
 	save_manager = SaveManager.new()
 	save_manager.name = "SaveManager"
@@ -964,6 +966,11 @@ func _sync_elevator_ui() -> void:
 func _process(_delta: float) -> void:
 	if _is_transitioning:
 		return
+	if player and Net.mode != Net.MODE_OFFLINE and Net.handshake_complete:
+		_network_pose_timer += _delta
+		if _network_pose_timer >= 0.05:
+			_network_pose_timer = 0.0
+			Net.send_player_pose(player.global_position, player.global_rotation.y)
 
 	if player and world_manager and current_level > 0:
 		world_manager.update_chunks_around([player.global_position])
@@ -1641,6 +1648,10 @@ func _on_network_handshake_succeeded(peer_id: int) -> void:
 	var spawn_pos: Vector3 = player.global_position + Vector3(2.0, 0.0, 0.0)
 	network_player_spawner.call("spawn_remote_avatar", peer_id, spawn_pos, 0.0)
 
+
+func _on_network_player_pose_received(peer_id: int, world_position: Vector3, yaw: float) -> void:
+	if network_player_spawner != null and peer_id != multiplayer.get_unique_id():
+		network_player_spawner.call("update_remote_pose", peer_id, world_position, yaw)
 
 func _on_network_peer_left(peer_id: int) -> void:
 	if network_player_spawner != null:
