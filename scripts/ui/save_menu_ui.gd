@@ -21,6 +21,7 @@ signal settings_requested()
 signal multiplayer_requested()
 signal network_host_requested()
 signal network_join_requested(address: String)
+signal network_start_requested()
 
 signal start_new_game_requested(slot: String)
 signal load_game_requested(slot: String)
@@ -211,6 +212,11 @@ func _init() -> void:
 	join_btn.custom_minimum_size = Vector2(0, 44)
 	join_btn.pressed.connect(func(): network_join_requested.emit(_ip_input.text.strip_edges()))
 	network_root.add_child(join_btn)
+	var start_network_btn := Button.new()
+	start_network_btn.text = "ВЫБРАТЬ СОХРАНЕНИЕ И НАЧАТЬ"
+	start_network_btn.custom_minimum_size = Vector2(0, 44)
+	start_network_btn.pressed.connect(func(): network_start_requested.emit())
+	network_root.add_child(start_network_btn)
 	var network_back := Button.new()
 	network_back.text = "НАЗАД"
 	network_back.pressed.connect(show_main)
