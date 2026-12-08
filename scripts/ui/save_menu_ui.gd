@@ -10,6 +10,8 @@ var _delete_btn: Button
 var _detail_lbl: Label
 var _main_actions: VBoxContainer
 var _slot_shell: PanelContainer
+var _network_shell: PanelContainer
+var _ip_input: LineEdit
 var _title_label: Label
 var _subtitle_label: Label
 var _back_btn: Button
@@ -17,6 +19,8 @@ var _mode: String = "main"
 var _notice: Label
 signal settings_requested()
 signal multiplayer_requested()
+signal network_host_requested()
+signal network_join_requested(address: String)
 
 signal start_new_game_requested(slot: String)
 signal load_game_requested(slot: String)
@@ -124,7 +128,7 @@ func _init() -> void:
 	root.add_child(_main_actions)
 	_add_main_button("НОВАЯ ИГРА", "Начать новую экспедицию", func(): show_slots("new"))
 	_add_main_button("ЗАГРУЗИТЬ ИГРУ", "Продолжить с одного из сохранений", func(): show_slots("load"))
-	_add_main_button("ИГРАТЬ С ДРУГОМ", "Совместная экспедиция", func(): multiplayer_requested.emit(); _show_notice("СЕТЕВАЯ ИГРА ПОКА НЕ ДОСТУПНА"))
+	_add_main_button("ИГРАТЬ С ДРУГОМ", "Совместная экспедиция", show_network_menu)
 	_add_main_button("НАСТРОЙКИ", "Звук и параметры игры", func(): settings_requested.emit(); _show_notice("НАСТРОЙКИ БУДУТ ДОБАВЛЕНЫ ОТДЕЛЬНЫМ МОДУЛЕМ"))
 	_add_main_button("ВЫХОД", "Завершить игру", func(): get_tree().quit(), false)
 
@@ -183,6 +187,35 @@ func _init() -> void:
 	_back_btn.pressed.connect(show_main)
 	actions.add_child(_back_btn)
 
+	_network_shell = PanelContainer.new()
+	_network_shell.visible = false
+	root.add_child(_network_shell)
+	var network_root := VBoxContainer.new()
+	network_root.add_theme_constant_override("separation", 12)
+	_network_shell.add_child(network_root)
+	var network_title := Label.new()
+	network_title.text = "СОВМЕСТНАЯ ЭКСПЕДИЦИЯ"
+	network_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	network_root.add_child(network_title)
+	var host_btn := Button.new()
+	host_btn.text = "СОЗДАТЬ ИГРУ (HOST)"
+	host_btn.custom_minimum_size = Vector2(0, 44)
+	host_btn.pressed.connect(func(): network_host_requested.emit())
+	network_root.add_child(host_btn)
+	_ip_input = LineEdit.new()
+	_ip_input.placeholder_text = "IP хоста (например, 127.0.0.1)"
+	_ip_input.text = "127.0.0.1"
+	network_root.add_child(_ip_input)
+	var join_btn := Button.new()
+	join_btn.text = "ПОДКЛЮЧИТЬСЯ (JOIN)"
+	join_btn.custom_minimum_size = Vector2(0, 44)
+	join_btn.pressed.connect(func(): network_join_requested.emit(_ip_input.text.strip_edges()))
+	network_root.add_child(join_btn)
+	var network_back := Button.new()
+	network_back.text = "НАЗАД"
+	network_back.pressed.connect(show_main)
+	network_root.add_child(network_back)
+
 	_notice = Label.new()
 	_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_notice.add_theme_font_size_override("font_size", 11)
@@ -219,6 +252,7 @@ func show_main() -> void:
 	_mode = "main"
 	_main_actions.visible = true
 	_slot_shell.visible = false
+	_network_shell.visible = false
 	_title_label.text = "MARCH 22"
 	_subtitle_label.text = "ЭКСПЕДИЦИЯ НАЧИНАЕТСЯ С ТИШИНЫ"
 	_notice.text = ""
@@ -226,6 +260,7 @@ func show_main() -> void:
 
 func show_slots(mode: String) -> void:
 	_notice.text = ""
+	_network_shell.visible = false
 	_mode = mode
 	_main_actions.visible = false
 	_slot_shell.visible = true
@@ -238,6 +273,15 @@ func show_slots(mode: String) -> void:
 	refresh_slot_info()
 
 
+func show_network_menu() -> void:
+	multiplayer_requested.emit()
+	_main_actions.visible = false
+	_slot_shell.visible = false
+	_network_shell.visible = true
+	_title_label.text = "СЕТЕВАЯ ЭКСПЕДИЦИЯ"
+	_subtitle_label.text = "HOST СОЗДАЁТ СЕССИЮ · JOIN ПОДКЛЮЧАЕТСЯ"
+	_notice.text = ""
+
 func show_network_status(message: String) -> void:
 	_main_actions.visible = false
 	_slot_shell.visible = false
@@ -247,6 +291,7 @@ func show_network_status(message: String) -> void:
 func _show_notice(message: String) -> void:
 	_main_actions.visible = true
 	_slot_shell.visible = false
+	_network_shell.visible = false
 	_title_label.text = "MARCH 22"
 	_subtitle_label.text = "ЭКСПЕДИЦИЯ НАЧИНАЕТСЯ С ТИШИНЫ"
 	_notice.text = message
