@@ -92,6 +92,7 @@ func _ready() -> void:
 	Net.shared_expedition_started.connect(_on_shared_expedition_started)
 	Net.shared_location_transition.connect(_on_shared_location_transition)
 	Net.player_pose_received.connect(_on_network_player_pose_received)
+	Net.base_chest_snapshot_received.connect(_on_network_base_chest_snapshot_received)
 
 	save_manager = SaveManager.new()
 	save_manager.name = "SaveManager"
@@ -723,6 +724,8 @@ func _load_base_world() -> void:
 		_on_base_station_spawned(st)
 
 	save_manager.restore_base_stations(base_world)
+	if Net.mode == Net.MODE_HOST and base_world.chest != null and not base_world.chest.loot_changed.is_connected(_on_base_chest_changed):
+		base_world.chest.loot_changed.connect(_on_base_chest_changed)
 	_spawn_base_corpses()
 	base_world.apply_resonance(save_manager.get_resonance())
 	if _pending_wake_fx:
@@ -1661,6 +1664,16 @@ func _on_network_handshake_succeeded(peer_id: int) -> void:
 	var spawn_pos: Vector3 = player.global_position + Vector3(2.0, 0.0, 0.0)
 	network_player_spawner.call("spawn_remote_avatar", peer_id, spawn_pos, 0.0)
 
+
+func _on_network_base_chest_snapshot_received(snapshot: Dictionary) -> void:
+	if base_world == null or base_world.chest == null:
+		return
+	base_world.chest.load_save_data(snapshot)
+
+func _on_base_chest_changed() -> void:
+	if Net.mode != Net.MODE_HOST or not Net.handshake_complete or base_world == null or base_world.chest == null:
+		return
+	Net.broadcast_base_chest_snapshot(base_world.chest.get_save_data())
 
 func _on_network_player_pose_received(peer_id: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int) -> void:
 	if network_player_spawner != null and peer_id != multiplayer.get_unique_id():
