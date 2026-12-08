@@ -2,40 +2,10 @@
 
 [ext_resource type="Script" path="res://scripts/networking/network_player_avatar.gd" id="1_avatar"]
 
-[sub_resource type="CapsuleMesh" id="CapsuleMesh"]
-radius = 0.32
-height = 1.65
-
-[sub_resource type="StandardMaterial3D" id="SuitMaterial"]
-albedo_color = Color(0.22, 0.48, 0.68, 1)
-metallic = 0.35
-roughness = 0.58
-
-[sub_resource type="CylinderMesh" id="ToolMesh"]
-top_radius = 0.07
-bottom_radius = 0.11
-height = 0.34
-
-[sub_resource type="StandardMaterial3D" id="ToolMaterial"]
-albedo_color = Color(0.72, 0.34, 0.22, 1)
-metallic = 0.7
-roughness = 0.35
-
 [node name="NetworkPlayerAvatar" type="Node3D"]
 script = ExtResource("1_avatar")
 
 [node name="Visuals" type="Node3D" parent="."]
-
-[node name="SuitBody" type="MeshInstance3D" parent="Visuals"]
-position = Vector3(0, 0.85, 0)
-mesh = SubResource("CapsuleMesh")
-surface_material_override/0 = SubResource("SuitMaterial")
-
-[node name="HeldTool" type="MeshInstance3D" parent="Visuals"]
-position = Vector3(0.32, 0.62, -0.3)
-rotation = Vector3(1.5708, 0, 0)
-mesh = SubResource("ToolMesh")
-surface_material_override/0 = SubResource("ToolMaterial")
 
 [node name="Flashlight" type="SpotLight3D" parent="Visuals"]
 transform = Transform3D(1, 0, 0, 0, 0.9393727, 0.3428978, 0, -0.3428978, 0.9393727, 0, 1.2, -0.2409398)
