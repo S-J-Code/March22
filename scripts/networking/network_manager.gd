@@ -1,0 +1,126 @@
+# res://scripts/networking/network_manager.gd
+extends Node
+## Центральная точка управления сетевой сессией.
+## На этом этапе сеть поднимает транспорт и хранит режим; игровой мир остаётся прежним.
+
+signal session_started(mode: int)
+signal session_ended
+signal peer_joined(peer_id: int)
+signal peer_left(peer_id: int)
+signal connection_status_changed(status: String)
+signal connection_failed
+
+const MODE_OFFLINE: int = NetUtil.MODE_OFFLINE
+const MODE_HOST: int = NetUtil.MODE_HOST
+const MODE_CLIENT: int = NetUtil.MODE_CLIENT
+
+const DEFAULT_PORT: int = 2456
+const DEFAULT_MAX_CLIENTS: int = 4
+
+var mode: int = MODE_OFFLINE
+var local_player: Node3D = null
+var raid: Node = null
+var multiplayer_peer: MultiplayerPeer = null
+var session_status: String = "offline"
+var connected_peers: Dictionary = {}
+
+
+func _ready() -> void:
+	var api: MultiplayerAPI = get_tree().get_multiplayer()
+	api.peer_connected.connect(_on_peer_connected)
+	api.peer_disconnected.connect(_on_peer_disconnected)
+	api.connected_to_server.connect(_on_connected_to_server)
+	api.connection_failed.connect(_on_connection_failed)
+	api.server_disconnected.connect(_on_server_disconnected)
+
+
+func is_offline() -> bool:
+	return mode == MODE_OFFLINE
+
+
+func is_client() -> bool:
+	return mode == MODE_CLIENT
+
+
+func is_authority() -> bool:
+	return mode != MODE_CLIENT
+
+
+func host_session(port: int = DEFAULT_PORT, max_clients: int = DEFAULT_MAX_CLIENTS) -> Error:
+	leave_session()
+	var peer := ENetMultiplayerPeer.new()
+	var result: Error = peer.create_server(port, max_clients)
+	if result != OK:
+		_set_status("host_error_%d" % result)
+		return result
+
+	multiplayer_peer = peer
+	get_tree().get_multiplayer().multiplayer_peer = peer
+	mode = MODE_HOST
+	connected_peers.clear()
+	_set_status("hosting")
+	session_started.emit(mode)
+	return OK
+
+
+func join_session(address: String, port: int = DEFAULT_PORT) -> Error:
+	if address.strip_edges().is_empty():
+		return ERR_INVALID_PARAMETER
+
+	leave_session()
+	var peer := ENetMultiplayerPeer.new()
+	var result: Error = peer.create_client(address.strip_edges(), port)
+	if result != OK:
+		_set_status("client_error_%d" % result)
+		return result
+
+	multiplayer_peer = peer
+	get_tree().get_multiplayer().multiplayer_peer = peer
+	mode = MODE_CLIENT
+	connected_peers.clear()
+	_set_status("connecting")
+	session_started.emit(mode)
+	return OK
+
+
+func leave_session() -> void:
+	var api: MultiplayerAPI = get_tree().get_multiplayer()
+	if api.multiplayer_peer != null:
+		api.multiplayer_peer.close()
+		api.multiplayer_peer = null
+
+	multiplayer_peer = null
+	mode = MODE_OFFLINE
+	connected_peers.clear()
+	_set_status("offline")
+	session_ended.emit()
+
+
+func _on_peer_connected(peer_id: int) -> void:
+	connected_peers[peer_id] = true
+	peer_joined.emit(peer_id)
+
+
+func _on_peer_disconnected(peer_id: int) -> void:
+	connected_peers.erase(peer_id)
+	peer_left.emit(peer_id)
+
+
+func _on_connected_to_server() -> void:
+	_set_status("connected")
+
+
+func _on_connection_failed() -> void:
+	_set_status("connection_failed")
+	connection_failed.emit()
+	leave_session()
+
+
+func _on_server_disconnected() -> void:
+	_set_status("server_disconnected")
+	leave_session()
+
+
+func _set_status(value: String) -> void:
+	session_status = value
+	connection_status_changed.emit(value)
