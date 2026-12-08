@@ -31,6 +31,7 @@ var remote_protocol_version: int = -1
 signal handshake_succeeded(peer_id: int)
 signal handshake_rejected(peer_id: int, reason: String)
 signal shared_expedition_started(slot: String, seed: int)
+signal shared_location_transition(location: int, mine_level: int)
 signal player_pose_received(peer_id: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int)
 
 
@@ -206,3 +207,15 @@ func _rpc_replicate_player_pose(peer_id: int, world_position: Vector3, yaw: floa
 	if mode == MODE_OFFLINE:
 		return
 	player_pose_received.emit(peer_id, world_position, yaw, flashlight_on, moving, equipped_tool)
+
+
+func broadcast_location_transition(location: int, mine_level: int) -> void:
+	if mode != MODE_HOST or not handshake_complete:
+		return
+	_rpc_shared_location_transition.rpc(location, mine_level)
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_shared_location_transition(location: int, mine_level: int) -> void:
+	if mode != MODE_CLIENT:
+		return
+	shared_location_transition.emit(location, mine_level)
