@@ -9,6 +9,9 @@ var players: Dictionary = {}
 var network_player_spawner: Node = null
 var _network_pose_timer: float = 0.0
 var _applying_network_transition: bool = false
+var _network_transition_token: int = 0
+var _raid_ready_dialog: ConfirmationDialog = null
+var _raid_pending_token: int = 0
 var _applying_network_chest_snapshot: bool = false
 var _base_chest_revision: int = 0
 var ui_layer: CanvasLayer
@@ -92,7 +95,17 @@ func _ready() -> void:
 	Net.connection_status_changed.connect(_on_network_status_changed)
 	Net.peer_joined.connect(_on_network_peer_joined)
 	Net.shared_expedition_started.connect(_on_shared_expedition_started)
-	Net.shared_location_transition.connect(_on_shared_location_transition)
+	Net.raid.connect("proposal_received", Callable(self, "_on_network_raid_proposal_received"))
+	Net.raid.connect("begin_loading_received", Callable(self, "_on_network_raid_begin_loading"))
+	Net.raid.connect("commit_received", Callable(self, "_on_network_raid_commit_received"))
+	Net.raid.connect("transition_aborted", Callable(self, "_on_network_raid_transition_aborted"))
+	_raid_ready_dialog = ConfirmationDialog.new()
+	_raid_ready_dialog.title = "Переход команды"
+	_raid_ready_dialog.ok_button_text = "Готов"
+	_raid_ready_dialog.cancel_button_text = "Не готов"
+	_raid_ready_dialog.confirmed.connect(_on_raid_ready_confirmed)
+	_raid_ready_dialog.canceled.connect(_on_raid_ready_declined)
+	add_child(_raid_ready_dialog)
 	Net.player_pose_received.connect(_on_network_player_pose_received)
 	Net.base_chest_snapshot_received.connect(_on_network_base_chest_snapshot_received)
 	Net.base_chest_transaction_result_received.connect(_on_network_base_chest_transaction_result_received)
@@ -502,13 +515,6 @@ func _on_network_start_requested() -> void:
 func _on_shared_expedition_started(slot: String, seed: int) -> void:
 	_on_start_new_game(slot, seed, false)
 
-func _on_shared_location_transition(location: int, mine_level: int) -> void:
-	if location < Location.BASE or location > Location.MINE:
-		return
-	_applying_network_transition = true
-	_enter_location_session(location as Location, mine_level, true)
-	_applying_network_transition = false
-
 func _on_network_join_requested(address: String) -> void:
 	var result: Error = Net.join_session(address)
 	if result == OK:
@@ -606,7 +612,11 @@ func _enter_location_session(target_loc: Location, target_mine_level: int = 0, s
 	if Net.mode == Net.MODE_CLIENT and not _applying_network_transition:
 		return
 	if Net.mode == Net.MODE_HOST and Net.handshake_complete and not _applying_network_transition:
-		Net.broadcast_location_transition(int(target_loc), target_mine_level)
+		var requested_level: int = maxi(1, target_mine_level) if target_loc == Location.MINE else 0
+		var transition_seed: int = save_manager.get_level_seed(requested_level) if target_loc == Location.MINE else (save_manager.get_surface_seed() if target_loc == Location.SURFACE else 0)
+		if Net.raid != null and Net.raid.call("propose_transition", int(target_loc), requested_level, int(current_location), current_level, transition_seed):
+			return
+		return
 	if save_before_leave and _session_active:
 		_save_all_state()
 	_is_transitioning = true
@@ -656,9 +666,107 @@ func _enter_location_session(target_loc: Location, target_mine_level: int = 0, s
 	await get_tree().process_frame
 
 	_sync_elevator_ui()
+	if _applying_network_transition and Net.raid != null and Net.raid.call("in_barrier"):
+		loading_screen.set_progress("Локация загружена. Ожидание команды...", 98.0)
+		return
 	loading_screen.hide_loading()
 	_set_gameplay_active(true)
 	_is_transitioning = false
+
+
+func is_location_ready() -> bool:
+	if current_scene_root == null or not is_instance_valid(current_scene_root):
+		return false
+	if network_player_spawner == null or not is_instance_valid(network_player_spawner):
+		return false
+	match current_location:
+		Location.BASE:
+			return base_world != null and is_instance_valid(base_world)
+		Location.MINE:
+			return mine_level != null and is_instance_valid(mine_level) and world_manager != null and is_instance_valid(world_manager)
+		Location.SURFACE:
+			return surface_world != null and is_instance_valid(surface_world) and surface_world.chunk_manager != null and is_instance_valid(surface_world.chunk_manager)
+	return false
+
+func _on_network_raid_proposal_received(token: int, location: int, mine_level_num: int, _ready_state: Dictionary) -> void:
+	if Net.mode != Net.MODE_CLIENT or _raid_ready_dialog == null:
+		return
+	_raid_pending_token = token
+	_network_transition_token = token
+	var label: String = "база"
+	if location == Location.SURFACE:
+		label = "Покров"
+	elif location == Location.MINE:
+		label = "шахта, уровень %d" % mine_level_num
+	_raid_ready_dialog.dialog_text = "Хост предлагает переход: %s. Готовы начать загрузку?" % label
+	_raid_ready_dialog.popup_centered()
+
+func _on_raid_ready_confirmed() -> void:
+	if Net.raid != null:
+		Net.raid.call("set_local_ready", _raid_pending_token, true)
+
+func _on_raid_ready_declined() -> void:
+	if Net.raid != null:
+		Net.raid.call("set_local_ready", _raid_pending_token, false)
+
+func _on_network_raid_begin_loading(token: int, location: int, mine_level_num: int, _seed: int, _snapshot_version: int) -> void:
+	if _is_transitioning:
+		Net.raid.call("report_load_failed", token, "main_already_transitioning")
+		return
+	_network_transition_token = token
+	_applying_network_transition = true
+	await _enter_location_session(location as Location, mine_level_num, true)
+	_applying_network_transition = false
+	if token != _network_transition_token:
+		return
+	if not is_location_ready():
+		Net.raid.call("report_load_failed", token, "location_not_ready")
+		return
+	Net.raid.call("report_load_done", token, _get_local_transition_spawn_data())
+
+func _on_network_raid_commit_received(token: int, spawn_points: Dictionary, _server_time: float) -> void:
+	if token != _network_transition_token:
+		return
+	var local_peer_id: int = 1 if Net.mode == Net.MODE_HOST else multiplayer.get_unique_id()
+	for raw_peer_id in spawn_points.keys():
+		var peer_id: int = int(raw_peer_id)
+		if peer_id == local_peer_id:
+			continue
+		var spawn_data: Dictionary = spawn_points.get(raw_peer_id, {})
+		var spawn_position: Variant = spawn_data.get("position", null)
+		if spawn_position is Vector3 and network_player_spawner != null:
+			network_player_spawner.call("spawn_remote_avatar", peer_id, spawn_position, float(spawn_data.get("yaw", 0.0)))
+	_network_transition_token = 0
+	_raid_pending_token = 0
+	_is_transitioning = false
+	if loading_screen != null:
+		loading_screen.hide_loading()
+	_set_gameplay_active(true)
+	_sync_elevator_ui()
+
+func _get_local_transition_spawn_data() -> Dictionary:
+	if player == null or not is_instance_valid(player):
+		return {}
+	return {"position": player.global_position, "yaw": player.rotation.y}
+
+func _on_network_raid_transition_aborted(token: int, reason: String, restore_location: int, restore_level: int) -> void:
+	if token != _network_transition_token:
+		return
+	if not _is_transitioning and current_location == restore_location and current_level == restore_level:
+		if _raid_ready_dialog != null:
+			_raid_ready_dialog.hide()
+		_raid_pending_token = 0
+		return
+	if loading_screen != null:
+		loading_screen.show_loading("Переход отменён", reason, 30.0)
+	_is_transitioning = false
+	_applying_network_transition = true
+	await _enter_location_session(restore_location as Location, restore_level, false)
+	_applying_network_transition = false
+	_is_transitioning = false
+	if loading_screen != null:
+		loading_screen.hide_loading()
+	_set_gameplay_active(true)
 
 
 func _unload_current_location() -> void:

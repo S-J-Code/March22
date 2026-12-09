@@ -23,15 +23,15 @@ var raid: Node = null
 var multiplayer_peer: MultiplayerPeer = null
 var session_status: String = "offline"
 var connected_peers: Dictionary = {}
+var handshake_peers: Dictionary = {}
 
-const PROTOCOL_VERSION: int = 1
+const PROTOCOL_VERSION: int = 2
 var handshake_complete: bool = false
 var remote_protocol_version: int = -1
 
 signal handshake_succeeded(peer_id: int)
 signal handshake_rejected(peer_id: int, reason: String)
 signal shared_expedition_started(slot: String, seed: int)
-signal shared_location_transition(location: int, mine_level: int)
 signal base_chest_snapshot_received(snapshot: Dictionary)
 signal base_chest_change_requested(peer_id: int, snapshot: Dictionary, expected_revision: int, request_id: int)
 signal base_chest_transaction_rejected(request_id: int, current_revision: int)
@@ -55,6 +55,9 @@ signal elevator_state_received(selected_level: int, max_unlocked_level: int)
 
 
 func _ready() -> void:
+	raid = load("res://scripts/networking/net_raid.gd").new()
+	raid.name = "Raid"
+	add_child(raid)
 	var api: MultiplayerAPI = get_tree().get_multiplayer()
 	api.peer_connected.connect(_on_peer_connected)
 	api.peer_disconnected.connect(_on_peer_disconnected)
@@ -121,6 +124,7 @@ func leave_session() -> void:
 	multiplayer_peer = null
 	mode = MODE_OFFLINE
 	connected_peers.clear()
+	handshake_peers.clear()
 	_last_chest_transaction_request_by_peer.clear()
 	handshake_complete = false
 	_set_status("offline")
@@ -133,7 +137,10 @@ func _on_peer_connected(peer_id: int) -> void:
 
 
 func _on_peer_disconnected(peer_id: int) -> void:
+	if raid != null and raid.has_method("peer_disconnected"):
+		raid.call("peer_disconnected", peer_id)
 	connected_peers.erase(peer_id)
+	handshake_peers.erase(peer_id)
 	_last_chest_transaction_request_by_peer.erase(peer_id)
 	peer_left.emit(peer_id)
 
@@ -172,6 +179,7 @@ func _rpc_handshake_request(client_version: int) -> void:
 		handshake_rejected.emit(sender_id, "protocol_mismatch")
 		return
 	_rpc_handshake_response.rpc_id(sender_id, true, PROTOCOL_VERSION, "ok")
+	handshake_peers[sender_id] = true
 	handshake_complete = true
 	handshake_succeeded.emit(sender_id)
 
@@ -228,17 +236,6 @@ func _rpc_replicate_player_pose(peer_id: int, world_position: Vector3, yaw: floa
 		return
 	player_pose_received.emit(peer_id, world_position, yaw, flashlight_on, moving, equipped_tool)
 
-
-func broadcast_location_transition(location: int, mine_level: int) -> void:
-	if mode != MODE_HOST or not handshake_complete:
-		return
-	_rpc_shared_location_transition.rpc(location, mine_level)
-
-@rpc("authority", "call_remote", "reliable")
-func _rpc_shared_location_transition(location: int, mine_level: int) -> void:
-	if mode != MODE_CLIENT:
-		return
-	shared_location_transition.emit(location, mine_level)
 
 
 func broadcast_base_chest_snapshot(snapshot: Dictionary, revision: int) -> void:
