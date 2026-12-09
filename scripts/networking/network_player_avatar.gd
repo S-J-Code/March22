@@ -11,6 +11,7 @@ var target_yaw: float = 0.0
 var target_flashlight_on: bool = true
 var target_equipped_tool: int = PlayerModelRig.EquippedTool.NONE
 var has_network_pose: bool = false
+var is_network_dead: bool = false
 
 func _ready() -> void:
 	model_rig = PlayerModelRig.new()
@@ -19,6 +20,8 @@ func _ready() -> void:
 	model_rig.set_suit_powered(true)
 
 func apply_network_pose(world_position: Vector3, yaw: float, flashlight_on: bool = true, moving: bool = false, equipped_tool: int = PlayerModelRig.EquippedTool.NONE) -> void:
+	if is_network_dead:
+		return
 	target_position = world_position
 	target_yaw = yaw
 	target_flashlight_on = flashlight_on
@@ -42,3 +45,14 @@ func _process(delta: float) -> void:
 		var move_velocity: Vector3 = (global_position - old_position) / maxf(delta, 0.001)
 		model_rig.set_equipped_tool(target_equipped_tool as PlayerModelRig.EquippedTool)
 		model_rig.update_animation_v2(delta, move_velocity, -visuals.global_transform.basis.z, false, true, 0.0)
+
+func apply_network_death(death_position: Vector3) -> void:
+	is_network_dead = true
+	target_position = death_position
+	global_position = death_position
+	if model_rig != null:
+		model_rig.set_suit_powered(false)
+		model_rig.update_animation_v2(0.1, Vector3.ZERO, Vector3.FORWARD, false, true, 0.0)
+	visuals.rotation.x = deg_to_rad(82.0)
+	flashlight.visible = false
+	flashlight_spill.visible = false
