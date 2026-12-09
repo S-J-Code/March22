@@ -427,7 +427,7 @@ var _leap_hit_done: bool = false
 
 
 func _physics_process(delta: float) -> void:
-	if state == State.DEAD:
+	if is_network_puppet or state == State.DEAD:
 		return
 	if _leap_cd > 0.0:
 		_leap_cd -= delta

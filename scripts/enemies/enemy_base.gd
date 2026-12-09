@@ -44,6 +44,12 @@ const LOOT_SLOT_COUNT: int = 8
 var world_manager: WorldManager
 # Host-issued identity for network replication; zero means this node is not replicated.
 var net_id: int = 0
+var is_network_puppet: bool = false
+var _network_snapshot_buffer: Array[Dictionary] = []
+var _network_attack_winding_up: bool = false
+const NETWORK_INTERPOLATION_DELAY: float = 0.10
+const NETWORK_MAX_EXTRAPOLATION: float = 0.15
+const NETWORK_MAX_BUFFERED_SNAPSHOTS: int = 6
 var spawn_key: String = ""
 var home_position: Vector3 = Vector3.ZERO
 var _home_set: bool = false
@@ -294,6 +300,150 @@ func _on_windup_audio(_duration: float) -> void:
 		voice.on_windup()
 
 
+# Клиентская реплика: отключает игровую логику и столкновения, сохраняя
+# кадровую анимацию конкретного вида врага.
+func set_network_puppet(enabled: bool) -> void:
+	is_network_puppet = enabled
+	if not enabled:
+		return
+	collision_layer = 0
+	collision_mask = 0
+	if health != null:
+		health.invulnerable = true
+	if hearing != null and is_instance_valid(hearing):
+		hearing.remove_from_group(NoiseBus.GROUP)
+	for child in get_children():
+		if child is EnemyComponent:
+			_set_puppet_component_disabled(child)
+	_disable_puppet_collisions(self)
+
+
+func _set_puppet_component_disabled(node: Node) -> void:
+	node.set_process(false)
+	node.set_physics_process(false)
+	for child in node.get_children():
+		_set_puppet_component_disabled(child)
+
+
+func _disable_puppet_collisions(node: Node) -> void:
+	if node is CollisionShape3D:
+		(node as CollisionShape3D).set_deferred("disabled", true)
+	elif node is CollisionPolygon3D:
+		(node as CollisionPolygon3D).set_deferred("disabled", true)
+	elif node is Area3D:
+		(node as Area3D).monitoring = false
+		(node as Area3D).monitorable = false
+	for child in node.get_children():
+		_disable_puppet_collisions(child)
+
+
+# Принимает только авторитетный transform/animation state. Самостоятельно
+# рассчитывать движение, perception, cooldown или урон эта копия не может.
+func receive_network_snapshot(record: Dictionary) -> void:
+	if not is_network_puppet:
+		return
+	var position_raw: Variant = record.get("position", null)
+	var velocity_raw: Variant = record.get("velocity", null)
+	if not (position_raw is Vector3) or not (velocity_raw is Vector3):
+		return
+	var snapshot_position: Vector3 = position_raw
+	var snapshot_velocity: Vector3 = velocity_raw
+	var yaw: float = float(record.get("yaw", 0.0))
+	if not is_finite(snapshot_position.x) or not is_finite(snapshot_position.y) or not is_finite(snapshot_position.z):
+		return
+	if not is_finite(snapshot_velocity.x) or not is_finite(snapshot_velocity.y) or not is_finite(snapshot_velocity.z) or not is_finite(yaw):
+		return
+	var raw_state: int = int(record.get("state", State.IDLE))
+	if raw_state < State.IDLE or raw_state >= State.DEAD:
+		return
+	var next_state: State = State.IDLE
+	match raw_state:
+		State.CHASE:
+			next_state = State.CHASE
+		State.ATTACK:
+			next_state = State.ATTACK
+		State.FLEE:
+			next_state = State.FLEE
+		State.RETURN:
+			next_state = State.RETURN
+		State.INVESTIGATE:
+			next_state = State.INVESTIGATE
+	var attack_winding: bool = bool(record.get("attack_winding_up", false))
+	_apply_network_visual_state(next_state, attack_winding)
+	_network_snapshot_buffer.append({
+		"received_at": Time.get_ticks_msec() / 1000.0,
+		"position": snapshot_position,
+		"velocity": snapshot_velocity,
+		"yaw": yaw,
+	})
+	while _network_snapshot_buffer.size() > NETWORK_MAX_BUFFERED_SNAPSHOTS:
+		_network_snapshot_buffer.pop_front()
+
+
+func _apply_network_visual_state(state_value: State, attack_winding: bool) -> void:
+	if state_value == State.DEAD:
+		# Смерть оформляется отдельным enemy_died событием в T-52.
+		return
+	if state != state_value:
+		var old_state: State = state
+		state = state_value
+		state_changed.emit(old_state, state)
+		_on_state_changed_fx(old_state, state)
+		if state == State.ATTACK:
+			_play_windup_fx(attack.windup_time if attack != null else 0.25)
+	if attack_winding and not _network_attack_winding_up and state != State.ATTACK:
+		_play_windup_fx(attack.windup_time if attack != null else 0.25)
+	elif not attack_winding and _network_attack_winding_up:
+		_play_strike_fx(true)
+	_network_attack_winding_up = attack_winding
+
+
+func tick_network_interpolation() -> void:
+	if not is_network_puppet or _network_snapshot_buffer.is_empty():
+		return
+	var now: float = Time.get_ticks_msec() / 1000.0
+	var render_time: float = now - NETWORK_INTERPOLATION_DELAY
+	var first: Dictionary = _network_snapshot_buffer[0]
+	var last: Dictionary = _network_snapshot_buffer.back()
+	var position: Vector3 = first["position"]
+	var velocity_value: Vector3 = first["velocity"]
+	var yaw: float = float(first["yaw"])
+	var found_pair: bool = false
+	for i in range(_network_snapshot_buffer.size() - 1):
+		var a: Dictionary = _network_snapshot_buffer[i]
+		var b: Dictionary = _network_snapshot_buffer[i + 1]
+		var time_a: float = float(a["received_at"])
+		var time_b: float = float(b["received_at"])
+		if render_time < time_a or render_time > time_b:
+			continue
+		var weight: float = clampf((render_time - time_a) / maxf(time_b - time_a, 0.001), 0.0, 1.0)
+		var a_position: Vector3 = a["position"]
+		var b_position: Vector3 = b["position"]
+		var a_velocity: Vector3 = a["velocity"]
+		var b_velocity: Vector3 = b["velocity"]
+		position = a_position.lerp(b_position, weight)
+		velocity_value = a_velocity.lerp(b_velocity, weight)
+		yaw = lerp_angle(float(a["yaw"]), float(b["yaw"]), weight)
+		found_pair = true
+		break
+	if not found_pair:
+		if render_time <= float(first["received_at"]):
+			position = first["position"]
+			velocity_value = first["velocity"]
+			yaw = float(first["yaw"])
+		else:
+			var extrapolation: float = clampf(render_time - float(last["received_at"]), 0.0, NETWORK_MAX_EXTRAPOLATION)
+			var last_position: Vector3 = last["position"]
+			var last_velocity: Vector3 = last["velocity"]
+			position = last_position + last_velocity * extrapolation
+			velocity_value = last_velocity
+			yaw = float(last["yaw"])
+	global_position = position
+	velocity = velocity_value
+	if visual != null:
+		visual.rotation.y = yaw
+
+
 # Внешний «пинг» (режиссёр страха приманивает моба в точку фантома).
 func host_noise_ping(pos: Vector3) -> void:
 	if hearing != null and is_instance_valid(hearing):
@@ -312,14 +462,20 @@ func _new_fx_tween() -> Tween:
 # ═══════════════════════════════════════════════════════════════
 func take_damage(amount: float, dir: Vector3 = Vector3.ZERO, hit_pos: Vector3 = Vector3.ZERO,
 		type: int = HealthComponent.DamageType.GENERIC, crit: bool = false) -> float:
+	if is_network_puppet:
+		return 0.0
 	return health.take_damage(amount, dir, hit_pos, type, crit)
 
 
 func take_laser_hit(amount: float, dir: Vector3, hit_pos: Vector3, crit: bool = false) -> void:
+	if is_network_puppet:
+		return
 	health.take_damage(amount, dir, hit_pos, HealthComponent.DamageType.LASER, crit)
 
 
 func apply_knockback(impulse: Vector3) -> void:
+	if is_network_puppet:
+		return
 	movement.add_knockback(impulse)
 
 
@@ -422,7 +578,7 @@ func has_any_loot() -> bool:
 #  Состояния
 # ═══════════════════════════════════════════════════════════════
 func _physics_process(delta: float) -> void:
-	if state == State.DEAD:
+	if is_network_puppet or state == State.DEAD:
 		return
 	_tick_burn(delta)
 	if state == State.DEAD:
@@ -473,7 +629,7 @@ func _check_hearing() -> bool:
 
 
 func apply_burn(duration: float, dps: float) -> void:
-	if state == State.DEAD:
+	if is_network_puppet or state == State.DEAD:
 		return
 	_burn_left = maxf(_burn_left, duration)
 	_burn_dps = maxf(_burn_dps, dps)

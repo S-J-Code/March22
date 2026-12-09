@@ -101,6 +101,10 @@ const ENEMY_SPAWN_TRIES: int = 36
 var _chunk_enemies: Dictionary = {}
 var _active_spawn_keys: Dictionary = {}
 var _network_enemies_by_id: Dictionary = {}
+const ENEMY_STATE_SNAPSHOT_INTERVAL: float = 1.0 / 12.0
+var _enemy_state_snapshot_accum: float = 0.0
+var _enemy_state_snapshot_sequence: int = 0
+var _last_enemy_state_snapshot_sequence: int = 0
 var _dead_spawns: Dictionary = {}
 var _corpse_records: Dictionary = {}
 var _delta_cells: Dictionary = {}
@@ -385,6 +389,59 @@ func _process(delta: float) -> void:
 				node.rebuild_liquid(data, liquid_material)
 				data.is_liquid_dirty = false
 				liq_rebuilt += 1
+
+	_tick_network_enemy_states(delta)
+
+
+func _tick_network_enemy_states(delta: float) -> void:
+	if NetUtil.is_authority() and not NetUtil.is_offline():
+		_enemy_state_snapshot_accum += delta
+		if _enemy_state_snapshot_accum < ENEMY_STATE_SNAPSHOT_INTERVAL:
+			return
+		_enemy_state_snapshot_accum = fmod(_enemy_state_snapshot_accum, ENEMY_STATE_SNAPSHOT_INTERVAL)
+		_enemy_state_snapshot_sequence += 1
+		var states: Array = get_network_enemy_states()
+		if not states.is_empty():
+			Net.broadcast_enemy_states(_enemy_state_snapshot_sequence, states)
+	elif NetUtil.is_client():
+		for raw_enemy in _network_enemies_by_id.values():
+			var enemy: EnemyBase = raw_enemy as EnemyBase
+			if enemy != null and is_instance_valid(enemy):
+				enemy.tick_network_interpolation()
+
+
+func get_network_enemy_states() -> Array:
+	var result: Array = []
+	if not NetUtil.is_authority() or NetUtil.is_offline():
+		return result
+	for raw_id in _network_enemies_by_id.keys():
+		var enemy: EnemyBase = _network_enemies_by_id.get(raw_id) as EnemyBase
+		if enemy == null or not is_instance_valid(enemy) or enemy.is_dead():
+			continue
+		result.append({
+			"net_id": enemy.net_id,
+			"position": enemy.global_position,
+			"velocity": enemy.velocity,
+			"yaw": enemy.visual.rotation.y if enemy.visual != null else enemy.rotation.y,
+			"state": int(enemy.state),
+			"attack_winding_up": enemy.attack != null and enemy.attack.is_winding_up,
+		})
+	return result
+
+
+func apply_network_enemy_states(sequence: int, states: Array) -> void:
+	if not NetUtil.is_client() or sequence <= _last_enemy_state_snapshot_sequence or states.size() > 512:
+		return
+	_last_enemy_state_snapshot_sequence = sequence
+	for raw_state in states:
+		if typeof(raw_state) != TYPE_DICTIONARY:
+			continue
+		var record: Dictionary = raw_state
+		var net_id: int = int(record.get("net_id", 0))
+		var enemy: EnemyBase = _network_enemies_by_id.get(net_id) as EnemyBase
+		if enemy == null or not is_instance_valid(enemy):
+			continue
+		enemy.receive_network_snapshot(record)
 
 
 func _mark_wall_dirty(coord: Vector2i) -> void:
@@ -2007,7 +2064,7 @@ func _publish_enemy_spawn(enemy: EnemyBase) -> void:
 		return
 	_network_enemies_by_id[enemy.net_id] = enemy
 	Net.broadcast_enemy_spawn(enemy.net_id, enemy.enemy_id, enemy.spawn_key,
-		enemy.global_position, enemy.global_rotation.y)
+		enemy.global_position, enemy.visual.rotation.y if enemy.visual != null else enemy.rotation.y)
 
 
 func spawn_network_enemy(net_id: int, enemy_id: String, spawn_key: String,
@@ -2022,9 +2079,13 @@ func spawn_network_enemy(net_id: int, enemy_id: String, spawn_key: String,
 	if existing != null and is_instance_valid(existing):
 		return
 	_network_enemies_by_id.erase(net_id)
-	var enemy: EnemyBase = spawn_enemy_at(position, spawn_key, enemy_id, net_id, true, yaw)
+	var enemy: EnemyBase = spawn_enemy_at(position, spawn_key, enemy_id, net_id, true)
 	if enemy == null:
 		push_warning("WorldManager: не удалось создать сетевого врага '%s' (net_id=%d)" % [enemy_id, net_id])
+		return
+	if enemy.visual != null:
+		enemy.visual.rotation.y = yaw
+	enemy.set_network_puppet(true)
 
 
 func remove_network_enemy(net_id: int, _reason: String = "") -> void:

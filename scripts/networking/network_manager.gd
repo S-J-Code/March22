@@ -30,7 +30,7 @@ var authoritative_level: int = -1
 var pending_death_peers: Dictionary = {}
 var confirmed_death_peers: Dictionary = {}
 
-const PROTOCOL_VERSION: int = 6
+const PROTOCOL_VERSION: int = 7
 var handshake_complete: bool = false
 var remote_protocol_version: int = -1
 
@@ -66,6 +66,7 @@ signal enemy_spawn_received(net_id: int, enemy_id: String, spawn_key: String, po
 signal enemy_despawn_received(net_id: int, reason: String)
 signal enemy_snapshot_requested(peer_id: int)
 signal enemy_snapshot_received(enemies: Array)
+signal enemy_states_received(sequence: int, states: Array)
 signal player_pose_received(peer_id: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int)
 signal player_death_report_received(peer_id: int, death_position: Vector3, location: int, level: int, inventory_snapshot: Dictionary)
 signal player_death_confirmed(peer_id: int, death_position: Vector3, location: int, level: int)
@@ -415,6 +416,19 @@ func send_enemy_snapshot(peer_id: int, enemies: Array) -> void:
 	if mode != MODE_HOST or peer_id <= 1 or not handshake_peers.has(peer_id) or not connected_peers.has(peer_id) or enemies.size() > 512:
 		return
 	_rpc_enemy_snapshot.rpc_id(peer_id, enemies)
+
+
+func broadcast_enemy_states(sequence: int, states: Array) -> void:
+	if mode != MODE_HOST or not handshake_complete or sequence <= 0 or states.is_empty() or states.size() > 512:
+		return
+	_rpc_enemy_states.rpc(sequence, states)
+
+
+@rpc("authority", "call_remote", "unreliable_ordered", 1)
+func _rpc_enemy_states(sequence: int, states: Array) -> void:
+	if mode != MODE_CLIENT or not handshake_complete or sequence <= 0 or states.size() > 512:
+		return
+	enemy_states_received.emit(sequence, states)
 
 
 @rpc("authority", "call_remote", "reliable")

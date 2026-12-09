@@ -535,6 +535,9 @@ func _apply_crawler_db_config() -> void:
 #  Тик: свет -> стан -> state-машина EnemyBase -> анимация -> следы
 # ═══════════════════════════════════════════════════════════════
 func _physics_process(delta: float) -> void:
+	if is_network_puppet:
+		_animate(delta)
+		return
 	if state == State.DEAD:
 		return
 	_tick_light_flinch(delta)

@@ -125,6 +125,7 @@ func _ready() -> void:
 	Net.enemy_despawn_received.connect(_on_network_enemy_despawn_received)
 	Net.enemy_snapshot_requested.connect(_on_network_enemy_snapshot_requested)
 	Net.enemy_snapshot_received.connect(_on_network_enemy_snapshot_received)
+	Net.enemy_states_received.connect(_on_network_enemy_states_received)
 	Net.base_chest_snapshot_received.connect(_on_network_base_chest_snapshot_received)
 	Net.base_chest_transaction_result_received.connect(_on_network_base_chest_transaction_result_received)
 	Net.base_chest_change_requested.connect(_on_network_base_chest_change_requested)
@@ -1623,6 +1624,12 @@ func _on_network_enemy_snapshot_received(enemies: Array) -> void:
 	if not NetUtil.is_client() or current_location != Location.MINE or world_manager == null or not is_instance_valid(world_manager):
 		return
 	world_manager.apply_network_enemy_snapshot(enemies)
+
+
+func _on_network_enemy_states_received(sequence: int, states: Array) -> void:
+	if not NetUtil.is_client() or current_location != Location.MINE or world_manager == null or not is_instance_valid(world_manager):
+		return
+	world_manager.apply_network_enemy_states(sequence, states)
 
 
 func _on_network_player_death_confirmed(peer_id: int, death_pos: Vector3, location: int, level: int) -> void:
