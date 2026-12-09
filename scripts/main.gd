@@ -1349,7 +1349,11 @@ func _on_player_died_in_mine(death_pos: Vector3) -> void:
 
 func _on_network_player_death_confirmed(peer_id: int, death_pos: Vector3, location: int, level: int) -> void:
 	var local_peer_id: int = 1 if Net.mode == Net.MODE_HOST else multiplayer.get_unique_id()
-	if peer_id != local_peer_id or _is_player_dead:
+	if peer_id != local_peer_id:
+		if network_player_spawner != null:
+			network_player_spawner.call("mark_remote_player_dead", peer_id, death_pos)
+		return
+	if _is_player_dead:
 		return
 	_is_player_dead = true
 	_pending_death_pos = death_pos
