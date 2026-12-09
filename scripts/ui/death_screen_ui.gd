@@ -19,6 +19,7 @@ var _warn_pulse: float = 0.0
 var _death_overlay: ColorRect
 var _death_card: PanelContainer
 var _death_note_lbl: Label
+var _spectator_hint: Label
 var _respawn_btn: Button
 var _menu_btn: Button
 var _death_shown: bool = false
@@ -106,6 +107,19 @@ func _build_death_overlay() -> void:
 	_death_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	_death_overlay.visible = false
 	add_child(_death_overlay)
+
+	_spectator_hint = Label.new()
+	_spectator_hint.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	_spectator_hint.offset_top = 24.0
+	_spectator_hint.offset_bottom = 72.0
+	_spectator_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_spectator_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_spectator_hint.text = "НАБЛЮДЕНИЕ · ждём возвращения отряда на базу"
+	_spectator_hint.add_theme_font_size_override("font_size", 20)
+	_spectator_hint.modulate = Color(0.82, 0.92, 0.82, 0.95)
+	_spectator_hint.visible = false
+	_spectator_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_spectator_hint)
 
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -227,9 +241,15 @@ func show_death(mine_level: int, spectator: bool = false) -> void:
 
 	if spectator:
 		_death_note_lbl.text = "Ты остаёшься у своего тела-зомби и наблюдаешь за отрядом. Возвращение к игре — только после выхода команды на базу."
+		_death_card.visible = false
+		_death_overlay.color = Color(0.015, 0.02, 0.028, 0.12)
+		_spectator_hint.visible = true
 		_respawn_btn.visible = false
 		_menu_btn.visible = false
 	else:
+		_death_card.visible = true
+		_death_overlay.color = Color(0.015, 0.02, 0.028, 0.88)
+		_spectator_hint.visible = false
 		_respawn_btn.visible = true
 		_menu_btn.visible = true
 		if mine_level > 0:
@@ -260,6 +280,9 @@ func hide_all() -> void:
 	_death_shown = false
 	_warn_active = false
 	_warn_wrap.visible = false
+	_spectator_hint.visible = false
+	_death_card.visible = true
+	_death_overlay.color = Color(0.015, 0.02, 0.028, 0.88)
 	_death_overlay.visible = false
 	if _fade_tween and _fade_tween.is_valid():
 		_fade_tween.kill()
