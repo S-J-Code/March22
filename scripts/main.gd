@@ -612,9 +612,12 @@ func _enter_location_session(target_loc: Location, target_mine_level: int = 0, s
 	if Net.mode == Net.MODE_CLIENT and not _applying_network_transition and not initial_session_load:
 		return
 	if Net.mode == Net.MODE_HOST and Net.handshake_complete and not _applying_network_transition and not initial_session_load:
+		if _session_active:
+			_save_all_state()
 		var requested_level: int = maxi(1, target_mine_level) if target_loc == Location.MINE else 0
 		var transition_seed: int = save_manager.get_level_seed(requested_level) if target_loc == Location.MINE else (save_manager.get_surface_seed() if target_loc == Location.SURFACE else 0)
-		if Net.raid != null and Net.raid.call("propose_transition", int(target_loc), requested_level, int(current_location), current_level, transition_seed):
+		var location_snapshot: Dictionary = _build_network_location_snapshot(target_loc, requested_level, transition_seed)
+		if Net.raid != null and Net.raid.call("propose_transition", int(target_loc), requested_level, int(current_location), current_level, transition_seed, location_snapshot):
 			return
 		return
 	if save_before_leave and _session_active:
@@ -674,6 +677,63 @@ func _enter_location_session(target_loc: Location, target_mine_level: int = 0, s
 	_is_transitioning = false
 
 
+
+# T-25: snapshot общей локации формируется только хостом и применяется клиентом до загрузки сцены.
+func _build_network_location_snapshot(target_loc: Location, target_level: int, seed: int) -> Dictionary:
+	if Net.mode != Net.MODE_HOST or save_manager == null:
+		return {}
+	var snapshot: Dictionary = {
+		"location": int(target_loc),
+		"level": target_level,
+		"seed": seed,
+		"version": 1,
+	}
+	if target_loc == Location.MINE:
+		var level_key: String = str(clampi(target_level, 1, SaveManager.MAX_MINE_LEVEL))
+		var all_deltas: Dictionary = save_manager.data.get("world_deltas", {})
+		var all_flares: Dictionary = save_manager.data.get("level_flares", {})
+		var all_entities: Dictionary = save_manager.data.get("level_entities", {})
+		snapshot["world_deltas"] = (all_deltas.get(level_key, []) as Array).duplicate(true)
+		snapshot["level_flares"] = (all_flares.get(level_key, []) as Array).duplicate(true)
+		snapshot["level_entities"] = (all_entities.get(level_key, {}) as Dictionary).duplicate(true)
+	elif target_loc == Location.SURFACE:
+		snapshot["surface_explored"] = (save_manager.data.get("surface_explored", {}) as Dictionary).duplicate(true)
+		snapshot["surface_beacons"] = (save_manager.data.get("surface_beacons", []) as Array).duplicate(true)
+		snapshot["surface_corpses"] = (save_manager.data.get("surface_corpses", []) as Array).duplicate(true)
+		snapshot["entity_resonance"] = int(save_manager.data.get("entity_resonance", 0))
+	return snapshot
+
+
+func _apply_network_location_snapshot(snapshot: Dictionary, target_loc: int, target_level: int, seed: int) -> bool:
+	if save_manager == null or snapshot.is_empty():
+		return false
+	if int(snapshot.get("version", 0)) != 1 or int(snapshot.get("location", -1)) != target_loc or int(snapshot.get("level", -1)) != target_level:
+		return false
+	if int(snapshot.get("seed", 0)) != seed:
+		return false
+	if target_loc == Location.MINE:
+		var level_key: String = str(clampi(target_level, 1, SaveManager.MAX_MINE_LEVEL))
+		var seeds: Dictionary = save_manager.data.get("level_seeds", {})
+		seeds[level_key] = seed
+		save_manager.data["level_seeds"] = seeds
+		var deltas: Dictionary = save_manager.data.get("world_deltas", {})
+		deltas[level_key] = (snapshot.get("world_deltas", []) as Array).duplicate(true)
+		save_manager.data["world_deltas"] = deltas
+		var flares: Dictionary = save_manager.data.get("level_flares", {})
+		flares[level_key] = (snapshot.get("level_flares", []) as Array).duplicate(true)
+		save_manager.data["level_flares"] = flares
+		var entities: Dictionary = save_manager.data.get("level_entities", {})
+		entities[level_key] = (snapshot.get("level_entities", {}) as Dictionary).duplicate(true)
+		save_manager.data["level_entities"] = entities
+	elif target_loc == Location.SURFACE:
+		save_manager.data["surface_explored"] = (snapshot.get("surface_explored", {}) as Dictionary).duplicate(true)
+		save_manager.data["surface_beacons"] = (snapshot.get("surface_beacons", []) as Array).duplicate(true)
+		save_manager.data["surface_corpses"] = (snapshot.get("surface_corpses", []) as Array).duplicate(true)
+		save_manager.data["entity_resonance"] = int(snapshot.get("entity_resonance", 0))
+	else:
+		return true # Состояние базы синхронизируется отдельным этапом T-21.
+	return true
+
 func is_location_ready() -> bool:
 	if current_scene_root == null or not is_instance_valid(current_scene_root):
 		return false
@@ -709,11 +769,15 @@ func _on_raid_ready_declined() -> void:
 	if Net.raid != null:
 		Net.raid.call("set_local_ready", _raid_pending_token, false)
 
-func _on_network_raid_begin_loading(token: int, location: int, mine_level_num: int, _seed: int, _snapshot_version: int) -> void:
+func _on_network_raid_begin_loading(token: int, location: int, mine_level_num: int, seed: int, snapshot_version: int, location_snapshot: Dictionary) -> void:
 	if _is_transitioning:
 		Net.raid.call("report_load_failed", token, "main_already_transitioning")
 		return
 	_network_transition_token = token
+	if Net.mode == Net.MODE_CLIENT and snapshot_version > 0:
+		if not _apply_network_location_snapshot(location_snapshot, location, mine_level_num, seed):
+			Net.raid.call("report_load_failed", token, "invalid_location_snapshot")
+			return
 	_applying_network_transition = true
 	await _enter_location_session(location as Location, mine_level_num, true)
 	_applying_network_transition = false

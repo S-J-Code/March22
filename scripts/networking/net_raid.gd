@@ -5,7 +5,7 @@ enum Step { IDLE, PROPOSED, LOADING, COMMITTING, ABORTING }
 
 signal proposal_received(token: int, location: int, level: int, ready_state: Dictionary)
 signal ready_state_changed(token: int, ready_state: Dictionary)
-signal begin_loading_received(token: int, location: int, level: int, seed: int, snapshot_version: int)
+signal begin_loading_received(token: int, location: int, level: int, seed: int, snapshot_version: int, location_snapshot: Dictionary)
 signal commit_received(token: int, spawn_points: Dictionary, server_time: float)
 signal transition_aborted(token: int, reason: String, restore_location: int, restore_level: int)
 signal transition_failed(token: int, reason: String)
@@ -16,6 +16,7 @@ const PHASE_TIMEOUT_SEC: float = 45.0
 var step: int = Step.IDLE
 var token: int = 0
 var proposal: Dictionary = {}
+var transition_snapshot: Dictionary = {}
 var ready_by_peer: Dictionary = {}
 var load_by_peer: Dictionary = {}
 var spawn_by_peer: Dictionary = {}
@@ -41,7 +42,7 @@ func in_barrier() -> bool:
 	return step != Step.IDLE
 
 
-func propose_transition(location: int, level: int, old_location: int, old_level: int, seed: int = 0) -> bool:
+func propose_transition(location: int, level: int, old_location: int, old_level: int, seed: int = 0, location_snapshot: Dictionary = {}) -> bool:
 	if Net.mode != Net.MODE_HOST or not Net.handshake_complete or step != Step.IDLE:
 		return false
 	if location < 0 or location > 2 or (location == 2 and (level < 1 or level > 5)):
@@ -53,6 +54,7 @@ func propose_transition(location: int, level: int, old_location: int, old_level:
 	restore_location = old_location
 	restore_level = old_level
 	proposal = {"location": location, "level": level, "seed": seed}
+	transition_snapshot = location_snapshot.duplicate(true)
 	expected_peers = [1]
 	ready_by_peer.clear()
 	load_by_peer.clear()
@@ -138,17 +140,17 @@ func _check_ready() -> void:
 	var location: int = int(proposal.get("location", 0))
 	var level: int = int(proposal.get("level", 0))
 	var seed: int = int(proposal.get("seed", 0))
-	_rpc_begin_loading.rpc(token, location, level, seed, 0)
-	begin_loading_received.emit(token, location, level, seed, 0)
+	_rpc_begin_loading.rpc(token, location, level, seed, 1, transition_snapshot)
+	begin_loading_received.emit(token, location, level, seed, 1, transition_snapshot)
 
 
 @rpc("authority", "call_remote", "reliable")
-func _rpc_begin_loading(load_token: int, location: int, level: int, seed: int, snapshot_version: int) -> void:
+func _rpc_begin_loading(load_token: int, location: int, level: int, seed: int, snapshot_version: int, location_snapshot: Dictionary) -> void:
 	if Net.mode != Net.MODE_CLIENT or load_token != token or step != Step.PROPOSED:
 		return
 	step = Step.LOADING
 	phase_elapsed = 0.0
-	begin_loading_received.emit(load_token, location, level, seed, snapshot_version)
+	begin_loading_received.emit(load_token, location, level, seed, snapshot_version, location_snapshot)
 
 
 func report_load_done(load_token: int, spawn_data: Dictionary = {}) -> void:
@@ -255,6 +257,7 @@ func peer_disconnected(peer_id: int) -> void:
 func _clear_transition() -> void:
 	step = Step.IDLE
 	proposal.clear()
+	transition_snapshot.clear()
 	ready_by_peer.clear()
 	load_by_peer.clear()
 	spawn_by_peer.clear()

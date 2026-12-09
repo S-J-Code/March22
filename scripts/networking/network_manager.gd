@@ -25,7 +25,7 @@ var session_status: String = "offline"
 var connected_peers: Dictionary = {}
 var handshake_peers: Dictionary = {}
 
-const PROTOCOL_VERSION: int = 2
+const PROTOCOL_VERSION: int = 3
 var handshake_complete: bool = false
 var remote_protocol_version: int = -1
 

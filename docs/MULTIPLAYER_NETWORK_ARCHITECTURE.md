@@ -395,7 +395,7 @@ func _validate_hello(info: Dictionary) -> String:
 | `propose_transition` | C→H | 0 reliable | kind, loc, level |
 | `ready_state` | H→все | 0 reliable | предложение, словарь готовности, шаг |
 | `set_ready` / `cancel_proposal` | C→H | 0 reliable | token, bool |
-| `begin_loading` | H→все | 0 reliable | token, loc, level |
+| `begin_loading` | H→все | 0 reliable | token, loc, level, seed, snapshot_version, location_snapshot (T-25) |
 | `blob_*` | H→C | 3 reliable | тип, token, номер куска, байты |
 | `load_progress` / `load_done` / `load_failed` | C→H | 0 reliable | token, stage, pct / причина |
 | `load_state` | H→все | 0 reliable | token, прогресс всех (5 Гц) |
@@ -466,7 +466,7 @@ func _rpc_pong(client_t: float, server_t: float) -> void:
 ### 7.3 Загрузка и commit
 
 1. Хост сохраняет checkpoint текущей локации и общий snapshot.
-2. Рассылает begin_loading(token, location, level, seed, snapshot_version).
+2. Рассылает begin_loading(token, location, level, seed, snapshot_version, location_snapshot). Для T-25 snapshot включает seed и сохранённое состояние целевой шахты (world_deltas, level_flares, level_entities) или Покрова (explored, beacons, corpses, resonance); клиент проверяет версию/локацию/уровень и применяет данные до создания мира.
 3. Все участники загружают сцену и применяют состояние; симуляция мира на время барьера заморожена.
 4. Клиенты отправляют load_done только после готовности WorldManager, PlayerSpawner и обязательных компонентов. Ошибка отправляется как load_failed.
 5. Хост ждёт всех ожидаемых peers, затем рассылает commit_transition с точками спавна и server_time.
@@ -704,7 +704,7 @@ Debug overlay в dev build показывает режим, peer ID, peers, RTT,
 | T-22 | Командные объекты | host authority для лифта/станков/upgrades | Действие видно всем |
 | T-23 | Контейнерные транзакции | InventoryOps, revision, ACK | Нет дюпа/потери при конкурирующих операциях |
 | T-24 | Raid ready-check и barrier | token, ready, loading, commit, rollback | Все переходят вместе; timeout не зависает |
-| T-25 | Snapshot локации | seed, world state, initial entities | После загрузки общий мир |
+| T-25 | Snapshot локации | seed, world state, initial entities; host snapshot применяется клиентом до загрузки | После загрузки общий мир |
 | T-26 | Смерть/наблюдатель | host решает последствия | Смерть одного не ломает сессию |
 
 ### Фаза C — мир и PvE (P0)
