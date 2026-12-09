@@ -100,6 +100,7 @@ const ENEMY_SAFE_RADIUS: float = 20.0
 const ENEMY_SPAWN_TRIES: int = 36
 var _chunk_enemies: Dictionary = {}
 var _active_spawn_keys: Dictionary = {}
+var _network_enemies_by_id: Dictionary = {}
 var _dead_spawns: Dictionary = {}
 var _corpse_records: Dictionary = {}
 var _delta_cells: Dictionary = {}
@@ -1903,6 +1904,10 @@ func _is_spawn_key_alive(key: String) -> bool:
 
 
 func _spawn_chunk_enemies(coord: Vector2i) -> void:
+	# Clients never roll the procedural spawn table. The host's reliable lifecycle
+	# messages are the only source of networked enemies.
+	if NetUtil.is_client():
+		return
 	if _chunk_enemies.has(coord):
 		return
 	var data: ChunkData = chunk_data_map.get(coord) as ChunkData
@@ -1943,6 +1948,7 @@ func _spawn_chunk_enemies(coord: Vector2i) -> void:
 			if _is_spawn_cell_ok(data, c.x, c.y, ox, oz, safe_r):
 				var e: EnemyBase = spawn_enemy_at(Vector3(ox + c.x, 0.0, oz + c.y), key, enemy_id)
 				if e:
+					_publish_enemy_spawn(e)
 					list.append(e)
 				break
 
@@ -1969,21 +1975,114 @@ func _is_spawn_cell_ok(data: ChunkData, lx: int, lz: int, ox: int, oz: int, safe
 	return true
 
 
-func spawn_enemy_at(pos: Vector3, key: String = "", enemy_id: String = "cave_mite") -> EnemyBase:
+func spawn_enemy_at(pos: Vector3, key: String = "", enemy_id: String = "cave_mite",
+		net_id: int = 0, position_is_final: bool = false, rotation_y: float = 0.0) -> EnemyBase:
 	var e: EnemyBase = EnemyRegistry.create(enemy_id)
 	if e == null:
 		return null
 	e.world_manager = self
+	e.net_id = maxi(0, net_id)
 	e.spawn_key = key
-	var fy: float = get_floor_height_at(pos)
-	var spawn_pos := Vector3(pos.x, fy + e.spawn_height, pos.z)
+	var spawn_pos: Vector3 = pos if position_is_final else Vector3(
+		pos.x, get_floor_height_at(pos) + e.spawn_height, pos.z
+	)
 	e.position = spawn_pos
+	e.rotation.y = rotation_y
 	e.set_home_position(spawn_pos)
 	e.died.connect(_on_enemy_died.bind(e))
 	if not key.is_empty():
 		_active_spawn_keys[key] = e
 	add_child(e)
+	if e.net_id > 0:
+		_network_enemies_by_id[e.net_id] = e
 	return e
+
+
+func _publish_enemy_spawn(enemy: EnemyBase) -> void:
+	if not NetUtil.is_authority() or NetUtil.is_offline() or enemy == null or not is_instance_valid(enemy):
+		return
+	if enemy.net_id <= 0:
+		enemy.net_id = Net.allocate_enemy_net_id()
+	if enemy.net_id <= 0:
+		return
+	_network_enemies_by_id[enemy.net_id] = enemy
+	Net.broadcast_enemy_spawn(enemy.net_id, enemy.enemy_id, enemy.spawn_key,
+		enemy.global_position, enemy.global_rotation.y)
+
+
+func spawn_network_enemy(net_id: int, enemy_id: String, spawn_key: String,
+		position: Vector3, yaw: float) -> void:
+	if not NetUtil.is_client() or net_id <= 0 or not EnemyRegistry.SCRIPTS.has(enemy_id):
+		return
+	if not is_finite(position.x) or not is_finite(position.y) or not is_finite(position.z) or absf(position.x) > 100000.0 or absf(position.y) > 100000.0 or absf(position.z) > 100000.0:
+		return
+	if spawn_key.length() > 128 or not is_finite(yaw):
+		return
+	var existing: EnemyBase = _network_enemies_by_id.get(net_id) as EnemyBase
+	if existing != null and is_instance_valid(existing):
+		return
+	_network_enemies_by_id.erase(net_id)
+	var enemy: EnemyBase = spawn_enemy_at(position, spawn_key, enemy_id, net_id, true, yaw)
+	if enemy == null:
+		push_warning("WorldManager: не удалось создать сетевого врага '%s' (net_id=%d)" % [enemy_id, net_id])
+
+
+func remove_network_enemy(net_id: int, _reason: String = "") -> void:
+	if net_id <= 0:
+		return
+	var enemy: EnemyBase = _network_enemies_by_id.get(net_id) as EnemyBase
+	_network_enemies_by_id.erase(net_id)
+	if enemy == null or not is_instance_valid(enemy):
+		return
+	if not enemy.spawn_key.is_empty() and _active_spawn_keys.get(enemy.spawn_key) == enemy:
+		_active_spawn_keys.erase(enemy.spawn_key)
+	enemy.queue_free()
+
+
+func get_network_enemy_snapshot() -> Array:
+	var result: Array = []
+	if not NetUtil.is_authority() or NetUtil.is_offline():
+		return result
+	for raw_id in _network_enemies_by_id.keys():
+		var enemy: EnemyBase = _network_enemies_by_id.get(raw_id) as EnemyBase
+		if enemy == null or not is_instance_valid(enemy) or enemy.is_dead():
+			continue
+		result.append({
+			"net_id": enemy.net_id,
+			"enemy_id": enemy.enemy_id,
+			"spawn_key": enemy.spawn_key,
+			"position": enemy.global_position,
+			"yaw": enemy.global_rotation.y,
+		})
+	return result
+
+
+func apply_network_enemy_snapshot(enemies: Array) -> void:
+	if not NetUtil.is_client():
+		return
+	for raw_id in _network_enemies_by_id.keys().duplicate():
+		remove_network_enemy(int(raw_id), "snapshot_replace")
+	for raw_enemy in enemies:
+		if typeof(raw_enemy) != TYPE_DICTIONARY:
+			continue
+		var record: Dictionary = raw_enemy
+		var net_id: int = int(record.get("net_id", 0))
+		var enemy_id: String = str(record.get("enemy_id", ""))
+		var spawn_key: String = str(record.get("spawn_key", ""))
+		var position: Variant = record.get("position", null)
+		var yaw: float = float(record.get("yaw", 0.0))
+		if not (position is Vector3):
+			continue
+		spawn_network_enemy(net_id, enemy_id, spawn_key, position, yaw)
+
+
+func _broadcast_enemy_despawn(enemy: EnemyBase, reason: String) -> void:
+	if enemy == null or not is_instance_valid(enemy) or enemy.net_id <= 0:
+		return
+	if NetUtil.is_authority() and not NetUtil.is_offline():
+		Net.broadcast_enemy_despawn(enemy.net_id, reason)
+	_network_enemies_by_id.erase(enemy.net_id)
+	enemy.net_id = 0
 
 
 func _on_enemy_died(key: String, enemy: Node = null) -> void:
@@ -2130,6 +2229,8 @@ func _despawn_chunk_enemies(coord: Vector2i) -> void:
 				continue
 			if not enemy.spawn_key.is_empty() and _active_spawn_keys.get(enemy.spawn_key) == enemy:
 				_active_spawn_keys.erase(enemy.spawn_key)
+		if enemy != null:
+			_broadcast_enemy_despawn(enemy, "chunk_unloaded")
 		e.queue_free()
 	_chunk_enemies.erase(coord)
 

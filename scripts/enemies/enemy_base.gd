@@ -42,6 +42,8 @@ const LOOT_SLOT_COUNT: int = 8
 @export var windup_lunge_speed_factor: float = 0.25      # дошагивание к игроку во время замаха
 
 var world_manager: WorldManager
+# Host-issued identity for network replication; zero means this node is not replicated.
+var net_id: int = 0
 var spawn_key: String = ""
 var home_position: Vector3 = Vector3.ZERO
 var _home_set: bool = false

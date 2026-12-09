@@ -30,7 +30,7 @@ var authoritative_level: int = -1
 var pending_death_peers: Dictionary = {}
 var confirmed_death_peers: Dictionary = {}
 
-const PROTOCOL_VERSION: int = 5
+const PROTOCOL_VERSION: int = 6
 var handshake_complete: bool = false
 var remote_protocol_version: int = -1
 
@@ -59,6 +59,13 @@ var _last_brush_request_by_peer: Dictionary = {}
 var _brush_result_cache: Dictionary = {}
 var _brush_result_order: Array[String] = []
 const MAX_BRUSH_RESULT_CACHE: int = 256
+
+# T-50: host-issued enemy IDs are unique for the lifetime of a network session.
+var _next_enemy_net_id: int = 0
+signal enemy_spawn_received(net_id: int, enemy_id: String, spawn_key: String, position: Vector3, yaw: float)
+signal enemy_despawn_received(net_id: int, reason: String)
+signal enemy_snapshot_requested(peer_id: int)
+signal enemy_snapshot_received(enemies: Array)
 signal player_pose_received(peer_id: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int)
 signal player_death_report_received(peer_id: int, death_position: Vector3, location: int, level: int, inventory_snapshot: Dictionary)
 signal player_death_confirmed(peer_id: int, death_position: Vector3, location: int, level: int)
@@ -152,6 +159,7 @@ func leave_session() -> void:
 	_last_brush_request_by_peer.clear()
 	_brush_result_cache.clear()
 	_brush_result_order.clear()
+	_next_enemy_net_id = 0
 	pending_death_peers.clear()
 	confirmed_death_peers.clear()
 	authoritative_location = -1
@@ -374,6 +382,77 @@ func _rpc_request_elevator_action(action: String, value: int) -> void:
 func _rpc_elevator_state(selected_level: int, max_unlocked_level: int) -> void:
 	if mode == MODE_CLIENT:
 		elevator_state_received.emit(clampi(selected_level, 1, 5), clampi(max_unlocked_level, 1, 5))
+
+
+# T-50: enemy identity and lifecycle are owned by the host.
+func allocate_enemy_net_id() -> int:
+	if mode != MODE_HOST:
+		return 0
+	_next_enemy_net_id += 1
+	return _next_enemy_net_id
+
+
+func broadcast_enemy_spawn(net_id: int, enemy_id: String, spawn_key: String,
+		position: Vector3, yaw: float) -> void:
+	if mode != MODE_HOST or not handshake_complete or net_id <= 0:
+		return
+	_rpc_enemy_spawn.rpc(net_id, enemy_id, spawn_key, position, yaw)
+
+
+func broadcast_enemy_despawn(net_id: int, reason: String) -> void:
+	if mode != MODE_HOST or not handshake_complete or net_id <= 0:
+		return
+	_rpc_enemy_despawn.rpc(net_id, reason.substr(0, 64))
+
+
+func request_enemy_snapshot() -> void:
+	if mode != MODE_CLIENT or not handshake_complete:
+		return
+	_rpc_request_enemy_snapshot.rpc_id(1)
+
+
+func send_enemy_snapshot(peer_id: int, enemies: Array) -> void:
+	if mode != MODE_HOST or peer_id <= 1 or not handshake_peers.has(peer_id) or not connected_peers.has(peer_id) or enemies.size() > 512:
+		return
+	_rpc_enemy_snapshot.rpc_id(peer_id, enemies)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_enemy_spawn(net_id: int, enemy_id: String, spawn_key: String,
+		position: Vector3, yaw: float) -> void:
+	if mode != MODE_CLIENT or not handshake_complete:
+		return
+	if net_id <= 0 or enemy_id.is_empty() or enemy_id.length() > 64 or spawn_key.length() > 128:
+		return
+	if absf(position.x) > 100000.0 or absf(position.y) > 100000.0 or absf(position.z) > 100000.0:
+		return
+	if absf(yaw) > 100000.0:
+		return
+	enemy_spawn_received.emit(net_id, enemy_id, spawn_key, position, yaw)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_enemy_despawn(net_id: int, reason: String) -> void:
+	if mode != MODE_CLIENT or not handshake_complete or net_id <= 0:
+		return
+	enemy_despawn_received.emit(net_id, reason.substr(0, 64))
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_enemy_snapshot() -> void:
+	if mode != MODE_HOST or not handshake_complete:
+		return
+	var sender_id: int = multiplayer.get_remote_sender_id()
+	if sender_id <= 1 or not connected_peers.has(sender_id) or not handshake_peers.has(sender_id):
+		return
+	enemy_snapshot_requested.emit(sender_id)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_enemy_snapshot(enemies: Array) -> void:
+	if mode != MODE_CLIENT or not handshake_complete or enemies.size() > 512:
+		return
+	enemy_snapshot_received.emit(enemies.duplicate(true))
 
 
 # T-41: terrain operations are requested by an owner and committed by the host.

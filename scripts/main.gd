@@ -121,6 +121,10 @@ func _ready() -> void:
 	Net.player_death_confirmed.connect(_on_network_player_death_confirmed)
 	Net.player_death_owner_committed.connect(_on_network_player_death_owner_committed)
 	Net.player_death_report_rejected.connect(_on_network_player_death_report_rejected)
+	Net.enemy_spawn_received.connect(_on_network_enemy_spawn_received)
+	Net.enemy_despawn_received.connect(_on_network_enemy_despawn_received)
+	Net.enemy_snapshot_requested.connect(_on_network_enemy_snapshot_requested)
+	Net.enemy_snapshot_received.connect(_on_network_enemy_snapshot_received)
 	Net.base_chest_snapshot_received.connect(_on_network_base_chest_snapshot_received)
 	Net.base_chest_transaction_result_received.connect(_on_network_base_chest_transaction_result_received)
 	Net.base_chest_change_requested.connect(_on_network_base_chest_change_requested)
@@ -823,6 +827,9 @@ func _on_network_raid_commit_received(token: int, spawn_points: Dictionary, _ser
 	_network_transition_token = 0
 	_raid_pending_token = 0
 	_is_transitioning = false
+	if Net.mode == Net.MODE_CLIENT and current_location == Location.MINE:
+		# Events received while this peer was still loading are covered by this snapshot.
+		Net.request_enemy_snapshot()
 	if loading_screen != null:
 		loading_screen.hide_loading()
 	if current_location == Location.BASE:
@@ -1588,6 +1595,34 @@ func _apply_network_death_world_consequences(death_pos: Vector3, location: int, 
 		return true
 
 	return false
+
+
+func _on_network_enemy_spawn_received(net_id: int, enemy_id: String, spawn_key: String,
+		position: Vector3, yaw: float) -> void:
+	if not NetUtil.is_client() or current_location != Location.MINE or world_manager == null or not is_instance_valid(world_manager):
+		return
+	world_manager.spawn_network_enemy(net_id, enemy_id, spawn_key, position, yaw)
+
+
+func _on_network_enemy_despawn_received(net_id: int, reason: String) -> void:
+	if not NetUtil.is_client() or current_location != Location.MINE or world_manager == null or not is_instance_valid(world_manager):
+		return
+	world_manager.remove_network_enemy(net_id, reason)
+
+
+func _on_network_enemy_snapshot_requested(peer_id: int) -> void:
+	if not NetUtil.is_authority() or NetUtil.is_offline():
+		return
+	var enemies: Array = []
+	if current_location == Location.MINE and world_manager != null and is_instance_valid(world_manager):
+		enemies = world_manager.get_network_enemy_snapshot()
+	Net.send_enemy_snapshot(peer_id, enemies)
+
+
+func _on_network_enemy_snapshot_received(enemies: Array) -> void:
+	if not NetUtil.is_client() or current_location != Location.MINE or world_manager == null or not is_instance_valid(world_manager):
+		return
+	world_manager.apply_network_enemy_snapshot(enemies)
 
 
 func _on_network_player_death_confirmed(peer_id: int, death_pos: Vector3, location: int, level: int) -> void:
