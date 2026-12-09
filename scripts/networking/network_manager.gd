@@ -30,7 +30,7 @@ var authoritative_level: int = -1
 var pending_death_peers: Dictionary = {}
 var confirmed_death_peers: Dictionary = {}
 
-const PROTOCOL_VERSION: int = 4
+const PROTOCOL_VERSION: int = 5
 var handshake_complete: bool = false
 var remote_protocol_version: int = -1
 
@@ -51,6 +51,14 @@ var _base_chest_transaction_request_id: int = 0
 var _last_chest_transaction_request_by_peer: Dictionary = {}
 var base_chest_revision: int = 0
 var _base_chest_request_id: int = 0
+
+# T-41: host-authoritative terrain brush operations.
+var _brush_request_id: int = 0
+var _next_brush_op_id: int = 0
+var _last_brush_request_by_peer: Dictionary = {}
+var _brush_result_cache: Dictionary = {}
+var _brush_result_order: Array[String] = []
+const MAX_BRUSH_RESULT_CACHE: int = 256
 signal player_pose_received(peer_id: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int)
 signal player_death_report_received(peer_id: int, death_position: Vector3, location: int, level: int, inventory_snapshot: Dictionary)
 signal player_death_confirmed(peer_id: int, death_position: Vector3, location: int, level: int)
@@ -59,6 +67,10 @@ signal player_death_report_rejected(peer_id: int, reason: String)
 
 signal elevator_action_requested(peer_id: int, action: String, value: int)
 signal elevator_state_received(selected_level: int, max_unlocked_level: int)
+
+signal brush_request_received(peer_id: int, request_id: int, operation: Dictionary)
+signal brush_commit_received(commit: Dictionary)
+signal brush_rejected(request_id: int, reason: String, operation: Dictionary)
 
 
 
@@ -135,6 +147,11 @@ func leave_session() -> void:
 	connected_peers.clear()
 	handshake_peers.clear()
 	_last_chest_transaction_request_by_peer.clear()
+	_brush_request_id = 0
+	_next_brush_op_id = 0
+	_last_brush_request_by_peer.clear()
+	_brush_result_cache.clear()
+	_brush_result_order.clear()
 	pending_death_peers.clear()
 	confirmed_death_peers.clear()
 	authoritative_location = -1
@@ -155,6 +172,8 @@ func _on_peer_disconnected(peer_id: int) -> void:
 	connected_peers.erase(peer_id)
 	handshake_peers.erase(peer_id)
 	_last_chest_transaction_request_by_peer.erase(peer_id)
+	_last_brush_request_by_peer.erase(peer_id)
+	_brush_cache_erase_peer(peer_id)
 	pending_death_peers.erase(peer_id)
 	confirmed_death_peers.erase(peer_id)
 	peer_left.emit(peer_id)
@@ -355,6 +374,140 @@ func _rpc_request_elevator_action(action: String, value: int) -> void:
 func _rpc_elevator_state(selected_level: int, max_unlocked_level: int) -> void:
 	if mode == MODE_CLIENT:
 		elevator_state_received.emit(clampi(selected_level, 1, 5), clampi(max_unlocked_level, 1, 5))
+
+
+# T-41: terrain operations are requested by an owner and committed by the host.
+func get_local_peer_id() -> int:
+	if mode == MODE_HOST or mode == MODE_OFFLINE:
+		return 1
+	return multiplayer.get_unique_id()
+
+
+func next_brush_op_id() -> int:
+	if mode != MODE_HOST:
+		return -1
+	_next_brush_op_id += 1
+	return _next_brush_op_id
+
+
+func request_brush(operation: Dictionary) -> int:
+	if mode != MODE_HOST and mode != MODE_CLIENT:
+		return -1
+	if mode == MODE_CLIENT and not handshake_complete:
+		return -1
+	if operation.is_empty() or operation.size() > 16:
+		return -1
+	_brush_request_id += 1
+	var request_id: int = _brush_request_id
+	if mode == MODE_HOST:
+		# Let the caller save request_id before Main can emit a local commit.
+		call_deferred("_queue_brush_request", 1, request_id, operation.duplicate(true))
+	else:
+		_rpc_request_brush.rpc_id(1, operation, request_id)
+	return request_id
+
+
+@rpc("any_peer", "call_remote", "reliable", 2)
+func _rpc_request_brush(operation: Dictionary, request_id: int) -> void:
+	if mode != MODE_HOST or not handshake_complete:
+		return
+	var sender_id: int = multiplayer.get_remote_sender_id()
+	if sender_id <= 1 or not connected_peers.has(sender_id) or not handshake_peers.has(sender_id):
+		return
+	_queue_brush_request(sender_id, request_id, operation)
+
+
+func _queue_brush_request(peer_id: int, request_id: int, operation: Dictionary) -> void:
+	if mode != MODE_HOST or request_id <= 0:
+		return
+	var cache_key: String = "%d:%d" % [peer_id, request_id]
+	if _brush_result_cache.has(cache_key):
+		_replay_brush_result(peer_id, _brush_result_cache[cache_key] as Dictionary)
+		return
+	if peer_id > 1 and (not connected_peers.has(peer_id) or not handshake_peers.has(peer_id)):
+		return
+	if operation.is_empty() or operation.size() > 16:
+		reject_brush_request(peer_id, request_id, "invalid_payload", operation)
+		return
+	var last_id: int = int(_last_brush_request_by_peer.get(peer_id, 0))
+	if request_id <= last_id:
+		reject_brush_request(peer_id, request_id, "stale_request", operation)
+		return
+	_last_brush_request_by_peer[peer_id] = request_id
+	brush_request_received.emit(peer_id, request_id, operation.duplicate(true))
+
+
+func complete_brush_request(peer_id: int, request_id: int, commit: Dictionary) -> void:
+	if mode != MODE_HOST or request_id <= 0 or commit.is_empty():
+		return
+	var final_commit: Dictionary = commit.duplicate(true)
+	final_commit["requester_peer_id"] = peer_id
+	final_commit["request_id"] = request_id
+	_cache_brush_result(peer_id, request_id, {"accepted": true, "commit": final_commit})
+	_rpc_brush_commit.rpc(final_commit)
+	brush_commit_received.emit(final_commit)
+
+
+func reject_brush_request(peer_id: int, request_id: int, reason: String, operation: Dictionary = {}) -> void:
+	if mode != MODE_HOST or request_id <= 0:
+		return
+	var safe_reason: String = reason.substr(0, 64)
+	var safe_operation: Dictionary = operation.duplicate(true)
+	var result: Dictionary = {"accepted": false, "reason": safe_reason,
+		"operation": safe_operation, "request_id": request_id}
+	_cache_brush_result(peer_id, request_id, result)
+	if peer_id == 1:
+		brush_rejected.emit(request_id, safe_reason, safe_operation)
+	elif connected_peers.has(peer_id):
+		_rpc_brush_rejected.rpc_id(peer_id, request_id, safe_reason, safe_operation)
+
+
+func _cache_brush_result(peer_id: int, request_id: int, result: Dictionary) -> void:
+	var key: String = "%d:%d" % [peer_id, request_id]
+	if not _brush_result_cache.has(key):
+		_brush_result_order.append(key)
+	_brush_result_cache[key] = result.duplicate(true)
+	while _brush_result_order.size() > MAX_BRUSH_RESULT_CACHE:
+		var old_key: String = _brush_result_order.pop_front()
+		_brush_result_cache.erase(old_key)
+
+
+func _replay_brush_result(peer_id: int, result: Dictionary) -> void:
+	if peer_id <= 1:
+		return
+	if bool(result.get("accepted", false)):
+		var previous_commit: Dictionary = result.get("commit", {}) as Dictionary
+		if not previous_commit.is_empty() and connected_peers.has(peer_id):
+			_rpc_brush_commit.rpc_id(peer_id, previous_commit)
+	else:
+		_rpc_brush_rejected.rpc_id(peer_id, int(result.get("request_id", 0)),
+			str(result.get("reason", "rejected")), result.get("operation", {}) as Dictionary)
+
+
+func _brush_cache_erase_peer(peer_id: int) -> void:
+	var prefix: String = "%d:" % peer_id
+	var remove_keys: Array[String] = []
+	for raw_key in _brush_result_cache.keys():
+		var key: String = str(raw_key)
+		if key.begins_with(prefix):
+			remove_keys.append(key)
+	for key in remove_keys:
+		_brush_result_cache.erase(key)
+		_brush_result_order.erase(key)
+
+
+@rpc("authority", "call_remote", "reliable", 2)
+func _rpc_brush_commit(commit: Dictionary) -> void:
+	if mode != MODE_CLIENT or commit.is_empty() or commit.size() > 32:
+		return
+	brush_commit_received.emit(commit.duplicate(true))
+
+
+@rpc("authority", "call_remote", "reliable", 2)
+func _rpc_brush_rejected(request_id: int, reason: String, operation: Dictionary) -> void:
+	if mode != MODE_CLIENT:
+		return
+	brush_rejected.emit(request_id, reason, operation.duplicate(true))
 
 
 # T-26: clients report death; only the listen-server confirms it.

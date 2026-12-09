@@ -14,6 +14,10 @@ var _raid_ready_dialog: ConfirmationDialog = null
 var _raid_pending_token: int = 0
 var _applying_network_chest_snapshot: bool = false
 var _base_chest_revision: int = 0
+var _network_brush_rate_ms: Dictionary = {}
+var _network_brush_applied_ops: Dictionary = {}
+var _network_brush_applied_order: Array[int] = []
+var _network_pickaxe_ore_accum: Dictionary = {}
 var ui_layer: CanvasLayer
 var world_hover_ui: WorldHoverUI
 var character_window: CharacterWindowUI
@@ -108,6 +112,11 @@ func _ready() -> void:
 	_raid_ready_dialog.canceled.connect(_on_raid_ready_declined)
 	add_child(_raid_ready_dialog)
 	Net.player_pose_received.connect(_on_network_player_pose_received)
+	Net.brush_request_received.connect(_on_network_brush_request_received)
+	Net.brush_commit_received.connect(_on_network_brush_commit_received)
+	Net.brush_rejected.connect(_on_network_brush_rejected)
+	Net.session_started.connect(_on_network_brush_session_started)
+	Net.session_ended.connect(_on_network_brush_session_ended)
 	Net.player_death_report_received.connect(_on_network_player_death_report_received)
 	Net.player_death_confirmed.connect(_on_network_player_death_confirmed)
 	Net.player_death_owner_committed.connect(_on_network_player_death_owner_committed)
@@ -413,7 +422,7 @@ func _save_all_state() -> void:
 
 
 func _on_terrain_modified(pos: Vector3, radius: float, strength: float, mat_id: int, op_seed: int) -> void:
-	if current_level <= 0:
+	if current_level <= 0 or Net.mode == Net.MODE_CLIENT:
 		return
 	save_manager.record_dig_event(current_level, pos, radius, strength, mat_id, op_seed)
 
@@ -1200,7 +1209,15 @@ func _process(_delta: float) -> void:
 			Net.send_player_pose(player.global_position, player.get_visual_yaw(), player.is_flashlight_on, player.velocity.length() > 0.15, int(player.call("_resolve_equipped_tool")))
 
 	if player and world_manager and current_level > 0:
-		world_manager.update_chunks_around([player.global_position])
+		var world_focus_positions: Array[Vector3] = [player.global_position]
+		if Net.mode != Net.MODE_OFFLINE and network_player_spawner != null:
+			var remote_avatars: Dictionary = network_player_spawner.get("avatars_by_peer")
+			for avatar_raw in remote_avatars.values():
+				var remote_avatar: Node3D = avatar_raw as Node3D
+				if remote_avatar != null and is_instance_valid(remote_avatar) \
+						and not bool(remote_avatar.get("is_network_dead")):
+					world_focus_positions.append(remote_avatar.global_position)
+		world_manager.update_chunks_around(world_focus_positions)
 	if player and current_location == Location.SURFACE and surface_world \
 			and is_instance_valid(surface_world) and surface_world.chunk_manager != null:
 		surface_world.chunk_manager.update_around(player.global_position)
@@ -2132,6 +2149,304 @@ func _on_context_menu_action(action_id: int, ctx: Dictionary) -> void:
 				player.status_message.emit(str(res.get("msg", "")), 1.6)
 
 
+func _reset_network_brush_session_state() -> void:
+	_network_brush_rate_ms.clear()
+	_network_brush_applied_ops.clear()
+	_network_brush_applied_order.clear()
+	_network_pickaxe_ore_accum.clear()
+	if player != null:
+		player.reset_network_brush_session()
+
+
+func _on_network_brush_session_started(_mode: int) -> void:
+	_reset_network_brush_session_state()
+
+
+func _on_network_brush_session_ended() -> void:
+	_reset_network_brush_session_state()
+
+
+# T-41: only the host validates and applies shared terrain operations.
+func _on_network_brush_request_received(peer_id: int, request_id: int, operation: Dictionary) -> void:
+	if Net.mode != Net.MODE_HOST or world_manager == null or current_level <= 0 \
+			or current_location != Location.MINE or _is_transitioning or NetUtil.in_barrier():
+		Net.reject_brush_request(peer_id, request_id, "world_unavailable", operation)
+		return
+	if player == null or operation.is_empty() or operation.size() > 16:
+		Net.reject_brush_request(peer_id, request_id, "invalid_payload", operation)
+		return
+
+	var actor_position: Vector3 = Vector3.ZERO
+	var equipped_tool: int = PlayerModelRig.EquippedTool.NONE
+	var actor_yaw: float = 0.0
+	var actor_dead: bool = false
+	if peer_id == 1:
+		actor_position = player.global_position
+		actor_yaw = player.get_visual_yaw()
+		equipped_tool = int(player.call("_resolve_equipped_tool"))
+		actor_dead = player.is_dead
+	else:
+		if network_player_spawner == null:
+			Net.reject_brush_request(peer_id, request_id, "unknown_peer", operation)
+			return
+		var avatars: Dictionary = network_player_spawner.get("avatars_by_peer")
+		var avatar: Node3D = avatars.get(peer_id) as Node3D
+		if avatar == null or not is_instance_valid(avatar):
+			Net.reject_brush_request(peer_id, request_id, "unknown_peer", operation)
+			return
+		actor_position = avatar.get("target_position")
+		actor_yaw = float(avatar.get("target_yaw"))
+		equipped_tool = int(avatar.get("target_equipped_tool"))
+		actor_dead = bool(avatar.get("is_network_dead"))
+	if not is_finite(actor_position.x) or not is_finite(actor_position.y) \
+			or not is_finite(actor_position.z) or not is_finite(actor_yaw):
+		Net.reject_brush_request(peer_id, request_id, "invalid_area", operation)
+		return
+	if actor_dead:
+		Net.reject_brush_request(peer_id, request_id, "dead", operation)
+		return
+
+	if typeof(operation.get("pos")) != TYPE_VECTOR3:
+		Net.reject_brush_request(peer_id, request_id, "invalid_area", operation)
+		return
+	var pos: Vector3 = operation["pos"]
+	var radius: float = float(operation.get("radius", 0.0))
+	var strength: float = float(operation.get("strength", 0.0))
+	if not is_finite(pos.x) or not is_finite(pos.y) or not is_finite(pos.z) \
+			or absf(pos.x) > 100000.0 or absf(pos.z) > 100000.0 \
+			or not is_finite(radius) or not is_finite(strength):
+		Net.reject_brush_request(peer_id, request_id, "invalid_area", operation)
+		return
+
+	var kind: String = str(operation.get("kind", ""))
+	var now_ms: int = Time.get_ticks_msec()
+	var rate_key: String = "%d:%s" % [peer_id, kind]
+	var minimum_interval_ms: int = 80 if kind in ["drill", "slag"] else 350
+	var previous_ms: int = int(_network_brush_rate_ms.get(rate_key, -1000000))
+	if now_ms - previous_ms < minimum_interval_ms:
+		Net.reject_brush_request(peer_id, request_id, "rate_limited", operation)
+		return
+	_network_brush_rate_ms[rate_key] = now_ms
+
+	var actor_distance: float = Vector2(actor_position.x - pos.x, actor_position.z - pos.z).length()
+	var expected_radius: float = 0.0
+	var max_distance: float = 0.0
+	var material_whitelist: Array = []
+	var mode_material: int = -1
+	var can_rock: bool = true
+	var can_ore: bool = true
+	var ore_strength_mult: float = 1.0
+	var duration: float = float(operation.get("duration", 0.0))
+	var slot_index: int = int(operation.get("slot_index", -1))
+	var battery_cost: float = 0.0
+	var durability_cost: float = 0.0
+	var slag_cost: float = 0.0
+	var upgrade_lvl: int = -1
+	var push_dir: Vector3 = Vector3.FORWARD
+
+	match kind:
+		"drill":
+			if equipped_tool != PlayerModelRig.EquippedTool.DRILL:
+				Net.reject_brush_request(peer_id, request_id, "tool_mismatch", operation)
+				return
+			expected_radius = player.dig_radius
+			max_distance = player.dig_range + expected_radius + 0.85
+			if duration < 0.03 or duration > 0.15 or strength >= 0.0 \
+					or absf(strength) > player.dig_strength * duration * 6.0:
+				Net.reject_brush_request(peer_id, request_id, "invalid_area", operation)
+				return
+			if typeof(operation.get("can_rock")) != TYPE_BOOL or typeof(operation.get("can_ore")) != TYPE_BOOL:
+				Net.reject_brush_request(peer_id, request_id, "invalid_payload", operation)
+				return
+			can_rock = bool(operation.get("can_rock"))
+			can_ore = bool(operation.get("can_ore"))
+			if not can_rock and not can_ore:
+				Net.reject_brush_request(peer_id, request_id, "invalid_cost", operation)
+				return
+			battery_cost = float(operation.get("battery_cost", -1.0))
+			durability_cost = float(operation.get("durability_cost", -1.0))
+			if not is_finite(battery_cost) or battery_cost < 0.0 \
+					or battery_cost > player._dig_battery_per_sec * duration * 10.0 \
+					or not is_equal_approx(durability_cost, 0.275 * duration):
+				Net.reject_brush_request(peer_id, request_id, "invalid_cost", operation)
+				return
+			if slot_index < 0 or slot_index >= InventoryComponent.HOTBAR_SIZE:
+				Net.reject_brush_request(peer_id, request_id, "invalid_payload", operation)
+				return
+		"pickaxe":
+			if equipped_tool != PlayerModelRig.EquippedTool.PICKAXE:
+				Net.reject_brush_request(peer_id, request_id, "tool_mismatch", operation)
+				return
+			expected_radius = player._pickaxe_dig_radius
+			max_distance = player._pickaxe_dig_range + 0.85
+			var actor_forward_2d := Vector2(-sin(actor_yaw), -cos(actor_yaw))
+			var target_direction_2d := Vector2(pos.x - actor_position.x, pos.z - actor_position.z).normalized()
+			if actor_forward_2d.dot(target_direction_2d) < cos(deg_to_rad(player._pickaxe_arc_deg)):
+				Net.reject_brush_request(peer_id, request_id, "out_of_range", operation)
+				return
+			push_dir = Vector3(sin(actor_yaw), 0.0, cos(actor_yaw))
+			if strength >= 0.0 or absf(strength) > player._pickaxe_dig_strength * 2.0:
+				Net.reject_brush_request(peer_id, request_id, "invalid_area", operation)
+				return
+			upgrade_lvl = int(operation.get("upgrade_lvl", -1))
+			if upgrade_lvl < 0 or upgrade_lvl > 4:
+				Net.reject_brush_request(peer_id, request_id, "invalid_payload", operation)
+				return
+			material_whitelist = InventoryComponent.get_pickaxe_allowed_materials(upgrade_lvl)
+			ore_strength_mult = player._pickaxe_ore_dig_mult
+			durability_cost = float(operation.get("durability_cost", -1.0))
+			if not is_equal_approx(durability_cost, 1.8) or slot_index < 0 \
+					or slot_index >= InventoryComponent.HOTBAR_SIZE:
+				Net.reject_brush_request(peer_id, request_id, "invalid_cost", operation)
+				return
+		"slag":
+			expected_radius = player.slag_radius
+			max_distance = player.dig_range + expected_radius + 2.0
+			if duration < 0.03 or duration > 0.15 or strength <= 0.0 \
+					or strength > player.slag_strength * duration * 1.10:
+				Net.reject_brush_request(peer_id, request_id, "invalid_area", operation)
+				return
+			slag_cost = float(operation.get("slag_cost", -1.0))
+			if not is_finite(slag_cost) or not is_equal_approx(slag_cost, duration * player.slag_dump_speed):
+				Net.reject_brush_request(peer_id, request_id, "invalid_cost", operation)
+				return
+			if actor_distance < player.slag_min_distance or actor_distance > max_distance:
+				Net.reject_brush_request(peer_id, request_id, "out_of_range", operation)
+				return
+			mode_material = ChunkData.MaterialType.SLAG
+		_:
+			Net.reject_brush_request(peer_id, request_id, "invalid_payload", operation)
+			return
+
+	if not is_equal_approx(radius, expected_radius) or actor_distance > max_distance:
+		Net.reject_brush_request(peer_id, request_id, "out_of_range", operation)
+		return
+	var center_chunk := Vector2i(
+		floori(pos.x / float(ChunkData.CHUNK_SIZE)),
+		floori(pos.z / float(ChunkData.CHUNK_SIZE))
+	)
+	if not world_manager.active_chunks.has(center_chunk):
+		Net.reject_brush_request(peer_id, request_id, "invalid_area", operation)
+		return
+
+	var op_id: int = Net.next_brush_op_id()
+	if op_id <= 0:
+		Net.reject_brush_request(peer_id, request_id, "world_unavailable", operation)
+		return
+	var op_seed: int = world_manager.make_brush_op_seed(op_id)
+	var result: Dictionary = world_manager.apply_brush(
+		pos, expected_radius, strength, mode_material, can_rock, can_ore,
+		true, -1.0, material_whitelist, ore_strength_mult, op_seed
+	)
+
+	var ore_drops: Array = []
+	if kind == "pickaxe":
+		var peer_accum: Dictionary = (_network_pickaxe_ore_accum.get(peer_id, {}) as Dictionary).duplicate(true)
+		var collected: Dictionary = result.get("ore_collected", {}) as Dictionary
+		for raw_mat in collected.keys():
+			var mat_id: int = int(raw_mat)
+			var drop_threshold: float = maxf(player._pickaxe_ore_drop_threshold, 1.0)
+			var accumulated: float = float(peer_accum.get(mat_id, 0.0)) + float(collected[raw_mat])
+			var drop_count: int = floori(accumulated / drop_threshold)
+			if drop_count > 0:
+				var emitted_count: int = mini(drop_count, 8)
+				ore_drops.append({"mat_id": mat_id, "count": emitted_count})
+				accumulated -= float(emitted_count) * drop_threshold
+			peer_accum[mat_id] = accumulated
+		_network_pickaxe_ore_accum[peer_id] = peer_accum
+
+	var commit: Dictionary = {
+		"op_id": op_id,
+		"kind": kind,
+		"pos": pos,
+		"radius": expected_radius,
+		"strength": strength,
+		"mode_material": mode_material,
+		"can_rock": can_rock,
+		"can_ore": can_ore,
+		"material_whitelist": material_whitelist,
+		"ore_strength_mult": ore_strength_mult,
+		"op_seed": op_seed,
+		"chunk_versions": result.get("chunk_versions", {}),
+		"rock_removed": float(result.get("rock_removed", 0.0)),
+		"ore_collected": result.get("ore_collected", {}),
+		"blocked_rock": bool(result.get("blocked_rock", false)),
+		"blocked_ore": bool(result.get("blocked_ore", false)),
+		"hit_hard_rock": bool(result.get("hit_hard_rock", false)),
+		"hit_material": int(result.get("hit_material", ChunkData.MaterialType.EMPTY)),
+		"ore_drops": ore_drops,
+		"push_dir": push_dir,
+		"slot_index": slot_index,
+		"battery_cost": battery_cost,
+		"durability_cost": durability_cost,
+		"stamina_cost": player._pickaxe_stamina_cost if kind == "pickaxe" else 0.0,
+		"slag_cost": slag_cost,
+		"upgrade_lvl": upgrade_lvl
+	}
+	Net.complete_brush_request(peer_id, request_id, commit)
+
+
+func _on_network_brush_commit_received(commit: Dictionary) -> void:
+	if commit.is_empty() or world_manager == null or current_level <= 0 or current_location != Location.MINE:
+		return
+	var op_id: int = int(commit.get("op_id", 0))
+	if op_id <= 0 or _network_brush_applied_ops.has(op_id):
+		return
+	_network_brush_applied_ops[op_id] = true
+	_network_brush_applied_order.append(op_id)
+	while _network_brush_applied_order.size() > 512:
+		var old_op: int = _network_brush_applied_order.pop_front()
+		_network_brush_applied_ops.erase(old_op)
+
+	if Net.mode == Net.MODE_CLIENT:
+		if typeof(commit.get("pos")) != TYPE_VECTOR3:
+			return
+		var pos: Vector3 = commit["pos"]
+		var material_whitelist: Array = commit.get("material_whitelist", []) as Array
+		var local_result: Dictionary = world_manager.apply_brush(
+			pos, float(commit.get("radius", 0.0)), float(commit.get("strength", 0.0)),
+			int(commit.get("mode_material", -1)), bool(commit.get("can_rock", true)),
+			bool(commit.get("can_ore", true)), false, -1.0, material_whitelist,
+			float(commit.get("ore_strength_mult", 1.0)), int(commit.get("op_seed", -1))
+		)
+		var local_versions: Dictionary = local_result.get("chunk_versions", {}) as Dictionary
+		var host_versions: Dictionary = commit.get("chunk_versions", {}) as Dictionary
+		if not _brush_chunk_versions_match(local_versions, host_versions):
+			push_warning("T-41: brush chunk_version mismatch for op_id=%d; chunk snapshot resync is T-43" % op_id)
+
+	var ore_drops: Array = commit.get("ore_drops", []) as Array
+	var drop_pos: Vector3 = commit.get("pos", Vector3.ZERO) as Vector3
+	var push_dir: Vector3 = commit.get("push_dir", Vector3.FORWARD) as Vector3
+	for raw_drop in ore_drops:
+		if typeof(raw_drop) != TYPE_DICTIONARY:
+			continue
+		var drop: Dictionary = raw_drop
+		var mat_id: int = int(drop.get("mat_id", -1))
+		var count: int = clampi(int(drop.get("count", 0)), 0, 8)
+		if not ChunkData.is_ore(mat_id):
+			continue
+		for _i in range(count):
+			world_manager.spawn_ore_chip_pickup(drop_pos, mat_id, push_dir)
+
+	var requester_peer: int = int(commit.get("requester_peer_id", -1))
+	if requester_peer == Net.get_local_peer_id() and player != null:
+		player.apply_network_brush_commit(commit)
+
+
+func _brush_chunk_versions_match(local_versions: Dictionary, host_versions: Dictionary) -> bool:
+	if local_versions.size() != host_versions.size():
+		return false
+	for key in host_versions.keys():
+		if int(local_versions.get(key, -1)) != int(host_versions[key]):
+			return false
+	return true
+
+
+func _on_network_brush_rejected(request_id: int, reason: String, _operation: Dictionary) -> void:
+	if player != null:
+		player.handle_network_brush_rejected(request_id, reason)
+
+
 func _on_network_handshake_succeeded(peer_id: int) -> void:
 	if network_player_spawner == null or player == null:
 		return
@@ -2273,6 +2588,10 @@ func _on_network_player_pose_received(peer_id: int, world_position: Vector3, yaw
 		network_player_spawner.call("update_remote_pose", peer_id, world_position, yaw, flashlight_on, moving, equipped_tool)
 
 func _on_network_peer_left(peer_id: int) -> void:
+	_network_pickaxe_ore_accum.erase(peer_id)
+	for rate_key in _network_brush_rate_ms.keys():
+		if str(rate_key).begins_with("%d:" % peer_id):
+			_network_brush_rate_ms.erase(rate_key)
 	if network_player_spawner != null:
 		network_player_spawner.call("despawn_remote_avatar", peer_id)
 

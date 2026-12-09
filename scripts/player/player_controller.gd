@@ -71,6 +71,9 @@ var _pickaxe_allowed_ore_mats: Array[int] = [3, 7, 9]
 var _pickaxe_ore_dig_mult: float = 0.35
 var _pickaxe_ore_drop_threshold: float = 180.0
 var _pickaxe_ore_accum: Dictionary = {}
+var _network_brush_pending_id: int = 0
+var _network_drill_elapsed: float = 0.0
+var _network_slag_elapsed: float = 0.0
 var _pickaxe_particles_timer: float = 0.0
 # Выразительные осколки породы/руды и искры отскока от твёрдой стены.
 var _pickaxe_chip_particles: GPUParticles3D = null
@@ -1157,98 +1160,109 @@ func _physics_process(delta: float) -> void:
 		and inventory.get_selected_slot().item.item_type == 0
 	var is_slagging: bool = not is_inventory_open and not build_mode_active and not pointer_over_ui and Input.is_action_pressed("action_slag") \
 		and world_manager != null and inventory \
-		and inventory.consume_slag(delta * slag_dump_speed)
+		and inventory.slag_canister_slot.get("item") != null
+	if is_slagging:
+		if NetUtil.is_offline():
+			is_slagging = inventory.consume_slag(delta * slag_dump_speed)
+		else:
+			is_slagging = inventory.get_slag_fill().x >= delta * slag_dump_speed
 
 	var was_digging: bool = _dig_particles != null and _dig_particles.emitting and _disin_active
 	if is_digging:
-		var drill_eff: float = InventoryComponent.get_efficiency_mult(inventory.get_selected_slot())
-		var drill_wear_bat_mult: float = 1.0 / maxf(drill_eff, 0.55)
-		if survival and not survival.consume_battery(_dig_battery_per_sec * _battery_mult() * _drill_battery_mult() * drill_wear_bat_mult * delta):
-			if _last_warning_time + 2000 < Time.get_ticks_msec():
-				status_message.emit("Батарея разряжена! Используй аккумулятор", 2.0)
-				_last_warning_time = Time.get_ticks_msec()
-			_dig_particles.emitting = false
-			world_manager.flush_brush_queue()
-		else:
-			var dig_target: Vector3 = _get_dig_target()
-			var can_rock: bool = inventory.can_mine_rock()
-			var can_ore: bool = inventory.can_mine_ore()
-			var has_ore: bool = inventory.ore_canister_slot.get("item") != null
-			var has_slag: bool = inventory.slag_canister_slot.get("item") != null
-			# Бур блокируется целиком, только если недоступны ОБА контейнера.
-			if not can_rock and not can_ore:
-				if Time.get_ticks_msec() - _last_warning_time > DIG_WARN_THROTTLE_MS:
-					status_message.emit(_disintegrator_blocked_text(has_ore, has_slag), 2.0)
+		if NetUtil.is_offline():
+			var drill_eff: float = InventoryComponent.get_efficiency_mult(inventory.get_selected_slot())
+			var drill_wear_bat_mult: float = 1.0 / maxf(drill_eff, 0.55)
+			if survival and not survival.consume_battery(_dig_battery_per_sec * _battery_mult() * _drill_battery_mult() * drill_wear_bat_mult * delta):
+				if _last_warning_time + 2000 < Time.get_ticks_msec():
+					status_message.emit("Батарея разряжена! Используй аккумулятор", 2.0)
 					_last_warning_time = Time.get_ticks_msec()
 				_dig_particles.emitting = false
 				world_manager.flush_brush_queue()
 			else:
-				var dig_power: float = -dig_strength * drill_eff * delta
-				if survival:
-					dig_power *= survival.get_dig_multiplier() * _drill_speed_mult()
-				world_manager.queue_brush(dig_target, dig_radius, dig_power, -1, can_rock, can_ore)
-				var batch_results: Array[Dictionary] = world_manager.flush_brush_queue()
-				var rock_units: float = 0.0
-				var ore_d: Dictionary = {}
-				var blocked_ore: bool = false
-				var blocked_rock: bool = false
-				for res: Dictionary in batch_results:
-					rock_units += float(res.get("rock_removed", 0))
-					var res_ore: Dictionary = res.get("ore_collected", {})
-					for k in res_ore:
-						ore_d[k] = ore_d.get(k, 0.0) + float(res_ore[k])
-					if bool(res.get("blocked_ore", false)):
-						blocked_ore = true
-					if bool(res.get("blocked_rock", false)):
-						blocked_rock = true
-
-				inventory.damage_item_durability("hotbar", inventory.selected_index, 0.275 * delta)
-				var rock_amt: float = rock_units * slag_fill_mult if can_rock else 0.0
-				if not can_ore:
-					ore_d.clear()
-				_award_dig_xp(rock_units, ore_d)
-				if rock_amt > 0.0:
-					inventory.add_slag(rock_amt)
-				if not ore_d.is_empty():
-					for k in ore_d:
-						inventory.add_ore(k, ore_d[k] * _ore_intake_rate)
-				if not ore_d.is_empty() and SoundManager.instance != null:
-					SoundManager.instance.play_2d("ore_ping", -16.0, 0.10, 260)
-				# Бур гудит на весь тоннель: непрерывный шум (троттлится в NoiseBus).
-				if world_manager != null:
-					var drill_noise: String = "drill_ore" if not ore_d.is_empty() else "drill_rock"
-					if rock_units <= 0.0 and ore_d.is_empty():
-						drill_noise = "drill_idle"
-					NoiseBus.emit_continuous("player_drill", dig_target, drill_noise, 1.0)
-				# Подсказка — только когда бур реально упёрся в заблокированный
-				# материал. На стыке породы и жилы что-то одно копается — молчим.
-				if rock_units <= 0.0 and ore_d.is_empty() \
-						and (blocked_ore or blocked_rock) \
-						and Time.get_ticks_msec() - _last_warning_time > DIG_WARN_THROTTLE_MS:
-					status_message.emit(_disintegrator_blocked_text(
-						has_ore, has_slag, blocked_ore, blocked_rock), 2.0)
-					_last_warning_time = Time.get_ticks_msec()
-				if rock_units > 0.0 or ore_d.size() > 0:
-					_dig_particles.global_position = Vector3(dig_target.x, 0.7, dig_target.z)
-					_dig_particles.emitting = true
+				var dig_target: Vector3 = _get_dig_target()
+				var can_rock: bool = inventory.can_mine_rock()
+				var can_ore: bool = inventory.can_mine_ore()
+				var has_ore: bool = inventory.ore_canister_slot.get("item") != null
+				var has_slag: bool = inventory.slag_canister_slot.get("item") != null
+				# Бур блокируется целиком, только если недоступны ОБА контейнера.
+				if not can_rock and not can_ore:
+					if Time.get_ticks_msec() - _last_warning_time > DIG_WARN_THROTTLE_MS:
+						status_message.emit(_disintegrator_blocked_text(has_ore, has_slag), 2.0)
+						_last_warning_time = Time.get_ticks_msec()
+					_dig_particles.emitting = false
+					world_manager.flush_brush_queue()
+				else:
+					var dig_power: float = -dig_strength * drill_eff * delta
+					if survival:
+						dig_power *= survival.get_dig_multiplier() * _drill_speed_mult()
+					world_manager.queue_brush(dig_target, dig_radius, dig_power, -1, can_rock, can_ore)
+					var batch_results: Array[Dictionary] = world_manager.flush_brush_queue()
+					var rock_units: float = 0.0
+					var ore_d: Dictionary = {}
+					var blocked_ore: bool = false
+					var blocked_rock: bool = false
+					for res: Dictionary in batch_results:
+						rock_units += float(res.get("rock_removed", 0))
+						var res_ore: Dictionary = res.get("ore_collected", {})
+						for k in res_ore:
+							ore_d[k] = ore_d.get(k, 0.0) + float(res_ore[k])
+						if bool(res.get("blocked_ore", false)):
+							blocked_ore = true
+						if bool(res.get("blocked_rock", false)):
+							blocked_rock = true
+	
+					inventory.damage_item_durability("hotbar", inventory.selected_index, 0.275 * delta)
+					var rock_amt: float = rock_units * slag_fill_mult if can_rock else 0.0
+					if not can_ore:
+						ore_d.clear()
+					_award_dig_xp(rock_units, ore_d)
+					if rock_amt > 0.0:
+						inventory.add_slag(rock_amt)
 					if not ore_d.is_empty():
-						_disin_is_ore = true
-						_disin_color = _dig_chunk_color(ore_d)
-					elif rock_units > 0.0:
-						_disin_is_ore = false
-						_disin_color = _dig_chunk_color({})
-				_disin_active = rock_units > 0.0 or not ore_d.is_empty()
-				_disin_pos = dig_target
-
+						for k in ore_d:
+							inventory.add_ore(k, ore_d[k] * _ore_intake_rate)
+					if not ore_d.is_empty() and SoundManager.instance != null:
+						SoundManager.instance.play_2d("ore_ping", -16.0, 0.10, 260)
+					# Бур гудит на весь тоннель: непрерывный шум (троттлится в NoiseBus).
+					if world_manager != null:
+						var drill_noise: String = "drill_ore" if not ore_d.is_empty() else "drill_rock"
+						if rock_units <= 0.0 and ore_d.is_empty():
+							drill_noise = "drill_idle"
+						NoiseBus.emit_continuous("player_drill", dig_target, drill_noise, 1.0)
+					# Подсказка — только когда бур реально упёрся в заблокированный
+					# материал. На стыке породы и жилы что-то одно копается — молчим.
+					if rock_units <= 0.0 and ore_d.is_empty() \
+							and (blocked_ore or blocked_rock) \
+							and Time.get_ticks_msec() - _last_warning_time > DIG_WARN_THROTTLE_MS:
+						status_message.emit(_disintegrator_blocked_text(
+							has_ore, has_slag, blocked_ore, blocked_rock), 2.0)
+						_last_warning_time = Time.get_ticks_msec()
+					if rock_units > 0.0 or ore_d.size() > 0:
+						_dig_particles.global_position = Vector3(dig_target.x, 0.7, dig_target.z)
+						_dig_particles.emitting = true
+						if not ore_d.is_empty():
+							_disin_is_ore = true
+							_disin_color = _dig_chunk_color(ore_d)
+						elif rock_units > 0.0:
+							_disin_is_ore = false
+							_disin_color = _dig_chunk_color({})
+					_disin_active = rock_units > 0.0 or not ore_d.is_empty()
+					_disin_pos = dig_target
+	
+		else:
+			_tick_network_drill(delta)
 	elif is_slagging:
 		var slag_target: Vector3 = _get_dig_target()
 		var h_dist: float = Vector2(
 			slag_target.x - global_position.x,
 			slag_target.z - global_position.z).length()
 		if h_dist >= slag_min_distance:
-			world_manager.apply_brush(slag_target, slag_radius, slag_strength * delta, ChunkData.MaterialType.SLAG)
-			_dig_particles.global_position = Vector3(slag_target.x, 0.7, slag_target.z)
-			_dig_particles.emitting = true
+			if NetUtil.is_offline():
+				world_manager.apply_brush(slag_target, slag_radius, slag_strength * delta, ChunkData.MaterialType.SLAG)
+				_dig_particles.global_position = Vector3(slag_target.x, 0.7, slag_target.z)
+				_dig_particles.emitting = true
+			else:
+				_tick_network_slag(delta, slag_target)
 	else:
 		if was_digging and world_manager != null:
 			world_manager.flush_brush_queue()
@@ -1794,10 +1808,13 @@ func _try_swing_pickaxe() -> void:
 	var it: ItemData = slot.get("item") as ItemData
 	if it == null or it.item_type != ItemData.ItemType.MELEE_PICKAXE:
 		return
+	if not NetUtil.is_offline() and _network_brush_pending_id > 0:
+		return
 
 	var exhausted: bool = survival != null and survival.is_exhausted
+	var network_brush_mode: bool = not NetUtil.is_offline()
 	_melee_cd = _pickaxe_cooldown * (_pickaxe_exhausted_cd_mult if exhausted else 1.0)
-	if survival:
+	if survival != null and not network_brush_mode:
 		survival.consume_stamina(_pickaxe_stamina_cost)
 	if _model_rig:
 		_model_rig.play_melee_swing()
@@ -1841,6 +1858,8 @@ func _try_swing_pickaxe() -> void:
 		hit_any_enemy = true
 
 	if hit_any_enemy:
+		if survival != null and network_brush_mode:
+			survival.consume_stamina(_pickaxe_stamina_cost)
 		inventory.damage_item_durability("hotbar", inventory.selected_index, 1.2)
 		if SoundManager.instance != null:
 			SoundManager.instance.play_3d("pickaxe_hit_flesh", global_position + forward * 1.0, -3.0, 0.10, 120)
@@ -1873,6 +1892,25 @@ func _try_swing_pickaxe() -> void:
 	for allowed_mat in allowed_mats:
 		if ChunkData.is_ore(allowed_mat):
 			_pickaxe_allowed_ore_mats.append(allowed_mat)
+
+	if not NetUtil.is_offline():
+		if _network_brush_pending_id > 0:
+			return
+		var operation: Dictionary = {
+			"kind": "pickaxe",
+			"pos": dig_pos,
+			"radius": _pickaxe_dig_radius,
+			"strength": -_pickaxe_dig_strength * pick_eff,
+			"upgrade_lvl": upg_lvl,
+			"slot_index": inventory.selected_index,
+			"durability_cost": 1.8
+		}
+		var request_id: int = Net.request_brush(operation)
+		if request_id > 0:
+			_network_brush_pending_id = request_id
+		else:
+			status_message.emit("Не удалось отправить запрос копания", 1.5)
+		return
 
 	var res: Dictionary = world_manager.apply_brush(
 		dig_pos, _pickaxe_dig_radius, -_pickaxe_dig_strength * pick_eff,
@@ -1948,6 +1986,162 @@ func _emit_pickaxe_chips(hit_pos: Vector3, out_dir: Vector3, mat_id: int, is_cla
 		_pickaxe_chip_particles.amount = 18
 	_pickaxe_chip_particles.restart()
 	_pickaxe_chip_particles.emitting = true
+
+
+# T-41: network digging is applied only after the host's reliable commit.
+func _tick_network_drill(delta: float) -> void:
+	if _network_brush_pending_id > 0:
+		_network_drill_elapsed = 0.0
+		return
+	_network_drill_elapsed = minf(_network_drill_elapsed + delta, 0.15)
+	if _network_drill_elapsed < 0.10:
+		return
+	var interval: float = _network_drill_elapsed
+	_network_drill_elapsed = 0.0
+	if inventory == null or world_manager == null:
+		return
+	var slot: Dictionary = inventory.get_selected_slot()
+	var drill_eff: float = InventoryComponent.get_efficiency_mult(slot)
+	var drill_wear_bat_mult: float = 1.0 / maxf(drill_eff, 0.55)
+	var battery_cost: float = _dig_battery_per_sec * _battery_mult() * _drill_battery_mult() * drill_wear_bat_mult * interval
+	if survival != null and survival.battery + 0.001 < battery_cost:
+		if Time.get_ticks_msec() - _last_warning_time > 2000:
+			status_message.emit("Батарея разряжена! Используй аккумулятор", 2.0)
+			_last_warning_time = Time.get_ticks_msec()
+		return
+	var can_rock: bool = inventory.can_mine_rock()
+	var can_ore: bool = inventory.can_mine_ore()
+	if not can_rock and not can_ore:
+		return
+	var dig_power: float = -dig_strength * drill_eff * interval
+	if survival != null:
+		dig_power *= survival.get_dig_multiplier() * _drill_speed_mult()
+	var operation: Dictionary = {
+		"kind": "drill",
+		"pos": _get_dig_target(),
+		"radius": dig_radius,
+		"strength": dig_power,
+		"duration": interval,
+		"can_rock": can_rock,
+		"can_ore": can_ore,
+		"battery_cost": battery_cost,
+		"durability_cost": 0.275 * interval,
+		"slot_index": inventory.selected_index
+	}
+	var request_id: int = Net.request_brush(operation)
+	if request_id > 0:
+		_network_brush_pending_id = request_id
+
+
+func _tick_network_slag(delta: float, slag_target: Vector3) -> void:
+	if _network_brush_pending_id > 0:
+		_network_slag_elapsed = 0.0
+		return
+	_network_slag_elapsed = minf(_network_slag_elapsed + delta, 0.15)
+	if _network_slag_elapsed < 0.10:
+		return
+	var interval: float = _network_slag_elapsed
+	_network_slag_elapsed = 0.0
+	var slag_cost: float = interval * slag_dump_speed
+	if inventory == null or inventory.get_slag_fill().x + 0.001 < slag_cost:
+		return
+	var operation: Dictionary = {
+		"kind": "slag",
+		"pos": slag_target,
+		"radius": slag_radius,
+		"strength": slag_strength * interval,
+		"duration": interval,
+		"slag_cost": slag_cost
+	}
+	var request_id: int = Net.request_brush(operation)
+	if request_id > 0:
+		_network_brush_pending_id = request_id
+
+
+func apply_network_brush_commit(commit: Dictionary) -> void:
+	var request_id: int = int(commit.get("request_id", -1))
+	if request_id <= 0 or request_id != _network_brush_pending_id:
+		return
+	_network_brush_pending_id = 0
+	var kind: String = str(commit.get("kind", ""))
+	var slot_index: int = int(commit.get("slot_index", inventory.selected_index if inventory != null else -1))
+	var pos: Vector3 = commit.get("pos", global_position)
+	var rock_removed: float = float(commit.get("rock_removed", 0.0))
+	var ore_collected: Dictionary = (commit.get("ore_collected", {}) as Dictionary).duplicate(true)
+	match kind:
+		"drill":
+			if survival != null:
+				survival.consume_battery(float(commit.get("battery_cost", 0.0)))
+			if inventory != null and slot_index >= 0 and slot_index < InventoryComponent.HOTBAR_SIZE:
+				inventory.damage_item_durability("hotbar", slot_index, float(commit.get("durability_cost", 0.0)))
+			var can_rock: bool = bool(commit.get("can_rock", false))
+			var can_ore: bool = bool(commit.get("can_ore", false))
+			if not can_ore:
+				ore_collected.clear()
+			if rock_removed > 0.0 or not ore_collected.is_empty():
+				_award_dig_xp(rock_removed, ore_collected)
+			if inventory != null:
+				if can_rock and rock_removed > 0.0:
+					inventory.add_slag(rock_removed * slag_fill_mult)
+				if can_ore:
+					for raw_mat in ore_collected.keys():
+						inventory.add_ore(int(raw_mat), float(ore_collected[raw_mat]) * _ore_intake_rate)
+			if not ore_collected.is_empty() and SoundManager.instance != null:
+				SoundManager.instance.play_2d("ore_ping", -16.0, 0.10, 260)
+			_disin_pos = pos
+			_disin_active = rock_removed > 0.0 or not ore_collected.is_empty()
+			if _disin_active and _dig_particles != null:
+				_dig_particles.global_position = Vector3(pos.x, 0.7, pos.z)
+				_dig_particles.emitting = true
+				_disin_is_ore = not ore_collected.is_empty()
+				_disin_color = _dig_chunk_color(ore_collected)
+			NoiseBus.emit_continuous("player_drill", pos, "drill_ore" if not ore_collected.is_empty() else ("drill_rock" if rock_removed > 0.0 else "drill_idle"), 1.0)
+		"pickaxe":
+			if survival != null:
+				survival.consume_stamina(float(commit.get("stamina_cost", _pickaxe_stamina_cost)))
+			if rock_removed > 0.0 or not ore_collected.is_empty():
+				_award_dig_xp(rock_removed, ore_collected)
+				if inventory != null and slot_index >= 0 and slot_index < InventoryComponent.HOTBAR_SIZE:
+					inventory.damage_item_durability("hotbar", slot_index, float(commit.get("durability_cost", 1.8)))
+				if _dig_particles != null:
+					_dig_particles.global_position = Vector3(pos.x, 0.7, pos.z)
+					_dig_particles.emitting = true
+					_pickaxe_particles_timer = 0.16
+				var push_dir: Vector3 = commit.get("push_dir", Vector3.FORWARD)
+				_emit_pickaxe_chips(pos, push_dir, int(commit.get("hit_material", ChunkData.MaterialType.ROCK)), false)
+				if SoundManager.instance != null:
+					SoundManager.instance.play_3d("pickaxe_hit_rock", pos, -4.0, 0.10, 120)
+				NoiseBus.emit_noise(pos, "pickaxe_hit", 1.0, self)
+			elif bool(commit.get("hit_hard_rock", false)):
+				var hard_rock_push_dir: Vector3 = commit.get("push_dir", Vector3.FORWARD)
+				_emit_pickaxe_chips(pos, hard_rock_push_dir, ChunkData.MaterialType.HARD_ROCK, true)
+				if SoundManager.instance != null:
+					SoundManager.instance.play_3d("pickaxe_clang", pos, -4.0, 0.08, 120)
+				status_message.emit("Слишком твёрдая порода — улучшите кирку на Верстаке", 1.6)
+		"slag":
+			if inventory != null:
+				inventory.consume_slag(float(commit.get("slag_cost", 0.0)))
+
+
+func reset_network_brush_session() -> void:
+	_network_brush_pending_id = 0
+	_network_drill_elapsed = 0.0
+	_network_slag_elapsed = 0.0
+
+
+func handle_network_brush_rejected(request_id: int, reason: String) -> void:
+	if request_id != _network_brush_pending_id:
+		return
+	_network_brush_pending_id = 0
+	_network_drill_elapsed = 0.0
+	_network_slag_elapsed = 0.0
+	var message: String = "Хост отклонил операцию копания"
+	match reason:
+		"out_of_range": message = "Слишком далеко от точки копания"
+		"tool_mismatch": message = "Нужный инструмент не экипирован"
+		"rate_limited": message = "Слишком частые действия"
+		"invalid_cost": message = "Недостаточно заряда или ресурса"
+	status_message.emit(message, 1.8)
 
 
 func _is_flamethrower_selected() -> bool:
