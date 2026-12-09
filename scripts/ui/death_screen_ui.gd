@@ -220,15 +220,22 @@ func update_suffocation(active: bool, time_left: float, total: float) -> void:
 		move_to_front()
 
 
-func show_death(mine_level: int) -> void:
+func show_death(mine_level: int, spectator: bool = false) -> void:
 	_death_shown = true
 	_warn_active = false
 	_warn_wrap.visible = false
 
-	if mine_level > 0:
-		_death_note_lbl.text = "Опыт и улучшения сохранены. Твой оживший труп останется бродить на уровне -%d." % mine_level
+	if spectator:
+		_death_note_lbl.text = "Ты остаёшься у своего тела-зомби и наблюдаешь за отрядом. Возвращение к игре — только после выхода команды на базу."
+		_respawn_btn.visible = false
+		_menu_btn.visible = false
 	else:
-		_death_note_lbl.text = "Опыт и улучшения сохранены."
+		_respawn_btn.visible = true
+		_menu_btn.visible = true
+		if mine_level > 0:
+			_death_note_lbl.text = "Опыт и улучшения сохранены. Твой оживший труп останется бродить на уровне -%d." % mine_level
+		else:
+			_death_note_lbl.text = "Опыт и улучшения сохранены."
 
 	_death_overlay.visible = true
 	_death_overlay.modulate.a = 0.0
@@ -243,8 +250,9 @@ func show_death(mine_level: int) -> void:
 	_fade_tween.tween_interval(1.0)
 	_fade_tween.tween_property(_death_overlay, "modulate:a", 1.0, 0.95).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	_fade_tween.tween_callback(func():
-		_respawn_btn.disabled = false
-		_menu_btn.disabled = false
+		if not spectator:
+			_respawn_btn.disabled = false
+			_menu_btn.disabled = false
 	)
 
 

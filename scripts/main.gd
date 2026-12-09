@@ -107,6 +107,7 @@ func _ready() -> void:
 	_raid_ready_dialog.canceled.connect(_on_raid_ready_declined)
 	add_child(_raid_ready_dialog)
 	Net.player_pose_received.connect(_on_network_player_pose_received)
+	Net.player_death_confirmed.connect(_on_network_player_death_confirmed)
 	Net.base_chest_snapshot_received.connect(_on_network_base_chest_snapshot_received)
 	Net.base_chest_transaction_result_received.connect(_on_network_base_chest_transaction_result_received)
 	Net.base_chest_change_requested.connect(_on_network_base_chest_change_requested)
@@ -805,6 +806,15 @@ func _on_network_raid_commit_received(token: int, spawn_points: Dictionary, _ser
 	_is_transitioning = false
 	if loading_screen != null:
 		loading_screen.hide_loading()
+	if _is_player_dead and current_location == Location.BASE:
+		_is_player_dead = false
+		if death_screen:
+			death_screen.hide_all()
+		if player:
+			player.revive_player()
+			if player.survival:
+				player.survival.safe_zone = true
+				player.survival.reset_suit()
 	_set_gameplay_active(true)
 	_sync_elevator_ui()
 
@@ -1318,6 +1328,12 @@ func _on_player_died_in_mine(death_pos: Vector3) -> void:
 		return
 	_is_player_dead = true
 	_pending_death_pos = death_pos
+	if Net.mode != Net.MODE_OFFLINE:
+		_set_gameplay_active(false)
+		Net.report_player_death(death_pos, int(current_location), current_level)
+		if Net.mode == Net.MODE_HOST and death_screen:
+			death_screen.show_death(current_level, true)
+		return
 
 	for win in [character_window, loot_window, humanoid_loot_window, chest_window, sorter_window, workbench_window, o2_window, ration_window]:
 		if win != null and win.visible:
@@ -1329,6 +1345,19 @@ func _on_player_died_in_mine(death_pos: Vector3) -> void:
 
 	if death_screen:
 		death_screen.show_death(current_level)
+
+
+func _on_network_player_death_confirmed(peer_id: int, death_pos: Vector3, location: int, level: int) -> void:
+	var local_peer_id: int = 1 if Net.mode == Net.MODE_HOST else multiplayer.get_unique_id()
+	if peer_id != local_peer_id or _is_player_dead:
+		return
+	_is_player_dead = true
+	_pending_death_pos = death_pos
+	if current_location != location or current_level != level:
+		return
+	_set_gameplay_active(false)
+	if death_screen:
+		death_screen.show_death(current_level, true)
 
 
 func _finalize_mine_death(death_pos: Vector3) -> void:

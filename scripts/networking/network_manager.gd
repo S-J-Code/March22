@@ -47,6 +47,7 @@ var _last_chest_transaction_request_by_peer: Dictionary = {}
 var base_chest_revision: int = 0
 var _base_chest_request_id: int = 0
 signal player_pose_received(peer_id: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int)
+signal player_death_confirmed(peer_id: int, death_position: Vector3, location: int, level: int)
 
 signal elevator_action_requested(peer_id: int, action: String, value: int)
 signal elevator_state_received(selected_level: int, max_unlocked_level: int)
@@ -340,3 +341,34 @@ func _rpc_request_elevator_action(action: String, value: int) -> void:
 func _rpc_elevator_state(selected_level: int, max_unlocked_level: int) -> void:
 	if mode == MODE_CLIENT:
 		elevator_state_received.emit(clampi(selected_level, 1, 5), clampi(max_unlocked_level, 1, 5))
+
+
+# T-26: death is reported by the affected peer and confirmed/broadcast by host.
+func report_player_death(death_position: Vector3, location: int, level: int) -> void:
+	if mode == MODE_OFFLINE or not handshake_complete:
+		return
+	if mode == MODE_HOST:
+		_confirm_player_death(1, death_position, location, level)
+	elif mode == MODE_CLIENT:
+		_rpc_report_player_death.rpc_id(1, death_position, location, level)
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_report_player_death(death_position: Vector3, location: int, level: int) -> void:
+	if mode != MODE_HOST or not handshake_complete:
+		return
+	var sender_id: int = multiplayer.get_remote_sender_id()
+	if sender_id <= 1 or not handshake_peers.has(sender_id):
+		return
+	if location < 0 or location > 2 or level < 0 or level > 5:
+		return
+	_confirm_player_death(sender_id, death_position, location, level)
+
+func _confirm_player_death(peer_id: int, death_position: Vector3, location: int, level: int) -> void:
+	player_death_confirmed.emit(peer_id, death_position, location, level)
+	if mode == MODE_HOST:
+		_rpc_player_death_confirmed.rpc(peer_id, death_position, location, level)
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_player_death_confirmed(peer_id: int, death_position: Vector3, location: int, level: int) -> void:
+	if mode == MODE_CLIENT:
+		player_death_confirmed.emit(peer_id, death_position, location, level)
