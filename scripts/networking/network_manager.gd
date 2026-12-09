@@ -30,7 +30,7 @@ var authoritative_level: int = -1
 var pending_death_peers: Dictionary = {}
 var confirmed_death_peers: Dictionary = {}
 
-const PROTOCOL_VERSION: int = 8
+const PROTOCOL_VERSION: int = 9
 var handshake_complete: bool = false
 var remote_protocol_version: int = -1
 
@@ -76,6 +76,10 @@ signal enemy_died_received(net_id: int, enemy_id: String, spawn_key: String, pos
 signal enemy_kill_xp_received(enemy_id: String, xp_reward: int)
 signal enemy_combat_request_received(peer_id: int, request_id: int, attack_type: String, payload: Dictionary)
 signal enemy_combat_result_received(request_id: int, accepted: bool, reason: String)
+signal enemy_damaged_received(net_id: int, amount: float, direction: Vector3, hit_position: Vector3, damage_type: int, crit: bool, current_health: float, max_health: float)
+signal noise_requested(peer_id: int, position: Vector3, noise_id: String, multiplier: float)
+signal player_hit_received(integrity_damage: float, breach_chance: float, knockback: Vector3, hit_text: String, breach_text: String)
+var _last_noise_request_by_peer: Dictionary = {}
 signal player_pose_received(peer_id: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int)
 signal player_death_report_received(peer_id: int, death_position: Vector3, location: int, level: int, inventory_snapshot: Dictionary)
 signal player_death_confirmed(peer_id: int, death_position: Vector3, location: int, level: int)
@@ -174,6 +178,7 @@ func leave_session() -> void:
 	_last_enemy_combat_request_by_peer.clear()
 	_enemy_combat_result_cache.clear()
 	_enemy_combat_result_order.clear()
+	_last_noise_request_by_peer.clear()
 	pending_death_peers.clear()
 	confirmed_death_peers.clear()
 	authoritative_location = -1
@@ -196,6 +201,7 @@ func _on_peer_disconnected(peer_id: int) -> void:
 	_last_chest_transaction_request_by_peer.erase(peer_id)
 	_last_brush_request_by_peer.erase(peer_id)
 	_enemy_last_combat_request_erase_peer(peer_id)
+	_last_noise_request_by_peer.erase(peer_id)
 	_brush_cache_erase_peer(peer_id)
 	pending_death_peers.erase(peer_id)
 	confirmed_death_peers.erase(peer_id)
@@ -443,6 +449,86 @@ func _rpc_enemy_states(sequence: int, states: Array) -> void:
 	if mode != MODE_CLIENT or not handshake_complete or sequence <= 0 or states.size() > 512:
 		return
 	enemy_states_received.emit(sequence, states)
+
+
+
+# T-53: client noises are relayed to the host; only the host distributes them to AI.
+func request_noise(position: Vector3, noise_id: String, multiplier: float = 1.0) -> void:
+	if mode != MODE_CLIENT or not handshake_complete or noise_id.is_empty() or noise_id.length() > 48:
+		return
+	if not position.is_finite() or not is_finite(multiplier) or multiplier < 0.0 or multiplier > 2.0:
+		return
+	_rpc_request_noise.rpc_id(1, position, noise_id, multiplier)
+
+
+@rpc("any_peer", "call_remote", "unreliable", 3)
+func _rpc_request_noise(position: Vector3, noise_id: String, multiplier: float) -> void:
+	if mode != MODE_HOST or not handshake_complete or noise_id.is_empty() or noise_id.length() > 48:
+		return
+	var sender_id: int = multiplayer.get_remote_sender_id()
+	if sender_id <= 1 or not connected_peers.has(sender_id) or not handshake_peers.has(sender_id):
+		return
+	if not position.is_finite() or not is_finite(multiplier) or multiplier < 0.0 or multiplier > 2.0:
+		return
+	var now_ms: int = Time.get_ticks_msec()
+	var previous_ms: int = int(_last_noise_request_by_peer.get(sender_id, -1000000))
+	if now_ms - previous_ms < 25:
+		return
+	_last_noise_request_by_peer[sender_id] = now_ms
+	noise_requested.emit(sender_id, position, noise_id, multiplier)
+
+
+func broadcast_enemy_damaged(net_id: int, amount: float, direction: Vector3,
+		hit_position: Vector3, damage_type: int, crit: bool,
+		current_health: float, max_health: float) -> void:
+	if mode != MODE_HOST or not handshake_complete or net_id <= 0 or amount <= 0.0:
+		return
+	_rpc_enemy_damaged.rpc(net_id, amount, direction, hit_position, damage_type, crit,
+		current_health, max_health)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_enemy_damaged(net_id: int, amount: float, direction: Vector3,
+		hit_position: Vector3, damage_type: int, crit: bool,
+		current_health: float, max_health: float) -> void:
+	if mode != MODE_CLIENT or not handshake_complete or net_id <= 0:
+		return
+	if not is_finite(amount) or amount <= 0.0 or amount > 100000.0:
+		return
+	if not direction.is_finite() or not hit_position.is_finite():
+		return
+	if damage_type < 0 or damage_type > 8:
+		return
+	if not is_finite(current_health) or not is_finite(max_health) or max_health <= 0.0:
+		return
+	enemy_damaged_received.emit(net_id, amount, direction, hit_position, damage_type,
+		crit, clampf(current_health, 0.0, max_health), max_health)
+
+
+func send_player_hit(peer_id: int, integrity_damage: float, breach_chance: float,
+		knockback: Vector3, hit_text: String, breach_text: String) -> void:
+	if mode != MODE_HOST or not handshake_complete or peer_id <= 1 \
+			or not connected_peers.has(peer_id) or not handshake_peers.has(peer_id):
+		return
+	if not is_finite(integrity_damage) or integrity_damage <= 0.0 or integrity_damage > 1000.0:
+		return
+	if not is_finite(breach_chance) or breach_chance < 0.0 or breach_chance > 1.0 or not knockback.is_finite():
+		return
+	_rpc_player_hit.rpc_id(peer_id, integrity_damage, breach_chance, knockback,
+		hit_text.substr(0, 128), breach_text.substr(0, 128))
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_player_hit(integrity_damage: float, breach_chance: float, knockback: Vector3,
+		hit_text: String, breach_text: String) -> void:
+	if mode != MODE_CLIENT or not handshake_complete:
+		return
+	if not is_finite(integrity_damage) or integrity_damage <= 0.0 or integrity_damage > 1000.0:
+		return
+	if not is_finite(breach_chance) or breach_chance < 0.0 or breach_chance > 1.0 or not knockback.is_finite():
+		return
+	player_hit_received.emit(integrity_damage, breach_chance, knockback,
+		hit_text.substr(0, 128), breach_text.substr(0, 128))
 
 
 # T-52: client submits only intent; host computes hit and damage.

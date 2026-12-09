@@ -66,6 +66,8 @@ var _load_queue: Array[Vector2i] = []
 var _load_queue_set: Dictionary = {}
 var _last_single_chunk: Vector2i = Vector2i(999999, 999999)
 var _last_focus_chunk: Vector2i = Vector2i.ZERO
+var _focus_chunks: Array[Vector2i] = []
+var _focus_load_cursor: int = 0
 const _MAX_LOAD_PER_FRAME: int = 1
 
 var _pathfinds_this_tick: int = 0
@@ -329,13 +331,26 @@ func _process(delta: float) -> void:
 	while loaded_this_frame < _MAX_LOAD_PER_FRAME and not _load_queue.is_empty():
 		var best_i: int = 0
 		var best_d: int = 1 << 30
+		var best_focus_i: int = 0
+		var focus_count: int = maxi(_focus_chunks.size(), 1)
 		for i in range(_load_queue.size()):
 			var c: Vector2i = _load_queue[i]
-			var d: int = (c.x - _last_focus_chunk.x) * (c.x - _last_focus_chunk.x) \
-				+ (c.y - _last_focus_chunk.y) * (c.y - _last_focus_chunk.y)
-			if d < best_d:
-				best_d = d
+			var candidate_d: int = 1 << 30
+			var candidate_focus_i: int = 0
+			for focus_i in range(_focus_chunks.size()):
+				var focus: Vector2i = _focus_chunks[focus_i]
+				var d: int = (c.x - focus.x) * (c.x - focus.x) + (c.y - focus.y) * (c.y - focus.y)
+				if d < candidate_d:
+					candidate_d = d
+					candidate_focus_i = focus_i
+			var candidate_tie: int = (candidate_focus_i - _focus_load_cursor + focus_count) % focus_count
+			var best_tie: int = (best_focus_i - _focus_load_cursor + focus_count) % focus_count
+			if candidate_d < best_d or (candidate_d == best_d and candidate_tie < best_tie):
+				best_d = candidate_d
 				best_i = i
+				best_focus_i = candidate_focus_i
+		if not _focus_chunks.is_empty():
+			_focus_load_cursor = (best_focus_i + 1) % _focus_chunks.size()
 		var next_coord: Vector2i = _load_queue[best_i]
 		_load_queue.remove_at(best_i)
 		_load_queue_set.erase(next_coord)
@@ -425,8 +440,22 @@ func get_network_enemy_states() -> Array:
 			"yaw": enemy.visual.rotation.y if enemy.visual != null else enemy.rotation.y,
 			"state": int(enemy.state),
 			"attack_winding_up": enemy.attack != null and enemy.attack.is_winding_up,
+			"health": enemy.health.health if enemy.health != null else 0.0,
+			"max_health": enemy.health.max_health if enemy.health != null else 1.0,
 		})
 	return result
+
+
+func apply_network_enemy_hit(net_id: int, amount: float, direction: Vector3,
+		hit_position: Vector3, damage_type: int, crit: bool,
+		current_health: float, max_health: float) -> void:
+	if not NetUtil.is_client() or net_id <= 0:
+		return
+	var enemy: EnemyBase = _network_enemies_by_id.get(net_id) as EnemyBase
+	if enemy == null or not is_instance_valid(enemy):
+		return
+	enemy.apply_network_hit_feedback(amount, direction, hit_position, damage_type,
+		crit, current_health, max_health)
 
 
 func apply_network_enemy_states(sequence: int, states: Array) -> void:
@@ -581,6 +610,17 @@ func update_chunks_around(positions, immediate: bool = false) -> void:
 	var first_pos: Vector3 = positions[0] as Vector3
 	update_floor_follow(first_pos)
 
+	_focus_chunks.clear()
+	for pos: Vector3 in positions:
+		var focus := Vector2i(
+			floori(pos.x / float(ChunkData.CHUNK_SIZE)),
+			floori(pos.z / float(ChunkData.CHUNK_SIZE))
+		)
+		if not _focus_chunks.has(focus):
+			_focus_chunks.append(focus)
+	if _focus_load_cursor >= _focus_chunks.size():
+		_focus_load_cursor = 0
+
 	var focus_cx: int = floori(first_pos.x / float(ChunkData.CHUNK_SIZE))
 	var focus_cz: int = floori(first_pos.z / float(ChunkData.CHUNK_SIZE))
 	_last_focus_chunk = Vector2i(focus_cx, focus_cz)
@@ -594,12 +634,10 @@ func update_chunks_around(positions, immediate: bool = false) -> void:
 		_last_single_chunk = Vector2i(999999, 999999)
 
 	var needed: Dictionary = {}
-	for pos: Vector3 in positions:
-		var cx: int = floori(pos.x / float(ChunkData.CHUNK_SIZE))
-		var cz: int = floori(pos.z / float(ChunkData.CHUNK_SIZE))
+	for focus: Vector2i in _focus_chunks:
 		for dz in range(-active_radius, active_radius + 1):
 			for dx in range(-active_radius, active_radius + 1):
-				needed[Vector2i(cx + dx, cz + dz)] = true
+				needed[Vector2i(focus.x + dx, focus.y + dz)] = true
 
 	for key: Vector2i in active_chunks.keys():
 		if not needed.has(key):

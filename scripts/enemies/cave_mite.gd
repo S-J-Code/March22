@@ -451,7 +451,7 @@ func _physics_process(delta: float) -> void:
 		_step_sfx_timer = minf(_step_sfx_timer, 0.06)
 
 	if state == State.CHASE and _leap_cd <= 0.0:
-		var target: PlayerController = _get_target_player()
+		var target: Node3D = _get_target_player()
 		if target:
 			var to_p: Vector3 = target.global_position - global_position
 			to_p.y = 0.0
@@ -480,13 +480,13 @@ func _is_leap_cell_walkable(pos: Vector3) -> bool:
 
 func _tick_leap(delta: float) -> void:
 	_leap_timer -= delta
-	var target: PlayerController = _get_target_player()
+	var target: Node3D = _get_target_player()
 
 	match _leap_phase:
 		LeapPhase.WINDUP:
 			velocity = Vector3.ZERO
 			if target:
-				var lead_pos: Vector3 = target.global_position + Vector3(target.velocity.x, 0.0, target.velocity.z) * 0.15
+				var lead_pos: Vector3 = target.global_position + Vector3(_get_target_velocity(target).x, 0.0, _get_target_velocity(target).z) * 0.15
 				var to_lead: Vector3 = lead_pos - global_position
 				to_lead.y = 0.0
 				if to_lead.length_squared() > 0.01:
@@ -497,7 +497,7 @@ func _tick_leap(delta: float) -> void:
 			if _leap_timer <= 0.0:
 				var desired_dist: float = 4.0
 				if target:
-					var lead_pos: Vector3 = target.global_position + Vector3(target.velocity.x, 0.0, target.velocity.z) * 0.15
+					var lead_pos: Vector3 = target.global_position + Vector3(_get_target_velocity(target).x, 0.0, _get_target_velocity(target).z) * 0.15
 					var flat_vec := Vector2(lead_pos.x - global_position.x, lead_pos.z - global_position.z)
 					desired_dist = maxf(flat_vec.length() - 0.35, 1.2)
 				_leap_speed = clampf(desired_dist / LEAP_DURATION, LEAP_MIN_SPEED, LEAP_MAX_SPEED)
@@ -543,7 +543,15 @@ func _tick_leap(delta: float) -> void:
 				_leap_cd = LEAP_COOLDOWN
 
 
-func _try_leap_bite(target: PlayerController, radius: float) -> bool:
+func _get_target_velocity(target: Node3D) -> Vector3:
+	if target != null and "velocity" in target:
+		var raw_velocity: Variant = target.get("velocity")
+		if raw_velocity is Vector3:
+			return raw_velocity
+	return Vector3.ZERO
+
+
+func _try_leap_bite(target: Node3D, radius: float) -> bool:
 	if _leap_hit_done or target == null or not is_instance_valid(target):
 		return false
 	var flat_dist: float = Vector2(
@@ -553,7 +561,6 @@ func _try_leap_bite(target: PlayerController, radius: float) -> bool:
 	if flat_dist > radius:
 		return false
 
-	_leap_hit_done = true
 	var dmg: float = 9.0
 	var breach_ch: float = 0.35
 	var kb: float = 3.5
@@ -563,15 +570,28 @@ func _try_leap_bite(target: PlayerController, radius: float) -> bool:
 		breach_ch = minf(m.breach_chance + 0.12, 0.85)
 		kb = maxf(m.knockback_force, 3.0)
 
-	if target.has_method("apply_knockback"):
-		target.call("apply_knockback", _leap_dir * kb)
-	if target.survival:
-		var breached: bool = target.survival.roll_breach(breach_ch)
-		target.survival.take_suit_hit(dmg, breached)
-		target.status_message.emit(
-			"Клещ в прыжке прокусил скафандр: ПРОБОИНА!" if breached else "Клещ вцепился в скафандр в прыжке!",
-			1.6
-		)
+	var local_player: PlayerController = target as PlayerController
+	if local_player != null:
+		if kb > 0.0:
+			local_player.apply_knockback(_leap_dir * kb)
+		if local_player.survival != null:
+			var breached: bool = local_player.survival.roll_breach(breach_ch)
+			local_player.survival.take_suit_hit(dmg, breached)
+			local_player.status_message.emit(
+				"Клещ в прыжке прокусил скафандр: ПРОБОИНА!" if breached else "Клещ вцепился в скафандр в прыжке!",
+				1.6
+			)
+	elif target.has_method("is_network_target_valid") and bool(target.call("is_network_target_valid")):
+		var target_peer_id: int = int(target.get("peer_id")) if "peer_id" in target else 0
+		if target_peer_id <= 1 or not NetUtil.is_authority() or NetUtil.is_offline():
+			return false
+		Net.send_player_hit(target_peer_id, dmg, breach_ch, _leap_dir * kb,
+			"Клещ вцепился в скафандр в прыжке!",
+			"Клещ в прыжке прокусил скафандр: ПРОБОИНА!")
+	else:
+		return false
+
+	_leap_hit_done = true
 	_play_strike_fx(true)
 	return true
 
@@ -601,9 +621,8 @@ func _on_died() -> void:
 	super._on_died()
 
 
-func _get_target_player() -> PlayerController:
-	if perception and perception.target and is_instance_valid(perception.target):
+func _get_target_player() -> Node3D:
+	if perception != null and perception.target != null and is_instance_valid(perception.target):
 		return perception.target
-	var list := get_tree().get_nodes_in_group("player")
-	return list[0] as PlayerController if not list.is_empty() else null
+	return null
 

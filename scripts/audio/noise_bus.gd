@@ -124,8 +124,23 @@ static func emit_noise(pos: Vector3, noise_id: String, mult: float = 1.0, source
 		return 0.0
 	var total_mult: float = maxf(0.0, mult) * dampener_mult(source_node) * zone_mult(pos, source_node)
 	var radius: float = base * total_mult
-	_distribute(pos, noise_id, radius, mult, source_node)
+	if NetUtil.is_client():
+		# Puppet clients have no active AI listeners: send the event to the host instead.
+		Net.request_noise(pos, noise_id, clampf(total_mult, 0.0, 2.0))
+		return radius
+	var source_peer_id: int = 1 if NetUtil.is_authority() and not NetUtil.is_offline() \
+			and source_node is PlayerController else 0
+	_distribute(pos, noise_id, radius, total_mult, source_node, source_peer_id)
 	return radius
+
+
+static func emit_authoritative_noise(pos: Vector3, noise_id: String, multiplier: float,
+		source_peer_id: int) -> void:
+	var base: float = base_radius(noise_id)
+	if base <= 0.0 or not pos.is_finite() or not is_finite(multiplier):
+		return
+	var safe_mult: float = clampf(multiplier, 0.0, 2.0)
+	_distribute(pos, noise_id, base * safe_mult, safe_mult, null, source_peer_id)
 
 
 static func emit_continuous(source_id: String, pos: Vector3, noise_id: String, mult: float = 1.0) -> void:
@@ -169,7 +184,8 @@ static func perceived_distance(world_manager: Object, from: Vector3, to: Vector3
 	return dist + float(cells) * occlusion_meters_per_cell()
 
 
-static func _distribute(pos: Vector3, noise_id: String, radius: float, mult: float, source_node: Node) -> void:
+static func _distribute(pos: Vector3, noise_id: String, radius: float, mult: float,
+		source_node: Node, source_peer_id: int = 0) -> void:
 	if radius <= 0.0:
 		return
 	var tree := Engine.get_main_loop() as SceneTree
@@ -216,4 +232,4 @@ static func _distribute(pos: Vector3, noise_id: String, radius: float, mult: flo
 		if occluded:
 			strength *= 0.5
 		strength *= clampf(mult, 0.05, 2.0)
-		listener.call("on_noise_heard", pos, strength, noise_id)
+		listener.call("on_noise_heard", pos, strength, noise_id, source_peer_id)

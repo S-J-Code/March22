@@ -127,10 +127,13 @@ func _ready() -> void:
 	Net.enemy_snapshot_requested.connect(_on_network_enemy_snapshot_requested)
 	Net.enemy_snapshot_received.connect(_on_network_enemy_snapshot_received)
 	Net.enemy_states_received.connect(_on_network_enemy_states_received)
+	Net.enemy_damaged_received.connect(_on_network_enemy_damaged_received)
 	Net.enemy_died_received.connect(_on_network_enemy_died_received)
 	Net.enemy_kill_xp_received.connect(_on_network_enemy_kill_xp_received)
 	Net.enemy_combat_request_received.connect(_on_network_enemy_combat_request_received)
 	Net.enemy_combat_result_received.connect(_on_network_enemy_combat_result_received)
+	Net.noise_requested.connect(_on_network_noise_requested)
+	Net.player_hit_received.connect(_on_network_player_hit_received)
 	Net.base_chest_snapshot_received.connect(_on_network_base_chest_snapshot_received)
 	Net.base_chest_transaction_result_received.connect(_on_network_base_chest_transaction_result_received)
 	Net.base_chest_change_requested.connect(_on_network_base_chest_change_requested)
@@ -1229,7 +1232,11 @@ func _process(_delta: float) -> void:
 				var remote_avatar: Node3D = avatar_raw as Node3D
 				if remote_avatar != null and is_instance_valid(remote_avatar) \
 						and not bool(remote_avatar.get("is_network_dead")):
-					world_focus_positions.append(remote_avatar.global_position)
+					var remote_focus: Variant = remote_avatar.get("target_position")
+					if remote_focus is Vector3:
+						world_focus_positions.append(remote_focus)
+					else:
+						world_focus_positions.append(remote_avatar.global_position)
 		world_manager.update_chunks_around(world_focus_positions)
 	if player and current_location == Location.SURFACE and surface_world \
 			and is_instance_valid(surface_world) and surface_world.chunk_manager != null:
@@ -1642,6 +1649,54 @@ func _on_network_enemy_died_received(net_id: int, enemy_id: String, spawn_key: S
 	if not NetUtil.is_client() or current_location != Location.MINE or world_manager == null or not is_instance_valid(world_manager):
 		return
 	world_manager.apply_network_enemy_death(net_id, enemy_id, spawn_key, death_position, yaw, dismembered)
+
+
+
+func _on_network_enemy_damaged_received(net_id: int, amount: float, direction: Vector3,
+		hit_position: Vector3, damage_type: int, crit: bool,
+		current_health: float, max_health: float) -> void:
+	if not NetUtil.is_client() or current_location != Location.MINE or world_manager == null \
+			or not is_instance_valid(world_manager):
+		return
+	world_manager.apply_network_enemy_hit(net_id, amount, direction, hit_position,
+		damage_type, crit, current_health, max_health)
+
+
+func _on_network_noise_requested(peer_id: int, noise_position: Vector3,
+		noise_id: String, multiplier: float) -> void:
+	if Net.mode != Net.MODE_HOST or current_location != Location.MINE or world_manager == null \
+			or not is_instance_valid(world_manager) or NetUtil.in_barrier():
+		return
+	if NoiseBus.base_radius(noise_id) <= 0.0 or not noise_position.is_finite():
+		return
+	if network_player_spawner == null:
+		return
+	var avatars: Dictionary = network_player_spawner.get("avatars_by_peer")
+	var avatar: Node3D = avatars.get(peer_id) as Node3D
+	if avatar == null or not is_instance_valid(avatar) \
+			or not bool(avatar.call("is_network_target_valid")):
+		return
+	var actor_position: Vector3 = avatar.get("target_position")
+	if not _network_combat_vector_is_valid(actor_position):
+		return
+	var offset: Vector3 = noise_position - actor_position
+	if Vector2(offset.x, offset.z).length() > 18.0 or absf(offset.y) > 8.0:
+		return
+	NoiseBus.emit_authoritative_noise(noise_position, noise_id, multiplier, peer_id)
+
+
+func _on_network_player_hit_received(integrity_damage: float, breach_chance: float,
+		knockback: Vector3, hit_text: String, breach_text: String) -> void:
+	if not NetUtil.is_client() or player == null or player.survival == null or player.survival.is_dead:
+		return
+	var previous_breaches: int = player.survival.breaches
+	player.survival.take_suit_hit(integrity_damage, player.survival.roll_breach(breach_chance))
+	if player.survival.breaches > previous_breaches:
+		player.status_message.emit(breach_text, 2.0)
+	else:
+		player.status_message.emit(hit_text, 1.5)
+	if knockback.length_squared() > 0.0001:
+		player.apply_knockback(knockback)
 
 
 func _on_network_enemy_kill_xp_received(enemy_id: String, xp_reward: int) -> void:

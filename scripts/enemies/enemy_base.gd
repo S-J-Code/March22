@@ -370,6 +370,9 @@ func receive_network_snapshot(record: Dictionary) -> void:
 			next_state = State.RETURN
 		State.INVESTIGATE:
 			next_state = State.INVESTIGATE
+	if health != null:
+		health.apply_network_state(float(record.get("health", health.health)),
+			float(record.get("max_health", health.max_health)))
 	var attack_winding: bool = bool(record.get("attack_winding_up", false))
 	_apply_network_visual_state(next_state, attack_winding)
 	_network_snapshot_buffer.append({
@@ -475,6 +478,16 @@ func take_laser_hit(amount: float, dir: Vector3, hit_pos: Vector3, crit: bool = 
 	health.take_damage(amount, dir, hit_pos, HealthComponent.DamageType.LASER, crit)
 
 
+func apply_network_hit_feedback(amount: float, direction: Vector3, hit_position: Vector3,
+		damage_type: int, crit: bool, current_health: float, max_health: float) -> void:
+	if not is_network_puppet or state == State.DEAD:
+		return
+	if health != null:
+		health.apply_network_state(current_health, max_health)
+	_spawn_damage_number(amount, hit_position, damage_type, crit)
+	_play_hit_fx()
+
+
 func apply_knockback(impulse: Vector3) -> void:
 	if is_network_puppet:
 		return
@@ -487,8 +500,8 @@ func is_dead() -> bool:
 
 func get_move_speed() -> float:
 	var s: float = base_move_speed
-	if match_player_speed and perception.target:
-		s = perception.target.move_speed
+	if match_player_speed and perception.target != null and "move_speed" in perception.target:
+		s = float(perception.target.get("move_speed"))
 	return s * move_speed_factor
 
 
@@ -1001,8 +1014,13 @@ func _on_damaged(amount: float, dir: Vector3, hit_pos: Vector3, type: int, crit:
 	_last_hit_pos = hit_pos
 	_last_hit_crit = crit
 	_spawn_damage_number(amount, hit_pos, type, crit)
+	if net_id > 0 and NetUtil.is_authority() and not NetUtil.is_offline():
+		Net.broadcast_enemy_damaged(net_id, amount, dir, hit_pos, type, crit,
+			health.health, health.max_health)
 	if health.is_dead:
 		return
+	if last_attacker_peer_id > 0 and perception != null:
+		perception.prefer_target_peer(last_attacker_peer_id, 8.0)
 	if hit_knockback > 0.0 and dir.length_squared() > 0.001:
 		movement.add_knockback(dir.normalized() * hit_knockback)
 	if state == State.IDLE:

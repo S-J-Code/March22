@@ -6,12 +6,27 @@ extends Node3D
 @onready var flashlight_spill: SpotLight3D = $Visuals/FlashlightSpill
 
 var model_rig: PlayerModelRig
+var peer_id: int = 0
+var move_speed: float = 3.5
+var velocity: Vector3 = Vector3.ZERO
 var target_position: Vector3 = Vector3.ZERO
 var target_yaw: float = 0.0
 var target_flashlight_on: bool = true
 var target_equipped_tool: int = PlayerModelRig.EquippedTool.NONE
 var has_network_pose: bool = false
 var is_network_dead: bool = false
+
+func is_network_target_valid() -> bool:
+	return has_network_pose and not is_network_dead
+
+
+func get_stealth_aggro_mult() -> float:
+	return 1.0
+
+
+func get_stealth_close_sense_mult() -> float:
+	return 1.0
+
 
 func _ready() -> void:
 	model_rig = PlayerModelRig.new()
@@ -43,11 +58,13 @@ func _process(delta: float) -> void:
 	visuals.rotation.y = lerp_angle(visuals.rotation.y, target_yaw, minf(delta * 12.0, 1.0))
 	if model_rig != null:
 		var move_velocity: Vector3 = (global_position - old_position) / maxf(delta, 0.001)
+		velocity = move_velocity
 		model_rig.set_equipped_tool(target_equipped_tool as PlayerModelRig.EquippedTool)
 		model_rig.update_animation_v2(delta, move_velocity, -visuals.global_transform.basis.z, false, true, 0.0)
 
 func apply_network_death(death_position: Vector3) -> void:
 	is_network_dead = true
+	velocity = Vector3.ZERO
 	target_position = death_position
 	global_position = death_position
 	if model_rig != null:
