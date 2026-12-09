@@ -11,6 +11,7 @@ const COLOR_CORE := Color(0.85, 0.95, 1.0)
 const COLOR_GLOW := Color(0.20, 0.55, 1.00)
 
 var damage: float = 5.0   # урон лазерного пистолета по врагу
+var damage_enabled: bool = true
 var is_crit: bool = false # критический выстрел (Ловкость): врагу уходит метка крита
 
 var _dir: Vector3 = Vector3.FORWARD
@@ -127,7 +128,9 @@ func _physics_process(delta: float) -> void:
 
 
 func _on_hit(pos: Vector3, normal: Vector3, collider: Object) -> void:
-	if collider and collider.has_method("take_laser_hit"):
+	if damage_enabled and collider and collider.has_method("take_laser_hit"):
+		if collider is EnemyBase:
+			(collider as EnemyBase).last_attacker_peer_id = 1
 		collider.take_laser_hit(damage, _dir, pos, is_crit)
 	spawn_impact(get_parent(), pos + normal * 0.05, normal)
 	global_position = pos

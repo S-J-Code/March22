@@ -44,6 +44,8 @@ const LOOT_SLOT_COUNT: int = 8
 var world_manager: WorldManager
 # Host-issued identity for network replication; zero means this node is not replicated.
 var net_id: int = 0
+var last_attacker_peer_id: int = 1
+var network_death_broadcasted: bool = false
 var is_network_puppet: bool = false
 var _network_snapshot_buffer: Array[Dictionary] = []
 var _network_attack_winding_up: bool = false
@@ -340,7 +342,7 @@ func _disable_puppet_collisions(node: Node) -> void:
 # Принимает только авторитетный transform/animation state. Самостоятельно
 # рассчитывать движение, perception, cooldown или урон эта копия не может.
 func receive_network_snapshot(record: Dictionary) -> void:
-	if not is_network_puppet:
+	if not is_network_puppet or state == State.DEAD:
 		return
 	var position_raw: Variant = record.get("position", null)
 	var velocity_raw: Variant = record.get("velocity", null)
@@ -399,7 +401,7 @@ func _apply_network_visual_state(state_value: State, attack_winding: bool) -> vo
 
 
 func tick_network_interpolation() -> void:
-	if not is_network_puppet or _network_snapshot_buffer.is_empty():
+	if not is_network_puppet or state == State.DEAD or _network_snapshot_buffer.is_empty():
 		return
 	var now: float = Time.get_ticks_msec() / 1000.0
 	var render_time: float = now - NETWORK_INTERPOLATION_DELAY
@@ -1079,6 +1081,22 @@ func restore_as_corpse(pos: Vector3, yaw: float, saved_slots: Array[Dictionary])
 		apply_dismembered_corpse_visuals()
 	loot_slots = saved_slots
 	loot_changed.emit()
+
+
+func apply_network_death(death_position: Vector3, yaw: float, dismembered: bool) -> void:
+	if not is_network_puppet or state == State.DEAD:
+		return
+	_network_snapshot_buffer.clear()
+	_network_attack_winding_up = false
+	is_dismembered = dismembered
+	var empty_loot: Array[Dictionary] = []
+	restore_as_corpse(death_position, yaw, empty_loot)
+	if visual != null:
+		visual.rotation.y = 0.0
+	# Client replica is visual only: interaction and loot stay host-owned.
+	remove_from_group("lootable_corpses")
+	collision_layer = 0
+	collision_mask = 0
 
 
 func _on_died() -> void:

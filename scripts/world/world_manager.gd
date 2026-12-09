@@ -1732,9 +1732,10 @@ func restore_flare_markers(markers: Array) -> void:
 		_spent_flares.append(flare)
 
 
-func spawn_dynamite(spawn_pos: Vector3, throw_velocity: Vector3) -> void:
+func spawn_dynamite(spawn_pos: Vector3, throw_velocity: Vector3, owner_peer_id: int = 1) -> void:
 	var dyn := DynamiteEntity.new()
 	dyn.world_manager = self
+	dyn.owner_peer_id = maxi(1, owner_peer_id)
 	var db: Variant = _db()
 	if db != null:
 		var cfg: Dictionary = db.get_weapon("dynamite")
@@ -2106,14 +2107,16 @@ func get_network_enemy_snapshot() -> Array:
 		return result
 	for raw_id in _network_enemies_by_id.keys():
 		var enemy: EnemyBase = _network_enemies_by_id.get(raw_id) as EnemyBase
-		if enemy == null or not is_instance_valid(enemy) or enemy.is_dead():
+		if enemy == null or not is_instance_valid(enemy):
 			continue
 		result.append({
 			"net_id": enemy.net_id,
 			"enemy_id": enemy.enemy_id,
 			"spawn_key": enemy.spawn_key,
 			"position": enemy.global_position,
-			"yaw": enemy.global_rotation.y,
+			"yaw": enemy.visual.rotation.y if enemy.visual != null else enemy.global_rotation.y,
+			"dead": enemy.is_dead(),
+			"dismembered": enemy.is_dismembered,
 		})
 	return result
 
@@ -2135,6 +2138,24 @@ func apply_network_enemy_snapshot(enemies: Array) -> void:
 		if not (position is Vector3):
 			continue
 		spawn_network_enemy(net_id, enemy_id, spawn_key, position, yaw)
+		if bool(record.get("dead", false)):
+			apply_network_enemy_death(net_id, enemy_id, spawn_key, position, yaw, bool(record.get("dismembered", false)))
+
+
+func apply_network_enemy_death(net_id: int, enemy_id: String, spawn_key: String,
+		death_position: Vector3, yaw: float, dismembered: bool) -> void:
+	if not NetUtil.is_client() or net_id <= 0 or not EnemyRegistry.SCRIPTS.has(enemy_id):
+		return
+	if not is_finite(death_position.x) or not is_finite(death_position.y) \
+			or not is_finite(death_position.z) or not is_finite(yaw):
+		return
+	var enemy: EnemyBase = _network_enemies_by_id.get(net_id) as EnemyBase
+	if enemy == null or not is_instance_valid(enemy):
+		spawn_network_enemy(net_id, enemy_id, spawn_key, death_position, yaw)
+		enemy = _network_enemies_by_id.get(net_id) as EnemyBase
+	if enemy == null or not is_instance_valid(enemy) or enemy.is_dead():
+		return
+	enemy.apply_network_death(death_position, yaw, dismembered)
 
 
 func _broadcast_enemy_despawn(enemy: EnemyBase, reason: String) -> void:
@@ -2151,7 +2172,30 @@ func _on_enemy_died(key: String, enemy: Node = null) -> void:
 	if not key.is_empty():
 		_active_spawn_keys.erase(key)
 	if enemy != null and is_instance_valid(enemy):
-		enemy_killed.emit(str(enemy.get("enemy_id")), int(enemy.get("xp_reward")))
+		var dead_enemy := enemy as EnemyBase
+		if dead_enemy != null and dead_enemy.net_id > 0 and NetUtil.is_authority() and not NetUtil.is_offline():
+			_broadcast_network_enemy_death_later(dead_enemy)
+			if dead_enemy.last_attacker_peer_id > 1:
+				Net.send_enemy_kill_xp(dead_enemy.last_attacker_peer_id, dead_enemy.enemy_id, dead_enemy.xp_reward)
+			else:
+				enemy_killed.emit(dead_enemy.enemy_id, dead_enemy.xp_reward)
+		else:
+			enemy_killed.emit(str(enemy.get("enemy_id")), int(enemy.get("xp_reward")))
+
+
+func _broadcast_network_enemy_death_later(enemy: EnemyBase) -> void:
+	await get_tree().create_timer(0.42).timeout
+	_broadcast_network_enemy_death(enemy)
+
+
+func _broadcast_network_enemy_death(enemy: EnemyBase) -> void:
+	if enemy == null or not is_instance_valid(enemy) or enemy.net_id <= 0 \
+			or enemy.network_death_broadcasted:
+		return
+	enemy.network_death_broadcasted = true
+	var death_yaw: float = enemy.visual.rotation.y if enemy.visual != null else enemy.global_rotation.y
+	Net.broadcast_enemy_died(enemy.net_id, enemy.enemy_id, enemy.spawn_key,
+		enemy.global_position, death_yaw, enemy.is_dismembered)
 
 
 # ─── Убитые монстры, трупы с лутом и выброшенные предметы (для сейва) ───
@@ -2291,7 +2335,13 @@ func _despawn_chunk_enemies(coord: Vector2i) -> void:
 			if not enemy.spawn_key.is_empty() and _active_spawn_keys.get(enemy.spawn_key) == enemy:
 				_active_spawn_keys.erase(enemy.spawn_key)
 		if enemy != null:
-			_broadcast_enemy_despawn(enemy, "chunk_unloaded")
+			if enemy.is_dead():
+				if NetUtil.is_authority() and not NetUtil.is_offline():
+					_broadcast_network_enemy_death(enemy)
+				_network_enemies_by_id.erase(enemy.net_id)
+				enemy.net_id = 0
+			else:
+				_broadcast_enemy_despawn(enemy, "chunk_unloaded")
 		e.queue_free()
 	_chunk_enemies.erase(coord)
 

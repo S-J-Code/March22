@@ -13,6 +13,7 @@ class_name DynamiteEntity extends RigidBody3D
 @export var self_breach_chance: float = 0.4
 
 var world_manager: WorldManager = null
+var owner_peer_id: int = 1
 
 var _fuse_left: float = 2.2
 var _exploded: bool = false
@@ -156,6 +157,8 @@ func explode() -> void:
 		var falloff: float = 1.0 - clampf(dist / damage_radius, 0.0, 1.0) * 0.5
 		var dir: Vector3 = to_e.normalized() if dist > 0.01 else Vector3.UP
 		if e.has_method("take_damage"):
+			if e is EnemyBase:
+				(e as EnemyBase).last_attacker_peer_id = owner_peer_id
 			e.call("take_damage", damage * falloff, dir * knockback, e.global_position, HealthComponent.DamageType.EXPLOSION)
 		if e.has_method("apply_knockback"):
 			e.call("apply_knockback", dir * knockback)

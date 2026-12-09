@@ -89,6 +89,10 @@ var _pickaxe_chip_proc: ParticleProcessMaterial = null
 @export var flame_refuel_amount: float = 35.0
 var _flame_particles: GPUParticles3D
 var _flame_light: OmniLight3D
+var _network_flame_request_timer: float = 0.0
+var _network_dynamite_pending_id: int = 0
+var _network_dynamite_container: String = ""
+var _network_dynamite_index: int = -1
 
 @export var interact_distance: float = 2.8
 
@@ -1711,12 +1715,16 @@ func _try_fire_laser() -> void:
 
 	var bolt := LaserBolt.new()
 	bolt.damage = _laser_damage * pistol_eff
+	bolt.damage_enabled = not NetUtil.is_client()
 	var is_crit: bool = stats != null and stats.roll_crit()
 	if is_crit:
 		bolt.damage *= stats.get_crit_damage_mult()
 	bolt.is_crit = is_crit
 	world_manager.add_child(bolt)
 	bolt.launch(muzzle, muzzle, shot_dir)
+	if NetUtil.is_client():
+		var target_net_id: int = int(target_node.get("net_id")) if target_node != null and "net_id" in target_node else 0
+		Net.request_enemy_combat("laser", {"direction": shot_dir, "target_net_id": target_net_id})
 	inventory.damage_item_durability(tc, ti, 0.5)
 	if SoundManager.instance != null:
 		SoundManager.instance.play_3d("laser_shot", muzzle, -11.0)
@@ -1780,6 +1788,17 @@ func _throw_dynamite(container_id: String = "", idx: int = -1) -> void:
 	if c_id.is_empty() or c_idx < 0: return
 	var slot: Dictionary = inventory.get_slot(c_id, c_idx)
 	if not slot.get("item"): return
+	if NetUtil.is_client():
+		if _network_dynamite_pending_id > 0:
+			return
+		var request_id: int = Net.request_enemy_combat("dynamite", {"aim_position": _aim_world_pos})
+		if request_id > 0:
+			_network_dynamite_pending_id = request_id
+			_network_dynamite_container = c_id
+			_network_dynamite_index = c_idx
+		else:
+			status_message.emit("Не удалось отправить запрос на бросок динамита", 1.5)
+		return
 	var dir: Vector3 = -_visuals.global_transform.basis.z
 	dir.y = 0.0
 	dir = dir.normalized()
@@ -1851,13 +1870,17 @@ func _try_swing_pickaxe() -> void:
 		var is_crit: bool = stats != null and stats.roll_crit()
 		if is_crit:
 			dmg *= stats.get_crit_damage_mult()
-		if e.has_method("take_damage"):
+		if e.has_method("take_damage") and not NetUtil.is_client():
+			if e is EnemyBase:
+				(e as EnemyBase).last_attacker_peer_id = 1
 			e.call("take_damage", dmg, dir_e, e.global_position, HealthComponent.DamageType.MELEE, is_crit)
-		if e.has_method("apply_knockback"):
+		if e.has_method("apply_knockback") and not NetUtil.is_client():
 			e.call("apply_knockback", dir_e * _pickaxe_knockback)
 		hit_any_enemy = true
 
 	if hit_any_enemy:
+		if NetUtil.is_client():
+			Net.request_enemy_combat("melee", {"direction": forward})
 		if survival != null and network_brush_mode:
 			survival.consume_stamina(_pickaxe_stamina_cost)
 		inventory.damage_item_durability("hotbar", inventory.selected_index, 1.2)
@@ -2129,6 +2152,30 @@ func reset_network_brush_session() -> void:
 	_network_slag_elapsed = 0.0
 
 
+func handle_network_combat_result(request_id: int, accepted: bool, reason: String) -> void:
+	if request_id != _network_dynamite_pending_id:
+		return
+	var container_id: String = _network_dynamite_container
+	var slot_index: int = _network_dynamite_index
+	_network_dynamite_pending_id = 0
+	_network_dynamite_container = ""
+	_network_dynamite_index = -1
+	if not accepted:
+		status_message.emit("Хост отклонил бросок динамита: %s" % reason, 1.8)
+		return
+	var item_slot: Dictionary = inventory.get_slot(container_id, slot_index)
+	var item: ItemData = item_slot.get("item") as ItemData
+	if item == null or item.item_type != ItemData.ItemType.DYNAMITE \
+			or not inventory.consume_from_slot(container_id, slot_index, 1):
+		status_message.emit("Динамит уже отсутствует в выбранном слоте", 1.8)
+		return
+	if _model_rig:
+		_model_rig.play_throw_swing()
+	if SoundManager.instance != null:
+		SoundManager.instance.play_3d("dynamite_fuse", global_position, -4.0)
+	status_message.emit("Динамит брошен!", 1.3)
+
+
 func handle_network_brush_rejected(request_id: int, reason: String) -> void:
 	if request_id != _network_brush_pending_id:
 		return
@@ -2200,6 +2247,12 @@ func _tick_flamethrower(delta: float) -> void:
 
 func _damage_flame_cone(delta: float, eff: float = 1.0) -> void:
 	var forward: Vector3 = -_visuals.global_transform.basis.z
+	if NetUtil.is_client():
+		_network_flame_request_timer += delta
+		if _network_flame_request_timer >= 0.10:
+			_network_flame_request_timer = 0.0
+			Net.request_enemy_combat("flame", {"direction": forward})
+		return
 	forward.y = 0.0
 	if forward.length_squared() < 0.001:
 		return
@@ -2219,6 +2272,8 @@ func _damage_flame_cone(delta: float, eff: float = 1.0) -> void:
 		if forward.dot(to_e / dist) < cos_limit:
 			continue
 		if e.has_method("take_damage"):
+			if e is EnemyBase:
+				(e as EnemyBase).last_attacker_peer_id = 1
 			e.call("take_damage", flame_dps * eff * delta, Vector3.ZERO, e.global_position, HealthComponent.DamageType.FIRE)
 		if e.has_method("apply_burn"):
 			e.call("apply_burn", flame_burn_duration, flame_burn_dps * eff)

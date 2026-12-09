@@ -30,7 +30,7 @@ var authoritative_level: int = -1
 var pending_death_peers: Dictionary = {}
 var confirmed_death_peers: Dictionary = {}
 
-const PROTOCOL_VERSION: int = 7
+const PROTOCOL_VERSION: int = 8
 var handshake_complete: bool = false
 var remote_protocol_version: int = -1
 
@@ -62,11 +62,20 @@ const MAX_BRUSH_RESULT_CACHE: int = 256
 
 # T-50: host-issued enemy IDs are unique for the lifetime of a network session.
 var _next_enemy_net_id: int = 0
+var _enemy_combat_request_id: int = 0
+var _last_enemy_combat_request_by_peer: Dictionary = {}
+var _enemy_combat_result_cache: Dictionary = {}
+var _enemy_combat_result_order: Array[String] = []
+const MAX_ENEMY_COMBAT_RESULT_CACHE: int = 256
 signal enemy_spawn_received(net_id: int, enemy_id: String, spawn_key: String, position: Vector3, yaw: float)
 signal enemy_despawn_received(net_id: int, reason: String)
 signal enemy_snapshot_requested(peer_id: int)
 signal enemy_snapshot_received(enemies: Array)
 signal enemy_states_received(sequence: int, states: Array)
+signal enemy_died_received(net_id: int, enemy_id: String, spawn_key: String, position: Vector3, yaw: float, dismembered: bool)
+signal enemy_kill_xp_received(enemy_id: String, xp_reward: int)
+signal enemy_combat_request_received(peer_id: int, request_id: int, attack_type: String, payload: Dictionary)
+signal enemy_combat_result_received(request_id: int, accepted: bool, reason: String)
 signal player_pose_received(peer_id: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int)
 signal player_death_report_received(peer_id: int, death_position: Vector3, location: int, level: int, inventory_snapshot: Dictionary)
 signal player_death_confirmed(peer_id: int, death_position: Vector3, location: int, level: int)
@@ -161,6 +170,10 @@ func leave_session() -> void:
 	_brush_result_cache.clear()
 	_brush_result_order.clear()
 	_next_enemy_net_id = 0
+	_enemy_combat_request_id = 0
+	_last_enemy_combat_request_by_peer.clear()
+	_enemy_combat_result_cache.clear()
+	_enemy_combat_result_order.clear()
 	pending_death_peers.clear()
 	confirmed_death_peers.clear()
 	authoritative_location = -1
@@ -182,6 +195,7 @@ func _on_peer_disconnected(peer_id: int) -> void:
 	handshake_peers.erase(peer_id)
 	_last_chest_transaction_request_by_peer.erase(peer_id)
 	_last_brush_request_by_peer.erase(peer_id)
+	_enemy_last_combat_request_erase_peer(peer_id)
 	_brush_cache_erase_peer(peer_id)
 	pending_death_peers.erase(peer_id)
 	confirmed_death_peers.erase(peer_id)
@@ -429,6 +443,120 @@ func _rpc_enemy_states(sequence: int, states: Array) -> void:
 	if mode != MODE_CLIENT or not handshake_complete or sequence <= 0 or states.size() > 512:
 		return
 	enemy_states_received.emit(sequence, states)
+
+
+# T-52: client submits only intent; host computes hit and damage.
+func request_enemy_combat(attack_type: String, payload: Dictionary) -> int:
+	if mode != MODE_CLIENT or not handshake_complete:
+		return -1
+	if attack_type not in ["laser", "melee", "flame", "dynamite"] or payload.size() > 8:
+		return -1
+	_enemy_combat_request_id += 1
+	_rpc_request_enemy_combat.rpc_id(1, attack_type, payload, _enemy_combat_request_id)
+	return _enemy_combat_request_id
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_enemy_combat(attack_type: String, payload: Dictionary, request_id: int) -> void:
+	if mode != MODE_HOST or not handshake_complete:
+		return
+	var sender_id: int = multiplayer.get_remote_sender_id()
+	if sender_id <= 1 or not connected_peers.has(sender_id) or not handshake_peers.has(sender_id):
+		return
+	if request_id <= 0:
+		return
+	var cache_key: String = "%d:%d" % [sender_id, request_id]
+	if _enemy_combat_result_cache.has(cache_key):
+		_replay_enemy_combat_result(sender_id, _enemy_combat_result_cache[cache_key] as Dictionary)
+		return
+	if request_id <= int(_last_enemy_combat_request_by_peer.get(sender_id, 0)):
+		_complete_enemy_combat_request(sender_id, request_id, false, "stale_request")
+		return
+	_last_enemy_combat_request_by_peer[sender_id] = request_id
+	if attack_type not in ["laser", "melee", "flame", "dynamite"] or payload.size() > 8:
+		_complete_enemy_combat_request(sender_id, request_id, false, "invalid_payload")
+		return
+	enemy_combat_request_received.emit(sender_id, request_id, attack_type, payload.duplicate(true))
+
+
+func complete_enemy_combat_request(peer_id: int, request_id: int, accepted: bool, reason: String = "ok") -> void:
+	if mode != MODE_HOST or peer_id <= 0 or request_id <= 0:
+		return
+	var result: Dictionary = {"request_id": request_id, "accepted": accepted, "reason": reason.substr(0, 64)}
+	var cache_key: String = "%d:%d" % [peer_id, request_id]
+	if not _enemy_combat_result_cache.has(cache_key):
+		_enemy_combat_result_order.append(cache_key)
+	_enemy_combat_result_cache[cache_key] = result
+	while _enemy_combat_result_order.size() > MAX_ENEMY_COMBAT_RESULT_CACHE:
+		var old_key: String = _enemy_combat_result_order.pop_front()
+		_enemy_combat_result_cache.erase(old_key)
+	if peer_id > 1 and connected_peers.has(peer_id):
+		_rpc_enemy_combat_result.rpc_id(peer_id, request_id, accepted, reason.substr(0, 64))
+
+
+func _replay_enemy_combat_result(peer_id: int, result: Dictionary) -> void:
+	if peer_id <= 1 or not connected_peers.has(peer_id):
+		return
+	_rpc_enemy_combat_result.rpc_id(peer_id, int(result.get("request_id", 0)),
+		bool(result.get("accepted", false)), str(result.get("reason", "rejected")))
+
+
+func _enemy_last_combat_request_erase_peer(peer_id: int) -> void:
+	_last_enemy_combat_request_by_peer.erase(peer_id)
+	var prefix: String = "%d:" % peer_id
+	var keys_to_erase: Array[String] = []
+	for raw_key in _enemy_combat_result_cache.keys():
+		var key: String = str(raw_key)
+		if key.begins_with(prefix):
+			keys_to_erase.append(key)
+	for key in keys_to_erase:
+		_enemy_combat_result_cache.erase(key)
+	var remaining_order: Array[String] = []
+	for key in _enemy_combat_result_order:
+		if not key.begins_with(prefix):
+			remaining_order.append(key)
+	_enemy_combat_result_order = remaining_order
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_enemy_combat_result(request_id: int, accepted: bool, reason: String) -> void:
+	if mode != MODE_CLIENT or request_id <= 0:
+		return
+	enemy_combat_result_received.emit(request_id, accepted, reason.substr(0, 64))
+
+
+func broadcast_enemy_died(net_id: int, enemy_id: String, spawn_key: String,
+		position: Vector3, yaw: float, dismembered: bool) -> void:
+	if mode != MODE_HOST or not handshake_complete or net_id <= 0:
+		return
+	_rpc_enemy_died.rpc(net_id, enemy_id, spawn_key, position, yaw, dismembered)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_enemy_died(net_id: int, enemy_id: String, spawn_key: String,
+		position: Vector3, yaw: float, dismembered: bool) -> void:
+	if mode != MODE_CLIENT or not handshake_complete or net_id <= 0:
+		return
+	if enemy_id.is_empty() or enemy_id.length() > 64 or spawn_key.length() > 128:
+		return
+	if not is_finite(position.x) or not is_finite(position.y) or not is_finite(position.z) or not is_finite(yaw):
+		return
+	enemy_died_received.emit(net_id, enemy_id, spawn_key, position, yaw, dismembered)
+
+
+func send_enemy_kill_xp(peer_id: int, enemy_id: String, xp_reward: int) -> void:
+	if mode != MODE_HOST or not handshake_complete or peer_id <= 1 or not connected_peers.has(peer_id):
+		return
+	_rpc_enemy_kill_xp.rpc_id(peer_id, enemy_id.substr(0, 64), clampi(xp_reward, 0, 100000))
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_enemy_kill_xp(enemy_id: String, xp_reward: int) -> void:
+	if mode != MODE_CLIENT or not handshake_complete:
+		return
+	if enemy_id.is_empty() or enemy_id.length() > 64 or xp_reward < 0 or xp_reward > 100000:
+		return
+	enemy_kill_xp_received.emit(enemy_id, xp_reward)
 
 
 @rpc("authority", "call_remote", "reliable")
