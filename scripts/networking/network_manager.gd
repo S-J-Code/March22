@@ -470,11 +470,11 @@ func _rpc_request_enemy_combat(attack_type: String, payload: Dictionary, request
 		_replay_enemy_combat_result(sender_id, _enemy_combat_result_cache[cache_key] as Dictionary)
 		return
 	if request_id <= int(_last_enemy_combat_request_by_peer.get(sender_id, 0)):
-		_complete_enemy_combat_request(sender_id, request_id, false, "stale_request")
+		complete_enemy_combat_request(sender_id, request_id, false, "stale_request")
 		return
 	_last_enemy_combat_request_by_peer[sender_id] = request_id
 	if attack_type not in ["laser", "melee", "flame", "dynamite"] or payload.size() > 8:
-		_complete_enemy_combat_request(sender_id, request_id, false, "invalid_payload")
+		complete_enemy_combat_request(sender_id, request_id, false, "invalid_payload")
 		return
 	enemy_combat_request_received.emit(sender_id, request_id, attack_type, payload.duplicate(true))
 
