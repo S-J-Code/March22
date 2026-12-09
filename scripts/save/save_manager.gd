@@ -169,7 +169,7 @@ const DELTA_MOVE_EPSILON: float = 0.05   # м: меньше — считаем, 
 var _last_delta: Dictionary = {}         # level, pos, sign, mat, time последней записи
 
 
-func record_dig_event(level_num: int, world_pos: Vector3, radius: float, strength: float, mat_id: int = -1) -> void:
+func record_dig_event(level_num: int, world_pos: Vector3, radius: float, strength: float, mat_id: int = -1, op_seed: int = -1) -> void:
 	if level_num <= 0 or is_zero_approx(strength):
 		return
 	var lkey: String = str(clampi(level_num, 1, MAX_MINE_LEVEL))
@@ -178,7 +178,8 @@ func record_dig_event(level_num: int, world_pos: Vector3, radius: float, strengt
 	var now: float = float(Time.get_ticks_msec()) / 1000.0
 	var sign_val: float = signf(strength)
 
-	var same_target: bool = not list.is_empty() \
+	var same_target: bool = op_seed < 0 and not list.is_empty() \
+		and int(_last_delta.get("op_seed", -1)) < 0 \
 		and str(_last_delta.get("level", "")) == lkey \
 		and is_equal_approx(float(_last_delta.get("sign", 0.0)), sign_val) \
 		and int(_last_delta.get("mat", -2)) == mat_id
@@ -196,17 +197,20 @@ func record_dig_event(level_num: int, world_pos: Vector3, radius: float, strengt
 			data["world_deltas"] = deltas
 			return
 
-	list.append({
+	var event: Dictionary = {
 		"x": snappedf(world_pos.x, 0.05),
 		"y": snappedf(world_pos.y, 0.05),
 		"z": snappedf(world_pos.z, 0.05),
 		"r": snappedf(radius, 0.05),
 		"s": strength,
 		"mat": mat_id,
-	})
+	}
+	if op_seed >= 0:
+		event["op_seed"] = op_seed
+	list.append(event)
 	deltas[lkey] = list
 	data["world_deltas"] = deltas
-	_last_delta = {"level": lkey, "pos": world_pos, "sign": sign_val, "mat": mat_id, "time": now}
+	_last_delta = {"level": lkey, "pos": world_pos, "sign": sign_val, "mat": mat_id, "time": now, "op_seed": op_seed}
 
 
 func get_level_delta_count(level_num: int) -> int:

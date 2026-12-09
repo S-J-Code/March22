@@ -412,10 +412,10 @@ func _save_all_state() -> void:
 	save_manager.save_game()
 
 
-func _on_terrain_modified(pos: Vector3, radius: float, strength: float, mat_id: int) -> void:
+func _on_terrain_modified(pos: Vector3, radius: float, strength: float, mat_id: int, op_seed: int) -> void:
 	if current_level <= 0:
 		return
-	save_manager.record_dig_event(current_level, pos, radius, strength, mat_id)
+	save_manager.record_dig_event(current_level, pos, radius, strength, mat_id, op_seed)
 
 
 # ─── Escape: база знаний -> пауза -> снятие паузы ─────────────

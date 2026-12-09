@@ -36,6 +36,7 @@ enum LiquidType {
 
 # ─── Поля ─────────────────────────────────────────────────────
 var chunk_coord: Vector2i         # координата чанка в мире
+var chunk_version: int = 0        # монотонная версия данных чанка
 var density: PackedByteArray      # 17*17 байт, 0-255
 var material_id: PackedByteArray  # 17*17 байт
 var liquid_type: PackedByteArray  # 17*17 байт (LiquidType)

@@ -57,6 +57,10 @@ const _MAX_LIQUID_REBUILD_PER_FRAME: int = 4
 # apply_brush трогает десятки клеток одного-двух чанков, и без кэша
 # каждая клетка заново хеширует Dictionary и строит Vector2i.
 var _brush_data_cache: Dictionary = {}
+var _brush_rng: RandomNumberGenerator = RandomNumberGenerator.new()
+var _brush_rng_enabled: bool = false
+var _brush_version_tracking: bool = false
+var _brush_changed_chunks: Dictionary = {}
 
 var _load_queue: Array[Vector2i] = []
 var _load_queue_set: Dictionary = {}
@@ -102,7 +106,7 @@ var _delta_cells: Dictionary = {}
 
 const MAX_ACTIVE_FLARES: int = 6
 const MAX_SPENT_FLARES: int = 100
-signal terrain_modified(pos: Vector3, radius: float, strength: float, mat_id: int)
+signal terrain_modified(pos: Vector3, radius: float, strength: float, mat_id: int, op_seed: int)
 signal enemy_killed(enemy_id: String, xp_reward: int)
 
 var active_flares: Array = []
@@ -422,6 +426,36 @@ func _collect_dirty_chunks() -> void:
 			_dirty_liquid_set.erase(coord)
 
 
+func make_brush_op_seed(op_id: int) -> int:
+	# Stable seed derived only from host world identity and operation ID.
+	var seed_value: int = world_seed & 0x7fffffff
+	seed_value ^= (current_level * 0x45d9f3b) & 0x7fffffff
+	seed_value ^= (op_id * 0x27d4eb2d) & 0x7fffffff
+	seed_value = (seed_value ^ (seed_value >> 16)) & 0x7fffffff
+	return maxi(seed_value, 1)
+
+
+func _brush_random_float() -> float:
+	# Unseeded calls intentionally preserve the legacy global RNG path (OFFLINE).
+	return _brush_rng.randf() if _brush_rng_enabled else randf()
+
+
+func _mark_brush_chunk_changed(coord: Vector2i) -> void:
+	var chunk: ChunkData = chunk_data_map.get(coord) as ChunkData
+	if chunk == null:
+		return
+	if _brush_version_tracking:
+		if _brush_changed_chunks.has(coord):
+			return
+		_brush_changed_chunks[coord] = true
+	chunk.chunk_version += 1
+
+
+func get_chunk_version(coord: Vector2i) -> int:
+	var chunk: ChunkData = chunk_data_map.get(coord) as ChunkData
+	return chunk.chunk_version if chunk != null else 0
+
+
 # Накопить изменение кисти и применить шагом (в _process по порогу/таймеру
 # или принудительно через flush_brush_queue()).
 func queue_brush(
@@ -434,7 +468,8 @@ func queue_brush(
 	record_delta: bool = true,
 	rock_hardness_mult: float = -1.0,
 	material_whitelist: Array = [],
-	ore_strength_mult: float = 1.0
+	ore_strength_mult: float = 1.0,
+	op_seed: int = -1
 ) -> void:
 	_brush_queue.append({
 		"world_pos": world_pos,
@@ -447,6 +482,7 @@ func queue_brush(
 		"rock_hardness_mult": rock_hardness_mult,
 		"material_whitelist": material_whitelist,
 		"ore_strength_mult": ore_strength_mult,
+		"op_seed": op_seed,
 	})
 	_brush_accum_strength += absf(delta_strength)
 	if _brush_accum_strength >= BRUSH_STEP_STRENGTH:
@@ -474,7 +510,8 @@ func flush_brush_queue() -> Array[Dictionary]:
 			bool(item["record_delta"]),
 			float(item["rock_hardness_mult"]),
 			item["material_whitelist"] as Array,
-			float(item["ore_strength_mult"])
+			float(item["ore_strength_mult"]),
+			int(item.get("op_seed", -1))
 		)
 		results.append(res)
 	return results
@@ -873,6 +910,7 @@ func _set_global_density(gx: int, gz: int, val: int, mat: int = -1) -> void:
 		data.material_id[idx] = mat
 	if data.density[idx] == val and mat == -1:
 		return
+	_mark_brush_chunk_changed(coord)
 	data.density[idx] = val
 	data.is_dirty = true
 	_mark_wall_dirty(coord)
@@ -1200,8 +1238,14 @@ func apply_brush(
 	record_delta: bool = true,
 	rock_hardness_mult: float = -1.0,
 	material_whitelist: Array = [],
-	ore_strength_mult: float = 1.0
+	ore_strength_mult: float = 1.0,
+	op_seed: int = -1
 ) -> Dictionary:
+	_brush_changed_chunks.clear()
+	_brush_version_tracking = true
+	_brush_rng_enabled = op_seed >= 0
+	if _brush_rng_enabled:
+		_brush_rng.seed = op_seed
 	var allowed_materials: Dictionary = {}
 	for raw_mat in material_whitelist:
 		allowed_materials[int(raw_mat)] = true
@@ -1298,7 +1342,7 @@ func apply_brush(
 					hardness *= eff_rock_mult
 				var change: float = absf(node_delta_strength) * falloff / maxf(hardness, 0.05)
 				var whole: int = int(floorf(change))
-				var step: int = whole + (1 if randf() < (change - float(whole)) else 0)
+				var step: int = whole + (1 if _brush_random_float() < (change - float(whole)) else 0)
 				if step <= 0:
 					continue
 
@@ -1319,13 +1363,14 @@ func apply_brush(
 			else:
 				var change: float = delta_strength * falloff
 				var whole: int = int(floorf(change))
-				var step: int = whole + (1 if randf() < (change - float(whole)) else 0)
+				var step: int = whole + (1 if _brush_random_float() < (change - float(whole)) else 0)
 				if step <= 0:
 					continue
 				new_density = clampi(current_density + step, 0, 255)
 				if new_density == current_density:
 					continue
 
+			_mark_brush_chunk_changed(coord)
 			data.density[idx] = new_density
 			data.is_dirty = true
 			_mark_wall_dirty(coord)
@@ -1358,11 +1403,22 @@ func apply_brush(
 
 	if record_delta and changed_any:
 		_mark_delta_cells(world_pos, radius)
-		terrain_modified.emit(world_pos, radius, delta_strength, mode_material)
+		terrain_modified.emit(world_pos, radius, delta_strength, mode_material, op_seed)
 
+	var changed_chunk_versions: Dictionary = {}
+	for raw_coord in _brush_changed_chunks.keys():
+		var changed_coord: Vector2i = raw_coord as Vector2i
+		var changed_chunk: ChunkData = chunk_data_map.get(changed_coord) as ChunkData
+		if changed_chunk != null:
+			changed_chunk_versions["%d,%d" % [changed_coord.x, changed_coord.y]] = changed_chunk.chunk_version
+	_brush_version_tracking = false
+	_brush_rng_enabled = false
+	_brush_changed_chunks.clear()
 	_brush_data_cache.clear()
 
 	return {
+		"op_seed": op_seed,
+		"chunk_versions": changed_chunk_versions,
 		"rock_removed": rock_removed,
 		"ore_collected": ore_collected,
 		"blocked_rock": blocked_rock,
@@ -1420,6 +1476,7 @@ func _sync_node_to_neighbors(coord: Vector2i, lx: int, lz: int, density_val: int
 		var nbr_data: ChunkData = _get_or_create_data(nbr_coord)
 		var nbr_pos: Vector2i = _remap_border(lx, lz, offset)
 		var nbr_idx: int = nbr_data.get_index(nbr_pos.x, nbr_pos.y)
+		_mark_brush_chunk_changed(nbr_coord)
 		nbr_data.density[nbr_idx] = density_val
 		nbr_data.material_id[nbr_idx] = src_data.material_id[src_data.get_index(lx, lz)]
 		nbr_data.is_dirty = true
@@ -1517,7 +1574,8 @@ func _apply_pending_deltas_for_chunk(coord: Vector2i) -> void:
 		var rad: float = float(d.get("r", 1.35))
 		var strength: float = float(d.get("s", -220.0))
 		var mat: int = int(d.get("mat", -1))
-		apply_brush(pos, rad, strength, mat, true, true, false)
+		var op_seed: int = int(d.get("op_seed", -1))
+		apply_brush(pos, rad, strength, mat, true, true, false, -1.0, [], 1.0, op_seed)
 
 
 func _max_active_flares() -> int:
