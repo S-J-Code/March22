@@ -27,9 +27,10 @@ var handshake_peers: Dictionary = {}
 # T-26: shared location and confirmed death state are held by the listen-server.
 var authoritative_location: int = -1
 var authoritative_level: int = -1
+var pending_death_peers: Dictionary = {}
 var confirmed_death_peers: Dictionary = {}
 
-const PROTOCOL_VERSION: int = 3
+const PROTOCOL_VERSION: int = 4
 var handshake_complete: bool = false
 var remote_protocol_version: int = -1
 
@@ -51,7 +52,10 @@ var _last_chest_transaction_request_by_peer: Dictionary = {}
 var base_chest_revision: int = 0
 var _base_chest_request_id: int = 0
 signal player_pose_received(peer_id: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int)
+signal player_death_report_received(peer_id: int, death_position: Vector3, location: int, level: int, inventory_snapshot: Dictionary)
 signal player_death_confirmed(peer_id: int, death_position: Vector3, location: int, level: int)
+signal player_death_owner_committed(peer_id: int)
+signal player_death_report_rejected(peer_id: int, reason: String)
 
 signal elevator_action_requested(peer_id: int, action: String, value: int)
 signal elevator_state_received(selected_level: int, max_unlocked_level: int)
@@ -131,6 +135,7 @@ func leave_session() -> void:
 	connected_peers.clear()
 	handshake_peers.clear()
 	_last_chest_transaction_request_by_peer.clear()
+	pending_death_peers.clear()
 	confirmed_death_peers.clear()
 	authoritative_location = -1
 	authoritative_level = -1
@@ -150,6 +155,8 @@ func _on_peer_disconnected(peer_id: int) -> void:
 	connected_peers.erase(peer_id)
 	handshake_peers.erase(peer_id)
 	_last_chest_transaction_request_by_peer.erase(peer_id)
+	pending_death_peers.erase(peer_id)
+	confirmed_death_peers.erase(peer_id)
 	peer_left.emit(peer_id)
 
 
@@ -364,28 +371,30 @@ func set_authoritative_location_state(location: int, level: int) -> void:
 	authoritative_level = level
 
 
-func report_player_death(death_position: Vector3, location: int, level: int) -> bool:
+func report_player_death(death_position: Vector3, location: int, level: int, inventory_snapshot: Dictionary) -> bool:
 	if mode == MODE_HOST:
-		# The host is authoritative for its own death too, even before a client joins.
-		return _confirm_player_death(1, death_position, location, level)
+		return _queue_player_death_report(1, death_position, location, level, inventory_snapshot)
 	if mode == MODE_CLIENT and handshake_complete:
-		_rpc_report_player_death.rpc_id(1, death_position, location, level)
+		_rpc_report_player_death.rpc_id(1, death_position, location, level, inventory_snapshot)
 		return true
 	return false
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func _rpc_report_player_death(death_position: Vector3, location: int, level: int) -> void:
+func _rpc_report_player_death(death_position: Vector3, location: int, level: int, inventory_snapshot: Dictionary) -> void:
 	if mode != MODE_HOST or not handshake_complete:
 		return
 	var sender_id: int = multiplayer.get_remote_sender_id()
 	if sender_id <= 1 or not connected_peers.has(sender_id) or not handshake_peers.has(sender_id):
 		return
-	_confirm_player_death(sender_id, death_position, location, level)
+	if not _queue_player_death_report(sender_id, death_position, location, level, inventory_snapshot):
+		# Do not cancel a report that is already being processed for this peer.
+		if not pending_death_peers.has(sender_id) and not confirmed_death_peers.has(sender_id):
+			_rpc_player_death_report_rejected.rpc_id(sender_id, "invalid_death_report")
 
 
 func _is_valid_death_report(peer_id: int, death_position: Vector3, location: int, level: int) -> bool:
-	if peer_id <= 0 or confirmed_death_peers.has(peer_id):
+	if peer_id <= 0 or pending_death_peers.has(peer_id) or confirmed_death_peers.has(peer_id):
 		return false
 	if peer_id > 1 and (not connected_peers.has(peer_id) or not handshake_peers.has(peer_id)):
 		return false
@@ -395,6 +404,8 @@ func _is_valid_death_report(peer_id: int, death_position: Vector3, location: int
 		return false
 	if location < 0 or location > 2 or not death_position.is_finite():
 		return false
+	if absf(death_position.x) > 100000.0 or absf(death_position.y) > 100000.0 or absf(death_position.z) > 100000.0:
+		return false
 	if location == 2:
 		if level < 1 or level > 5:
 			return false
@@ -403,18 +414,42 @@ func _is_valid_death_report(peer_id: int, death_position: Vector3, location: int
 	return true
 
 
-func _confirm_player_death(peer_id: int, death_position: Vector3, location: int, level: int) -> bool:
+func _queue_player_death_report(peer_id: int, death_position: Vector3, location: int, level: int, inventory_snapshot: Dictionary) -> bool:
 	if mode != MODE_HOST or not _is_valid_death_report(peer_id, death_position, location, level):
 		return false
-	# Reliable duplicate reports cannot confirm the same death twice.
+	pending_death_peers[peer_id] = true
+	player_death_report_received.emit(peer_id, death_position, location, level, inventory_snapshot.duplicate(true))
+	return true
+
+
+# Called by Main only after the host has built and stored the death consequences.
+func resolve_player_death(peer_id: int, death_position: Vector3, location: int, level: int) -> bool:
+	if mode != MODE_HOST or not pending_death_peers.has(peer_id):
+		return false
+	pending_death_peers.erase(peer_id)
 	confirmed_death_peers[peer_id] = true
 	player_death_confirmed.emit(peer_id, death_position, location, level)
 	if handshake_complete:
 		_rpc_player_death_confirmed.rpc(peer_id, death_position, location, level)
+	if peer_id == 1:
+		player_death_owner_committed.emit(peer_id)
+	elif connected_peers.has(peer_id):
+		_rpc_player_death_owner_committed.rpc_id(peer_id, peer_id)
 	return true
 
 
+func reject_player_death_report(peer_id: int, reason: String) -> void:
+	if mode != MODE_HOST or not pending_death_peers.has(peer_id):
+		return
+	pending_death_peers.erase(peer_id)
+	if peer_id == 1:
+		player_death_report_rejected.emit(peer_id, reason)
+	elif connected_peers.has(peer_id):
+		_rpc_player_death_report_rejected.rpc_id(peer_id, reason)
+
+
 func clear_confirmed_player_deaths() -> void:
+	pending_death_peers.clear()
 	confirmed_death_peers.clear()
 
 
@@ -422,3 +457,15 @@ func clear_confirmed_player_deaths() -> void:
 func _rpc_player_death_confirmed(peer_id: int, death_position: Vector3, location: int, level: int) -> void:
 	if mode == MODE_CLIENT:
 		player_death_confirmed.emit(peer_id, death_position, location, level)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_player_death_owner_committed(peer_id: int) -> void:
+	if mode == MODE_CLIENT and peer_id == multiplayer.get_unique_id():
+		player_death_owner_committed.emit(peer_id)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_player_death_report_rejected(reason: String) -> void:
+	if mode == MODE_CLIENT:
+		player_death_report_rejected.emit(multiplayer.get_unique_id(), reason)

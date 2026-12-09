@@ -108,7 +108,10 @@ func _ready() -> void:
 	_raid_ready_dialog.canceled.connect(_on_raid_ready_declined)
 	add_child(_raid_ready_dialog)
 	Net.player_pose_received.connect(_on_network_player_pose_received)
+	Net.player_death_report_received.connect(_on_network_player_death_report_received)
 	Net.player_death_confirmed.connect(_on_network_player_death_confirmed)
+	Net.player_death_owner_committed.connect(_on_network_player_death_owner_committed)
+	Net.player_death_report_rejected.connect(_on_network_player_death_report_rejected)
 	Net.base_chest_snapshot_received.connect(_on_network_base_chest_snapshot_received)
 	Net.base_chest_transaction_result_received.connect(_on_network_base_chest_transaction_result_received)
 	Net.base_chest_change_requested.connect(_on_network_base_chest_change_requested)
@@ -1338,10 +1341,10 @@ func _on_player_died_in_mine(death_pos: Vector3) -> void:
 		return
 	_pending_death_pos = death_pos
 	if Net.mode != Net.MODE_OFFLINE:
-		# The owner only reports the event. Spectator mode begins after the
-		# host broadcasts its authoritative confirmation.
+		# The owner sends serializable source inventory data, never a prebuilt loot result.
 		_death_report_pending = true
-		if not Net.report_player_death(death_pos, int(current_location), current_level):
+		var inventory_snapshot: Dictionary = _make_network_death_inventory_snapshot()
+		if inventory_snapshot.is_empty() or not Net.report_player_death(death_pos, int(current_location), current_level, inventory_snapshot):
 			_death_report_pending = false
 		return
 
@@ -1356,6 +1359,218 @@ func _on_player_died_in_mine(death_pos: Vector3) -> void:
 
 	if death_screen:
 		death_screen.show_death(current_level)
+
+
+func _make_network_death_inventory_snapshot() -> Dictionary:
+	if save_manager == null or player == null or player.inventory == null:
+		return {}
+	save_manager.capture_player_inventory(player.inventory)
+	var snapshot: Variant = save_manager.data.get("player_inventory", {})
+	if not (snapshot is Dictionary):
+		return {}
+	return (snapshot as Dictionary).duplicate(true)
+
+
+func _on_network_player_death_report_received(peer_id: int, death_pos: Vector3, location: int, level: int, inventory_snapshot: Dictionary) -> void:
+	if Net.mode != Net.MODE_HOST:
+		return
+	if current_location != location or current_level != level or save_manager == null:
+		Net.reject_player_death_report(peer_id, "host_location_changed")
+		return
+
+	var source_inventory: InventoryComponent = null
+	var owns_source_inventory: bool = false
+	if peer_id == 1:
+		source_inventory = player.inventory if player != null else null
+	else:
+		source_inventory = _deserialize_network_death_inventory(inventory_snapshot)
+		owns_source_inventory = source_inventory != null
+	if source_inventory == null:
+		Net.reject_player_death_report(peer_id, "invalid_inventory_snapshot")
+		return
+
+	var consequences_applied: bool = _apply_network_death_world_consequences(death_pos, location, level, source_inventory)
+	if owns_source_inventory and is_instance_valid(source_inventory):
+		source_inventory.free()
+	if not consequences_applied:
+		Net.reject_player_death_report(peer_id, "death_consequences_failed")
+		return
+
+	# The host confirms only after the world-side loot/corpse/doppelganger result is stored.
+	Net.resolve_player_death(peer_id, death_pos, location, level)
+
+
+func _deserialize_network_death_inventory(snapshot: Dictionary) -> InventoryComponent:
+	if snapshot.is_empty() or snapshot.size() != 11 or JSON.stringify(snapshot).length() > 65536:
+		return null
+	var db: Node = get_node_or_null("/root/GameDB")
+	if db == null:
+		return null
+
+	var chest_raw: Variant = snapshot.get("chest", null)
+	var belt_raw: Variant = snapshot.get("belt", null)
+	var backpack_raw: Variant = snapshot.get("backpack", null)
+	var hotbar_raw: Variant = snapshot.get("hotbar_links", null)
+	if not (chest_raw is Array) or (chest_raw as Array).size() != InventoryComponent.CHEST_SIZE:
+		return null
+	if not (belt_raw is Array) or (belt_raw as Array).size() != InventoryComponent.BELT_SIZE:
+		return null
+	if not (backpack_raw is Array) or (backpack_raw as Array).size() > 64:
+		return null
+	if not (hotbar_raw is Array) or (hotbar_raw as Array).size() != InventoryComponent.HOTBAR_SIZE:
+		return null
+
+	var single_slot_keys: Array[String] = [
+		"backpack_equip", "hand_right", "hand_left",
+		"ore_canister", "slag_canister", "o2_tank", "battery"
+	]
+	for key in single_slot_keys:
+		if not snapshot.has(key) or not _is_valid_network_death_slot(snapshot[key], db):
+			return null
+	for raw_slot in chest_raw:
+		if not _is_valid_network_death_slot(raw_slot, db):
+			return null
+	for raw_slot in belt_raw:
+		if not _is_valid_network_death_slot(raw_slot, db):
+			return null
+	for raw_slot in backpack_raw:
+		if not _is_valid_network_death_slot(raw_slot, db):
+			return null
+	for raw_link in hotbar_raw:
+		if not (raw_link is Dictionary):
+			return null
+		var link: Dictionary = raw_link
+		var container_id: String = str(link.get("container", ""))
+		var slot_index: int = int(link.get("index", -1))
+		if container_id not in ["", "hand_right", "hand_left", "chest", "belt", "backpack"]:
+			return null
+		if container_id.is_empty():
+			if slot_index != -1:
+				return null
+			continue
+		if slot_index < 0:
+			return null
+		if (container_id == "hand_right" or container_id == "hand_left") and slot_index != 0:
+			return null
+		if container_id == "chest" and slot_index >= InventoryComponent.CHEST_SIZE:
+			return null
+		if container_id == "belt" and slot_index >= InventoryComponent.BELT_SIZE:
+			return null
+		if container_id == "backpack" and slot_index >= (backpack_raw as Array).size():
+			return null
+
+	var temp_inventory := InventoryComponent.new()
+	temp_inventory.backpack_equip_slot = SaveManager.deserialize_slot(snapshot.get("backpack_equip", {}))
+	var backpack_capacity: int = temp_inventory.get_backpack_capacity()
+	if (backpack_raw as Array).size() != backpack_capacity:
+		temp_inventory.free()
+		return null
+	temp_inventory.backpack_slots = SaveManager.deserialize_slot_array(backpack_raw, backpack_capacity)
+	temp_inventory.chest_slots = SaveManager.deserialize_slot_array(chest_raw, InventoryComponent.CHEST_SIZE)
+	temp_inventory.belt_slots = SaveManager.deserialize_slot_array(belt_raw, InventoryComponent.BELT_SIZE)
+	temp_inventory.hand_right_slot = SaveManager.deserialize_slot(snapshot.get("hand_right", {}))
+	temp_inventory.hand_left_slot = SaveManager.deserialize_slot(snapshot.get("hand_left", {}))
+	temp_inventory.ore_canister_slot = SaveManager.deserialize_slot(snapshot.get("ore_canister", {}))
+	temp_inventory.slag_canister_slot = SaveManager.deserialize_slot(snapshot.get("slag_canister", {}))
+	temp_inventory.o2_tank_slot = SaveManager.deserialize_slot(snapshot.get("o2_tank", {}))
+	temp_inventory.battery_slot = SaveManager.deserialize_slot(snapshot.get("battery", {}))
+	return temp_inventory
+
+
+func _is_valid_network_death_slot(raw_slot: Variant, db: Node, depth: int = 0) -> bool:
+	if not (raw_slot is Dictionary) or depth > 3:
+		return false
+	var slot: Dictionary = raw_slot
+	if slot.is_empty():
+		return true
+	if slot.size() != 3 or not (slot.get("item", null) is Dictionary):
+		return false
+	var item_payload: Dictionary = slot["item"]
+	if item_payload.size() > 16 or typeof(slot.get("count", null)) != TYPE_INT:
+		return false
+	var item_id: String = str(item_payload.get("id", ""))
+	if item_id.is_empty() or item_id.length() > 96:
+		return false
+	var item: ItemData = db.call("make_item_data", item_id) as ItemData
+	if item == null:
+		return false
+	var count: int = int(slot.get("count", 0))
+	if count < 1 or count > item.max_stack:
+		return false
+	var meta_raw: Variant = slot.get("meta", {})
+	if not (meta_raw is Dictionary) or (meta_raw as Dictionary).size() > 24:
+		return false
+	var meta: Dictionary = meta_raw
+	if meta.has("slots"):
+		if not (meta["slots"] is Array) or (meta["slots"] as Array).size() > 64:
+			return false
+		for inner_slot in meta["slots"]:
+			if not _is_valid_network_death_slot(inner_slot, db, depth + 1):
+				return false
+	if meta.has("ores"):
+		if not (meta["ores"] is Dictionary) or (meta["ores"] as Dictionary).size() > 64:
+			return false
+	return true
+
+
+func _apply_network_death_world_consequences(death_pos: Vector3, location: int, level: int, inv: InventoryComponent) -> bool:
+	if inv == null or save_manager == null:
+		return false
+
+	if location == Location.SURFACE:
+		if surface_world == null or not is_instance_valid(surface_world):
+			return false
+		var surface_slots: Array[Dictionary] = _build_zombie_loot(inv, 0.75, false)
+		save_manager.add_surface_corpse(death_pos, surface_slots)
+		var surface_list: Array = save_manager.get_surface_corpses()
+		var corpse_key: String = SaveManager.make_corpse_uid()
+		if not surface_list.is_empty() and surface_list.back() is Dictionary:
+			corpse_key = str((surface_list.back() as Dictionary).get("spawn_key", corpse_key))
+		var surface_corpse := PlayerZombie.new()
+		surface_corpse.spawn_key = corpse_key
+		surface_corpse.corpse_display_name = "Твой труп"
+		surface_world.add_child(surface_corpse)
+		surface_corpse.restore_as_corpse(death_pos, 0.0, surface_slots)
+		save_manager.add_resonance(1)
+		return true
+
+	if location == Location.BASE and level == 0:
+		if base_world == null or not is_instance_valid(base_world):
+			return false
+		var base_slots: Array[Dictionary] = _build_zombie_loot(inv, 1.0, false)
+		save_manager.add_base_corpse(death_pos, base_slots)
+		var base_list: Array = save_manager.get_base_corpses()
+		var corpse_key: String = SaveManager.make_corpse_uid()
+		if not base_list.is_empty() and base_list.back() is Dictionary:
+			corpse_key = str((base_list.back() as Dictionary).get("spawn_key", corpse_key))
+		var base_corpse := PlayerZombie.new()
+		base_corpse.spawn_key = corpse_key
+		base_corpse.corpse_display_name = "Твой труп"
+		base_world.add_child(base_corpse)
+		base_corpse.restore_as_corpse(death_pos, 0.0, base_slots)
+		return true
+
+	if location == Location.MINE and level > 0 and level == current_level:
+		if world_manager == null or not is_instance_valid(world_manager):
+			return false
+		# Match the single-player order: drop items in hands, then build the loot
+		# carried by the new doppelganger using host-side random rolls.
+		_spawn_hand_drops(inv, death_pos)
+		var keep_ratio: float = randf_range(0.50, 0.75)
+		var zombie_slots: Array[Dictionary] = _build_zombie_loot(inv, keep_ratio, false)
+		var spawn_pos: Vector3 = death_pos
+		var xz := Vector2(spawn_pos.x, spawn_pos.z)
+		if xz.length() < 4.0:
+			var dir2: Vector2 = xz.normalized() if xz.length() > 0.05 else Vector2(1.0, 0.0)
+			spawn_pos = Vector3(dir2.x * 4.5, spawn_pos.y, dir2.y * 4.5)
+		if world_manager.has_method("get_floor_height_at"):
+			spawn_pos.y = float(world_manager.call("get_floor_height_at", spawn_pos))
+		save_manager.add_doppelganger(level, spawn_pos, zombie_slots)
+		save_manager.add_resonance(1)
+		save_manager.capture_level_entities(level, world_manager)
+		return true
+
+	return false
 
 
 func _on_network_player_death_confirmed(peer_id: int, death_pos: Vector3, location: int, level: int) -> void:
@@ -1375,6 +1590,28 @@ func _on_network_player_death_confirmed(peer_id: int, death_pos: Vector3, locati
 	_set_gameplay_active(false)
 	if death_screen:
 		death_screen.show_death(current_level, true)
+
+
+func _on_network_player_death_owner_committed(peer_id: int) -> void:
+	var local_peer_id: int = 1 if Net.mode == Net.MODE_HOST else multiplayer.get_unique_id()
+	if peer_id != local_peer_id or player == null or player.inventory == null:
+		return
+	player.inventory.clear_all_slots()
+	_grant_respawn_kit(player.inventory)
+	if player.survival:
+		if current_location == Location.SURFACE:
+			player.survival.set_environment(SuitSurvivalComponent.EnvKind.BASE_HUB, 0.0)
+		else:
+			player.survival.safe_zone = true
+		player.survival.reset_suit()
+
+
+func _on_network_player_death_report_rejected(peer_id: int, reason: String) -> void:
+	var local_peer_id: int = 1 if Net.mode == Net.MODE_HOST else multiplayer.get_unique_id()
+	if peer_id != local_peer_id:
+		return
+	_death_report_pending = false
+	push_warning("Хост отклонил сообщение о смерти: %s" % reason)
 
 
 func _finalize_mine_death(death_pos: Vector3) -> void:
