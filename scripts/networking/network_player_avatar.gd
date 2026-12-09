@@ -56,3 +56,18 @@ func apply_network_death(death_position: Vector3) -> void:
 	visuals.rotation.x = deg_to_rad(82.0)
 	flashlight.visible = false
 	flashlight_spill.visible = false
+
+
+func apply_network_revive(world_position: Vector3, yaw: float = 0.0) -> void:
+	is_network_dead = false
+	target_position = world_position
+	target_yaw = yaw
+	has_network_pose = true
+	global_position = world_position
+	visuals.rotation = Vector3(0.0, yaw, 0.0)
+	if model_rig != null:
+		model_rig.reset_death_pose()
+		model_rig.set_suit_powered(true)
+		model_rig.set_equipped_tool(target_equipped_tool as PlayerModelRig.EquippedTool)
+	flashlight.visible = target_flashlight_on
+	flashlight_spill.visible = target_flashlight_on

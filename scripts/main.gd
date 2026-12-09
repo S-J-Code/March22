@@ -56,6 +56,7 @@ var loading_screen: LoadingScreenUI
 
 var death_screen: DeathScreenUI
 var _is_player_dead: bool = false
+var _death_report_pending: bool = false
 var _pending_death_pos: Vector3 = Vector3.ZERO
 var _pending_wake_fx: bool = false
 
@@ -640,6 +641,8 @@ func _enter_location_session(target_loc: Location, target_mine_level: int = 0, s
 	_previous_level = current_level
 	current_location = target_loc
 	current_level = clean_lvl
+	if Net.mode == Net.MODE_HOST:
+		Net.set_authoritative_location_state(int(current_location), current_level)
 	save_manager.data["current_level"] = current_level
 	save_manager.data["current_location"] = "surface" if target_loc == Location.SURFACE else ("mine" if target_loc == Location.MINE else "base")
 	if progression:
@@ -800,22 +803,29 @@ func _on_network_raid_commit_received(token: int, spawn_points: Dictionary, _ser
 		var spawn_data: Dictionary = spawn_points.get(raw_peer_id, {})
 		var spawn_position: Variant = spawn_data.get("position", null)
 		if spawn_position is Vector3 and network_player_spawner != null:
-			network_player_spawner.call("spawn_remote_avatar", peer_id, spawn_position, float(spawn_data.get("yaw", 0.0)))
+			var spawn_yaw: float = float(spawn_data.get("yaw", 0.0))
+			if current_location == Location.BASE:
+				network_player_spawner.call("revive_remote_player", peer_id, spawn_position, spawn_yaw)
+			else:
+				network_player_spawner.call("spawn_remote_avatar", peer_id, spawn_position, spawn_yaw)
 	_network_transition_token = 0
 	_raid_pending_token = 0
 	_is_transitioning = false
 	if loading_screen != null:
 		loading_screen.hide_loading()
-	if _is_player_dead and current_location == Location.BASE:
-		_is_player_dead = false
-		if death_screen:
-			death_screen.hide_all()
-		if player:
-			player.revive_player()
-			if player.survival:
-				player.survival.safe_zone = true
-				player.survival.reset_suit()
-	_set_gameplay_active(true)
+	if current_location == Location.BASE:
+		Net.clear_confirmed_player_deaths()
+		_death_report_pending = false
+		if _is_player_dead or (player != null and player.is_dead):
+			_is_player_dead = false
+			if death_screen:
+				death_screen.hide_all()
+			if player:
+				player.revive_player()
+				if player.survival:
+					player.survival.safe_zone = true
+					player.survival.reset_suit()
+	_set_gameplay_active(not _is_player_dead and not _death_report_pending)
 	_sync_elevator_ui()
 
 func _get_local_transition_spawn_data() -> Dictionary:
@@ -840,7 +850,7 @@ func _on_network_raid_transition_aborted(token: int, reason: String, restore_loc
 	_is_transitioning = false
 	if loading_screen != null:
 		loading_screen.hide_loading()
-	_set_gameplay_active(true)
+	_set_gameplay_active(not _is_player_dead and not _death_report_pending)
 
 
 func _unload_current_location() -> void:
@@ -1324,17 +1334,18 @@ func _on_enemy_killed(enemy_id: String, xp_reward: int) -> void:
 # ── Цена смерти: потеря снаряжения, двойники, Резонанс Сущности ──
 
 func _on_player_died_in_mine(death_pos: Vector3) -> void:
-	if _is_transitioning or _is_player_dead or player == null:
+	if _is_transitioning or _is_player_dead or _death_report_pending or player == null:
 		return
-	_is_player_dead = true
 	_pending_death_pos = death_pos
 	if Net.mode != Net.MODE_OFFLINE:
-		_set_gameplay_active(false)
-		Net.report_player_death(death_pos, int(current_location), current_level)
-		if Net.mode == Net.MODE_HOST and death_screen:
-			death_screen.show_death(current_level, true)
+		# The owner only reports the event. Spectator mode begins after the
+		# host broadcasts its authoritative confirmation.
+		_death_report_pending = true
+		if not Net.report_player_death(death_pos, int(current_location), current_level):
+			_death_report_pending = false
 		return
 
+	_is_player_dead = true
 	for win in [character_window, loot_window, humanoid_loot_window, chest_window, sorter_window, workbench_window, o2_window, ration_window]:
 		if win != null and win.visible:
 			win.close_window()
@@ -1348,17 +1359,19 @@ func _on_player_died_in_mine(death_pos: Vector3) -> void:
 
 
 func _on_network_player_death_confirmed(peer_id: int, death_pos: Vector3, location: int, level: int) -> void:
+	# A stale confirmation for a different location must not affect any avatar.
+	if current_location != location or current_level != level:
+		return
 	var local_peer_id: int = 1 if Net.mode == Net.MODE_HOST else multiplayer.get_unique_id()
 	if peer_id != local_peer_id:
 		if network_player_spawner != null:
 			network_player_spawner.call("mark_remote_player_dead", peer_id, death_pos)
 		return
+	_death_report_pending = false
 	if _is_player_dead:
 		return
 	_is_player_dead = true
 	_pending_death_pos = death_pos
-	if current_location != location or current_level != level:
-		return
 	_set_gameplay_active(false)
 	if death_screen:
 		death_screen.show_death(current_level, true)
@@ -1474,7 +1487,7 @@ func _grant_respawn_kit(inv: InventoryComponent) -> void:
 
 
 func _on_death_respawn_requested() -> void:
-	if not _is_player_dead:
+	if Net.mode != Net.MODE_OFFLINE or not _is_player_dead:
 		return
 	_is_player_dead = false
 	if death_screen:
@@ -1485,7 +1498,7 @@ func _on_death_respawn_requested() -> void:
 
 
 func _on_death_main_menu_requested() -> void:
-	if not _is_player_dead:
+	if Net.mode != Net.MODE_OFFLINE or not _is_player_dead:
 		return
 	_is_player_dead = false
 	if death_screen:

@@ -24,6 +24,10 @@ var multiplayer_peer: MultiplayerPeer = null
 var session_status: String = "offline"
 var connected_peers: Dictionary = {}
 var handshake_peers: Dictionary = {}
+# T-26: shared location and confirmed death state are held by the listen-server.
+var authoritative_location: int = -1
+var authoritative_level: int = -1
+var confirmed_death_peers: Dictionary = {}
 
 const PROTOCOL_VERSION: int = 3
 var handshake_complete: bool = false
@@ -127,6 +131,9 @@ func leave_session() -> void:
 	connected_peers.clear()
 	handshake_peers.clear()
 	_last_chest_transaction_request_by_peer.clear()
+	confirmed_death_peers.clear()
+	authoritative_location = -1
+	authoritative_level = -1
 	handshake_complete = false
 	_set_status("offline")
 	session_ended.emit()
@@ -343,30 +350,73 @@ func _rpc_elevator_state(selected_level: int, max_unlocked_level: int) -> void:
 		elevator_state_received.emit(clampi(selected_level, 1, 5), clampi(max_unlocked_level, 1, 5))
 
 
-# T-26: death is reported by the affected peer and confirmed/broadcast by host.
-func report_player_death(death_position: Vector3, location: int, level: int) -> void:
-	if mode == MODE_OFFLINE or not handshake_complete:
+# T-26: clients report death; only the listen-server confirms it.
+func set_authoritative_location_state(location: int, level: int) -> void:
+	if mode != MODE_HOST:
 		return
+	if location < 0 or location > 2:
+		return
+	if location == 2 and (level < 1 or level > 5):
+		return
+	if location != 2 and level != 0:
+		return
+	authoritative_location = location
+	authoritative_level = level
+
+
+func report_player_death(death_position: Vector3, location: int, level: int) -> bool:
 	if mode == MODE_HOST:
-		_confirm_player_death(1, death_position, location, level)
-	elif mode == MODE_CLIENT:
+		# The host is authoritative for its own death too, even before a client joins.
+		return _confirm_player_death(1, death_position, location, level)
+	if mode == MODE_CLIENT and handshake_complete:
 		_rpc_report_player_death.rpc_id(1, death_position, location, level)
+		return true
+	return false
+
 
 @rpc("any_peer", "call_remote", "reliable")
 func _rpc_report_player_death(death_position: Vector3, location: int, level: int) -> void:
 	if mode != MODE_HOST or not handshake_complete:
 		return
 	var sender_id: int = multiplayer.get_remote_sender_id()
-	if sender_id <= 1 or not handshake_peers.has(sender_id):
-		return
-	if location < 0 or location > 2 or level < 0 or level > 5:
+	if sender_id <= 1 or not connected_peers.has(sender_id) or not handshake_peers.has(sender_id):
 		return
 	_confirm_player_death(sender_id, death_position, location, level)
 
-func _confirm_player_death(peer_id: int, death_position: Vector3, location: int, level: int) -> void:
+
+func _is_valid_death_report(peer_id: int, death_position: Vector3, location: int, level: int) -> bool:
+	if peer_id <= 0 or confirmed_death_peers.has(peer_id):
+		return false
+	if peer_id > 1 and (not connected_peers.has(peer_id) or not handshake_peers.has(peer_id)):
+		return false
+	if authoritative_location < 0:
+		return false
+	if location != authoritative_location or level != authoritative_level:
+		return false
+	if location < 0 or location > 2 or not death_position.is_finite():
+		return false
+	if location == 2:
+		if level < 1 or level > 5:
+			return false
+	elif level != 0:
+		return false
+	return true
+
+
+func _confirm_player_death(peer_id: int, death_position: Vector3, location: int, level: int) -> bool:
+	if mode != MODE_HOST or not _is_valid_death_report(peer_id, death_position, location, level):
+		return false
+	# Reliable duplicate reports cannot confirm the same death twice.
+	confirmed_death_peers[peer_id] = true
 	player_death_confirmed.emit(peer_id, death_position, location, level)
-	if mode == MODE_HOST:
+	if handshake_complete:
 		_rpc_player_death_confirmed.rpc(peer_id, death_position, location, level)
+	return true
+
+
+func clear_confirmed_player_deaths() -> void:
+	confirmed_death_peers.clear()
+
 
 @rpc("authority", "call_remote", "reliable")
 func _rpc_player_death_confirmed(peer_id: int, death_position: Vector3, location: int, level: int) -> void:
