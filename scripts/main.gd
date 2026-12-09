@@ -559,7 +559,7 @@ func _on_start_new_game(slot: String, shared_seed: int = 0, broadcast_start: boo
 		death_screen.hide_all()
 	if player:
 		player.revive_player()
-	_enter_location_session(Location.BASE, 0, false)
+	_enter_location_session(Location.BASE, 0, false, true)
 
 
 func _on_load_game(slot: String) -> void:
@@ -597,7 +597,7 @@ func _on_load_game(slot: String) -> void:
 		death_screen.hide_all()
 	if player:
 		player.revive_player()
-	_enter_location_session(target_loc, saved_lvl, false)
+	_enter_location_session(target_loc, saved_lvl, false, true)
 
 
 # ─── Переход между локациями ──────────────────────────────────
@@ -606,12 +606,12 @@ func _enter_level_session(target_level: int, save_before_leave: bool = true) -> 
 	_enter_location_session(loc, maxi(0, target_level), save_before_leave)
 
 
-func _enter_location_session(target_loc: Location, target_mine_level: int = 0, save_before_leave: bool = true) -> void:
+func _enter_location_session(target_loc: Location, target_mine_level: int = 0, save_before_leave: bool = true, initial_session_load: bool = false) -> void:
 	if _is_transitioning:
 		return
-	if Net.mode == Net.MODE_CLIENT and not _applying_network_transition:
+	if Net.mode == Net.MODE_CLIENT and not _applying_network_transition and not initial_session_load:
 		return
-	if Net.mode == Net.MODE_HOST and Net.handshake_complete and not _applying_network_transition:
+	if Net.mode == Net.MODE_HOST and Net.handshake_complete and not _applying_network_transition and not initial_session_load:
 		var requested_level: int = maxi(1, target_mine_level) if target_loc == Location.MINE else 0
 		var transition_seed: int = save_manager.get_level_seed(requested_level) if target_loc == Location.MINE else (save_manager.get_surface_seed() if target_loc == Location.SURFACE else 0)
 		if Net.raid != null and Net.raid.call("propose_transition", int(target_loc), requested_level, int(current_location), current_level, transition_seed):
