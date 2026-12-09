@@ -38,3 +38,8 @@ func despawn_remote_avatar(peer_id: int) -> void:
 func clear_remote_avatars() -> void:
 	for peer_id in avatars_by_peer.keys():
 		despawn_remote_avatar(int(peer_id))
+
+func mark_remote_player_dead(peer_id: int, death_position: Vector3) -> void:
+	var avatar: Node3D = avatars_by_peer.get(peer_id) as Node3D
+	if avatar != null and is_instance_valid(avatar) and avatar.has_method("apply_network_death"):
+		avatar.call("apply_network_death", death_position)
