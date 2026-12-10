@@ -8,7 +8,7 @@
 
 #
 
-**Локальный сетевой тест на одном ПК:** по умолчанию экземпляры используют стабильный `user://network_identity.cfg`. Для второго экземпляра можно задать environment variable `MARCH22_NETWORK_INSTANCE_ID=client2`; он будет использовать отдельный `user://network_identity_client2.cfg` и сгенерирует собственный UUID. Защита `duplicate_player` не отключается. Переменную задавать только тестовому JOIN-экземпляру; HOST запускается без неё.
+**Локальный сетевой тест на одном ПК:** по умолчанию экземпляры используют стабильный `user://network_identity.cfg`. Для второго экземпляра можно передать user argument `--network-instance client2` (в Godot Run Instances указывать как `-- --network-instance client2`); он будет использовать отдельный `user://network_identity_client2.cfg` и сгенерирует собственный UUID. Environment variable `MARCH22_NETWORK_INSTANCE_ID=client2` также поддерживается как fallback. Защита `duplicate_player` не отключается. Переменную задавать только тестовому JOIN-экземпляру; HOST запускается без неё.
 ## Что изменено в v3 по сравнению с v2
 
 - Статус и шапка приведены к реальности (v2 называл себя «реализация не начата» и «заменяющим» сам себя).
