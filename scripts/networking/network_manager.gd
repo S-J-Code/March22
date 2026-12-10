@@ -19,6 +19,7 @@ const MAX_CLIENTS: int = 3
 const DEFAULT_MAX_CLIENTS: int = MAX_CLIENTS
 const HANDSHAKE_TIMEOUT_MS: int = 5000
 const IDENTITY_CONFIG_PATH: String = "user://network_identity.cfg"
+const LOCAL_TEST_IDENTITY_ENV: String = "MARCH22_NETWORK_INSTANCE_ID"
 
 var mode: int = MODE_OFFLINE
 var local_player: Node3D = null
@@ -123,9 +124,25 @@ func _process(_delta: float) -> void:
 					multiplayer.multiplayer_peer.disconnect_peer(peer_id)
 
 
+func _get_identity_config_path() -> String:
+	# Opt-in second local game instance gets an independent profile identity.
+	# Normal multiplayer keeps the stable default UUID and duplicate-player protection.
+	var test_instance_id: String = OS.get_environment(LOCAL_TEST_IDENTITY_ENV).strip_edges()
+	if test_instance_id.is_empty():
+		return IDENTITY_CONFIG_PATH
+	var safe_instance_id: String = ""
+	for character in test_instance_id:
+		if character.is_valid_identifier() or character.is_valid_int():
+			safe_instance_id += character
+	if safe_instance_id.is_empty():
+		safe_instance_id = "local_test"
+	return "user://network_identity_%s.cfg" % safe_instance_id
+
+
 func _load_or_create_network_identity() -> void:
+	var identity_path: String = _get_identity_config_path()
 	var config := ConfigFile.new()
-	if config.load(IDENTITY_CONFIG_PATH) == OK:
+	if config.load(identity_path) == OK:
 		local_uuid = str(config.get_value("network", "uuid", ""))
 		local_name = str(config.get_value("network", "name", "Player"))
 	if not _is_valid_uuid(local_uuid):
@@ -137,7 +154,7 @@ func _load_or_create_network_identity() -> void:
 		local_name = "Player"
 	config.set_value("network", "uuid", local_uuid)
 	config.set_value("network", "name", local_name)
-	var save_error: Error = config.save(IDENTITY_CONFIG_PATH)
+	var save_error: Error = config.save(identity_path)
 	if save_error != OK:
 		push_warning("Net: не удалось сохранить UUID игрока (%d)" % save_error)
 
