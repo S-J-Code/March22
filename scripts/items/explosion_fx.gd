@@ -638,7 +638,7 @@ func _spawn_steam_burst() -> void:
 
 
 func _trigger_hitstop(blast_pos: Vector3) -> void:
-	var player := get_tree().get_first_node_in_group("player") as Node3D
+	var player := Net.local_player as Node3D
 	if player == null or not is_instance_valid(player):
 		return
 	if player.global_position.distance_to(blast_pos) > 9.0:
