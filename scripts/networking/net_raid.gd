@@ -11,7 +11,8 @@ signal transition_aborted(token: int, reason: String, restore_location: int, res
 signal transition_failed(token: int, reason: String)
 
 const STEP_IDLE: int = Step.IDLE
-const PHASE_TIMEOUT_SEC: float = 45.0
+const PROPOSED_TIMEOUT_SEC: float = 60.0
+const LOADING_TIMEOUT_SEC: float = 90.0
 
 var step: int = Step.IDLE
 var token: int = 0
@@ -30,7 +31,10 @@ func _process(delta: float) -> void:
 	if step == Step.IDLE:
 		return
 	phase_elapsed += delta
-	if phase_elapsed >= PHASE_TIMEOUT_SEC and Net.mode == Net.MODE_HOST:
+	if Net.mode != Net.MODE_HOST:
+		return
+	var timeout_sec: float = PROPOSED_TIMEOUT_SEC if step == Step.PROPOSED else LOADING_TIMEOUT_SEC
+	if phase_elapsed >= timeout_sec:
 		_abort("phase_timeout")
 
 
@@ -151,6 +155,25 @@ func _rpc_begin_loading(load_token: int, location: int, level: int, seed: int, s
 	step = Step.LOADING
 	phase_elapsed = 0.0
 	begin_loading_received.emit(load_token, location, level, seed, snapshot_version, location_snapshot)
+
+
+func report_load_progress(load_token: int) -> void:
+	if load_token != token or step != Step.LOADING:
+		return
+	if Net.mode == MODE_HOST:
+		phase_elapsed = 0.0
+	elif Net.mode == MODE_CLIENT:
+		_rpc_load_progress.rpc_id(1, load_token)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_load_progress(load_token: int) -> void:
+	if Net.mode != Net.MODE_HOST or step != Step.LOADING or load_token != token:
+		return
+	var sender_id: int = multiplayer.get_remote_sender_id()
+	if not expected_peers.has(sender_id) or not Net._is_ready_sender(sender_id):
+		return
+	phase_elapsed = 0.0
 
 
 func report_load_done(load_token: int, spawn_data: Dictionary = {}) -> void:
