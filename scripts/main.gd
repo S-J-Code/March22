@@ -162,6 +162,7 @@ func _ready() -> void:
 	Net.prop_state_received.connect(_on_network_prop_state_received)
 	Net.prop_settled_received.connect(_on_network_prop_settled_received)
 	Net.prop_remove_received.connect(_on_network_prop_remove_received)
+	Net.drop_requested.connect(_on_network_drop_requested)
 	Net.pickup_requested.connect(_on_network_pickup_requested)
 	Net.pickup_result_received.connect(_on_network_pickup_result_received)
 	Net.pickup_commit_received.connect(_on_network_pickup_commit_received)
@@ -2044,6 +2045,29 @@ func _on_network_prop_remove_received(net_id: int) -> void:
 				node.queue_free()
 
 
+func _on_network_drop_requested(peer_id: int, item_id: String, count: int, meta: Dictionary, pos: Vector3, velocity: Vector3) -> void:
+	if Net.mode != Net.MODE_HOST or world_manager == null or not is_instance_valid(world_manager):
+		return
+	if item_id.is_empty() or count <= 0 or count > 9999 or meta.size() > 32 \
+			or not pos.is_finite() or not velocity.is_finite() or velocity.length() > 20.0:
+		return
+	var avatar: Node3D = null
+	if peer_id == 1:
+		avatar = player
+	elif network_player_spawner != null:
+		var avatars: Dictionary = network_player_spawner.get("avatars_by_peer")
+		avatar = avatars.get(peer_id) as Node3D
+	if avatar == null or not is_instance_valid(avatar) or avatar.global_position.distance_to(pos) > 3.2:
+		return
+	var db: Node = get_tree().root.get_node_or_null("GameDB")
+	if db == null or not db.has_method("make_item_data"):
+		return
+	var item: ItemData = db.call("make_item_data", item_id) as ItemData
+	if item == null or not item.can_drop:
+		return
+	world_manager.spawn_pickup(item, count, pos, velocity, meta)
+
+
 func _on_network_pickup_requested(peer_id: int, net_id: int, request_id: int) -> void:
 	if Net.mode != Net.MODE_HOST or world_manager == null or not is_instance_valid(world_manager):
 		Net.complete_pickup_request(peer_id, request_id, false)
@@ -2137,7 +2161,9 @@ func _on_network_pickup_result_received(request_id: int, accepted: bool, prop: D
 	var leftover: int = player.inventory.add_item(item, count, prop.get("meta", {}) as Dictionary)
 	var accepted_count: int = clampi(count - leftover, 0, count)
 	Net.commit_pickup(request_id, accepted_count)
-	if leftover > 0:
+	if accepted_count == 0:
+		player.status_message.emit("Нет места в рюкзаке!", 1.5)
+	elif leftover > 0:
 		player.status_message.emit("Не хватает места: предмет получен частично.", 2.0)
 
 
