@@ -752,25 +752,35 @@ func _enter_location_session(target_loc: Location, target_mine_level: int = 0, s
 		player.report_death_without_world = (target_loc == Location.SURFACE)
 
 	loading_screen.set_progress("Выгрузка предыдущей локации...", 35.0)
+	if _applying_network_transition and Net.raid != null:
+		Net.raid.call("report_load_progress", _network_transition_token)
 	_unload_current_location()
 	await get_tree().process_frame
 
 	match target_loc:
 		Location.BASE:
 			loading_screen.set_progress("Загрузка базы...", 55.0)
+			if _applying_network_transition and Net.raid != null:
+				Net.raid.call("report_load_progress", _network_transition_token)
 			await get_tree().process_frame
 			_load_base_world()
 		Location.SURFACE:
 			loading_screen.set_progress("Развёртывание Покрова...", 55.0)
+			if _applying_network_transition and Net.raid != null:
+				Net.raid.call("report_load_progress", _network_transition_token)
 			await get_tree().process_frame
 			_load_surface_world()
 		Location.MINE:
 			loading_screen.set_progress("Генерация чанков и восстановление мира...", 55.0)
+			if _applying_network_transition and Net.raid != null:
+				Net.raid.call("report_load_progress", _network_transition_token)
 			await get_tree().process_frame
 			_load_mine_level(current_level)
 
 	_save_all_state()
 	loading_screen.set_progress("Готово", 95.0)
+	if _applying_network_transition and Net.raid != null:
+		Net.raid.call("report_load_progress", _network_transition_token)
 	await get_tree().process_frame
 
 	_sync_elevator_ui()
