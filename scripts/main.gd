@@ -89,6 +89,7 @@ func _ready() -> void:
 		return
 
 	player.add_to_group("player")
+	Net.local_player = player
 	players[1] = player
 
 	# Сетевые аватары изолированы от локального PlayerController.
