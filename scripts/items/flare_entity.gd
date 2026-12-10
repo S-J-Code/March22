@@ -6,6 +6,8 @@ class_name FlareEntity extends RigidBody3D
 @export var max_lifetime: float = 180.0
 @export var fade_duration: float = 10.0
 
+var net_id: int = 0
+var _network_sync_elapsed: float = 0.0
 var is_burning: bool = true
 var start_lit: bool = true
 var _time_left: float = 45.0
@@ -80,6 +82,11 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	if Net.mode == Net.MODE_HOST and net_id > 0 and is_burning:
+		_network_sync_elapsed += delta
+		if _network_sync_elapsed >= 0.10:
+			_network_sync_elapsed = 0.0
+			Net.broadcast_prop_state({"net_id": net_id, "position": global_position, "rotation": global_rotation, "velocity": linear_velocity, "burn_left": _time_left, "lit": true})
 	if not is_burning:
 		if not freeze and linear_velocity.length_squared() < 0.01:
 			freeze = true
