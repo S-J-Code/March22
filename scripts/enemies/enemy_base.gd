@@ -308,7 +308,9 @@ func set_network_puppet(enabled: bool) -> void:
 	is_network_puppet = enabled
 	if not enabled:
 		return
-	collision_layer = 0
+	# Keep the root capsule queryable on clients (layer 16) for laser targeting.
+	# No local physical response: puppet mask stays zero and components remain disabled.
+	collision_layer = 16
 	collision_mask = 0
 	if health != null:
 		health.invulnerable = true
@@ -318,6 +320,10 @@ func set_network_puppet(enabled: bool) -> void:
 		if child is EnemyComponent:
 			_set_puppet_component_disabled(child)
 	_disable_puppet_collisions(self)
+	# The root capsule is a query-only hit target for client-side aiming.
+	for child in get_children():
+		if child is CollisionShape3D:
+			(child as CollisionShape3D).set_deferred("disabled", false)
 
 
 func _set_puppet_component_disabled(node: Node) -> void:
@@ -1111,10 +1117,11 @@ func apply_network_death(death_position: Vector3, yaw: float, dismembered: bool)
 	restore_as_corpse(death_position, yaw, empty_loot)
 	if visual != null:
 		visual.rotation.y = 0.0
-	# Client replica is visual only: interaction and loot stay host-owned.
-	remove_from_group("lootable_corpses")
-	collision_layer = 0
-	collision_mask = 0
+	# Keep the client corpse interactable; loot contents remain host-owned and
+	# are fetched through the corpse snapshot/transaction RPCs.
+	add_to_group("lootable_corpses")
+	collision_layer = 8
+	collision_mask = 3
 
 
 func _on_died() -> void:
