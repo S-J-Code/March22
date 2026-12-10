@@ -435,10 +435,19 @@ func _serialize_corpse_loot(corpse: Node) -> Array:
 	return snapshot
 
 func _on_network_corpse_snapshot_requested(peer_id: int, corpse_key: String, request_id: int) -> void:
-	if Net.mode != Net.MODE_HOST:
+	if Net.mode != Net.MODE_HOST or request_id <= 0:
 		return
 	var corpse: Node = _find_network_corpse(corpse_key)
 	if corpse == null or not is_instance_valid(corpse):
+		Net.send_corpse_snapshot(peer_id, corpse_key, [], -1)
+		return
+	# A snapshot is private corpse inventory data; require the requesting peer
+	# to be physically near the corpse, just like a mutating transaction.
+	var avatar: Node3D = player if peer_id == 1 else null
+	if peer_id != 1 and network_player_spawner != null:
+		var avatars: Dictionary = network_player_spawner.get("avatars_by_peer")
+		avatar = avatars.get(peer_id) as Node3D
+	if avatar == null or not is_instance_valid(avatar) or avatar.global_position.distance_to(corpse.global_position) > 3.2:
 		Net.send_corpse_snapshot(peer_id, corpse_key, [], -1)
 		return
 	var revision: int = int(_network_corpse_revisions.get(corpse_key, 0))
