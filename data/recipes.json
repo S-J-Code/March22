@@ -1,33 +1,195 @@
 {
 	"base_upgrades": {
-		"drill": {
+		"armor": {
 			"1": [
 				{
-					"count": 10,
+					"count": 8.0,
 					"item_id": "ore_korit"
 				},
 				{
-					"count": 6,
-					"item_id": "ore_lumit"
+					"count": 4.0,
+					"item_id": "mite_chitin"
+				},
+				{
+					"count": 6.0,
+					"item_id": "ore_vyaznik"
 				}
 			],
 			"2": [
 				{
-					"count": 12,
+					"count": 10.0,
 					"item_id": "ore_valf"
 				},
 				{
-					"count": 4,
+					"count": 4.0,
+					"item_id": "bat_wing"
+				},
+				{
+					"count": 3.0,
 					"item_id": "ore_aurit"
 				}
 			],
 			"3": [
 				{
-					"count": 14,
+					"count": 12.0,
 					"item_id": "ore_piroklast"
 				},
 				{
-					"count": 8,
+					"count": 6.0,
+					"item_id": "ore_kriolit"
+				}
+			]
+		},
+		"boots": {
+			"1": [
+				{
+					"count": 6.0,
+					"item_id": "ore_korit"
+				},
+				{
+					"count": 8.0,
+					"item_id": "ore_vyaznik"
+				}
+			],
+			"2": [
+				{
+					"count": 8.0,
+					"item_id": "ore_valf"
+				},
+				{
+					"count": 4.0,
+					"item_id": "ore_kriolit"
+				}
+			],
+			"3": [
+				{
+					"count": 10.0,
+					"item_id": "ore_piroklast"
+				},
+				{
+					"count": 8.0,
+					"item_id": "ore_kriolit"
+				}
+			]
+		},
+		"drill": {
+			"1": [
+				{
+					"count": 10.0,
+					"item_id": "ore_korit"
+				},
+				{
+					"count": 6.0,
+					"item_id": "ore_lumit"
+				}
+			],
+			"2": [
+				{
+					"count": 12.0,
+					"item_id": "ore_valf"
+				},
+				{
+					"count": 4.0,
+					"item_id": "ore_aurit"
+				}
+			],
+			"3": [
+				{
+					"count": 14.0,
+					"item_id": "ore_piroklast"
+				},
+				{
+					"count": 8.0,
+					"item_id": "ore_aurit"
+				}
+			]
+		},
+		"flashlight": {
+			"1": [
+				{
+					"count": 6.0,
+					"item_id": "ore_korit"
+				},
+				{
+					"count": 8.0,
+					"item_id": "ore_lumit"
+				}
+			],
+			"2": [
+				{
+					"count": 8.0,
+					"item_id": "ore_valf"
+				},
+				{
+					"count": 12.0,
+					"item_id": "ore_lumit"
+				}
+			],
+			"3": [
+				{
+					"count": 10.0,
+					"item_id": "ore_piroklast"
+				},
+				{
+					"count": 6.0,
+					"item_id": "ore_aurit"
+				}
+			]
+		},
+		"pickaxe_hatchet": {
+			"1": [
+				{
+					"count": 1.0,
+					"item_id": "ore_valf"
+				},
+				{
+					"count": 5.0,
+					"item_id": "ore_korit"
+				},
+				{
+					"count": 2.0,
+					"item_id": "mite_chitin"
+				}
+			],
+			"2": [
+				{
+					"count": 1.0,
+					"item_id": "ore_piroklast"
+				},
+				{
+					"count": 6.0,
+					"item_id": "ore_valf"
+				},
+				{
+					"count": 2.0,
+					"item_id": "bat_wing"
+				}
+			],
+			"3": [
+				{
+					"count": 1.0,
+					"item_id": "ore_kriolit"
+				},
+				{
+					"count": 6.0,
+					"item_id": "ore_piroklast"
+				},
+				{
+					"count": 2.0,
+					"item_id": "ore_aurit"
+				}
+			],
+			"4": [
+				{
+					"count": 1.0,
+					"item_id": "ore_nekrit"
+				},
+				{
+					"count": 8.0,
+					"item_id": "ore_kriolit"
+				},
+				{
+					"count": 3.0,
 					"item_id": "ore_aurit"
 				}
 			]
@@ -35,31 +197,31 @@
 		"sorter": {
 			"1": [
 				{
-					"count": 8,
+					"count": 8.0,
 					"item_id": "ore_korit"
 				},
 				{
-					"count": 4,
+					"count": 4.0,
 					"item_id": "ore_lumit"
 				}
 			],
 			"2": [
 				{
-					"count": 10,
+					"count": 10.0,
 					"item_id": "ore_valf"
 				},
 				{
-					"count": 8,
+					"count": 8.0,
 					"item_id": "ore_lumit"
 				}
 			],
 			"3": [
 				{
-					"count": 12,
+					"count": 12.0,
 					"item_id": "ore_piroklast"
 				},
 				{
-					"count": 5,
+					"count": 5.0,
 					"item_id": "ore_aurit"
 				}
 			]
@@ -67,202 +229,40 @@
 		"suit": {
 			"1": [
 				{
-					"count": 8,
+					"count": 8.0,
 					"item_id": "ore_korit"
 				},
 				{
-					"count": 4,
+					"count": 4.0,
 					"item_id": "mite_chitin"
 				},
 				{
-					"count": 6,
+					"count": 6.0,
 					"item_id": "ore_vyaznik"
 				}
 			],
 			"2": [
 				{
-					"count": 10,
+					"count": 10.0,
 					"item_id": "ore_valf"
 				},
 				{
-					"count": 4,
+					"count": 4.0,
 					"item_id": "bat_wing"
 				},
 				{
-					"count": 3,
+					"count": 3.0,
 					"item_id": "ore_aurit"
 				}
 			],
 			"3": [
 				{
-					"count": 12,
+					"count": 12.0,
 					"item_id": "ore_piroklast"
 				},
 				{
-					"count": 6,
+					"count": 6.0,
 					"item_id": "ore_kriolit"
-				}
-			]
-		},
-		"pickaxe_hatchet": {
-			"1": [
-				{
-					"count": 1,
-					"item_id": "ore_valf"
-				},
-				{
-					"count": 5,
-					"item_id": "ore_korit"
-				},
-				{
-					"count": 2,
-					"item_id": "mite_chitin"
-				}
-			],
-			"2": [
-				{
-					"count": 1,
-					"item_id": "ore_piroklast"
-				},
-				{
-					"count": 6,
-					"item_id": "ore_valf"
-				},
-				{
-					"count": 2,
-					"item_id": "bat_wing"
-				}
-			],
-			"3": [
-				{
-					"count": 1,
-					"item_id": "ore_kriolit"
-				},
-				{
-					"count": 6,
-					"item_id": "ore_piroklast"
-				},
-				{
-					"count": 2,
-					"item_id": "ore_aurit"
-				}
-			],
-			"4": [
-				{
-					"count": 1,
-					"item_id": "ore_nekrit"
-				},
-				{
-					"count": 8,
-					"item_id": "ore_kriolit"
-				},
-				{
-					"count": 3,
-					"item_id": "ore_aurit"
-				}
-			]
-		},
-		"armor": {
-			"1": [
-				{
-					"count": 8,
-					"item_id": "ore_korit"
-				},
-				{
-					"count": 4,
-					"item_id": "mite_chitin"
-				},
-				{
-					"count": 6,
-					"item_id": "ore_vyaznik"
-				}
-			],
-			"2": [
-				{
-					"count": 10,
-					"item_id": "ore_valf"
-				},
-				{
-					"count": 4,
-					"item_id": "bat_wing"
-				},
-				{
-					"count": 3,
-					"item_id": "ore_aurit"
-				}
-			],
-			"3": [
-				{
-					"count": 12,
-					"item_id": "ore_piroklast"
-				},
-				{
-					"count": 6,
-					"item_id": "ore_kriolit"
-				}
-			]
-		},
-		"flashlight": {
-			"1": [
-				{
-					"item_id": "ore_korit",
-					"count": 6
-				},
-				{
-					"item_id": "ore_lumit",
-					"count": 8
-				}
-			],
-			"2": [
-				{
-					"item_id": "ore_valf",
-					"count": 8
-				},
-				{
-					"item_id": "ore_lumit",
-					"count": 12
-				}
-			],
-			"3": [
-				{
-					"item_id": "ore_piroklast",
-					"count": 10
-				},
-				{
-					"item_id": "ore_aurit",
-					"count": 6
-				}
-			]
-		},
-		"boots": {
-			"1": [
-				{
-					"item_id": "ore_korit",
-					"count": 6
-				},
-				{
-					"item_id": "ore_vyaznik",
-					"count": 8
-				}
-			],
-			"2": [
-				{
-					"item_id": "ore_valf",
-					"count": 8
-				},
-				{
-					"item_id": "ore_kriolit",
-					"count": 4
-				}
-			],
-			"3": [
-				{
-					"item_id": "ore_piroklast",
-					"count": 10
-				},
-				{
-					"item_id": "ore_kriolit",
-					"count": 8
 				}
 			]
 		}
@@ -270,57 +270,57 @@
 	"elevator_unlocks": {
 		"2": [
 			{
-				"count": 12,
+				"count": 12.0,
 				"item_id": "ore_korit"
 			},
 			{
-				"count": 6,
+				"count": 6.0,
 				"item_id": "ore_lumit"
 			},
 			{
-				"count": 2,
+				"count": 2.0,
 				"item_id": "ore_valf"
 			}
 		],
 		"3": [
 			{
-				"count": 14,
+				"count": 14.0,
 				"item_id": "ore_valf"
 			},
 			{
-				"count": 8,
+				"count": 8.0,
 				"item_id": "ore_vyaznik"
 			},
 			{
-				"count": 2,
+				"count": 2.0,
 				"item_id": "ore_piroklast"
 			}
 		],
 		"4": [
 			{
-				"count": 16,
+				"count": 16.0,
 				"item_id": "ore_piroklast"
 			},
 			{
-				"count": 6,
+				"count": 6.0,
 				"item_id": "ore_aurit"
 			},
 			{
-				"count": 2,
+				"count": 2.0,
 				"item_id": "ore_kriolit"
 			}
 		],
 		"5": [
 			{
-				"count": 18,
+				"count": 18.0,
 				"item_id": "ore_kriolit"
 			},
 			{
-				"count": 10,
+				"count": 10.0,
 				"item_id": "ore_aurit"
 			},
 			{
-				"count": 3,
+				"count": 3.0,
 				"item_id": "ore_nekrit"
 			}
 		]
@@ -328,15 +328,15 @@
 	"suit_repair": {
 		"ingredients": [
 			{
-				"count": 2,
+				"count": 2.0,
 				"item_id": "ore_korit"
 			},
 			{
-				"count": 1,
+				"count": 1.0,
 				"item_id": "mite_chitin"
 			},
 			{
-				"count": 1,
+				"count": 1.0,
 				"item_id": "ore_vyaznik"
 			}
 		]
@@ -347,19 +347,19 @@
 			"id": "craft_patch",
 			"ingredients": [
 				{
-					"count": 1,
+					"count": 1.0,
 					"item_id": "mite_chitin"
 				},
 				{
-					"count": 1,
+					"count": 1.0,
 					"item_id": "bat_wing"
 				},
 				{
-					"count": 2,
+					"count": 2.0,
 					"item_id": "ore_vyaznik"
 				}
 			],
-			"out_count": 2,
+			"out_count": 2.0,
 			"out_item_id": "patch_kit",
 			"title": "Заплатки костюма ×2"
 		},
@@ -368,19 +368,19 @@
 			"id": "craft_adrenaline",
 			"ingredients": [
 				{
-					"count": 2,
+					"count": 2.0,
 					"item_id": "mite_legs"
 				},
 				{
-					"count": 1,
+					"count": 1.0,
 					"item_id": "mite_venom"
 				},
 				{
-					"count": 1,
+					"count": 1.0,
 					"item_id": "ore_lumit"
 				}
 			],
-			"out_count": 1,
+			"out_count": 1.0,
 			"out_item_id": "injector_adrenaline",
 			"title": "Инъектор: Адреналин"
 		},
@@ -389,19 +389,19 @@
 			"id": "craft_coagulant",
 			"ingredients": [
 				{
-					"count": 1,
+					"count": 1.0,
 					"item_id": "mite_venom"
 				},
 				{
-					"count": 1,
+					"count": 1.0,
 					"item_id": "mite_chitin"
 				},
 				{
-					"count": 2,
+					"count": 2.0,
 					"item_id": "ore_vyaznik"
 				}
 			],
-			"out_count": 1,
+			"out_count": 1.0,
 			"out_item_id": "injector_coagulant",
 			"title": "Инъектор: Коагулянт"
 		},
@@ -410,15 +410,15 @@
 			"id": "craft_echolocator",
 			"ingredients": [
 				{
-					"count": 1,
+					"count": 1.0,
 					"item_id": "bat_echo_gland"
 				},
 				{
-					"count": 2,
+					"count": 2.0,
 					"item_id": "ore_lumit"
 				}
 			],
-			"out_count": 1,
+			"out_count": 1.0,
 			"out_item_id": "injector_echolocator",
 			"title": "Инъектор: Био-эхолокатор"
 		},
@@ -427,15 +427,15 @@
 			"id": "craft_flares",
 			"ingredients": [
 				{
-					"count": 2,
+					"count": 2.0,
 					"item_id": "ore_vyaznik"
 				},
 				{
-					"count": 1,
+					"count": 1.0,
 					"item_id": "ore_lumit"
 				}
 			],
-			"out_count": 4,
+			"out_count": 4.0,
 			"out_item_id": "flare",
 			"title": "Файеры ×4"
 		},
@@ -444,20 +444,20 @@
 			"id": "craft_ore_canister",
 			"ingredients": [
 				{
-					"count": 6,
+					"count": 6.0,
 					"item_id": "ore_korit"
 				},
 				{
-					"count": 2,
+					"count": 2.0,
 					"item_id": "mite_chitin"
 				}
 			],
-			"out_count": 1,
+			"out_count": 1.0,
 			"out_item_id": "ore_canister",
 			"out_meta": {
-				"capacity": 100,
+				"capacity": 100.0,
 				"ores": {},
-				"total": 0
+				"total": 0.0
 			},
 			"title": "Канистра руды"
 		},
@@ -466,19 +466,19 @@
 			"id": "craft_slag_canister",
 			"ingredients": [
 				{
-					"count": 5,
+					"count": 5.0,
 					"item_id": "ore_korit"
 				},
 				{
-					"count": 1,
+					"count": 1.0,
 					"item_id": "mite_chitin"
 				}
 			],
-			"out_count": 1,
+			"out_count": 1.0,
 			"out_item_id": "slag_canister",
 			"out_meta": {
-				"capacity": 100,
-				"slag": 0
+				"capacity": 100.0,
+				"slag": 0.0
 			},
 			"title": "Бак шлака"
 		},
@@ -487,23 +487,23 @@
 			"id": "craft_o2_tank",
 			"ingredients": [
 				{
-					"count": 4,
+					"count": 4.0,
 					"item_id": "ore_korit"
 				},
 				{
-					"count": 2,
+					"count": 2.0,
 					"item_id": "bat_wing"
 				},
 				{
-					"count": 1,
+					"count": 1.0,
 					"item_id": "ore_vyaznik"
 				}
 			],
-			"out_count": 1,
+			"out_count": 1.0,
 			"out_item_id": "o2_tank",
 			"out_meta": {
-				"charge": 100,
-				"max_charge": 100
+				"charge": 100.0,
+				"max_charge": 100.0
 			},
 			"title": "Баллон O2"
 		},
@@ -512,19 +512,19 @@
 			"id": "craft_battery",
 			"ingredients": [
 				{
-					"count": 3,
+					"count": 3.0,
 					"item_id": "ore_korit"
 				},
 				{
-					"count": 4,
+					"count": 4.0,
 					"item_id": "ore_lumit"
 				}
 			],
-			"out_count": 1,
+			"out_count": 1.0,
 			"out_item_id": "battery",
 			"out_meta": {
-				"charge": 100,
-				"max_charge": 100
+				"charge": 100.0,
+				"max_charge": 100.0
 			},
 			"title": "Аккумулятор"
 		},
@@ -533,19 +533,19 @@
 			"id": "craft_dynamite",
 			"ingredients": [
 				{
-					"count": 5,
+					"count": 0.0,
 					"item_id": "ore_vyaznik"
 				},
 				{
-					"count": 15,
+					"count": 0.0,
 					"item_id": "ore_lumit"
 				},
 				{
-					"count": 5,
+					"count": 0.0,
 					"item_id": "ore_korit"
 				}
 			],
-			"out_count": 2,
+			"out_count": 2.0,
 			"out_item_id": "dynamite",
 			"title": "Динамит ×2"
 		},
@@ -554,27 +554,27 @@
 			"id": "craft_flamethrower",
 			"ingredients": [
 				{
-					"count": 6,
+					"count": 6.0,
 					"item_id": "ore_korit"
 				},
 				{
-					"count": 4,
+					"count": 4.0,
 					"item_id": "ore_vyaznik"
 				},
 				{
-					"count": 3,
+					"count": 3.0,
 					"item_id": "ore_lumit"
 				},
 				{
-					"count": 2,
+					"count": 2.0,
 					"item_id": "mite_venom"
 				}
 			],
-			"out_count": 1,
+			"out_count": 1.0,
 			"out_item_id": "flamethrower",
 			"out_meta": {
-				"charge": 100,
-				"max_charge": 100
+				"charge": 100.0,
+				"max_charge": 100.0
 			},
 			"title": "Огнемёт"
 		},
@@ -583,23 +583,23 @@
 			"id": "craft_laser_pistol",
 			"ingredients": [
 				{
-					"count": 6,
+					"count": 6.0,
 					"item_id": "ore_korit"
 				},
 				{
-					"count": 5,
+					"count": 5.0,
 					"item_id": "ore_lumit"
 				},
 				{
-					"count": 2,
+					"count": 2.0,
 					"item_id": "ore_aurit"
 				}
 			],
-			"out_count": 1,
+			"out_count": 1.0,
 			"out_item_id": "laser_pistol",
 			"out_meta": {
-				"charge": 100,
-				"max_charge": 100
+				"charge": 100.0,
+				"max_charge": 100.0
 			},
 			"title": "Лазерный пистолет"
 		},
@@ -608,18 +608,18 @@
 			"id": "craft_pickaxe_hatchet",
 			"ingredients": [
 				{
-					"count": 2,
+					"count": 2.0,
 					"item_id": "ore_korit"
 				},
 				{
-					"count": 1,
+					"count": 1.0,
 					"item_id": "mite_legs"
 				}
 			],
-			"out_count": 1,
+			"out_count": 1.0,
 			"out_item_id": "pickaxe_hatchet",
 			"out_meta": {
-				"upgrade_lvl": 0
+				"upgrade_lvl": 0.0
 			},
 			"title": "Кирка-топорик"
 		},
@@ -628,18 +628,18 @@
 			"id": "craft_disintegrator",
 			"ingredients": [
 				{
-					"count": 5,
+					"count": 5.0,
 					"item_id": "ore_korit"
 				},
 				{
-					"count": 10,
+					"count": 10.0,
 					"item_id": "ore_lumit"
 				}
 			],
-			"out_count": 1,
+			"out_count": 1.0,
 			"out_item_id": "tool_drill",
 			"out_meta": {
-				"upgrade_lvl": 0
+				"upgrade_lvl": 0.0
 			},
 			"title": "Дезинтегратор"
 		},
@@ -648,15 +648,15 @@
 			"id": "craft_ration_mite",
 			"ingredients": [
 				{
-					"count": 2,
+					"count": 2.0,
 					"item_id": "mite_meat"
 				},
 				{
-					"count": 1,
+					"count": 1.0,
 					"item_id": "mite_legs"
 				}
 			],
-			"out_count": 1,
+			"out_count": 1.0,
 			"out_item_id": "ration",
 			"title": "Сухпаёк ×1 (Из клеща)"
 		},
@@ -665,42 +665,42 @@
 			"id": "craft_ration_bat",
 			"ingredients": [
 				{
-					"count": 1,
+					"count": 1.0,
 					"item_id": "bat_meat"
 				},
 				{
-					"count": 1,
+					"count": 1.0,
 					"item_id": "mite_meat"
 				}
 			],
-			"out_count": 2,
+			"out_count": 2.0,
 			"out_item_id": "ration",
 			"title": "Сухпаёк ×2 (Из нетопыря)"
 		}
 	],
 	"workbench_processes": {
+		"battery_recharge": {
+			"base_rate_per_sec": 1.5,
+			"boost_bat_per_ore": 100.0,
+			"boost_ores": [
+				"ore_lumit"
+			],
+			"boost_rate_per_sec": 18.0
+		},
 		"dew_collection": {
-			"duration_sec": 50,
-			"max_queue": 3,
-			"out_count": 1,
+			"duration_sec": 50.0,
+			"max_queue": 3.0,
+			"out_count": 1.0,
 			"out_item_id": "water_pack"
 		},
 		"o2_refill": {
-			"base_rate_per_sec": 4,
-			"boost_rate_per_sec": 18,
+			"base_rate_per_sec": 4.0,
+			"boost_o2_per_ore": 100.0,
 			"boost_ores": [
 				"ore_korit",
 				"ore_vyaznik"
 			],
-			"boost_o2_per_ore": 100
-		},
-		"battery_recharge": {
-			"base_rate_per_sec": 1.5,
-			"boost_rate_per_sec": 18,
-			"boost_bat_per_ore": 100,
-			"boost_ores": [
-				"ore_lumit"
-			]
+			"boost_rate_per_sec": 18.0
 		}
 	}
 }
