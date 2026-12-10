@@ -2325,8 +2325,11 @@ func _on_network_enemy_combat_request_received(peer_id: int, request_id: int,
 	match attack_type:
 		"laser":
 			var direction_raw: Variant = payload.get("direction", null)
+			var origin_raw: Variant = payload.get("origin", null)
 			var requested_net_id: int = int(payload.get("target_net_id", 0))
-			if not (direction_raw is Vector3) or not _network_combat_vector_is_valid(direction_raw) or requested_net_id < 0:
+			if not (direction_raw is Vector3) or not _network_combat_vector_is_valid(direction_raw) \
+					or not (origin_raw is Vector3) or not _network_combat_vector_is_valid(origin_raw) \
+					or requested_net_id < 0 or (origin_raw as Vector3).distance_to(actor_position) > 2.5:
 				accepted = false
 			else:
 				var laser_direction: Vector3 = (direction_raw as Vector3).normalized()
@@ -2334,7 +2337,7 @@ func _on_network_enemy_combat_request_received(peer_id: int, request_id: int,
 				if laser_flat_direction.length_squared() < 0.001 or actor_forward.dot(laser_flat_direction) < cos(deg_to_rad(85.0)):
 					accepted = false
 				else:
-					var laser_origin := actor_position + Vector3(0.0, 0.75, 0.0)
+					var laser_origin: Vector3 = origin_raw
 					var laser_query := PhysicsRayQueryParameters3D.create(laser_origin, laser_origin + laser_direction * 45.0, 1 | 2 | 16)
 					var laser_hit: Dictionary = get_world_3d().direct_space_state.intersect_ray(laser_query)
 					if not laser_hit.is_empty():
@@ -2878,11 +2881,12 @@ func _on_world_hover_changed(target: Node, in_range: bool) -> void:
 		return
 	if target.is_in_group("lootable_corpses"):
 		var title: String = str(target.get("corpse_display_name"))
-		var has_loot: bool = target.has_any_loot()
+		# Client replicas intentionally keep loot slots empty; contents are host-owned.
+		var has_loot: bool = true if NetUtil.is_client() else target.has_any_loot()
 		if not has_loot:
 			world_hover_ui.show_world_hint(title + " (пусто)", "", "")
 		elif in_range:
-			world_hover_ui.show_world_hint(title, "ЛКМ — облутать", "🎒")
+			world_hover_ui.show_world_hint(title, "ЛКМ — обыскать", "🎒")
 		else:
 			world_hover_ui.show_world_hint(title, "Подойдите ближе", "")
 	elif target.is_in_group("world_pickups"):
