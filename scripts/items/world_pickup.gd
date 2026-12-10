@@ -138,8 +138,8 @@ func try_pickup(inv: InventoryComponent) -> bool:
 	if Net.mode == Net.MODE_CLIENT and net_id > 0:
 		if pickup_request_pending:
 			return false
-		pickup_request_pending = true
 		pickup_request_id = Net.request_pickup(net_id)
+		pickup_request_pending = pickup_request_id > 0
 		return false
 	var leftover: int = inv.add_item(item_data, count, meta_data.duplicate(true))
 	if leftover <= 0:

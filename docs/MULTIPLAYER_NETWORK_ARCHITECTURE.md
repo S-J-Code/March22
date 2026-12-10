@@ -1,7 +1,7 @@
 # March22 — Сетевой кооператив: архитектура и план (v3)
 
-> **Статус на 2026-12-10:** реализованы фазы A–B и задачи T-40, T-41, T-50…T-53. Текущий `PROTOCOL_VERSION = 14`; T-31, T-33, T-32, T-34 и T-35 внедрены. T-34 проверена пользователем в двух локальных экземплярах; T-35 внедрена и проверена пользователем (кратер синхронен). T-36 внедрена и проверена пользователем. T-54 в работе: prop/pickup RPC, host IDs, синхронизация WorldPickup/динами́та/файеров и клиентские prop replicas host-physics; D-18 corpse loot и pickup capacity/ACK edge cases ещё не завершены. Godot runtime агентом не запускался.
-> **Сверено с кодом:** commit `51a8642` (`main`). Раздел «как есть» описывает фактическую реализацию, раздел «как должно быть» — целевую. Где они расходятся, это помечено явно.
+> **Статус на 2026-12-11:** реализованы фазы A–B и задачи T-40, T-41, T-50…T-53. Текущий `PROTOCOL_VERSION = 15`; T-31, T-32, T-33, T-34, T-35 и T-36 внедрены. T-34/T-35/T-36 проверены пользователем в двух локальных экземплярах. T-54 в работе: host-issued prop IDs, prop spawn/state/remove, клиентский `request_drop` через хост, pickup offer/commit с ACK `accepted_count`, синхронизация остатка стека и корректные сообщения полного/частичного/нулевого подбора. Остаются runtime smoke, reconnect recovery, capacity edge cases и завершение D-18 corpse loot. Изменения T-54 из последнего прохода ещё не проверены в Godot runtime.
+> **Базовая сверка:** commit `51a8642`; последующие изменения T-54 отражены в соответствующих разделах и истории протокола. Раздел «как есть» описывает фактическую реализацию, раздел «как должно быть» — целевую. Где они расходятся, это помечено явно.
 > **Следующий шаг:** фаза **B+** (§14, T-31…T-39) — исправления по аудиту. После неё T-54.
 > **Цель:** кооператив на 2–4 игрока (хост = игрок, позже dedicated). Одиночная игра остаётся рабочей и не меняет поведение.
 > **Аудитория:** архитектор и агенты-исполнители. Каждая задача `T-xx` (§14) самодостаточна.
@@ -293,7 +293,7 @@ static func compute_data_hash() -> String:
 
 При добавлении каналов проверить, что `create_server`/`create_client` не ограничивают число каналов (параметр `max_channels`) на версии Godot 4.7 проекта.
 
-### 6.4 Каталог сообщений (фактические RPC, protocol 11)
+### 6.4 Каталог сообщений (фактические RPC, protocol 15)
 
 Направления: C — клиент, H — хост. «все» = все peers с handshake (после T-33).
 
@@ -317,6 +317,7 @@ static func compute_data_hash() -> String:
 | `_rpc_enemy_died` / `_rpc_enemy_kill_xp` | H→все / H→owner | 0 reliable | net_id, тип, spawn_key, позиция, yaw, dismembered / enemy_id, XP |
 | `_rpc_request_corpse_snapshot` / `_rpc_corpse_snapshot` | C→H / H→C | 0 reliable | corpse_key, request_id / item_id/count/meta по слотам, revision |
 | `_rpc_request_corpse_transaction` / `_rpc_corpse_item_offer` / `_rpc_corpse_item_commit` / `_rpc_corpse_transaction_result` | C→H / H→C / C→H / H→C | 0 reliable | take_slot + revision + request_id / предложение item_id/count/meta / accepted_count / итоговый snapshot, revision, причина |
+| `_rpc_request_drop` | C→H | 0 reliable | item_id, count, meta, позиция, скорость, request_id; хост валидирует peer/avatar/distance/item и создаёт host-issued prop |
 | `_rpc_request_noise` | C→H | 3 `unreliable` | позиция, noise_id, множитель (rate limit 25 мс) |
 | `_rpc_request_brush` / `_rpc_brush_commit` / `_rpc_brush_rejected` | C→H / H→все / H→C | 2 reliable | операция, request_id / op_id, op_seed, параметры, `chunk_versions`, добыча и drops / request_id, причина |
 | Raid: `_rpc_set_ready`, `_rpc_ready_state`, `_rpc_begin_loading`, `_rpc_load_result`, `_rpc_load_progress`, `_rpc_commit_transition`, `_rpc_abort_transition` | §7 | 0 reliable | token, состояние готовности, snapshot локации, spawn data / прогресс загрузки |
@@ -337,6 +338,7 @@ static func compute_data_hash() -> String:
 | 12 | T-35 | Сетевой динамит отправляет `kind = explosion` в brush pipeline; хост применяет кратер с host `op_seed` и рассылает `brush_commit` |
 | 13 | T-54 | Host-issued prop IDs, prop spawn/state/settled/remove, pickup offer/commit, corpse snapshot/transaction groundwork |
 | 14 | T-54 | Corpse loot item offer/commit: host reserves slot, client grants locally with request_id dedupe, ACK accepted_count; host consumes only ACKed count; reservation clears on ACK or peer disconnect |
+| 15 | T-54 | Клиентский выброс предмета через `_rpc_request_drop`; хост валидирует запрос, создаёт prop с host-issued net_id и рассылает `prop_spawn`; исправлены сообщения и синхронизация остатка стека при pickup |
 
 ### 6.6 Синхронизация часов (T-37, не реализована)
 
@@ -684,7 +686,7 @@ Debug overlay в dev-сборке: режим, peer ID, peers (connected/handsha
 | T-51 | Enemy puppet | ✅ | Нет двойных атак, движение плавное |
 | T-52 | Host combat | ✅ | Урон и лут начисляются один раз |
 | T-53 | Сетевой NoiseBus, удалённые цели | ✅ | Враг реагирует на всех |
-| T-54 | Props, pickup, лут трупов (D-18) | 🟡 В работе | Host-issued prop IDs, prop spawn/state/remove, request_pickup с request_id и host distance validation; динамит/файеры реплицируются с host-authoritative физикой и состоянием горения; добавлен pickup offer/commit: хост оставляет prop на месте до клиентского ACK accepted_count, затем уменьшает стек или удаляет prop; добавлена клиентская дедупликация pickup offer по request_id (ограниченный кеш 256), чтобы повторная доставка ответа не выдала стек повторно; добавлена RPC-основа corpse snapshot/transaction с host-serialized item_id/count/meta и ограничением запросов; клиент запрашивает snapshot при взаимодействии с трупом, валидирует/кеширует item_id/count/meta + revision и показывает NetworkCorpseLootWindowUI; take_slot проходит offer/commit: хост валидирует peer/distance/revision/slot, резервирует слот и отправляет item offer; клиент дедуплицирует grant по request_id, добавляет предмет в личный инвентарь и подтверждает accepted_count; хост списывает только подтверждённое количество, держит резерв до ACK или disconnect, блокирует локальное окно хоста для занятого трупа; перенос слота backpack_equip у PlayerZombie запрещён, пока не вынуто содержимое отдельных backpack slots (иначе сработал бы orphan-drop и возник дюп); хост проверяет corpse key, revision, peer avatar/distance, тип операции, slot/count и наличие предмета; snapshot-запрос тоже требует готового peer и аватара в радиусе 3.2 м, иначе возвращается пустой snapshot с revision -1; на хосте revision corpse отслеживает signal loot_changed и увеличивается при локальных изменениях содержимого; transaction result кэшируется на хосте (256 записей) и повтор запроса с тем же request_id получает прежний ACK/snapshot без повторного исполнения; инвентарь остаётся owner-authoritative; хост списывает только после client ACK accepted_count, клиентский grant cache ограничен 256 request_id; pending offer освобождается при ACK или peer disconnect. Остаются проверка атомарности при изменениях corpse slots вне UI, reconnect recovery, capacity edge cases, перенос упакованного рюкзака и runtime tests; host spawn dynamite получает net_id и рассылает начальную позицию/скорость/фитиль, клиентский запрос броска использует существующий host-validated enemy combat request; клиентская UI лута трупов использует отдельное сетевое окно и не мутирует локальную копию corpse |
+| T-54 | Props, pickup, лут трупов (D-18) | 🟡 В работе | Host-issued prop IDs; `prop_spawn/state/remove`; client drop через host-validated `request_drop`; pickup offer/commit с ACK accepted_count; сообщения отражают полный/частичный/нулевой подбор; host sync оставшегося count; corpse snapshot/transaction и item offer/commit; остаются runtime tests, reconnect recovery и capacity edge cases |
 | T-55 | Звук и FX | ❌ | FX видны, listener локальный |
 | T-56 | Погода и события уровня | ❌ | Состояние совпадает |
 
@@ -753,6 +755,8 @@ Debug overlay в dev-сборке: режим, peer ID, peers (connected/handsha
 **T-52:** лазер, кирка, огонь клиента — урон только через хост, HP меняется один раз, смерть и труп у обоих, XP — убившему; повтор `request_id`, cooldown, неверный инструмент; динамит клиента симулирует хост (кратер — через T-35); offline без изменений.
 
 **T-53:** клиент шумит — шумочувствительный враг (Pale Crawler) идёт к нему, а не к хосту; атака по удалённому аватару уменьшает целостность только у владельца; область чанков вокруг удалённого клиента грузится независимо от расстояния до хоста.
+
+**T-54 (props/pickup):** хост выбрасывает предмет — клиент видит; клиент выбрасывает предмет — хост и остальные клиенты видят ровно один prop; повторный `request_drop` не создаёт дубликат; pickup с полным инвентарём не списывает prop и показывает «Нет места»; pickup с частичной вместимостью списывает только `accepted_count` и синхронизирует остаток стека; полный pickup удаляет prop у всех; ожидание сетевого ответа не показывает ошибку места; offline-выброс и подбор не меняются.
 
 ---
 

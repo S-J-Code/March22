@@ -892,6 +892,9 @@ func _unhandled_input(event: InputEvent) -> void:
 					elif _hovered_world_target.is_in_group("world_pickups"):
 						if _hovered_world_target.try_pickup(inventory):
 							status_message.emit("Предмет подобран", 1.2)
+						elif NetUtil.is_client() and _hovered_world_target is WorldPickup:
+							if not (_hovered_world_target as WorldPickup).pickup_request_pending:
+								status_message.emit("Подбор недоступен", 1.5)
 						else:
 							status_message.emit("Нет места в рюкзаке!", 1.5)
 						get_viewport().set_input_as_handled()
