@@ -1222,8 +1222,9 @@ func _rpc_request_corpse_transaction(corpse_key: String, operation: Dictionary, 
 	var cache_key: String = "%d:%d" % [sender_id, request_id]
 	if _corpse_transaction_result_cache.has(cache_key):
 		var cached: Dictionary = _corpse_transaction_result_cache[cache_key]
-		_rpc_corpse_transaction_result.rpc_id(sender_id, request_id, bool(cached.get("accepted", false)),
-			cached.get("snapshot", []) as Array, int(cached.get("revision", -1)), str(cached.get("reason", "")))
+		_rpc_corpse_transaction_result.rpc_id(sender_id, str(cached.get("corpse_key", corpse_key)), request_id,
+			bool(cached.get("accepted", false)), cached.get("snapshot", []) as Array,
+			int(cached.get("revision", -1)), str(cached.get("reason", "")))
 		return
 	var last_id: int = int(_last_corpse_transaction_request_by_peer.get(sender_id, 0))
 	if request_id <= last_id:
