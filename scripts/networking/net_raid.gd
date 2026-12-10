@@ -160,9 +160,9 @@ func _rpc_begin_loading(load_token: int, location: int, level: int, seed: int, s
 func report_load_progress(load_token: int) -> void:
 	if load_token != token or step != Step.LOADING:
 		return
-	if Net.mode == MODE_HOST:
+	if Net.mode == Net.MODE_HOST:
 		phase_elapsed = 0.0
-	elif Net.mode == MODE_CLIENT:
+	elif Net.mode == Net.MODE_CLIENT:
 		_rpc_load_progress.rpc_id(1, load_token)
 
 
