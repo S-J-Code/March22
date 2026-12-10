@@ -1827,6 +1827,10 @@ func _on_flare_extinguished(flare) -> void:
 
 
 func spawn_pickup(item, count: int, spawn_pos: Vector3, throw_velocity: Vector3, meta_data: Dictionary = {}) -> void:
+	if Net.mode == Net.MODE_CLIENT:
+		if item != null:
+			Net.request_drop(item.id, count, meta_data, spawn_pos, throw_velocity)
+		return
 	var WorldPickup = load("res://scripts/items/world_pickup.gd")
 	var pickup = WorldPickup.new()
 	pickup.item_data = item
