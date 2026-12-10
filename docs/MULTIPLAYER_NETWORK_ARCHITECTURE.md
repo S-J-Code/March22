@@ -318,6 +318,7 @@ static func compute_data_hash() -> String:
 | `_rpc_request_corpse_snapshot` / `_rpc_corpse_snapshot` | C→H / H→C | 0 reliable | corpse_key, request_id / item_id/count/meta по слотам, revision |
 | `_rpc_request_corpse_transaction` / `_rpc_corpse_item_offer` / `_rpc_corpse_item_commit` / `_rpc_corpse_transaction_result` | C→H / H→C / C→H / H→C | 0 reliable | take_slot + revision + request_id / предложение item_id/count/meta / accepted_count / итоговый snapshot, revision, причина |
 | `_rpc_request_drop` | C→H | 0 reliable | item_id, count, meta, позиция, скорость, request_id; хост валидирует peer/avatar/distance/item и создаёт host-issued prop |
+| `_rpc_request_flare_drop` | C→H | 0 reliable | позиция, скорость, оставшееся время горения, lit, request_id; хост валидирует peer/avatar/distance/скорость и создаёт flare с host-issued prop ID |
 | `_rpc_request_noise` | C→H | 3 `unreliable` | позиция, noise_id, множитель (rate limit 25 мс) |
 | `_rpc_request_brush` / `_rpc_brush_commit` / `_rpc_brush_rejected` | C→H / H→все / H→C | 2 reliable | операция, request_id / op_id, op_seed, параметры, `chunk_versions`, добыча и drops / request_id, причина |
 | Raid: `_rpc_set_ready`, `_rpc_ready_state`, `_rpc_begin_loading`, `_rpc_load_result`, `_rpc_load_progress`, `_rpc_commit_transition`, `_rpc_abort_transition` | §7 | 0 reliable | token, состояние готовности, snapshot локации, spawn data / прогресс загрузки |
@@ -758,7 +759,7 @@ Debug overlay в dev-сборке: режим, peer ID, peers (connected/handsha
 
 **T-53:** клиент шумит — шумочувствительный враг (Pale Crawler) идёт к нему, а не к хосту; атака по удалённому аватару уменьшает целостность только у владельца; область чанков вокруг удалённого клиента грузится независимо от расстояния до хоста.
 
-**T-54 (props/pickup):** хост выбрасывает предмет — клиент видит; клиент выбрасывает предмет — хост и остальные клиенты видят ровно один prop; повторный `request_drop` не создаёт дубликат; pickup с полным инвентарём не списывает prop и показывает «Нет места»; pickup с частичной вместимостью списывает только `accepted_count` и синхронизирует остаток стека; полный pickup удаляет prop у всех; ожидание сетевого ответа не показывает ошибку места; offline-выброс и подбор не меняются.
+**T-54 (props/pickup):** хост выбрасывает предмет — клиент видит; клиент выбрасывает предмет — хост и остальные клиенты видят ровно один prop; клиент бросает горящий файер ЛКМ — хост и все клиенты видят один и тот же flare с общим net_id; повторный `request_drop` не создаёт дубликат; pickup с полным инвентарём не списывает prop и показывает «Нет места»; pickup с частичной вместимостью списывает только `accepted_count` и синхронизирует остаток стека; полный pickup удаляет prop у всех; ожидание сетевого ответа не показывает ошибку места; offline-выброс и подбор не меняются.
 
 **T-54 (combat/corpses):** клиентский лазер попадает по нескольким врагам подряд и корректно останавливается на первом препятствии; после смерти врага его клиентская реплика остаётся обнаруживаемой курсором, показывает подсказку и открывает `NetworkCorpseLootWindowUI`; snapshot и take-slot транзакции работают, содержимое и списание подтверждает хост; хост и клиент видят одинаковое состояние трупа.
 
