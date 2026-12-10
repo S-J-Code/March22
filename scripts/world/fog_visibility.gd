@@ -63,7 +63,7 @@ func _process(delta: float) -> void:
 	var dt: float = _accum
 	_accum = 0.0
 
-	var player := get_tree().get_first_node_in_group("player") as Node3D
+	var player := Net.local_player as Node3D
 	if player == null or world_manager == null:
 		return
 	var pp: Vector3 = player.global_position
@@ -116,7 +116,7 @@ func force_cull_pass() -> void:
 
 
 func _update_culling() -> void:
-	var player := get_tree().get_first_node_in_group("player") as Node3D
+	var player := Net.local_player as Node3D
 	if player == null or world_manager == null:
 		return
 	var pp: Vector3 = player.global_position
