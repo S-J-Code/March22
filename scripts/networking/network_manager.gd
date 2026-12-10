@@ -34,7 +34,7 @@ var authoritative_level: int = -1
 var pending_death_peers: Dictionary = {}
 var confirmed_death_peers: Dictionary = {}
 
-const PROTOCOL_VERSION: int = 16
+const PROTOCOL_VERSION: int = 17
 var GAME_VERSION: String = str(ProjectSettings.get_setting("application/config/version", "0.0.1"))
 var handshake_complete: bool = false
 var remote_protocol_version: int = -1
@@ -112,6 +112,7 @@ signal prop_settled_received(net_id: int, position: Vector3, rotation: Vector3, 
 signal prop_remove_received(net_id: int)
 signal pickup_requested(peer_id: int, net_id: int, request_id: int)
 signal drop_requested(peer_id: int, item_id: String, count: int, meta: Dictionary, position: Vector3, velocity: Vector3)
+signal flare_drop_requested(peer_id: int, position: Vector3, velocity: Vector3, burn_left: float, lit: bool)
 signal pickup_result_received(request_id: int, accepted: bool, prop: Dictionary)
 signal pickup_commit_received(peer_id: int, request_id: int, accepted_count: int)
 signal corpse_snapshot_requested(peer_id: int, corpse_key: String, request_id: int)
@@ -128,6 +129,8 @@ const MAX_CORPSE_TRANSACTION_RESULT_CACHE: int = 256
 var _next_prop_net_id: int = 0
 var _pickup_request_id: int = 0
 var _drop_request_id: int = 0
+var _flare_drop_request_id: int = 0
+var _last_flare_drop_request_by_peer: Dictionary = {}
 var _last_drop_request_by_peer: Dictionary = {}
 var _last_pickup_request_by_peer: Dictionary = {}
 var _pickup_result_cache: Dictionary = {}
@@ -341,7 +344,9 @@ func leave_session() -> void:
 	_peer_uuid_by_id.clear()
 	_last_chest_transaction_request_by_peer.clear()
 	_last_drop_request_by_peer.clear()
+	_last_flare_drop_request_by_peer.clear()
 	_drop_request_id = 0
+	_flare_drop_request_id = 0
 	_brush_request_id = 0
 	_next_brush_op_id = 0
 	_last_brush_request_by_peer.clear()
@@ -377,6 +382,7 @@ func _on_peer_disconnected(peer_id: int) -> void:
 	_peer_uuid_by_id.erase(peer_id)
 	_last_chest_transaction_request_by_peer.erase(peer_id)
 	_last_drop_request_by_peer.erase(peer_id)
+	_last_flare_drop_request_by_peer.erase(peer_id)
 	_last_brush_request_by_peer.erase(peer_id)
 	_enemy_last_combat_request_erase_peer(peer_id)
 	_last_noise_request_by_peer.erase(peer_id)
@@ -1173,6 +1179,27 @@ func _rpc_request_drop(item_id: String, count: int, meta: Dictionary, position: 
 		return
 	_last_drop_request_by_peer[sender_id] = request_id
 	drop_requested.emit(sender_id, item_id, count, meta.duplicate(true), position, velocity)
+
+
+func request_flare_drop(position: Vector3, velocity: Vector3, burn_left: float, lit: bool = true) -> int:
+	if mode != MODE_CLIENT or not handshake_complete or not position.is_finite() or not velocity.is_finite() \
+			or velocity.length() > 20.0 or burn_left < -1.0 or burn_left > 300.0:
+		return -1
+	_flare_drop_request_id += 1
+	_rpc_request_flare_drop.rpc_id(1, position, velocity, burn_left, lit, _flare_drop_request_id)
+	return _flare_drop_request_id
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_flare_drop(position: Vector3, velocity: Vector3, burn_left: float, lit: bool, request_id: int) -> void:
+	if mode != MODE_HOST or not handshake_complete or request_id <= 0 or not position.is_finite() \
+			or not velocity.is_finite() or velocity.length() > 20.0 or burn_left < -1.0 or burn_left > 300.0:
+		return
+	var sender_id: int = multiplayer.get_remote_sender_id()
+	if not _is_ready_sender(sender_id) or request_id <= int(_last_flare_drop_request_by_peer.get(sender_id, 0)):
+		return
+	_last_flare_drop_request_by_peer[sender_id] = request_id
+	flare_drop_requested.emit(sender_id, position, velocity, burn_left, lit)
 
 
 func complete_pickup_request(peer_id: int, request_id: int, accepted: bool, prop: Dictionary = {}) -> void:
