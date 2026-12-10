@@ -14,7 +14,7 @@ compatibility/default_parent_skeleton_in_mesh_instance_3d=true
 
 [application]
 
-config/name="March12"
+config/name="March22"
 config/description="Подземный extraction-выживач с разрушаемым ландшафтом"
 config/version="0.0.1"
 run/main_scene="res://scenes/main.tscn"
@@ -28,8 +28,8 @@ Net="*res://scripts/networking/network_manager.gd"
 
 [display]
 
-window/size/viewport_width=1920
-window/size/viewport_height=1080
+window/size/viewport_width=1024
+window/size/viewport_height=768
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 
