@@ -3454,5 +3454,12 @@ func _on_network_session_ended() -> void:
 	if save_manager != null:
 		save_manager.write_enabled = true
 	_network_combat_rate_ms.clear()
+	_network_corpse_pending_offers.clear()
+	_network_corpse_slot_reservations.clear()
+	_network_corpse_client_grants.clear()
+	_network_corpse_client_grant_order.clear()
+	_network_corpse_client_snapshots.clear()
+	if network_corpse_loot_window != null:
+		network_corpse_loot_window.close_window()
 	if network_player_spawner != null:
 		network_player_spawner.call("clear_remote_avatars")
