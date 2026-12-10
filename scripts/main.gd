@@ -1860,8 +1860,9 @@ func _on_network_pickup_result_received(request_id: int, accepted: bool, prop: D
 		return
 	var count: int = clampi(int(prop.get("count", 1)), 1, 9999)
 	var leftover: int = player.inventory.add_item(item, count, prop.get("meta", {}) as Dictionary)
+	var accepted_count: int = clampi(count - leftover, 0, count)
+	Net.commit_pickup(request_id, accepted_count)
 	if leftover > 0:
-		# Host reserved the prop; return the unaccepted remainder as a new host prop later.
 		player.status_message.emit("Не хватает места: предмет получен частично.", 2.0)
 
 
