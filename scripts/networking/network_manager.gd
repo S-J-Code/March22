@@ -113,7 +113,6 @@ signal prop_remove_received(net_id: int)
 signal pickup_requested(peer_id: int, net_id: int, request_id: int)
 signal pickup_result_received(request_id: int, accepted: bool, prop: Dictionary)
 signal pickup_commit_received(peer_id: int, request_id: int, accepted_count: int)
-signal pickup_finalized_received(request_id: int, accepted_count: int, item_id: String, meta: Dictionary)
 var _next_prop_net_id: int = 0
 var _pickup_request_id: int = 0
 var _last_pickup_request_by_peer: Dictionary = {}
@@ -1086,11 +1085,6 @@ func commit_pickup(request_id: int, accepted_count: int) -> void:
 		return
 	_rpc_pickup_commit.rpc_id(1, request_id, accepted_count)
 
-func finalize_pickup(peer_id: int, request_id: int, accepted_count: int, item_id: String, meta: Dictionary) -> void:
-	if mode != MODE_HOST or peer_id <= 0 or request_id <= 0 or accepted_count <= 0 or not connected_peers.has(peer_id):
-		return
-	_rpc_pickup_finalized.rpc_id(peer_id, request_id, accepted_count, item_id, meta.duplicate(true))
-
 
 func complete_pickup_request(peer_id: int, request_id: int, accepted: bool, prop: Dictionary = {}) -> void:
 	if mode != MODE_HOST or peer_id <= 0 or request_id <= 0:
@@ -1163,12 +1157,6 @@ func _rpc_pickup_commit(request_id: int, accepted_count: int) -> void:
 		return
 	pickup_commit_received.emit(sender_id, request_id, accepted_count)
 
-
-@rpc("authority", "call_remote", "reliable")
-func _rpc_pickup_finalized(request_id: int, accepted_count: int, item_id: String, meta: Dictionary) -> void:
-	if mode != MODE_CLIENT or request_id <= 0 or accepted_count <= 0 or item_id.is_empty() or meta.size() > 32:
-		return
-	pickup_finalized_received.emit(request_id, accepted_count, item_id, meta.duplicate(true))
 
 
 @rpc("authority", "call_remote", "reliable")
