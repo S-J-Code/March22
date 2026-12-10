@@ -1804,7 +1804,15 @@ func spawn_dynamite(spawn_pos: Vector3, throw_velocity: Vector3, owner_peer_id: 
 	dyn.position = spawn_pos
 	dyn.linear_velocity = throw_velocity
 	dyn.angular_velocity = Vector3(randf_range(-4.0, 4.0), randf_range(-4.0, 4.0), randf_range(-4.0, 4.0))
+	if Net.mode == Net.MODE_HOST:
+		dyn.net_id = Net.allocate_prop_net_id()
 	add_child(dyn)
+	if Net.mode == Net.MODE_HOST and dyn.net_id > 0:
+		Net.broadcast_prop_spawn({
+			"net_id": dyn.net_id, "kind": "dynamite", "position": spawn_pos,
+			"rotation": dyn.global_rotation, "velocity": throw_velocity,
+			"fuse_time": dyn.fuse_time, "owner_peer_id": dyn.owner_peer_id
+		})
 
 
 func _on_flare_extinguished(flare) -> void:
