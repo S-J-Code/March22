@@ -2206,6 +2206,10 @@ func _spawn_doppelgangers(level_num: int) -> void:
 	_live_doppelgangers.clear()
 	if world_manager == null or save_manager == null:
 		return
+	# Doppelgangers are persistent expedition entities: only the authority restores
+	# them. Clients receive their visual/network puppet through enemy spawn/snapshot.
+	if NetUtil.is_client():
+		return
 	var list: Array = save_manager.get_doppelgangers_for_level(level_num)
 	if list.is_empty():
 		return
@@ -2228,6 +2232,9 @@ func _spawn_doppelgangers(level_num: int) -> void:
 			slot_count = maxi(slot_count, (raw_slots as Array).size())
 		var slots: Array[Dictionary] = SaveManager.deserialize_slot_array(raw_slots, slot_count)
 		z.set_carried_loot(slots)
+		# Register the restored zombie in the authoritative enemy registry so
+		# clients joining/re-entering this level receive it in the enemy snapshot.
+		world_manager.call("_publish_enemy_spawn", z)
 		if z.has_signal("doppelganger_killed"):
 			z.doppelganger_killed.connect(func(_lvl_n: int):
 				_on_doppelganger_killed(z, key)
