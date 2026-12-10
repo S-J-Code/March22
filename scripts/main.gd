@@ -18,6 +18,7 @@ var _network_brush_rate_ms: Dictionary = {}
 var _network_brush_applied_ops: Dictionary = {}
 var _network_brush_applied_order: Array[int] = []
 var _network_pickaxe_ore_accum: Dictionary = {}
+var _network_pickup_offers: Dictionary = {}
 var _network_combat_rate_ms: Dictionary = {}
 var ui_layer: CanvasLayer
 var world_hover_ui: WorldHoverUI
@@ -149,6 +150,7 @@ func _ready() -> void:
 	Net.prop_remove_received.connect(_on_network_prop_remove_received)
 	Net.pickup_requested.connect(_on_network_pickup_requested)
 	Net.pickup_result_received.connect(_on_network_pickup_result_received)
+	Net.pickup_commit_received.connect(_on_network_pickup_commit_received)
 
 	save_manager = SaveManager.new()
 	save_manager.name = "SaveManager"
@@ -1803,11 +1805,43 @@ func _on_network_pickup_requested(peer_id: int, net_id: int, request_id: int) ->
 	if avatar.global_position.distance_to(pickup.global_position) > 3.2:
 		Net.complete_pickup_request(peer_id, request_id, false)
 		return
+	# Offer the current stack first. The client reports the accepted amount via
+	# pickup_commit; the host remains authoritative and only consumes that amount.
 	var payload: Dictionary = {"net_id": net_id, "item_id": pickup.item_data.id,
 		"count": pickup.count, "meta": pickup.meta_data.duplicate(true)}
-	pickup.queue_free()
-	Net.broadcast_prop_remove(net_id)
+	_network_pickup_offers["%d:%d" % [peer_id, request_id]] = {"net_id": net_id, "offered_count": pickup.count}
 	Net.complete_pickup_request(peer_id, request_id, true, payload)
+
+
+func _on_network_pickup_commit_received(peer_id: int, request_id: int, accepted_count: int) -> void:
+	if Net.mode != Net.MODE_HOST or world_manager == null or not is_instance_valid(world_manager):
+		return
+	# The pending offer is keyed by peer/request and resolved against the live prop.
+	# Replayed ACKs are harmless because an already-consumed amount is capped at zero.
+	var key: String = "%d:%d" % [peer_id, request_id]
+	if not _network_pickup_offers.has(key):
+		return
+	var offer: Dictionary = _network_pickup_offers[key]
+	_network_pickup_offers.erase(key)
+	var net_id: int = int(offer.get("net_id", 0))
+	var pickup: WorldPickup = null
+	for node in get_tree().get_nodes_in_group("world_pickups"):
+		if node is WorldPickup and int(node.get("net_id")) == net_id:
+			pickup = node as WorldPickup
+			break
+	if pickup == null or not is_instance_valid(pickup):
+		return
+	var accepted: int = clampi(accepted_count, 0, int(offer.get("offered_count", 0)))
+	if accepted <= 0:
+		return
+	pickup.count -= accepted
+	if pickup.count <= 0:
+		pickup.queue_free()
+		Net.broadcast_prop_remove(net_id)
+	else:
+		Net.broadcast_prop_state({"net_id": net_id, "position": pickup.global_position,
+			"rotation": pickup.global_rotation, "velocity": pickup.linear_velocity,
+			"count": pickup.count})
 
 
 func _on_network_pickup_result_received(request_id: int, accepted: bool, prop: Dictionary) -> void:
