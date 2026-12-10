@@ -1753,9 +1753,12 @@ func _on_network_prop_state_received(prop: Dictionary) -> void:
 			var pickup := node as Node3D
 			pickup.global_position = prop.get("position", pickup.global_position) as Vector3
 			pickup.global_rotation = prop.get("rotation", pickup.global_rotation) as Vector3
-			pickup.linear_velocity = prop.get("velocity", Vector3.ZERO) as Vector3
 			if pickup is RigidBody3D:
-				(pickup as RigidBody3D).freeze = false
+				var body := pickup as RigidBody3D
+				body.linear_velocity = prop.get("velocity", Vector3.ZERO) as Vector3
+				# Host owns prop physics. Client replicas stay frozen and are
+				# positioned from authoritative snapshots, never locally simulated.
+				body.freeze = true
 			return
 
 
@@ -1764,9 +1767,10 @@ func _on_network_prop_settled_received(net_id: int, pos: Vector3, rot: Vector3, 
 
 
 func _on_network_prop_remove_received(net_id: int) -> void:
-	for node in get_tree().get_nodes_in_group("world_pickups"):
-		if int(node.get("net_id")) == net_id:
-			node.queue_free()
+	for group_name in ["world_pickups", "dynamite_entities", "flares"]:
+		for node in get_tree().get_nodes_in_group(group_name):
+			if int(node.get("net_id")) == net_id:
+				node.queue_free()
 
 
 func _on_network_pickup_requested(peer_id: int, net_id: int, request_id: int) -> void:
