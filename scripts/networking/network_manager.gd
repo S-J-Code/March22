@@ -144,7 +144,7 @@ func _get_identity_config_path() -> String:
 	var safe_instance_id: String = ""
 	for character in test_instance_id:
 		var code: int = character.unicode_at(0)
-		if (code >= 48 and code <= 57) or (code >= 65 and code <= 90) \\
+		if (code >= 48 and code <= 57) or (code >= 65 and code <= 90) \
 			or (code >= 97 and code <= 122) or code == 95 or code == 45:
 			safe_instance_id += character
 	if safe_instance_id.is_empty():
