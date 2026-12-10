@@ -526,6 +526,11 @@ func _on_network_corpse_transaction_requested(peer_id: int, corpse_key: String, 
 		"revision": revision, "expires_at": Time.get_ticks_msec() / 1000.0 + CORPSE_OFFER_TIMEOUT_SEC
 	}
 	_network_corpse_slot_reservations[reservation_key] = offer_key
+	# Prevent host-side loot UI from mutating a slot while a client owns its offer.
+	if loot_window != null and loot_window.visible and loot_window.current_corpse == corpse:
+		loot_window.close_window()
+	if humanoid_loot_window != null and humanoid_loot_window.visible and humanoid_loot_window.current_corpse == corpse:
+		humanoid_loot_window.close_window()
 	Net.send_corpse_item_offer(peer_id, corpse_key, request_id, item.id, requested_count,
 		(slot.get("meta", {}) as Dictionary), revision)
 
@@ -565,7 +570,7 @@ func _on_network_corpse_item_commit_received(peer_id: int, corpse_key: String, r
 		return
 	var revision: int = int(_network_corpse_revisions.get(corpse_key, 0))
 	var slot_idx: int = int(offer.get("slot", -1))
-	if revision != int(offer.get("revision", -2)) or slot_idx < 0 or slot_idx >= int(corpse.call("get_loot_slot_count")):
+	if slot_idx < 0 or slot_idx >= int(corpse.call("get_loot_slot_count")):
 		Net.send_corpse_transaction_result(peer_id, corpse_key, request_id, false, _serialize_corpse_loot(corpse), revision, "Corpse changed during transfer.")
 		return
 	var avatar: Node3D = network_player_spawner.get("avatars_by_peer").get(peer_id) as Node3D if network_player_spawner != null else null
@@ -645,7 +650,13 @@ func _on_corpse_loot_requested(corpse: Node) -> void:
 		return
 	if corpse == null or not is_instance_valid(corpse):
 		return
-	_track_network_corpse_revision(corpse, str(corpse.get("spawn_key")))
+	var requested_corpse_key: String = str(corpse.get("spawn_key"))
+	for pending_offer in _network_corpse_pending_offers.values():
+		if str(pending_offer.get("corpse_key", "")) == requested_corpse_key:
+			if player != null:
+				player.status_message.emit("Труп сейчас обыскивает другой игрок.", 2.0)
+			return
+	_track_network_corpse_revision(corpse, requested_corpse_key)
 	if corpse.has_method("is_humanoid_corpse") and bool(corpse.call("is_humanoid_corpse")):
 		if loot_window and loot_window.visible:
 			loot_window.close_window()
