@@ -225,7 +225,7 @@ Net="*res://scripts/networking/network_manager.gd"
 | Сигналы сессии | `session_started(mode)`, `session_ended`, `peer_joined`, `peer_left`, `connection_status_changed`, `connection_failed`, `handshake_succeeded`, `handshake_rejected` |
 | Рейд | `Net.raid` (`/root/Net/Raid`) |
 
-**Handshake v2 (protocol 10, реализован T-32):** клиент после `connected_to_server` шлёт `_rpc_handshake_request(Dictionary)` с protocol/game/generator versions, data hash, persistent UUID и name; хост отвечает `_rpc_handshake_response(accepted, version, reason)`. Клиент сам закрывает сессию после отказа, чтобы ответ не обгонял disconnect. Хост отсекает peers без handshake через 5 секунд.
+**Handshake v2 (protocol 11, реализован T-32 и T-34):** клиент после `connected_to_server` шлёт `_rpc_handshake_request(Dictionary)` с protocol/game/generator versions, data hash, persistent UUID и name; хост отвечает `_rpc_handshake_response(accepted, version, reason)`. Клиент сам закрывает сессию после отказа, чтобы ответ не обгонял disconnect. Хост отсекает peers без handshake через 5 секунд.
 
 **Handshake v2 (T-32, protocol 10):**
 
@@ -290,7 +290,7 @@ static func compute_data_hash() -> String:
 
 При добавлении каналов проверить, что `create_server`/`create_client` не ограничивают число каналов (параметр `max_channels`) на версии Godot 4.7 проекта.
 
-### 6.4 Каталог сообщений (фактические RPC, protocol 10)
+### 6.4 Каталог сообщений (фактические RPC, protocol 11)
 
 Направления: C — клиент, H — хост. «все» = все peers с handshake (после T-33).
 
@@ -328,6 +328,7 @@ static func compute_data_hash() -> String:
 | 5–8 | T-40…T-51 | **уточнить по `git log`** и заполнить |
 | 9 | T-52, T-53 | бой с хостом, `enemy_damaged`, `player_hit`, `req_noise`. В v2 обе задачи указали 9 — проверить, был ли промежуточный номер |
 | 10 | T-32 | handshake v2: handshake request теперь Dictionary (protocol, game/generator version, data hash, UUID, name); policy/timeout; игровые RPC T-33 — только handshake peers |
+| 11 | T-34 | Раздельные таймауты PROPOSED 60 с / LOADING 90 с; reliable `load_progress` от клиента продлевает загрузку |
 
 ### 6.6 Синхронизация часов (T-37, не реализована)
 
@@ -654,10 +655,10 @@ Debug overlay в dev-сборке: режим, peer ID, peers (connected/handsha
 | **T-31** | Изоляция сохранений клиента и потеря хоста | D-01, D-13 | `SaveManager.write_enabled` (false в CLIENT), клиент не использует слот хоста; атомарная запись; при `server_disconnected` — меню без сохранения; `OfflineMultiplayerPeer` | Подключение к хосту, рейд, закрытие окна, обрыв — одиночный слот клиента побайтно не изменился |
 | **T-33** | Рассылка только готовым peers | D-03 | `_send_to_ready_peers`, `_is_ready_sender`, все `broadcast_*` и `NetRaid` | Peer с неверной версией не получает ни одного игрового RPC; его pose/chest/elevator игнорируются |
 | **T-32 ✅** | Handshake v2 и политика входа | D-02, D-08, D-14 | §6.2: data hash, game/generator version, UUID, имя, `MAX_CLIENTS = 3`, отказ при рейде/переходе, таймаут 5 с. Protocol 10 | Вход в идущий рейд отклонён с текстом; разные `data/*.json` отклонены; 5-й игрок не входит |
-| **T-34** | Семантика барьера и таймауты | D-04, D-17 | §7.1, раздельные таймауты | На ready-check клиент копает и стреляет; на загрузке — нет |
+| **T-34** | Семантика барьера и таймауты | D-04, D-17 | §7.1, раздельные таймауты PROPOSED 60 с / LOADING 90 с, прогресс загрузки продлевает таймер; protocol 11 | На ready-check клиент копает и стреляет; на загрузке — нет |
 | **T-35** | Динамит через `brush_commit` | D-05 | `kind = "explosion"`, `op_seed` хоста | Кратер одинаков у хоста и клиента; offline без изменений |
 | **T-36** | `Net.local_player` и группы | D-07 | Присвоение в `main.gd`; замена `get_first_node_in_group` в hotbar/fog/dynamite/explosion_fx | grep не находит `get_first_node_in_group("player")` вне `NetUtil`; HUD/туман корректны при любом порядке узлов |
-| T-37 | Поза v2, SnapshotBuffer, часы | D-09, D-10, D-11 | §6.6, §8.3, батчи ≤1 КБ, время хоста в снимках. Protocol 11 | Плавные аватары и враги при RTT 100 мс, jitter 30 мс, потерях 5% |
+| T-37 | Поза v2, SnapshotBuffer, часы | D-09, D-10, D-11 | §6.6, §8.3, батчи ≤1 КБ, время хоста в снимках. Protocol 12 | Плавные аватары и враги при RTT 100 мс, jitter 30 мс, потерях 5% |
 | T-38 | Чистка legacy | D-12, D-19 | Удалить `_rpc_request_base_chest_change`; явный `peer_id` в reject; тест withdraw при полном инвентаре | Нет legacy RPC; предметы не теряются |
 | T-39 | Сетевые тесты | D-15 | `tests/net/`: NetUtil без автолоада, raid state machine, кэши request_id, валидация handshake; скрипт двухпроцессного smoke | Тесты запускаются headless в CI/локально |
 
