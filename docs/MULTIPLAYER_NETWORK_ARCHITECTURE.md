@@ -1,6 +1,6 @@
 # March22 — Сетевой кооператив: архитектура и план (v3)
 
-> **Статус на 2026-12-10:** реализованы фазы A–B и задачи T-40, T-41, T-50…T-53. Текущий `PROTOCOL_VERSION = 12`; T-31, T-33, T-32, T-34 и T-35 внедрены. T-34 проверена пользователем в двух локальных экземплярах; T-35 внедрена и проверена пользователем (кратер синхронен). T-36 внедрена и проверена пользователем. T-54 начата: prop/pickup RPC, host IDs и синхронизация WorldPickup; сетевой динамит/файеры и D-18 corpse loot ещё не завершены. Godot runtime агентом не запускался.
+> **Статус на 2026-12-10:** реализованы фазы A–B и задачи T-40, T-41, T-50…T-53. Текущий `PROTOCOL_VERSION = 13`; T-31, T-33, T-32, T-34 и T-35 внедрены. T-34 проверена пользователем в двух локальных экземплярах; T-35 внедрена и проверена пользователем (кратер синхронен). T-36 внедрена и проверена пользователем. T-54 в работе: prop/pickup RPC, host IDs, синхронизация WorldPickup/динами́та/файеров и клиентские prop replicas host-physics; D-18 corpse loot и pickup capacity/ACK edge cases ещё не завершены. Godot runtime агентом не запускался.
 > **Сверено с кодом:** commit `51a8642` (`main`). Раздел «как есть» описывает фактическую реализацию, раздел «как должно быть» — целевую. Где они расходятся, это помечено явно.
 > **Следующий шаг:** фаза **B+** (§14, T-31…T-39) — исправления по аудиту. После неё T-54.
 > **Цель:** кооператив на 2–4 игрока (хост = игрок, позже dedicated). Одиночная игра остаётся рабочей и не меняет поведение.
@@ -680,7 +680,7 @@ Debug overlay в dev-сборке: режим, peer ID, peers (connected/handsha
 | T-51 | Enemy puppet | ✅ | Нет двойных атак, движение плавное |
 | T-52 | Host combat | ✅ | Урон и лут начисляются один раз |
 | T-53 | Сетевой NoiseBus, удалённые цели | ✅ | Враг реагирует на всех |
-| T-54 | Props, pickup, лут трупов (D-18) | 🟡 В работе | Host-issued prop IDs, prop spawn/state/remove, request_pickup с request_id и host distance validation; далее dynamite/flare host throw simulation, ACK/inventory edge cases и network corpse loot |
+| T-54 | Props, pickup, лут трупов (D-18) | 🟡 В работе | Host-issued prop IDs, prop spawn/state/remove, request_pickup с request_id и host distance validation; динамит/файеры реплицируются с host-authoritative физикой и состоянием горения; далее client throw request + host launch, pickup ACK/inventory capacity и network corpse loot |
 | T-55 | Звук и FX | ❌ | FX видны, listener локальный |
 | T-56 | Погода и события уровня | ❌ | Состояние совпадает |
 
