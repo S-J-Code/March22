@@ -575,7 +575,7 @@ func _on_network_corpse_item_commit_received(peer_id: int, corpse_key: String, r
 	var slot: Dictionary = corpse.call("get_loot_slot", slot_idx).duplicate(true)
 	var item: ItemData = slot.get("item") as ItemData
 	var offered_count: int = int(offer.get("count", 0))
-	if item == null or item.id != str(offer.get("item_id", "")) or int(slot.get("count", 0)) < offered_count 			or (slot.get("meta", {}) as Dictionary) != (offer.get("meta", {}) as Dictionary):
+	if item == null or item.id != str(offer.get("item_id", "")) or int(slot.get("count", 0)) < offered_count or (slot.get("meta", {}) as Dictionary) != (offer.get("meta", {}) as Dictionary):
 		Net.send_corpse_transaction_result(peer_id, corpse_key, request_id, false, _serialize_corpse_loot(corpse), revision, "Corpse slot changed during transfer.")
 		return
 	var committed_count: int = clampi(accepted_count, 0, offered_count)
