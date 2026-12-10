@@ -1711,7 +1711,7 @@ func spawn_flare(spawn_pos: Vector3, throw_velocity: Vector3, burn_left: float =
 	add_child(flare)
 	if Net.mode == Net.MODE_HOST:
 		flare.net_id = Net.allocate_prop_net_id()
-		Net.broadcast_prop_spawn({"net_id": flare.net_id, "kind": "flare", "position": spawn_pos, "rotation": flare.global_rotation, "velocity": throw_velocity, "burn_left": burn_left, "lit": lit})
+		Net.broadcast_prop_spawn({"net_id": flare.net_id, "kind": "flare", "position": spawn_pos, "rotation": flare.global_rotation, "velocity": throw_velocity, "burn_left": flare._time_left, "lit": lit})
 	if lit:
 		active_flares.append(flare)
 	return flare
