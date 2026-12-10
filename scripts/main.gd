@@ -143,6 +143,12 @@ func _ready() -> void:
 	Net.base_chest_transaction_requested.connect(_on_network_base_chest_transaction_requested)
 	Net.elevator_action_requested.connect(_on_network_elevator_action_requested)
 	Net.elevator_state_received.connect(_on_network_elevator_state_received)
+	Net.prop_spawn_received.connect(_on_network_prop_spawn_received)
+	Net.prop_state_received.connect(_on_network_prop_state_received)
+	Net.prop_settled_received.connect(_on_network_prop_settled_received)
+	Net.prop_remove_received.connect(_on_network_prop_remove_received)
+	Net.pickup_requested.connect(_on_network_pickup_requested)
+	Net.pickup_result_received.connect(_on_network_pickup_result_received)
 
 	save_manager = SaveManager.new()
 	save_manager.name = "SaveManager"
@@ -1695,6 +1701,92 @@ func _apply_network_death_world_consequences(death_pos: Vector3, location: int, 
 		return true
 
 	return false
+
+
+func _on_network_prop_spawn_received(prop: Dictionary) -> void:
+	if not NetUtil.is_client() or world_manager == null or not is_instance_valid(world_manager):
+		return
+	var item_id: String = str(prop.get("item_id", ""))
+	var db: Node = get_tree().root.get_node_or_null("GameDB")
+	if item_id.is_empty() or db == null or not db.has_method("make_item_data"):
+		return
+	var item: ItemData = db.call("make_item_data", item_id) as ItemData
+	if item == null:
+		return
+	var pickup := WorldPickup.new()
+	pickup.net_id = int(prop.get("net_id", 0))
+	pickup.item_data = item
+	pickup.count = clampi(int(prop.get("count", 1)), 1, 9999)
+	pickup.meta_data = prop.get("meta", {}) as Dictionary
+	world_manager.add_child(pickup)
+	pickup.global_position = prop.get("position", Vector3.ZERO) as Vector3
+	pickup.global_rotation = prop.get("rotation", Vector3.ZERO) as Vector3
+	pickup.freeze = true
+
+
+func _on_network_prop_state_received(prop: Dictionary) -> void:
+	if not NetUtil.is_client():
+		return
+	var net_id: int = int(prop.get("net_id", 0))
+	for node in get_tree().get_nodes_in_group("world_pickups"):
+		if int(node.get("net_id")) == net_id and node is WorldPickup:
+			var pickup := node as WorldPickup
+			pickup.global_position = prop.get("position", pickup.global_position) as Vector3
+			pickup.global_rotation = prop.get("rotation", pickup.global_rotation) as Vector3
+			pickup.linear_velocity = prop.get("velocity", Vector3.ZERO) as Vector3
+			return
+
+
+func _on_network_prop_settled_received(net_id: int, pos: Vector3, rot: Vector3, vel: Vector3) -> void:
+	_on_network_prop_state_received({"net_id": net_id, "position": pos, "rotation": rot, "velocity": vel})
+
+
+func _on_network_prop_remove_received(net_id: int) -> void:
+	for node in get_tree().get_nodes_in_group("world_pickups"):
+		if int(node.get("net_id")) == net_id:
+			node.queue_free()
+
+
+func _on_network_pickup_requested(peer_id: int, net_id: int, request_id: int) -> void:
+	if Net.mode != Net.MODE_HOST or world_manager == null or not is_instance_valid(world_manager):
+		Net.complete_pickup_request(peer_id, request_id, false)
+		return
+	var avatar: Node3D = player if peer_id == 1 else null
+	if peer_id != 1 and network_player_spawner != null:
+		var avatars: Dictionary = network_player_spawner.get("avatars_by_peer")
+		avatar = avatars.get(peer_id) as Node3D
+	var pickup: WorldPickup = null
+	for node in get_tree().get_nodes_in_group("world_pickups"):
+		if int(node.get("net_id")) == net_id and node is WorldPickup:
+			pickup = node as WorldPickup
+			break
+	if avatar == null or not is_instance_valid(avatar) or pickup == null or not is_instance_valid(pickup):
+		Net.complete_pickup_request(peer_id, request_id, false)
+		return
+	if avatar.global_position.distance_to(pickup.global_position) > 3.2:
+		Net.complete_pickup_request(peer_id, request_id, false)
+		return
+	var payload: Dictionary = {"net_id": net_id, "item_id": pickup.item_data.id,
+		"count": pickup.count, "meta": pickup.meta_data.duplicate(true)}
+	pickup.queue_free()
+	Net.broadcast_prop_remove(net_id)
+	Net.complete_pickup_request(peer_id, request_id, true, payload)
+
+
+func _on_network_pickup_result_received(_request_id: int, accepted: bool, prop: Dictionary) -> void:
+	if not NetUtil.is_client() or not accepted or player == null or player.inventory == null:
+		return
+	var db: Node = get_tree().root.get_node_or_null("GameDB")
+	if db == null or not db.has_method("make_item_data"):
+		return
+	var item: ItemData = db.call("make_item_data", str(prop.get("item_id", ""))) as ItemData
+	if item == null:
+		return
+	var count: int = clampi(int(prop.get("count", 1)), 1, 9999)
+	var leftover: int = player.inventory.add_item(item, count, prop.get("meta", {}) as Dictionary)
+	if leftover > 0:
+		# Host reserved the prop; return the unaccepted remainder as a new host prop later.
+		player.status_message.emit("Не хватает места: предмет получен частично.", 2.0)
 
 
 func _on_network_enemy_spawn_received(net_id: int, enemy_id: String, spawn_key: String,
