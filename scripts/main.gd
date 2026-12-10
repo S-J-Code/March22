@@ -442,6 +442,9 @@ func _on_network_corpse_loot_changed(corpse_key: String) -> void:
 	if Net.mode != Net.MODE_HOST or corpse_key.is_empty():
 		return
 	_network_corpse_revisions[corpse_key] = int(_network_corpse_revisions.get(corpse_key, 0)) + 1
+	var corpse: Node = _find_network_corpse(corpse_key)
+	if corpse != null and is_instance_valid(corpse):
+		Net.broadcast_corpse_snapshot(corpse_key, _serialize_corpse_loot(corpse), int(_network_corpse_revisions[corpse_key]))
 
 func _find_network_corpse(corpse_key: String) -> Node:
 	if corpse_key.is_empty():
