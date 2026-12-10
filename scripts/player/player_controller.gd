@@ -1727,7 +1727,7 @@ func _try_fire_laser() -> void:
 	bolt.launch(muzzle, muzzle, shot_dir)
 	if NetUtil.is_client():
 		var target_net_id: int = int(target_node.get("net_id")) if target_node != null and "net_id" in target_node else 0
-		Net.request_enemy_combat("laser", {"direction": shot_dir, "target_net_id": target_net_id})
+		Net.request_enemy_combat("laser", {"direction": shot_dir, "target_net_id": target_net_id, "origin": muzzle})
 	inventory.damage_item_durability(tc, ti, 0.5)
 	if SoundManager.instance != null:
 		SoundManager.instance.play_3d("laser_shot", muzzle, -11.0)
