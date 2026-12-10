@@ -1705,6 +1705,9 @@ func spawn_flare(spawn_pos: Vector3, throw_velocity: Vector3, burn_left: float =
 	flare.angular_velocity = Vector3(randf_range(-6, 6), randf_range(-6, 6), randf_range(-6, 6))
 	flare.flare_extinguished.connect(_on_flare_extinguished)
 	add_child(flare)
+	if Net.mode == Net.MODE_HOST:
+		flare.net_id = Net.allocate_prop_net_id()
+		Net.broadcast_prop_spawn({"net_id": flare.net_id, "kind": "flare", "position": spawn_pos, "rotation": flare.global_rotation, "velocity": throw_velocity, "burn_left": burn_left, "lit": lit})
 	if lit and burn_left > 0.0:
 		for prop in ["burn_left", "time_left", "burn_time_left"]:
 			if prop in flare:
