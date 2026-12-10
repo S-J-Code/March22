@@ -32,12 +32,22 @@ func open_for_corpse_key(key: String) -> void:
 	open_window()
 
 func apply_snapshot(key: String, snapshot: Array, revision: int) -> void:
-	if key != corpse_key or revision < 0:
+	if key != corpse_key or revision < 0 or revision < corpse_revision:
 		return
 	corpse_slots = snapshot.duplicate(true)
 	corpse_revision = revision
 	request_pending = false
 	_render_snapshot()
+	if not _has_any_item():
+		close_window()
+
+func _has_any_item() -> bool:
+	for raw_slot in corpse_slots:
+		if typeof(raw_slot) == TYPE_DICTIONARY:
+			var slot: Dictionary = raw_slot
+			if not str(slot.get("item_id", "")).is_empty() and int(slot.get("count", 0)) > 0:
+				return true
+	return false
 
 func apply_transaction_result(key: String, snapshot: Array, revision: int, reason: String) -> void:
 	if key != corpse_key:
@@ -45,8 +55,10 @@ func apply_transaction_result(key: String, snapshot: Array, revision: int, reaso
 	request_pending = false
 	if revision >= 0:
 		apply_snapshot(key, snapshot, revision)
+	if not visible:
+		return
 	_render_snapshot()
-	if not reason.is_empty():
+	if not reason.is_empty() and reason != "ok":
 		_status.text = reason
 
 func _render_snapshot() -> void:
