@@ -2020,6 +2020,8 @@ func _on_network_prop_state_received(prop: Dictionary) -> void:
 			var pickup := node as Node3D
 			pickup.global_position = prop.get("position", pickup.global_position) as Vector3
 			pickup.global_rotation = prop.get("rotation", pickup.global_rotation) as Vector3
+			if pickup is WorldPickup and prop.has("count"):
+				(pickup as WorldPickup).count = clampi(int(prop.get("count", 1)), 1, 9999)
 			if pickup is RigidBody3D:
 				var body := pickup as RigidBody3D
 				body.linear_velocity = prop.get("velocity", Vector3.ZERO) as Vector3
@@ -2149,7 +2151,10 @@ func _on_network_pickup_result_received(request_id: int, accepted: bool, prop: D
 			if node is WorldPickup and int(node.get("pickup_request_id")) == request_id:
 				(node as WorldPickup).pickup_request_pending = false
 				(node as WorldPickup).pickup_request_id = 0
-	if not NetUtil.is_client() or not accepted or player == null or player.inventory == null:
+	if not NetUtil.is_client() or player == null or player.inventory == null:
+		return
+	if not accepted:
+		player.status_message.emit("Не удалось подобрать предмет", 1.5)
 		return
 	var db: Node = get_tree().root.get_node_or_null("GameDB")
 	if db == null or not db.has_method("make_item_data"):
@@ -2163,8 +2168,10 @@ func _on_network_pickup_result_received(request_id: int, accepted: bool, prop: D
 	Net.commit_pickup(request_id, accepted_count)
 	if accepted_count == 0:
 		player.status_message.emit("Нет места в рюкзаке!", 1.5)
-	elif leftover > 0:
+	elif accepted_count < count:
 		player.status_message.emit("Не хватает места: предмет получен частично.", 2.0)
+	else:
+		player.status_message.emit("Предмет подобран", 1.2)
 
 
 func _on_network_enemy_spawn_received(net_id: int, enemy_id: String, spawn_key: String,
