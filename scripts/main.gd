@@ -19,6 +19,9 @@ var _network_brush_applied_ops: Dictionary = {}
 var _network_brush_applied_order: Array[int] = []
 var _network_pickaxe_ore_accum: Dictionary = {}
 var _network_pickup_offers: Dictionary = {}
+var _network_pickup_client_results: Dictionary = {}
+var _network_pickup_client_result_order: Array[int] = {}
+const MAX_PICKUP_CLIENT_RESULT_CACHE: int = 256
 var _network_pickup_prop_reservations: Dictionary = {}
 const PICKUP_OFFER_TIMEOUT_SEC: float = 8.0
 var _network_combat_rate_ms: Dictionary = {}
@@ -1866,6 +1869,14 @@ func _on_network_pickup_commit_received(peer_id: int, request_id: int, accepted_
 
 
 func _on_network_pickup_result_received(request_id: int, accepted: bool, prop: Dictionary) -> void:
+	# Reliable RPC retries or a cached host response must never grant the same
+	# offered stack twice on this client.
+	if _network_pickup_client_results.has(request_id):
+		return
+	_network_pickup_client_results[request_id] = true
+	_network_pickup_client_result_order.append(request_id)
+	while _network_pickup_client_result_order.size() > MAX_PICKUP_CLIENT_RESULT_CACHE:
+		_network_pickup_client_results.erase(_network_pickup_client_result_order.pop_front())
 	if NetUtil.is_client():
 		for node in get_tree().get_nodes_in_group("world_pickups"):
 			if node is WorldPickup and int(node.get("pickup_request_id")) == request_id:
