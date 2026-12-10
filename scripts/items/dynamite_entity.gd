@@ -108,6 +108,8 @@ func _on_body_entered(_body: Node) -> void:
 
 
 func _process(delta: float) -> void:
+	if Net.mode == Net.MODE_CLIENT:
+		return
 	if Net.mode == Net.MODE_HOST and net_id > 0 and not _exploded:
 		_network_sync_elapsed += delta
 		if _network_sync_elapsed >= 0.10:
@@ -223,6 +225,8 @@ func explode() -> void:
 		if fog != null and fog.has_method("add_temp_light"):
 			fog.call("add_temp_light", blast_pos, 15.0, 0.45)
 	exploded.emit(blast_pos)
+	if Net.mode == Net.MODE_HOST and net_id > 0:
+		Net.broadcast_prop_remove(net_id)
 	queue_free()
 
 
