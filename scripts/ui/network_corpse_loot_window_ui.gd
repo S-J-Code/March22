@@ -45,9 +45,9 @@ func apply_transaction_result(key: String, snapshot: Array, revision: int, reaso
 	request_pending = false
 	if revision >= 0:
 		apply_snapshot(key, snapshot, revision)
+	_render_snapshot()
 	if not reason.is_empty():
 		_status.text = reason
-	_render_snapshot()
 
 func _render_snapshot() -> void:
 	for child in _rows.get_children():
