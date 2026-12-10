@@ -1,6 +1,6 @@
 # March22 — Сетевой кооператив: архитектура и план (v3)
 
-> **Статус на 2026-12-10:** реализованы фазы A–B и задачи T-40, T-41, T-50…T-53. Текущий `PROTOCOL_VERSION = 10`; T-31, T-33 и T-32 внедрены, runtime-проверка ещё не выполнена.
+> **Статус на 2026-12-10:** реализованы фазы A–B и задачи T-40, T-41, T-50…T-53. Текущий `PROTOCOL_VERSION = 11`; T-31, T-33, T-32 и T-34 внедрены, runtime-проверка ещё не выполнена.
 > **Сверено с кодом:** commit `51a8642` (`main`). Раздел «как есть» описывает фактическую реализацию, раздел «как должно быть» — целевую. Где они расходятся, это помечено явно.
 > **Следующий шаг:** фаза **B+** (§14, T-31…T-39) — исправления по аудиту. После неё T-54.
 > **Цель:** кооператив на 2–4 игрока (хост = игрок, позже dedicated). Одиночная игра остаётся рабочей и не меняет поведение.
@@ -225,7 +225,7 @@ Net="*res://scripts/networking/network_manager.gd"
 | Сигналы сессии | `session_started(mode)`, `session_ended`, `peer_joined`, `peer_left`, `connection_status_changed`, `connection_failed`, `handshake_succeeded`, `handshake_rejected` |
 | Рейд | `Net.raid` (`/root/Net/Raid`) |
 
-**Handshake v2 (protocol 11, реализован T-32 и T-34):** клиент после `connected_to_server` шлёт `_rpc_handshake_request(Dictionary)` с protocol/game/generator versions, data hash, persistent UUID и name; хост отвечает `_rpc_handshake_response(accepted, version, reason)`. Клиент сам закрывает сессию после отказа, чтобы ответ не обгонял disconnect. Хост отсекает peers без handshake через 5 секунд.
+**Handshake v2 (protocol 10, реализован T-32; текущий протокол повышен до 11 в T-34):** клиент после `connected_to_server` шлёт `_rpc_handshake_request(Dictionary)` с protocol/game/generator versions, data hash, persistent UUID и name; хост отвечает `_rpc_handshake_response(accepted, version, reason)`. Клиент сам закрывает сессию после отказа, чтобы ответ не обгонял disconnect. Хост отсекает peers без handshake через 5 секунд.
 
 **Handshake v2 (T-32, protocol 10):**
 
@@ -314,7 +314,7 @@ static func compute_data_hash() -> String:
 | `_rpc_enemy_died` / `_rpc_enemy_kill_xp` | H→все / H→owner | 0 reliable | net_id, тип, spawn_key, позиция, yaw, dismembered / enemy_id, XP |
 | `_rpc_request_noise` | C→H | 3 `unreliable` | позиция, noise_id, множитель (rate limit 25 мс) |
 | `_rpc_request_brush` / `_rpc_brush_commit` / `_rpc_brush_rejected` | C→H / H→все / H→C | 2 reliable | операция, request_id / op_id, op_seed, параметры, `chunk_versions`, добыча и drops / request_id, причина |
-| Raid: `_rpc_set_ready`, `_rpc_ready_state`, `_rpc_begin_loading`, `_rpc_load_result`, `_rpc_commit_transition`, `_rpc_abort_transition` | §7 | 0 reliable | token, состояние готовности, snapshot локации, spawn data |
+| Raid: `_rpc_set_ready`, `_rpc_ready_state`, `_rpc_begin_loading`, `_rpc_load_result`, `_rpc_load_progress`, `_rpc_commit_transition`, `_rpc_abort_transition` | §7 | 0 reliable | token, состояние готовности, snapshot локации, spawn data / прогресс загрузки |
 
 **Запланированные (не реализованы):** `ping/pong` (T-37), `vitals` (P1), `chunk_audit/request_chunk/chunk_snapshot` (T-43), `liquid_diff` (T-42), `prop_spawn/prop_state/prop_settled/prop_remove`, `req_pickup/ack_pickup` (T-54), `station_action`, `req_build/build_spawned` (T-62), `progression_state`.
 
