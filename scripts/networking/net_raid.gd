@@ -43,7 +43,7 @@ func can_join_now() -> bool:
 
 
 func in_barrier() -> bool:
-	return step != Step.IDLE
+	return step == Step.LOADING or step == Step.COMMITTING
 
 
 func propose_transition(location: int, level: int, old_location: int, old_level: int, seed: int = 0, location_snapshot: Dictionary = {}) -> bool:
