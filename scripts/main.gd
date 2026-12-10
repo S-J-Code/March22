@@ -28,7 +28,6 @@ var _network_corpse_slot_reservations: Dictionary = {}
 var _network_corpse_client_grants: Dictionary = {}
 var _network_corpse_client_grant_order: Array[int] = []
 const MAX_CORPSE_CLIENT_GRANT_CACHE: int = 256
-const CORPSE_OFFER_TIMEOUT_SEC: float = 8.0
 var _network_pickup_client_result_order: Array[int] = {}
 const MAX_PICKUP_CLIENT_RESULT_CACHE: int = 256
 var _network_pickup_prop_reservations: Dictionary = {}
@@ -523,7 +522,7 @@ func _on_network_corpse_transaction_requested(peer_id: int, corpse_key: String, 
 		"peer_id": peer_id, "request_id": request_id, "corpse_key": corpse_key,
 		"slot": slot_idx, "item_id": item.id, "count": requested_count,
 		"meta": (slot.get("meta", {}) as Dictionary).duplicate(true),
-		"revision": revision, "expires_at": Time.get_ticks_msec() / 1000.0 + CORPSE_OFFER_TIMEOUT_SEC
+		"revision": revision
 	}
 	_network_corpse_slot_reservations[reservation_key] = offer_key
 	# Prevent host-side loot UI from mutating a slot while a client owns its offer.
@@ -1562,14 +1561,6 @@ func _sync_elevator_ui() -> void:
 
 
 func _process(_delta: float) -> void:
-	if Net.mode == Net.MODE_HOST and not _network_corpse_pending_offers.is_empty():
-		var now_sec: float = Time.get_ticks_msec() / 1000.0
-		for offer_key in _network_corpse_pending_offers.keys():
-			var offer: Dictionary = _network_corpse_pending_offers[offer_key]
-			if now_sec >= float(offer.get("expires_at", 0.0)):
-				var reservation_key: String = "%s:%d" % [str(offer.get("corpse_key", "")), int(offer.get("slot", -1))]
-				_network_corpse_slot_reservations.erase(reservation_key)
-				_network_corpse_pending_offers.erase(offer_key)
 	# Expire unanswered offers and release their prop reservations.
 	var now_ms: int = Time.get_ticks_msec()
 	for offer_key in _network_pickup_offers.keys():
@@ -3439,6 +3430,13 @@ func _on_network_player_pose_received(peer_id: int, world_position: Vector3, yaw
 
 func _on_network_peer_left(peer_id: int) -> void:
 	_network_pickaxe_ore_accum.erase(peer_id)
+	var offer_prefix: String = "%d:" % peer_id
+	for offer_key in _network_corpse_pending_offers.keys():
+		if str(offer_key).begins_with(offer_prefix):
+			var offer: Dictionary = _network_corpse_pending_offers[offer_key]
+			var reservation_key: String = "%s:%d" % [str(offer.get("corpse_key", "")), int(offer.get("slot", -1))]
+			_network_corpse_slot_reservations.erase(reservation_key)
+			_network_corpse_pending_offers.erase(offer_key)
 	var rate_prefix: String = "%d:" % peer_id
 	for raw_key in _network_combat_rate_ms.keys():
 		if str(raw_key).begins_with(rate_prefix):
