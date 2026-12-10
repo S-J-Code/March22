@@ -113,6 +113,12 @@ signal prop_remove_received(net_id: int)
 signal pickup_requested(peer_id: int, net_id: int, request_id: int)
 signal pickup_result_received(request_id: int, accepted: bool, prop: Dictionary)
 signal pickup_commit_received(peer_id: int, request_id: int, accepted_count: int)
+signal corpse_snapshot_requested(peer_id: int, corpse_key: String, request_id: int)
+signal corpse_transaction_requested(peer_id: int, corpse_key: String, operation: Dictionary, expected_revision: int, request_id: int)
+signal corpse_snapshot_received(corpse_key: String, snapshot: Array, revision: int)
+signal corpse_transaction_result_received(corpse_key: String, request_id: int, accepted: bool, snapshot: Array, revision: int, reason: String)
+var _corpse_request_id: int = 0
+var _last_corpse_transaction_request_by_peer: Dictionary = {}
 var _next_prop_net_id: int = 0
 var _pickup_request_id: int = 0
 var _last_pickup_request_by_peer: Dictionary = {}
@@ -1073,6 +1079,30 @@ func broadcast_prop_remove(net_id: int) -> void:
 	_send_to_ready_peers(_rpc_prop_remove, [net_id])
 
 
+func request_corpse_snapshot(corpse_key: String) -> int:
+	if mode != MODE_CLIENT or not handshake_complete or corpse_key.is_empty() or corpse_key.length() > 160:
+		return -1
+	_corpse_request_id += 1
+	_rpc_request_corpse_snapshot.rpc_id(1, corpse_key, _corpse_request_id)
+	return _corpse_request_id
+
+func request_corpse_transaction(corpse_key: String, operation: Dictionary, expected_revision: int) -> int:
+	if mode != MODE_CLIENT or not handshake_complete or corpse_key.is_empty() or corpse_key.length() > 160 or operation.is_empty() or operation.size() > 12:
+		return -1
+	_corpse_request_id += 1
+	_rpc_request_corpse_transaction.rpc_id(1, corpse_key, operation, expected_revision, _corpse_request_id)
+	return _corpse_request_id
+
+func send_corpse_snapshot(peer_id: int, corpse_key: String, snapshot: Array, revision: int) -> void:
+	if mode != MODE_HOST or peer_id <= 0 or not connected_peers.has(peer_id) or corpse_key.is_empty() or snapshot.size() > 128:
+		return
+	_rpc_corpse_snapshot.rpc_id(peer_id, corpse_key, snapshot.duplicate(true), revision)
+
+func send_corpse_transaction_result(peer_id: int, corpse_key: String, request_id: int, accepted: bool, snapshot: Array, revision: int, reason: String = "") -> void:
+	if mode != MODE_HOST or peer_id <= 0 or not connected_peers.has(peer_id) or request_id <= 0 or snapshot.size() > 128:
+		return
+	_rpc_corpse_transaction_result.rpc_id(peer_id, corpse_key, request_id, accepted, snapshot.duplicate(true), revision, reason)
+
 func request_pickup(net_id: int) -> int:
 	if mode != MODE_CLIENT or not handshake_complete or net_id <= 0:
 		return -1
@@ -1158,6 +1188,40 @@ func _rpc_pickup_commit(request_id: int, accepted_count: int) -> void:
 	pickup_commit_received.emit(sender_id, request_id, accepted_count)
 
 
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_corpse_snapshot(corpse_key: String, request_id: int) -> void:
+	if mode != MODE_HOST or not handshake_complete or request_id <= 0 or corpse_key.is_empty() or corpse_key.length() > 160:
+		return
+	var sender_id: int = multiplayer.get_remote_sender_id()
+	if not _is_ready_sender(sender_id):
+		return
+	corpse_snapshot_requested.emit(sender_id, corpse_key, request_id)
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_corpse_transaction(corpse_key: String, operation: Dictionary, expected_revision: int, request_id: int) -> void:
+	if mode != MODE_HOST or not handshake_complete or request_id <= 0 or corpse_key.is_empty() or corpse_key.length() > 160 or operation.is_empty() or operation.size() > 12:
+		return
+	var sender_id: int = multiplayer.get_remote_sender_id()
+	if not _is_ready_sender(sender_id):
+		return
+	var last_id: int = int(_last_corpse_transaction_request_by_peer.get(sender_id, 0))
+	if request_id <= last_id:
+		return
+	_last_corpse_transaction_request_by_peer[sender_id] = request_id
+	corpse_transaction_requested.emit(sender_id, corpse_key, operation.duplicate(true), expected_revision, request_id)
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_corpse_snapshot(corpse_key: String, snapshot: Array, revision: int) -> void:
+	if mode != MODE_CLIENT or corpse_key.is_empty() or corpse_key.length() > 160 or snapshot.size() > 128:
+		return
+	corpse_snapshot_received.emit(corpse_key, snapshot.duplicate(true), revision)
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_corpse_transaction_result(corpse_key: String, request_id: int, accepted: bool, snapshot: Array, revision: int, reason: String) -> void:
+	if mode != MODE_CLIENT or corpse_key.is_empty() or corpse_key.length() > 160 or request_id <= 0 or snapshot.size() > 128:
+		return
+	corpse_transaction_result_received.emit(corpse_key, request_id, accepted, snapshot.duplicate(true), revision, reason)
 
 @rpc("authority", "call_remote", "reliable")
 func _rpc_pickup_result(request_id: int, accepted: bool, prop: Dictionary) -> void:
