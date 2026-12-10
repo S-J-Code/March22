@@ -905,7 +905,7 @@ func next_brush_op_id() -> int:
 	return _next_brush_op_id
 
 
-func request_brush(operation: Dictionary) -> int:
+func request_brush(operation: Dictionary, requester_peer_id: int = -1) -> int:
 	if mode != MODE_HOST and mode != MODE_CLIENT:
 		return -1
 	if mode == MODE_CLIENT and not handshake_complete:
@@ -916,7 +916,8 @@ func request_brush(operation: Dictionary) -> int:
 	var request_id: int = _brush_request_id
 	if mode == MODE_HOST:
 		# Let the caller save request_id before Main can emit a local commit.
-		call_deferred("_queue_brush_request", 1, request_id, operation.duplicate(true))
+		var local_requester: int = requester_peer_id if requester_peer_id > 0 else 1
+		call_deferred("_queue_brush_request", local_requester, request_id, operation.duplicate(true))
 	else:
 		_rpc_request_brush.rpc_id(1, operation, request_id)
 	return request_id
