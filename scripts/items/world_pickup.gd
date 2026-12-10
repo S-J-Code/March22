@@ -5,6 +5,8 @@ const HIGHLIGHT_SHADER: Shader = preload("res://shaders/pickup_highlight.gdshade
 var item_data: ItemData
 var count: int = 1
 var net_id: int = 0
+var pickup_request_pending: bool = false
+var pickup_request_id: int = 0
 var _network_sync_elapsed: float = 0.0
 var _network_settled: bool = false
 var meta_data: Dictionary = {}
@@ -134,7 +136,10 @@ func try_pickup(inv: InventoryComponent) -> bool:
 	if item_data == null or inv == null:
 		return false
 	if Net.mode == Net.MODE_CLIENT and net_id > 0:
-		Net.request_pickup(net_id)
+		if pickup_request_pending:
+			return false
+		pickup_request_pending = true
+		pickup_request_id = Net.request_pickup(net_id)
 		return false
 	var leftover: int = inv.add_item(item_data, count, meta_data.duplicate(true))
 	if leftover <= 0:

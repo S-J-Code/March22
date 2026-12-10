@@ -18,6 +18,12 @@ var _network_brush_rate_ms: Dictionary = {}
 var _network_brush_applied_ops: Dictionary = {}
 var _network_brush_applied_order: Array[int] = []
 var _network_pickaxe_ore_accum: Dictionary = {}
+var _network_pickup_offers: Dictionary = {}
+var _network_pickup_client_results: Dictionary = {}
+var _network_pickup_client_result_order: Array[int] = {}
+const MAX_PICKUP_CLIENT_RESULT_CACHE: int = 256
+var _network_pickup_prop_reservations: Dictionary = {}
+const PICKUP_OFFER_TIMEOUT_SEC: float = 8.0
 var _network_combat_rate_ms: Dictionary = {}
 var ui_layer: CanvasLayer
 var world_hover_ui: WorldHoverUI
@@ -149,6 +155,7 @@ func _ready() -> void:
 	Net.prop_remove_received.connect(_on_network_prop_remove_received)
 	Net.pickup_requested.connect(_on_network_pickup_requested)
 	Net.pickup_result_received.connect(_on_network_pickup_result_received)
+	Net.pickup_commit_received.connect(_on_network_pickup_commit_received)
 
 	save_manager = SaveManager.new()
 	save_manager.name = "SaveManager"
@@ -402,6 +409,12 @@ func _on_icons_baked() -> void:
 
 
 func _on_corpse_loot_requested(corpse: Node) -> void:
+	# Corpse inventory is still local until T-54 network container transactions
+	# are implemented. Never open a mutable local loot UI on a multiplayer client.
+	if NetUtil.is_client():
+		if player != null:
+			player.status_message.emit("Лут трупов пока доступен только хосту", 2.0)
+		return
 	if corpse == null or not is_instance_valid(corpse):
 		return
 	if corpse.has_method("is_humanoid_corpse") and bool(corpse.call("is_humanoid_corpse")):
@@ -1309,6 +1322,16 @@ func _sync_elevator_ui() -> void:
 
 
 func _process(_delta: float) -> void:
+	# Expire unanswered offers and release their prop reservations.
+	var now_ms: int = Time.get_ticks_msec()
+	for offer_key in _network_pickup_offers.keys():
+		var pending_offer: Dictionary = _network_pickup_offers[offer_key]
+		if now_ms - int(pending_offer.get("created_ms", now_ms)) < int(PICKUP_OFFER_TIMEOUT_SEC * 1000.0):
+			continue
+		var reserved_net_id: int = int(pending_offer.get("net_id", 0))
+		if str(_network_pickup_prop_reservations.get(reserved_net_id, "")) == str(offer_key):
+			_network_pickup_prop_reservations.erase(reserved_net_id)
+		_network_pickup_offers.erase(offer_key)
 	if _is_transitioning:
 		return
 	if player and Net.mode != Net.MODE_OFFLINE and Net.handshake_complete:
@@ -1797,14 +1820,68 @@ func _on_network_pickup_requested(peer_id: int, net_id: int, request_id: int) ->
 	if avatar.global_position.distance_to(pickup.global_position) > 3.2:
 		Net.complete_pickup_request(peer_id, request_id, false)
 		return
+	# One live offer per prop prevents two clients from receiving the same stack.
+	if _network_pickup_prop_reservations.has(net_id):
+		Net.complete_pickup_request(peer_id, request_id, false)
+		return
+	# Offer the current stack first. The client reports the accepted amount via
+	# pickup_commit; the host remains authoritative and only consumes that amount.
 	var payload: Dictionary = {"net_id": net_id, "item_id": pickup.item_data.id,
 		"count": pickup.count, "meta": pickup.meta_data.duplicate(true)}
-	pickup.queue_free()
-	Net.broadcast_prop_remove(net_id)
+	var offer_key: String = "%d:%d" % [peer_id, request_id]
+	_network_pickup_offers[offer_key] = {"net_id": net_id, "offered_count": pickup.count,
+		"created_ms": Time.get_ticks_msec(), "peer_id": peer_id}
+	_network_pickup_prop_reservations[net_id] = offer_key
 	Net.complete_pickup_request(peer_id, request_id, true, payload)
 
 
-func _on_network_pickup_result_received(_request_id: int, accepted: bool, prop: Dictionary) -> void:
+func _on_network_pickup_commit_received(peer_id: int, request_id: int, accepted_count: int) -> void:
+	if Net.mode != Net.MODE_HOST or world_manager == null or not is_instance_valid(world_manager):
+		return
+	# The pending offer is keyed by peer/request and resolved against the live prop.
+	# Replayed ACKs are harmless because an already-consumed amount is capped at zero.
+	var key: String = "%d:%d" % [peer_id, request_id]
+	if not _network_pickup_offers.has(key):
+		return
+	var offer: Dictionary = _network_pickup_offers[key]
+	_network_pickup_offers.erase(key)
+	var net_id: int = int(offer.get("net_id", 0))
+	if str(_network_pickup_prop_reservations.get(net_id, "")) == key:
+		_network_pickup_prop_reservations.erase(net_id)
+	var pickup: WorldPickup = null
+	for node in get_tree().get_nodes_in_group("world_pickups"):
+		if node is WorldPickup and int(node.get("net_id")) == net_id:
+			pickup = node as WorldPickup
+			break
+	if pickup == null or not is_instance_valid(pickup):
+		return
+	var accepted: int = clampi(accepted_count, 0, int(offer.get("offered_count", 0)))
+	if accepted <= 0:
+		return
+	pickup.count -= accepted
+	if pickup.count <= 0:
+		pickup.queue_free()
+		Net.broadcast_prop_remove(net_id)
+	else:
+		Net.broadcast_prop_state({"net_id": net_id, "position": pickup.global_position,
+			"rotation": pickup.global_rotation, "velocity": pickup.linear_velocity,
+			"count": pickup.count})
+
+
+func _on_network_pickup_result_received(request_id: int, accepted: bool, prop: Dictionary) -> void:
+	# Reliable RPC retries or a cached host response must never grant the same
+	# offered stack twice on this client.
+	if _network_pickup_client_results.has(request_id):
+		return
+	_network_pickup_client_results[request_id] = true
+	_network_pickup_client_result_order.append(request_id)
+	while _network_pickup_client_result_order.size() > MAX_PICKUP_CLIENT_RESULT_CACHE:
+		_network_pickup_client_results.erase(_network_pickup_client_result_order.pop_front())
+	if NetUtil.is_client():
+		for node in get_tree().get_nodes_in_group("world_pickups"):
+			if node is WorldPickup and int(node.get("pickup_request_id")) == request_id:
+				(node as WorldPickup).pickup_request_pending = false
+				(node as WorldPickup).pickup_request_id = 0
 	if not NetUtil.is_client() or not accepted or player == null or player.inventory == null:
 		return
 	var db: Node = get_tree().root.get_node_or_null("GameDB")
@@ -1815,8 +1892,9 @@ func _on_network_pickup_result_received(_request_id: int, accepted: bool, prop: 
 		return
 	var count: int = clampi(int(prop.get("count", 1)), 1, 9999)
 	var leftover: int = player.inventory.add_item(item, count, prop.get("meta", {}) as Dictionary)
+	var accepted_count: int = clampi(count - leftover, 0, count)
+	Net.commit_pickup(request_id, accepted_count)
 	if leftover > 0:
-		# Host reserved the prop; return the unaccepted remainder as a new host prop later.
 		player.status_message.emit("Не хватает места: предмет получен частично.", 2.0)
 
 
