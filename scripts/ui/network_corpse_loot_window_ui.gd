@@ -1,0 +1,92 @@
+class_name NetworkCorpseLootWindowUI extends DraggableWindow
+
+var corpse_key: String = ""
+var corpse_revision: int = -1
+var corpse_slots: Array = []
+var request_pending: bool = false
+var _rows: VBoxContainer
+var _status: Label
+
+func _init() -> void:
+	window_id = "network_corpse_loot"
+	window_title = "Обыск (сеть)"
+	super._init()
+	visible = false
+	_rows = VBoxContainer.new()
+	_rows.add_theme_constant_override("separation", 5)
+	content_box.add_child(_rows)
+	_status = Label.new()
+	_status.text = "Ожидание снимка хоста…"
+	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	content_box.add_child(_status)
+
+func open_for_corpse_key(key: String) -> void:
+	if key.is_empty():
+		return
+	corpse_key = key
+	corpse_revision = -1
+	corpse_slots.clear()
+	request_pending = false
+	set_title("Обыск трупа")
+	_render_snapshot()
+	open_window()
+
+func apply_snapshot(key: String, snapshot: Array, revision: int) -> void:
+	if key != corpse_key or revision < 0:
+		return
+	corpse_slots = snapshot.duplicate(true)
+	corpse_revision = revision
+	request_pending = false
+	_render_snapshot()
+
+func apply_transaction_result(key: String, snapshot: Array, revision: int, reason: String) -> void:
+	if key != corpse_key:
+		return
+	request_pending = false
+	if revision >= 0:
+		apply_snapshot(key, snapshot, revision)
+	if not reason.is_empty():
+		_status.text = reason
+	_render_snapshot()
+
+func _render_snapshot() -> void:
+	for child in _rows.get_children():
+		child.queue_free()
+	if corpse_revision < 0:
+		_status.text = "Ожидание снимка хоста…"
+		return
+	var any_item := false
+	for i in range(corpse_slots.size()):
+		var slot: Dictionary = corpse_slots[i]
+		var item_id: String = str(slot.get("item_id", ""))
+		var count: int = int(slot.get("count", 0))
+		var row := HBoxContainer.new()
+		var label := Label.new()
+		if item_id.is_empty() or count <= 0:
+			label.text = "%02d — пусто" % (i + 1)
+		else:
+			any_item = true
+			var db: Node = get_tree().root.get_node_or_null("GameDB")
+			var item: ItemData = db.call("make_item_data", item_id) as ItemData if db != null and db.has_method("make_item_data") else null
+			label.text = "%02d — %s × %d" % [i + 1, item.display_name if item != null else item_id, count]
+		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(label)
+		if not item_id.is_empty() and count > 0:
+			var take := Button.new()
+			take.text = "Забрать"
+			take.disabled = request_pending
+			take.pressed.connect(_request_take_slot.bind(i, count))
+			row.add_child(take)
+		_rows.add_child(row)
+	_status.text = ("Revision %d — запрос переноса отправлен…" % corpse_revision) if request_pending else ("Revision %d — труп пуст" % corpse_revision if not any_item else "Содержимое получено от хоста. Выбор предмета отправляет запрос; клиентский инвентарь пока не авторитетен.")
+	
+func _request_take_slot(slot_idx: int, count: int) -> void:
+	if request_pending or corpse_revision < 0 or corpse_key.is_empty():
+		return
+	var request_id: int = Net.request_corpse_transaction(corpse_key,
+		{"type": "take_slot", "slot": slot_idx, "count": count}, corpse_revision)
+	if request_id <= 0:
+		_status.text = "Не удалось отправить запрос хосту."
+		return
+	request_pending = true
+	_render_snapshot()
