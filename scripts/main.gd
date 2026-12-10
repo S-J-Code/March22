@@ -563,8 +563,14 @@ func _on_network_host_requested() -> void:
 		save_menu.show_network_status("Не удалось создать сервер (код %d)" % result)
 
 func _on_network_start_requested() -> void:
-	if Net.mode != Net.MODE_HOST or not Net.handshake_complete:
-		save_menu.show_network_status("Сначала создайте HOST и дождитесь подключения клиента")
+	if Net.mode == Net.MODE_CLIENT:
+		save_menu.show_network_status("СОЕДИНЕНИЕ УСТАНОВЛЕНО · сохранение выбирает HOST")
+		return
+	if Net.mode != Net.MODE_HOST:
+		save_menu.show_network_status("СНАЧАЛА СОЗДАЙТЕ HOST ИЛИ ПОДКЛЮЧИТЕСЬ К СЕССИИ")
+		return
+	if not Net.handshake_complete:
+		save_menu.show_network_status("HOST ЗАПУЩЕН · ДОЖДИТЕСЬ ПОДКЛЮЧЕНИЯ И ПРОВЕРКИ КЛИЕНТА")
 		return
 	save_menu.show_slots("network")
 
