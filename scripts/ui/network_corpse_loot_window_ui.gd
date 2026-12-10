@@ -78,7 +78,7 @@ func _render_snapshot() -> void:
 			take.pressed.connect(_request_take_slot.bind(i, count))
 			row.add_child(take)
 		_rows.add_child(row)
-	_status.text = ("Revision %d — запрос переноса отправлен…" % corpse_revision) if request_pending else ("Revision %d — труп пуст" % corpse_revision if not any_item else "Содержимое получено от хоста. Выбор предмета отправляет запрос; клиентский инвентарь пока не авторитетен.")
+	_status.text = ("Revision %d — запрос переноса отправлен…" % corpse_revision) if request_pending else ("Revision %d — труп пуст" % corpse_revision if not any_item else "Содержимое получено от хоста. Выберите предмет для переноса в свой инвентарь.")
 	
 func _request_take_slot(slot_idx: int, count: int) -> void:
 	if request_pending or corpse_revision < 0 or corpse_key.is_empty():
