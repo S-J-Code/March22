@@ -1992,6 +1992,7 @@ func _on_network_prop_spawn_received(prop: Dictionary) -> void:
 		var flare := FlareEntity.new()
 		flare.net_id = int(prop.get("net_id", 0))
 		flare.start_lit = bool(prop.get("lit", true))
+		flare.start_burn_left = float(prop.get("burn_left", -1.0))
 		world_manager.add_child(flare)
 		flare.global_position = prop.get("position", Vector3.ZERO) as Vector3
 		flare.global_rotation = prop.get("rotation", Vector3.ZERO) as Vector3
@@ -2035,8 +2036,15 @@ func _on_network_prop_state_received(prop: Dictionary) -> void:
 			if pickup is FlareEntity:
 				var flare := pickup as FlareEntity
 				flare._time_left = maxf(0.0, float(prop.get("burn_left", flare._time_left)))
-				flare.is_burning = bool(prop.get("lit", flare.is_burning))
-				FlareVisual.apply_state(flare._flare_rig, flare.is_burning, not flare.is_burning, flare._time_left, flare.fade_duration)
+				var host_lit: bool = bool(prop.get("lit", flare.is_burning))
+				if not host_lit and flare.is_burning:
+					flare._become_spent_marker(false)
+					if world_manager != null and is_instance_valid(world_manager):
+						world_manager.register_network_spent_flare(flare)
+				else:
+					flare.is_burning = true
+					FlareVisual.apply_state(flare._flare_rig, true, false, flare._time_left, flare.fade_duration)
+					flare._update_flicker()
 			return
 
 
