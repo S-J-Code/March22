@@ -161,9 +161,9 @@ func leave_session() -> void:
 	var api: MultiplayerAPI = get_tree().get_multiplayer()
 	if api.multiplayer_peer != null:
 		api.multiplayer_peer.close()
-		api.multiplayer_peer = null
-
-	multiplayer_peer = null
+	var offline_peer := OfflineMultiplayerPeer.new()
+	api.multiplayer_peer = offline_peer
+	multiplayer_peer = offline_peer
 	mode = MODE_OFFLINE
 	connected_peers.clear()
 	handshake_peers.clear()

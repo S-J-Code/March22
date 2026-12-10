@@ -98,6 +98,7 @@ func _ready() -> void:
 	Net.handshake_succeeded.connect(_on_network_handshake_succeeded)
 	Net.peer_left.connect(_on_network_peer_left)
 	Net.session_ended.connect(_on_network_session_ended)
+	Net.session_started.connect(_on_network_session_started)
 	Net.connection_status_changed.connect(_on_network_status_changed)
 	Net.peer_joined.connect(_on_network_peer_joined)
 	Net.shared_expedition_started.connect(_on_shared_expedition_started)
@@ -510,6 +511,11 @@ func _on_main_menu_multiplayer_requested() -> void:
 	return
 
 func _on_network_status_changed(status: String) -> void:
+	if status == "server_disconnected" and Net.mode == Net.MODE_CLIENT:
+		if save_menu != null:
+			save_menu.show_network_status("Соединение с хостом потеряно")
+		# Do not capture or save the remote session world into the local slot.
+		_reset_to_main_menu(false)
 	if save_menu == null:
 		return
 	match status:
@@ -539,8 +545,15 @@ func _on_network_start_requested() -> void:
 		return
 	save_menu.show_slots("new")
 
-func _on_shared_expedition_started(slot: String, seed: int) -> void:
-	_on_start_new_game(slot, seed, false)
+func _on_shared_expedition_started(_slot: String, seed: int) -> void:
+	# The host save slot name is private session metadata, not a local client slot.
+	if save_manager != null:
+		save_manager.write_enabled = false
+	_on_start_new_game("network_guest", seed, false)
+
+func _on_network_session_started(mode: int) -> void:
+	if save_manager != null:
+		save_manager.write_enabled = mode != Net.MODE_CLIENT
 
 func _on_network_join_requested(address: String) -> void:
 	var result: Error = Net.join_session(address)
@@ -2903,6 +2916,8 @@ func _on_network_peer_left(peer_id: int) -> void:
 
 
 func _on_network_session_ended() -> void:
+	if save_manager != null:
+		save_manager.write_enabled = true
 	_network_combat_rate_ms.clear()
 	if network_player_spawner != null:
 		network_player_spawner.call("clear_remote_avatars")

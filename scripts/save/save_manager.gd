@@ -6,6 +6,8 @@ const MAX_MINE_LEVEL: int = 5
 
 var current_slot: String = "slot_1"
 var data: Dictionary = {}
+# CLIENT keeps session state in memory and must never overwrite local save files.
+var write_enabled: bool = true
 
 
 func get_slot_path(slot: String) -> String:
@@ -837,11 +839,38 @@ func restore_base_stations(base_world: BaseWorld) -> void:
 
 
 func save_game() -> void:
+	if not write_enabled:
+		return
 	DirAccess.make_dir_recursive_absolute(SAVE_DIR)
-	var f := FileAccess.open(get_slot_path(current_slot), FileAccess.WRITE)
-	if f:
-		f.store_string(JSON.stringify(data, "\t"))
-		f.close()
+	var target_path: String = get_slot_path(current_slot)
+	var tmp_path: String = target_path + ".tmp"
+	var backup_path: String = target_path + ".bak"
+	var f := FileAccess.open(tmp_path, FileAccess.WRITE)
+	if f == null:
+		push_error("SaveManager: failed to open temporary save file: %s" % tmp_path)
+		return
+	f.store_string(JSON.stringify(data, "\t"))
+	f.flush()
+	f.close()
+
+	# Keep the previous valid save as a backup while replacing the target.
+	var target_exists: bool = FileAccess.file_exists(target_path)
+	if target_exists:
+		if FileAccess.file_exists(backup_path):
+			DirAccess.remove_absolute(backup_path)
+		var backup_error: Error = DirAccess.rename_absolute(target_path, backup_path)
+		if backup_error != OK:
+			DirAccess.remove_absolute(tmp_path)
+			push_error("SaveManager: failed to backup existing save (error %d)" % backup_error)
+			return
+
+	var replace_error: Error = DirAccess.rename_absolute(tmp_path, target_path)
+	if replace_error != OK:
+		if target_exists and FileAccess.file_exists(backup_path):
+			DirAccess.rename_absolute(backup_path, target_path)
+		DirAccess.remove_absolute(tmp_path)
+		push_error("SaveManager: failed to atomically replace save (error %d)" % replace_error)
+		return
 
 
 func _derive_level_seed(master_seed: int, level_num: int) -> int:
