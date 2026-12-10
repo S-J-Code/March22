@@ -119,6 +119,9 @@ signal corpse_snapshot_received(corpse_key: String, snapshot: Array, revision: i
 signal corpse_transaction_result_received(corpse_key: String, request_id: int, accepted: bool, snapshot: Array, revision: int, reason: String)
 var _corpse_request_id: int = 0
 var _last_corpse_transaction_request_by_peer: Dictionary = {}
+var _corpse_transaction_result_cache: Dictionary = {}
+var _corpse_transaction_result_order: Array[String] = []
+const MAX_CORPSE_TRANSACTION_RESULT_CACHE: int = 256
 var _next_prop_net_id: int = 0
 var _pickup_request_id: int = 0
 var _last_pickup_request_by_peer: Dictionary = {}
@@ -1099,9 +1102,20 @@ func send_corpse_snapshot(peer_id: int, corpse_key: String, snapshot: Array, rev
 	_rpc_corpse_snapshot.rpc_id(peer_id, corpse_key, snapshot.duplicate(true), revision)
 
 func send_corpse_transaction_result(peer_id: int, corpse_key: String, request_id: int, accepted: bool, snapshot: Array, revision: int, reason: String = "") -> void:
-	if mode != MODE_HOST or peer_id <= 0 or not connected_peers.has(peer_id) or request_id <= 0 or snapshot.size() > 128:
+	if mode != MODE_HOST or peer_id <= 0 or request_id <= 0 or snapshot.size() > 128:
 		return
-	_rpc_corpse_transaction_result.rpc_id(peer_id, corpse_key, request_id, accepted, snapshot.duplicate(true), revision, reason)
+	var cache_key: String = "%d:%d" % [peer_id, request_id]
+	var result: Dictionary = {
+		"corpse_key": corpse_key, "accepted": accepted,
+		"snapshot": snapshot.duplicate(true), "revision": revision, "reason": reason
+	}
+	if not _corpse_transaction_result_cache.has(cache_key):
+		_corpse_transaction_result_order.append(cache_key)
+	_corpse_transaction_result_cache[cache_key] = result
+	while _corpse_transaction_result_order.size() > MAX_CORPSE_TRANSACTION_RESULT_CACHE:
+		_corpse_transaction_result_cache.erase(_corpse_transaction_result_order.pop_front())
+	if connected_peers.has(peer_id):
+		_rpc_corpse_transaction_result.rpc_id(peer_id, corpse_key, request_id, accepted, snapshot.duplicate(true), revision, reason)
 
 func request_pickup(net_id: int) -> int:
 	if mode != MODE_CLIENT or not handshake_complete or net_id <= 0:
@@ -1204,6 +1218,12 @@ func _rpc_request_corpse_transaction(corpse_key: String, operation: Dictionary, 
 		return
 	var sender_id: int = multiplayer.get_remote_sender_id()
 	if not _is_ready_sender(sender_id):
+		return
+	var cache_key: String = "%d:%d" % [sender_id, request_id]
+	if _corpse_transaction_result_cache.has(cache_key):
+		var cached: Dictionary = _corpse_transaction_result_cache[cache_key]
+		_rpc_corpse_transaction_result.rpc_id(sender_id, request_id, bool(cached.get("accepted", false)),
+			cached.get("snapshot", []) as Array, int(cached.get("revision", -1)), str(cached.get("reason", "")))
 		return
 	var last_id: int = int(_last_corpse_transaction_request_by_peer.get(sender_id, 0))
 	if request_id <= last_id:
