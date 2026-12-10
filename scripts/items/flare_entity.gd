@@ -143,6 +143,7 @@ func _become_spent_marker(emit_sig: bool = true) -> void:
 
 	if emit_sig:
 		flare_extinguished.emit(self)
+	set_process(false)
 
 
 func get_marker_save_data() -> Dictionary:
