@@ -572,10 +572,6 @@ func _on_network_corpse_item_commit_received(peer_id: int, corpse_key: String, r
 	if slot_idx < 0 or slot_idx >= int(corpse.call("get_loot_slot_count")):
 		Net.send_corpse_transaction_result(peer_id, corpse_key, request_id, false, _serialize_corpse_loot(corpse), revision, "Corpse changed during transfer.")
 		return
-	var avatar: Node3D = network_player_spawner.get("avatars_by_peer").get(peer_id) as Node3D if network_player_spawner != null else null
-	if avatar == null or not is_instance_valid(avatar) or avatar.global_position.distance_to(corpse.global_position) > 3.2:
-		Net.send_corpse_transaction_result(peer_id, corpse_key, request_id, false, _serialize_corpse_loot(corpse), revision, "Too far from corpse.")
-		return
 	var slot: Dictionary = corpse.call("get_loot_slot", slot_idx).duplicate(true)
 	var item: ItemData = slot.get("item") as ItemData
 	var offered_count: int = int(offer.get("count", 0))
