@@ -2641,7 +2641,7 @@ func _on_network_brush_request_received(peer_id: int, request_id: int, operation
 			expected_radius = float(dynamite_cfg.get("blast_radius", 3.2))
 			var expected_strength: float = -float(dynamite_cfg.get("blast_strength", 340.0))
 			max_distance = 10.0
-			if radius != expected_radius or not is_equal_approx(strength, expected_strength) \\
+			if radius != expected_radius or not is_equal_approx(strength, expected_strength) \
 					or actor_distance > max_distance:
 				Net.reject_brush_request(peer_id, request_id, "invalid_explosion", operation)
 				return
