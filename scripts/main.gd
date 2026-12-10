@@ -21,6 +21,7 @@ var _network_pickaxe_ore_accum: Dictionary = {}
 var _network_pickup_offers: Dictionary = {}
 var _network_pickup_client_results: Dictionary = {}
 var _network_corpse_revisions: Dictionary = {}
+var _network_corpse_client_snapshots: Dictionary = {}
 var _network_pickup_client_result_order: Array[int] = {}
 const MAX_PICKUP_CLIENT_RESULT_CACHE: int = 256
 var _network_pickup_prop_reservations: Dictionary = {}
@@ -159,6 +160,8 @@ func _ready() -> void:
 	Net.pickup_commit_received.connect(_on_network_pickup_commit_received)
 	Net.corpse_snapshot_requested.connect(_on_network_corpse_snapshot_requested)
 	Net.corpse_transaction_requested.connect(_on_network_corpse_transaction_requested)
+	Net.corpse_snapshot_received.connect(_on_network_corpse_snapshot_received)
+	Net.corpse_transaction_result_received.connect(_on_network_corpse_transaction_result_received)
 
 	save_manager = SaveManager.new()
 	save_manager.name = "SaveManager"
@@ -477,12 +480,46 @@ func _on_network_corpse_transaction_requested(peer_id: int, corpse_key: String, 
 	# remove host corpse items until an authoritative inventory grant/ACK exists.
 	Net.send_corpse_transaction_result(peer_id, corpse_key, request_id, false, _serialize_corpse_loot(corpse), revision, "Player inventory transaction is not implemented.")
 
+func _on_network_corpse_snapshot_received(corpse_key: String, snapshot: Array, revision: int) -> void:
+	if Net.mode != Net.MODE_CLIENT or corpse_key.is_empty() or revision < 0:
+		return
+	var safe_snapshot: Array = []
+	for raw_slot in snapshot:
+		if typeof(raw_slot) != TYPE_DICTIONARY:
+			return
+		var slot: Dictionary = raw_slot
+		var item_id: String = str(slot.get("item_id", ""))
+		var count: int = int(slot.get("count", 0))
+		var meta: Variant = slot.get("meta", {})
+		if item_id.length() > 128 or count < 0 or count > 9999 or typeof(meta) != TYPE_DICTIONARY or (meta as Dictionary).size() > 32:
+			return
+		safe_snapshot.append({"item_id": item_id, "count": count, "meta": (meta as Dictionary).duplicate(true)})
+	_network_corpse_client_snapshots[corpse_key] = {"revision": revision, "slots": safe_snapshot}
+	if player != null:
+		player.status_message.emit("Получен снимок лута трупа. Перенос предметов ожидает сетевую транзакцию.", 2.5)
+
+func _on_network_corpse_transaction_result_received(corpse_key: String, _request_id: int, _accepted: bool, snapshot: Array, revision: int, reason: String) -> void:
+	if Net.mode != Net.MODE_CLIENT or corpse_key.is_empty():
+		return
+	if revision >= 0:
+		_on_network_corpse_snapshot_received(corpse_key, snapshot, revision)
+	if player != null and not reason.is_empty():
+		player.status_message.emit("Лут: " + reason, 2.5)
+
 func _on_corpse_loot_requested(corpse: Node) -> void:
 	# Corpse inventory is still local until T-54 network container transactions
 	# are implemented. Never open a mutable local loot UI on a multiplayer client.
 	if NetUtil.is_client():
+		if corpse == null or not is_instance_valid(corpse):
+			return
+		var corpse_key: String = str(corpse.get("spawn_key"))
+		if corpse_key.is_empty():
+			if player != null:
+				player.status_message.emit("У трупа нет сетевого идентификатора.", 2.0)
+			return
+		var request_id: int = Net.request_corpse_snapshot(corpse_key)
 		if player != null:
-			player.status_message.emit("Лут трупов пока доступен только хосту", 2.0)
+			player.status_message.emit("Запрос содержимого трупа отправлен хосту (id %d)." % request_id, 2.0)
 		return
 	if corpse == null or not is_instance_valid(corpse):
 		return
