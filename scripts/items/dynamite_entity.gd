@@ -172,7 +172,7 @@ func explode() -> void:
 		if e.has_method("apply_knockback"):
 			e.call("apply_knockback", dir * knockback)
 
-	var player := get_tree().get_first_node_in_group("player") as Node3D
+	var player := Net.local_player as Node3D
 	if player != null and is_instance_valid(player):
 		var to_p: Vector3 = player.global_position - blast_pos
 		if to_p.length() <= self_radius:
