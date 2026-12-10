@@ -102,6 +102,7 @@ func _ready() -> void:
 	Net.connection_status_changed.connect(_on_network_status_changed)
 	Net.peer_joined.connect(_on_network_peer_joined)
 	Net.shared_expedition_started.connect(_on_shared_expedition_started)
+	Net.shared_expedition_loaded.connect(_on_shared_expedition_loaded)
 	Net.raid.connect("proposal_received", Callable(self, "_on_network_raid_proposal_received"))
 	Net.raid.connect("begin_loading_received", Callable(self, "_on_network_raid_begin_loading"))
 	Net.raid.connect("commit_received", Callable(self, "_on_network_raid_commit_received"))
@@ -305,6 +306,7 @@ func _ready() -> void:
 	save_menu.network_host_requested.connect(_on_network_host_requested)
 	save_menu.network_join_requested.connect(_on_network_join_requested)
 	save_menu.network_start_requested.connect(_on_network_start_requested)
+	save_menu.network_load_requested.connect(_on_network_load_requested)
 	ui_layer.add_child(save_menu)
 
 	codex_window = CodexWindowUI.new()
@@ -543,13 +545,32 @@ func _on_network_start_requested() -> void:
 	if Net.mode != Net.MODE_HOST or not Net.handshake_complete:
 		save_menu.show_network_status("Сначала создайте HOST и дождитесь подключения клиента")
 		return
-	save_menu.show_slots("new")
+	save_menu.show_slots("network")
+
+func _on_network_load_requested(slot: String) -> void:
+	if Net.mode != Net.MODE_HOST or not Net.handshake_complete:
+		save_menu.show_network_status("Для загрузки сетевого сохранения нужен HOST и подключённый клиент")
+		return
+	if save_manager == null or not save_manager.load_game(slot):
+		save_menu.show_network_status("Не удалось загрузить сохранение %s" % slot)
+		return
+	# Send the loaded world state to guests. Their local player profile is not shared.
+	Net.broadcast_expedition_loaded(save_manager.data.duplicate(true))
+	_start_loaded_game(true)
 
 func _on_shared_expedition_started(_slot: String, seed: int) -> void:
 	# The host save slot name is private session metadata, not a local client slot.
 	if save_manager != null:
 		save_manager.write_enabled = false
 	_on_start_new_game("network_guest", seed, false)
+
+func _on_shared_expedition_loaded(shared_data: Dictionary) -> void:
+	if save_manager == null or shared_data.is_empty():
+		return
+	save_manager.data = shared_data.duplicate(true)
+	save_manager.current_slot = "network_guest"
+	save_manager.write_enabled = false
+	_start_loaded_game(false)
 
 func _on_network_session_started(mode: int) -> void:
 	if save_manager != null:
@@ -605,15 +626,28 @@ func _on_start_new_game(slot: String, shared_seed: int = 0, broadcast_start: boo
 func _on_load_game(slot: String) -> void:
 	if not save_manager.load_game(slot):
 		return
-	if player and player.inventory:
-		save_manager.restore_player_inventory(player.inventory)
-	if player and player.stats:
-		save_manager.restore_player_stats(player.stats)
+	_start_loaded_game(true)
+
+
+func _start_loaded_game(restore_player_profile: bool) -> void:
+	if restore_player_profile:
+		if player and player.inventory:
+			save_manager.restore_player_inventory(player.inventory)
+		if player and player.stats:
+			save_manager.restore_player_stats(player.stats)
+	else:
+		# Guests start with their own character state; host profile data stays host-only.
+		if player and player.inventory:
+			player.inventory.reset_to_starter()
+		if player and player.stats:
+			player.stats.load_save_data({})
 	if progression:
 		save_manager.restore_progression(progression)
 	_apply_progression()
-	if player and player.survival:
+	if restore_player_profile and player and player.survival:
 		save_manager.restore_player_survival(player.survival)
+	elif player and player.survival:
+		player.survival.reset_suit()
 	_live_doppelgangers.clear()
 	_session_active = true
 	save_menu.visible = false

@@ -37,6 +37,7 @@ var remote_protocol_version: int = -1
 signal handshake_succeeded(peer_id: int)
 signal handshake_rejected(peer_id: int, reason: String)
 signal shared_expedition_started(slot: String, seed: int)
+signal shared_expedition_loaded(save_data: Dictionary)
 signal base_chest_snapshot_received(snapshot: Dictionary)
 signal base_chest_change_requested(peer_id: int, snapshot: Dictionary, expected_revision: int, request_id: int)
 signal base_chest_transaction_rejected(request_id: int, current_revision: int)
@@ -267,11 +268,24 @@ func broadcast_expedition_start(slot: String, seed: int) -> void:
 		return
 	_rpc_shared_expedition_start.rpc(slot, seed)
 
+
+func broadcast_expedition_loaded(save_data: Dictionary) -> void:
+	if mode != MODE_HOST or not handshake_complete or save_data.is_empty():
+		return
+	_rpc_shared_expedition_loaded.rpc(save_data)
+
 @rpc("authority", "call_remote", "reliable")
 func _rpc_shared_expedition_start(slot: String, seed: int) -> void:
 	if mode != MODE_CLIENT:
 		return
 	shared_expedition_started.emit(slot, seed)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_shared_expedition_loaded(save_data: Dictionary) -> void:
+	if mode != MODE_CLIENT or save_data.is_empty():
+		return
+	shared_expedition_loaded.emit(save_data)
 
 
 func send_player_pose(world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int) -> void:

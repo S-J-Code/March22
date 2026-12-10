@@ -25,6 +25,7 @@ signal network_start_requested()
 
 signal start_new_game_requested(slot: String)
 signal load_game_requested(slot: String)
+signal network_load_requested(slot: String)
 
 
 func _init() -> void:
@@ -164,7 +165,12 @@ func _init() -> void:
 	_continue_btn.custom_minimum_size = Vector2(0, 42)
 	_continue_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_continue_btn.focus_mode = Control.FOCUS_NONE
-	_continue_btn.pressed.connect(func(): load_game_requested.emit(_selected_slot))
+	_continue_btn.pressed.connect(func():
+		if _mode == "network":
+			network_load_requested.emit(_selected_slot)
+		else:
+			load_game_requested.emit(_selected_slot)
+	)
 	actions.add_child(_continue_btn)
 
 	_new_btn = Button.new()
@@ -272,10 +278,15 @@ func show_slots(mode: String) -> void:
 	_slot_shell.visible = true
 	_title_label.text = "ВЫБОР ЭКСПЕДИЦИИ"
 	_subtitle_label.text = "ВЫБЕРИТЕ СЛОТ СОХРАНЕНИЯ"
-	_new_btn.visible = mode == "new"
-	_continue_btn.visible = mode == "load"
+	_new_btn.visible = mode == "new" or mode == "network"
+	_continue_btn.visible = mode == "load" or mode == "network"
 	if mode == "new":
 		_new_btn.text = "Начать заново" if save_manager and save_manager.has_save(_selected_slot) else "Создать"
+	elif mode == "network":
+		_new_btn.text = "Новая экспедиция HOST"
+		_continue_btn.text = "Загрузить сохранение HOST"
+	else:
+		_continue_btn.text = "Загрузить"
 	refresh_slot_info()
 
 
@@ -380,7 +391,10 @@ func refresh_slot_info() -> void:
 	var sel_exists: bool = save_manager.has_save(_selected_slot)
 	_continue_btn.disabled = not sel_exists
 	_delete_btn.disabled = not sel_exists
-	_new_btn.text = "Перезаписать" if sel_exists else "Новая игра"
+	if _mode == "network":
+		_new_btn.text = "Перезаписать и начать HOST" if sel_exists else "Новая экспедиция HOST"
+	else:
+		_new_btn.text = "Перезаписать" if sel_exists else "Новая игра"
 	_detail_lbl.text = "Выбран %s (%s)" % [_selected_slot.to_upper(), "есть сохранение" if sel_exists else "свободен"]
 
 
