@@ -52,13 +52,6 @@ static func local_player() -> Node3D:
 		if candidate is Node3D and is_instance_valid(candidate):
 			return candidate as Node3D
 
-	# Fallback нужен только до миграции Main на Net.local_player
-	# и для старых headless-проверок. В сетевом режиме код должен
-	# использовать явную ссылку, а не случайного участника группы.
-	var loop: MainLoop = Engine.get_main_loop()
-	if loop is SceneTree:
-		var tree: SceneTree = loop as SceneTree
-		return tree.get_first_node_in_group("player") as Node3D
 	return null
 
 
