@@ -1040,6 +1040,115 @@ func _rpc_brush_rejected(request_id: int, reason: String, operation: Dictionary)
 	brush_rejected.emit(request_id, reason, operation.duplicate(true))
 
 
+# T-54: lifecycle RPCs for world props and single-owner pickup requests.
+func allocate_prop_net_id() -> int:
+	if mode != MODE_HOST:
+		return 0
+	_next_prop_net_id += 1
+	return _next_prop_net_id
+
+
+func broadcast_prop_spawn(prop: Dictionary) -> void:
+	if mode != MODE_HOST or not handshake_complete or prop.is_empty() or prop.size() > 20:
+		return
+	_send_to_ready_peers(_rpc_prop_spawn, [prop.duplicate(true)])
+
+
+func broadcast_prop_state(prop: Dictionary) -> void:
+	if mode != MODE_HOST or not handshake_complete or prop.is_empty() or prop.size() > 20:
+		return
+	_send_to_ready_peers(_rpc_prop_state, [prop.duplicate(true)])
+
+
+func broadcast_prop_settled(net_id: int, position: Vector3, rotation: Vector3, velocity: Vector3) -> void:
+	if mode != MODE_HOST or not handshake_complete or net_id <= 0 or not position.is_finite() or not rotation.is_finite() or not velocity.is_finite():
+		return
+	_send_to_ready_peers(_rpc_prop_settled, [net_id, position, rotation, velocity])
+
+
+func broadcast_prop_remove(net_id: int) -> void:
+	if mode != MODE_HOST or not handshake_complete or net_id <= 0:
+		return
+	_send_to_ready_peers(_rpc_prop_remove, [net_id])
+
+
+func request_pickup(net_id: int) -> int:
+	if mode != MODE_CLIENT or not handshake_complete or net_id <= 0:
+		return -1
+	_pickup_request_id += 1
+	_rpc_request_pickup.rpc_id(1, net_id, _pickup_request_id)
+	return _pickup_request_id
+
+
+func complete_pickup_request(peer_id: int, request_id: int, accepted: bool, prop: Dictionary = {}) -> void:
+	if mode != MODE_HOST or peer_id <= 0 or request_id <= 0:
+		return
+	var key: String = "%d:%d" % [peer_id, request_id]
+	var result: Dictionary = {"accepted": accepted, "prop": prop.duplicate(true)}
+	if not _pickup_result_cache.has(key):
+		_pickup_result_order.append(key)
+	_pickup_result_cache[key] = result
+	while _pickup_result_order.size() > MAX_PICKUP_RESULT_CACHE:
+		_pickup_result_cache.erase(_pickup_result_order.pop_front())
+	if peer_id == 1:
+		pickup_result_received.emit(request_id, accepted, prop.duplicate(true))
+	elif connected_peers.has(peer_id):
+		_rpc_pickup_result.rpc_id(peer_id, request_id, accepted, prop)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_pickup(net_id: int, request_id: int) -> void:
+	if mode != MODE_HOST or not handshake_complete or net_id <= 0 or request_id <= 0:
+		return
+	var sender_id: int = multiplayer.get_remote_sender_id()
+	if not _is_ready_sender(sender_id):
+		return
+	var key: String = "%d:%d" % [sender_id, request_id]
+	if _pickup_result_cache.has(key):
+		var cached: Dictionary = _pickup_result_cache[key]
+		_rpc_pickup_result.rpc_id(sender_id, request_id, bool(cached.get("accepted", false)), cached.get("prop", {}) as Dictionary)
+		return
+	if request_id <= int(_last_pickup_request_by_peer.get(sender_id, 0)):
+		complete_pickup_request(sender_id, request_id, false)
+		return
+	_last_pickup_request_by_peer[sender_id] = request_id
+	pickup_requested.emit(sender_id, net_id, request_id)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_prop_spawn(prop: Dictionary) -> void:
+	if mode != MODE_CLIENT or prop.is_empty() or prop.size() > 20 or int(prop.get("net_id", 0)) <= 0:
+		return
+	prop_spawn_received.emit(prop.duplicate(true))
+
+
+@rpc("authority", "call_remote", "unreliable_ordered", 1)
+func _rpc_prop_state(prop: Dictionary) -> void:
+	if mode != MODE_CLIENT or prop.is_empty() or prop.size() > 20 or int(prop.get("net_id", 0)) <= 0:
+		return
+	prop_state_received.emit(prop.duplicate(true))
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_prop_settled(net_id: int, position: Vector3, rotation: Vector3, velocity: Vector3) -> void:
+	if mode != MODE_CLIENT or net_id <= 0 or not position.is_finite() or not rotation.is_finite() or not velocity.is_finite():
+		return
+	prop_settled_received.emit(net_id, position, rotation, velocity)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_prop_remove(net_id: int) -> void:
+	if mode == MODE_CLIENT and net_id > 0:
+		prop_remove_received.emit(net_id)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_pickup_result(request_id: int, accepted: bool, prop: Dictionary) -> void:
+	if mode != MODE_CLIENT or request_id <= 0 or prop.size() > 20:
+		return
+	pickup_result_received.emit(request_id, accepted, prop.duplicate(true))
+
+
 # T-26: clients report death; only the listen-server confirms it.
 func set_authoritative_location_state(location: int, level: int) -> void:
 	if mode != MODE_HOST:
