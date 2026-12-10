@@ -36,22 +36,21 @@ func _physics_process(delta: float) -> void:
 
 
 func is_lit() -> bool:
-	var target: PlayerController = host.perception.target
-	if target == null:
+	var target: Node3D = host.perception.target
+	if target == null or not is_instance_valid(target):
 		return false
 	var center: Vector3 = host.global_position + Vector3(0.0, host.center_offset, 0.0)
 
 	# Фонарь игрока (конус)
-	if target.is_flashlight_on:
-		var flash := target.get_node_or_null("Visuals/Flashlight") as SpotLight3D
-		if flash and flash.visible:
-			var to_me: Vector3 = center - flash.global_position
-			var d: float = to_me.length()
-			if d > 0.1 and d <= flash.spot_range:
-				var fwd: Vector3 = -flash.global_transform.basis.z
-				if rad_to_deg(fwd.angle_to(to_me)) <= flash.spot_angle:
-					if host.has_los_between(flash.global_position, center):
-						return true
+	var flash := target.get_node_or_null("Visuals/Flashlight") as SpotLight3D
+	if flash != null and flash.visible:
+		var to_me: Vector3 = center - flash.global_position
+		var d: float = to_me.length()
+		if d > 0.1 and d <= flash.spot_range:
+			var fwd: Vector3 = -flash.global_transform.basis.z
+			if rad_to_deg(fwd.angle_to(to_me)) <= flash.spot_angle:
+				if host.has_los_between(flash.global_position, center):
+					return true
 
 	# Файеры рядом
 	if host.world_manager:
