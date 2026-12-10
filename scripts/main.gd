@@ -1706,6 +1706,26 @@ func _apply_network_death_world_consequences(death_pos: Vector3, location: int, 
 func _on_network_prop_spawn_received(prop: Dictionary) -> void:
 	if not NetUtil.is_client() or world_manager == null or not is_instance_valid(world_manager):
 		return
+	var kind: String = str(prop.get("kind", "pickup"))
+	if kind == "dynamite":
+		var dyn := DynamiteEntity.new()
+		dyn.net_id = int(prop.get("net_id", 0))
+		dyn.fuse_time = clampf(float(prop.get("fuse_time", 2.2)), 0.1, 10.0)
+		dyn.owner_peer_id = clampi(int(prop.get("owner_peer_id", 1)), 1, 65535)
+		world_manager.add_child(dyn)
+		dyn.global_position = prop.get("position", Vector3.ZERO) as Vector3
+		dyn.global_rotation = prop.get("rotation", Vector3.ZERO) as Vector3
+		dyn.freeze = true
+		return
+	if kind == "flare":
+		var flare := FlareEntity.new()
+		flare.net_id = int(prop.get("net_id", 0))
+		flare.start_lit = bool(prop.get("lit", true))
+		world_manager.add_child(flare)
+		flare.global_position = prop.get("position", Vector3.ZERO) as Vector3
+		flare.global_rotation = prop.get("rotation", Vector3.ZERO) as Vector3
+		flare.freeze = true
+		return
 	var item_id: String = str(prop.get("item_id", ""))
 	var db: Node = get_tree().root.get_node_or_null("GameDB")
 	if item_id.is_empty() or db == null or not db.has_method("make_item_data"):
@@ -1728,12 +1748,14 @@ func _on_network_prop_state_received(prop: Dictionary) -> void:
 	if not NetUtil.is_client():
 		return
 	var net_id: int = int(prop.get("net_id", 0))
-	for node in get_tree().get_nodes_in_group("world_pickups"):
-		if int(node.get("net_id")) == net_id and node is WorldPickup:
-			var pickup := node as WorldPickup
+	for node in get_tree().get_nodes_in_group("world_pickups") + get_tree().get_nodes_in_group("dynamite_entities") + get_tree().get_nodes_in_group("flares"):
+		if int(node.get("net_id")) == net_id and node is Node3D:
+			var pickup := node as Node3D
 			pickup.global_position = prop.get("position", pickup.global_position) as Vector3
 			pickup.global_rotation = prop.get("rotation", pickup.global_rotation) as Vector3
 			pickup.linear_velocity = prop.get("velocity", Vector3.ZERO) as Vector3
+			if pickup is RigidBody3D:
+				(pickup as RigidBody3D).freeze = false
 			return
 
 
