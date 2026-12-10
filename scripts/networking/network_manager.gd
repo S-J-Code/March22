@@ -117,6 +117,8 @@ signal corpse_snapshot_requested(peer_id: int, corpse_key: String, request_id: i
 signal corpse_transaction_requested(peer_id: int, corpse_key: String, operation: Dictionary, expected_revision: int, request_id: int)
 signal corpse_snapshot_received(corpse_key: String, snapshot: Array, revision: int)
 signal corpse_transaction_result_received(corpse_key: String, request_id: int, accepted: bool, snapshot: Array, revision: int, reason: String)
+signal corpse_item_offer_received(corpse_key: String, request_id: int, item_id: String, count: int, meta: Dictionary, revision: int)
+signal corpse_item_commit_received(peer_id: int, corpse_key: String, request_id: int, accepted_count: int)
 var _corpse_request_id: int = 0
 var _last_corpse_transaction_request_by_peer: Dictionary = {}
 var _corpse_transaction_result_cache: Dictionary = {}
@@ -1117,6 +1119,18 @@ func send_corpse_transaction_result(peer_id: int, corpse_key: String, request_id
 	if connected_peers.has(peer_id):
 		_rpc_corpse_transaction_result.rpc_id(peer_id, corpse_key, request_id, accepted, snapshot.duplicate(true), revision, reason)
 
+func send_corpse_item_offer(peer_id: int, corpse_key: String, request_id: int, item_id: String, count: int, meta: Dictionary, revision: int) -> void:
+	if mode != MODE_HOST or peer_id <= 0 or not connected_peers.has(peer_id) or request_id <= 0 or item_id.is_empty() or count <= 0:
+		return
+	_rpc_corpse_item_offer.rpc_id(peer_id, corpse_key, request_id, item_id, count, meta.duplicate(true), revision)
+
+
+func commit_corpse_item(corpse_key: String, request_id: int, accepted_count: int) -> void:
+	if mode != MODE_CLIENT or not handshake_complete or corpse_key.is_empty() or request_id <= 0 or accepted_count < 0:
+		return
+	_rpc_corpse_item_commit.rpc_id(1, corpse_key, request_id, accepted_count)
+
+
 func request_pickup(net_id: int) -> int:
 	if mode != MODE_CLIENT or not handshake_complete or net_id <= 0:
 		return -1
@@ -1231,6 +1245,23 @@ func _rpc_request_corpse_transaction(corpse_key: String, operation: Dictionary, 
 		return
 	_last_corpse_transaction_request_by_peer[sender_id] = request_id
 	corpse_transaction_requested.emit(sender_id, corpse_key, operation.duplicate(true), expected_revision, request_id)
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_corpse_item_offer(corpse_key: String, request_id: int, item_id: String, count: int, meta: Dictionary, revision: int) -> void:
+	if mode != MODE_CLIENT or corpse_key.is_empty() or corpse_key.length() > 160 or request_id <= 0 or item_id.is_empty() or item_id.length() > 128 or count <= 0 or count > 9999 or meta.size() > 32:
+		return
+	corpse_item_offer_received.emit(corpse_key, request_id, item_id, count, meta.duplicate(true), revision)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_corpse_item_commit(corpse_key: String, request_id: int, accepted_count: int) -> void:
+	if mode != MODE_HOST or not handshake_complete or corpse_key.is_empty() or corpse_key.length() > 160 or request_id <= 0 or accepted_count < 0 or accepted_count > 9999:
+		return
+	var sender_id: int = multiplayer.get_remote_sender_id()
+	if not _is_ready_sender(sender_id):
+		return
+	corpse_item_commit_received.emit(sender_id, corpse_key, request_id, accepted_count)
+
 
 @rpc("authority", "call_remote", "reliable")
 func _rpc_corpse_snapshot(corpse_key: String, snapshot: Array, revision: int) -> void:
