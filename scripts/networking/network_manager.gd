@@ -124,15 +124,28 @@ func _process(_delta: float) -> void:
 					multiplayer.multiplayer_peer.disconnect_peer(peer_id)
 
 
+func _get_local_network_instance_id() -> String:
+	# Prefer an explicit Godot user argument; environment variable remains a fallback.
+	var user_args: PackedStringArray = OS.get_cmdline_user_args()
+	for i in range(user_args.size()):
+		if user_args[i] == "--network-instance" and i + 1 < user_args.size():
+			return user_args[i + 1].strip_edges()
+		if user_args[i].begins_with("--network-instance="):
+			return user_args[i].trim_prefix("--network-instance=").strip_edges()
+	return OS.get_environment(LOCAL_TEST_IDENTITY_ENV).strip_edges()
+
+
 func _get_identity_config_path() -> String:
 	# Opt-in second local game instance gets an independent profile identity.
 	# Normal multiplayer keeps the stable default UUID and duplicate-player protection.
-	var test_instance_id: String = OS.get_environment(LOCAL_TEST_IDENTITY_ENV).strip_edges()
+	var test_instance_id: String = _get_local_network_instance_id()
 	if test_instance_id.is_empty():
 		return IDENTITY_CONFIG_PATH
 	var safe_instance_id: String = ""
 	for character in test_instance_id:
-		if character.is_valid_identifier() or character.is_valid_int():
+		var code: int = character.unicode_at(0)
+		if (code >= 48 and code <= 57) or (code >= 65 and code <= 90) \\
+			or (code >= 97 and code <= 122) or code == 95 or code == 45:
 			safe_instance_id += character
 	if safe_instance_id.is_empty():
 		safe_instance_id = "local_test"
