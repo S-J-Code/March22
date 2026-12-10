@@ -402,6 +402,12 @@ func _on_icons_baked() -> void:
 
 
 func _on_corpse_loot_requested(corpse: Node) -> void:
+	# Corpse inventory is still local until T-54 network container transactions
+	# are implemented. Never open a mutable local loot UI on a multiplayer client.
+	if NetUtil.is_client():
+		if player != null:
+			player.status_message.emit("Лут трупов пока доступен только хосту", 2.0)
+		return
 	if corpse == null or not is_instance_valid(corpse):
 		return
 	if corpse.has_method("is_humanoid_corpse") and bool(corpse.call("is_humanoid_corpse")):
