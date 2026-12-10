@@ -11,6 +11,7 @@ var _network_sync_elapsed: float = 0.0
 var is_burning: bool = true
 var start_lit: bool = true
 var _time_left: float = 45.0
+var start_burn_left: float = -1.0
 var _base_energy: float = 3.5
 var start_extinguished: bool = false
 
@@ -45,7 +46,7 @@ func _init() -> void:
 var _flare_rig: Dictionary = {}
 
 func _ready() -> void:
-	_time_left = randf_range(min_lifetime, max_lifetime)
+	_time_left = start_burn_left if start_burn_left > 0.0 else randf_range(min_lifetime, max_lifetime)
 	add_to_group("flares")
 
 	contact_monitor = true
@@ -83,6 +84,11 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	if Net.mode == Net.MODE_CLIENT:
+		if not is_burning:
+			return
+		# Clients predict the countdown locally; host snapshots periodically correct drift.
+		_time_left = maxf(0.0, _time_left - delta)
+		_update_flicker()
 		return
 	if Net.mode == Net.MODE_HOST and net_id > 0 and is_burning:
 		_network_sync_elapsed += delta
@@ -103,17 +109,25 @@ func _process(delta: float) -> void:
 		_become_spent_marker()
 		return
 
+	_update_flicker()
+
+
+func _update_flicker() -> void:
 	if _time_left < fade_duration:
 		var t: float = clampf(_time_left / fade_duration, 0.0, 1.0)
-		var flicker: float = 0.8 + 0.2 * sin(Time.get_ticks_msec() * 0.04)
-		_light.light_energy = _base_energy * t * flicker
-		_body_mat.emission_energy_multiplier = 4.0 * t * flicker
+		# Flicker phase is derived from the host-synchronized remaining burn time.
+		var flicker: float = 0.8 + 0.2 * sin(_time_left * 4.0)
+		if _light:
+			_light.light_energy = _base_energy * t * flicker
+		if _body_mat:
+			_body_mat.emission_energy_multiplier = 4.0 * t * flicker
 
 
 func _become_spent_marker(emit_sig: bool = true) -> void:
 	is_burning = false
 	if Net.mode == Net.MODE_HOST and net_id > 0:
-		Net.broadcast_prop_remove(net_id)
+		Net.broadcast_prop_state({"net_id": net_id, "position": global_position, "rotation": global_rotation, "velocity": Vector3.ZERO, "burn_left": 0.0, "lit": false})
+	freeze = true
 	FlareVisual.apply_state(_flare_rig, false, true)
 
 	if _light:
