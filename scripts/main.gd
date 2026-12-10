@@ -43,6 +43,7 @@ var _session_active: bool = false
 
 var loot_window: LootWindowUI
 var humanoid_loot_window: HumanoidLootWindowUI
+var network_corpse_loot_window: NetworkCorpseLootWindowUI
 var inspect_window: ItemInspectWindowUI = null
 var inspect_windows: Array[ItemInspectWindowUI] = []
 const MAX_INSPECT_WINDOWS: int = 4
@@ -249,6 +250,9 @@ func _ready() -> void:
 	humanoid_loot_window.name = "HumanoidLootWindowUI"
 	ui_layer.add_child(humanoid_loot_window)
 	humanoid_loot_window.bind_player_inventory(inv)
+	network_corpse_loot_window = NetworkCorpseLootWindowUI.new()
+	network_corpse_loot_window.name = "NetworkCorpseLootWindowUI"
+	ui_layer.add_child(network_corpse_loot_window)
 
 	chest_window = BaseChestWindowUI.new()
 	chest_window.name = "BaseChestWindowUI"
@@ -521,14 +525,18 @@ func _on_network_corpse_snapshot_received(corpse_key: String, snapshot: Array, r
 			return
 		safe_snapshot.append({"item_id": item_id, "count": count, "meta": (meta as Dictionary).duplicate(true)})
 	_network_corpse_client_snapshots[corpse_key] = {"revision": revision, "slots": safe_snapshot}
+	if network_corpse_loot_window != null:
+		network_corpse_loot_window.apply_snapshot(corpse_key, safe_snapshot, revision)
 	if player != null:
-		player.status_message.emit("Получен снимок лута трупа. Перенос предметов ожидает сетевую транзакцию.", 2.5)
+		player.status_message.emit("Получен снимок лута трупа от хоста.", 2.5)
 
 func _on_network_corpse_transaction_result_received(corpse_key: String, _request_id: int, _accepted: bool, snapshot: Array, revision: int, reason: String) -> void:
 	if Net.mode != Net.MODE_CLIENT or corpse_key.is_empty():
 		return
 	if revision >= 0:
 		_on_network_corpse_snapshot_received(corpse_key, snapshot, revision)
+	if network_corpse_loot_window != null:
+		network_corpse_loot_window.apply_transaction_result(corpse_key, snapshot, revision, reason)
 	if player != null and not reason.is_empty():
 		player.status_message.emit("Лут: " + reason, 2.5)
 
@@ -543,9 +551,15 @@ func _on_corpse_loot_requested(corpse: Node) -> void:
 			if player != null:
 				player.status_message.emit("У трупа нет сетевого идентификатора.", 2.0)
 			return
+		if loot_window and loot_window.visible:
+			loot_window.close_window()
+		if humanoid_loot_window and humanoid_loot_window.visible:
+			humanoid_loot_window.close_window()
+		if network_corpse_loot_window != null:
+			network_corpse_loot_window.open_for_corpse_key(corpse_key)
 		var request_id: int = Net.request_corpse_snapshot(corpse_key)
-		if player != null:
-			player.status_message.emit("Запрос содержимого трупа отправлен хосту (id %d)." % request_id, 2.0)
+		if request_id <= 0 and player != null:
+			player.status_message.emit("Не удалось запросить лут трупа у хоста.", 2.0)
 		return
 	if corpse == null or not is_instance_valid(corpse):
 		return
