@@ -452,7 +452,10 @@ func _on_network_corpse_transaction_requested(peer_id: int, corpse_key: String, 
 	if expected_revision != revision:
 		Net.send_corpse_transaction_result(peer_id, corpse_key, request_id, false, _serialize_corpse_loot(corpse), revision, "Stale corpse revision.")
 		return
-	var avatar: Node3D = Net.get_peer_avatar(peer_id) if Net.has_method("get_peer_avatar") else null
+	var avatar: Node3D = player if peer_id == 1 else null
+	if peer_id != 1 and network_player_spawner != null:
+		var avatars: Dictionary = network_player_spawner.get("avatars_by_peer")
+		avatar = avatars.get(peer_id) as Node3D
 	if avatar == null or not is_instance_valid(avatar) or avatar.global_position.distance_to(corpse.global_position) > 3.2:
 		Net.send_corpse_transaction_result(peer_id, corpse_key, request_id, false, _serialize_corpse_loot(corpse), revision, "Too far from corpse.")
 		return
@@ -470,26 +473,9 @@ func _on_network_corpse_transaction_requested(peer_id: int, corpse_key: String, 
 	if item == null or available <= 0 or requested_count > available:
 		Net.send_corpse_transaction_result(peer_id, corpse_key, request_id, false, _serialize_corpse_loot(corpse), revision, "Slot empty or count unavailable.")
 		return
-	var remaining: int = _give_corpse_item_to_peer(peer_id, item, requested_count, (slot.get("meta", {}) as Dictionary).duplicate(true))
-	if remaining < 0 or remaining > requested_count:
-		Net.send_corpse_transaction_result(peer_id, corpse_key, request_id, false, _serialize_corpse_loot(corpse), revision, "Inventory rejected transfer.")
-		return
-	var accepted: int = requested_count - remaining
-	if accepted <= 0:
-		Net.send_corpse_transaction_result(peer_id, corpse_key, request_id, false, _serialize_corpse_loot(corpse), revision, "No inventory space.")
-		return
-	slot["count"] = available - accepted
-	if int(slot["count"]) <= 0:
-		slot = {"item": null, "count": 0, "meta": {}}
-	corpse.call("set_loot_slot", slot_idx, slot)
-	revision += 1
-	_network_corpse_revisions[corpse_key] = revision
-	Net.send_corpse_transaction_result(peer_id, corpse_key, request_id, true, _serialize_corpse_loot(corpse), revision, "")
-
-func _give_corpse_item_to_peer(peer_id: int, item: ItemData, amount: int, meta: Dictionary) -> int:
-	# Placeholder host-side inventory bridge: inventory ownership is still client-local.
-	# Until authoritative player inventory transactions are implemented, refuse the transfer.
-	return amount
+	# Inventory belongs to each client in the current architecture. Never
+	# remove host corpse items until an authoritative inventory grant/ACK exists.
+	Net.send_corpse_transaction_result(peer_id, corpse_key, request_id, false, _serialize_corpse_loot(corpse), revision, "Player inventory transaction is not implemented.")
 
 func _on_corpse_loot_requested(corpse: Node) -> void:
 	# Corpse inventory is still local until T-54 network container transactions
