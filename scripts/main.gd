@@ -513,6 +513,14 @@ func _on_network_corpse_transaction_requested(peer_id: int, corpse_key: String, 
 	if item == null or available <= 0 or requested_count > available:
 		Net.send_corpse_transaction_result(peer_id, corpse_key, request_id, false, _serialize_corpse_loot(corpse), revision, "Slot empty or count unavailable.")
 		return
+	# A PlayerZombie backpack contains separate loot slots. Do not transfer the
+	# backpack itself until those slots are empty: its local loot UI packs them
+	# into backpack metadata before removing the equipment slot.
+	if corpse is PlayerZombie and slot_idx == PlayerZombie.SLOT_BACKPACK_EQUIP:
+		for inner_idx in range(PlayerZombie.SLOT_BP_START, int(corpse.call("get_loot_slot_count"))):
+			if corpse.call("get_loot_slot", inner_idx).get("item") != null:
+				Net.send_corpse_transaction_result(peer_id, corpse_key, request_id, false, _serialize_corpse_loot(corpse), revision, "Сначала заберите содержимое рюкзака.")
+				return
 	var reservation_key: String = "%s:%d" % [corpse_key, slot_idx]
 	if _network_corpse_slot_reservations.has(reservation_key):
 		Net.send_corpse_transaction_result(peer_id, corpse_key, request_id, false, _serialize_corpse_loot(corpse), revision, "Slot is being transferred.")
