@@ -631,7 +631,7 @@ func _process(delta: float) -> void:
 		# Ищем игрока один раз и запоминаем: get_first_node_in_group каждый
 		# кадр обходит группу и аллоцирует.
 		if _player_ref == null or not is_instance_valid(_player_ref):
-			_player_ref = get_tree().get_first_node_in_group("player") as PlayerController
+			_player_ref = Net.local_player as PlayerController
 		var pc: PlayerController = _player_ref
 		if pc != null:
 			update_sneak_state(pc.is_sneaking, not pc.is_flashlight_on)
@@ -669,14 +669,14 @@ func _on_slot_clicked(idx: int) -> void:
 
 
 func _on_tab_pressed() -> void:
-	var p = get_tree().get_first_node_in_group("player") as PlayerController
+	var p = Net.local_player as PlayerController
 	if p:
 		p.is_inventory_open = not p.is_inventory_open
 		p.inventory_toggled.emit(p.is_inventory_open)
 
 
 func _on_drop_pressed() -> void:
-	var p = get_tree().get_first_node_in_group("player") as PlayerController
+	var p = Net.local_player as PlayerController
 	if p:
 		p.drop_selected_item()
 
