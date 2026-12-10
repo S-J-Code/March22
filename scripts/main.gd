@@ -2609,7 +2609,7 @@ func _on_network_brush_request_received(peer_id: int, request_id: int, operation
 	var kind: String = str(operation.get("kind", ""))
 	var now_ms: int = Time.get_ticks_msec()
 	var rate_key: String = "%d:%s" % [peer_id, kind]
-	var minimum_interval_ms: int = 80 if kind in ["drill", "slag"] else 350
+	var minimum_interval_ms: int = 1200 if kind == "explosion" else (80 if kind in ["drill", "slag"] else 350)
 	var previous_ms: int = int(_network_brush_rate_ms.get(rate_key, -1000000))
 	if now_ms - previous_ms < minimum_interval_ms:
 		Net.reject_brush_request(peer_id, request_id, "rate_limited", operation)
@@ -2633,6 +2633,18 @@ func _on_network_brush_request_received(peer_id: int, request_id: int, operation
 	var push_dir: Vector3 = Vector3.FORWARD
 
 	match kind:
+		"explosion":
+			if equipped_tool != PlayerModelRig.EquippedTool.ITEM:
+				Net.reject_brush_request(peer_id, request_id, "tool_mismatch", operation)
+				return
+			var dynamite_cfg: Dictionary = GameDB.get_weapon("dynamite")
+			expected_radius = float(dynamite_cfg.get("blast_radius", 3.2))
+			var expected_strength: float = -float(dynamite_cfg.get("blast_strength", 340.0))
+			max_distance = 10.0
+			if radius != expected_radius or not is_equal_approx(strength, expected_strength) \\
+					or actor_distance > max_distance:
+				Net.reject_brush_request(peer_id, request_id, "invalid_explosion", operation)
+				return
 		"drill":
 			if equipped_tool != PlayerModelRig.EquippedTool.DRILL:
 				Net.reject_brush_request(peer_id, request_id, "tool_mismatch", operation)
