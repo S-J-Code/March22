@@ -1824,7 +1824,11 @@ func spawn_pickup(item, count: int, spawn_pos: Vector3, throw_velocity: Vector3,
 	pickup.position = spawn_pos
 	pickup.linear_velocity = throw_velocity
 	pickup.angular_velocity = Vector3(randf_range(-6, 6), randf_range(-6, 6), randf_range(-6, 6))
+	if Net.mode == Net.MODE_HOST:
+		pickup.net_id = Net.allocate_prop_net_id()
 	add_child(pickup)
+	if Net.mode == Net.MODE_HOST and pickup.net_id > 0:
+		Net.broadcast_prop_spawn({"net_id": pickup.net_id, "item_id": item.id, "count": count, "meta": meta_data.duplicate(true), "position": spawn_pos, "rotation": pickup.global_rotation})
 
 
 func spawn_ore_chip_pickup(world_pos: Vector3, mat_id: int, push_dir: Vector3) -> WorldPickup:
@@ -1866,6 +1870,10 @@ func spawn_ore_chip_pickup(world_pos: Vector3, mat_id: int, push_dir: Vector3) -
 		direction.z * randf_range(1.1, 1.8) + randf_range(-0.4, 0.4)
 	)
 	pickup.angular_velocity = Vector3(randf_range(-3, 3), randf_range(-3, 3), randf_range(-3, 3))
+	if Net.mode == Net.MODE_HOST:
+		pickup.net_id = Net.allocate_prop_net_id()
+	if Net.mode == Net.MODE_HOST and pickup.net_id > 0:
+		Net.broadcast_prop_spawn({"net_id": pickup.net_id, "item_id": item.id, "count": 1, "meta": {}, "position": spawn_pos, "rotation": pickup.global_rotation})
 	return pickup
 
 
