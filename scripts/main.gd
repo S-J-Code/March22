@@ -1810,7 +1810,12 @@ func _on_network_pickup_requested(peer_id: int, net_id: int, request_id: int) ->
 	Net.complete_pickup_request(peer_id, request_id, true, payload)
 
 
-func _on_network_pickup_result_received(_request_id: int, accepted: bool, prop: Dictionary) -> void:
+func _on_network_pickup_result_received(request_id: int, accepted: bool, prop: Dictionary) -> void:
+	if NetUtil.is_client():
+		for node in get_tree().get_nodes_in_group("world_pickups"):
+			if node is WorldPickup and int(node.get("pickup_request_id")) == request_id:
+				(node as WorldPickup).pickup_request_pending = false
+				(node as WorldPickup).pickup_request_id = 0
 	if not NetUtil.is_client() or not accepted or player == null or player.inventory == null:
 		return
 	var db: Node = get_tree().root.get_node_or_null("GameDB")
