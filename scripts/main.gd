@@ -21,6 +21,7 @@ var _network_pickaxe_ore_accum: Dictionary = {}
 var _network_pickup_offers: Dictionary = {}
 var _network_pickup_client_results: Dictionary = {}
 var _network_corpse_revisions: Dictionary = {}
+var _network_corpse_revision_tracking: Dictionary = {}
 var _network_corpse_client_snapshots: Dictionary = {}
 var _network_pickup_client_result_order: Array[int] = {}
 const MAX_PICKUP_CLIENT_RESULT_CACHE: int = 256
@@ -414,6 +415,21 @@ func _on_icons_baked() -> void:
 			w.call("_refresh_all")
 
 
+func _track_network_corpse_revision(corpse: Node, corpse_key: String) -> void:
+	if corpse == null or not is_instance_valid(corpse) or corpse_key.is_empty() or not corpse.has_signal("loot_changed"):
+		return
+	if bool(_network_corpse_revision_tracking.get(corpse_key, false)):
+		return
+	var changed_callable: Callable = _on_network_corpse_loot_changed.bind(corpse_key)
+	if not corpse.loot_changed.is_connected(changed_callable):
+		corpse.loot_changed.connect(changed_callable)
+	_network_corpse_revision_tracking[corpse_key] = true
+
+func _on_network_corpse_loot_changed(corpse_key: String) -> void:
+	if Net.mode != Net.MODE_HOST or corpse_key.is_empty():
+		return
+	_network_corpse_revisions[corpse_key] = int(_network_corpse_revisions.get(corpse_key, 0)) + 1
+
 func _find_network_corpse(corpse_key: String) -> Node:
 	if corpse_key.is_empty():
 		return null
@@ -450,6 +466,7 @@ func _on_network_corpse_snapshot_requested(peer_id: int, corpse_key: String, req
 	if avatar == null or not is_instance_valid(avatar) or avatar.global_position.distance_to(corpse.global_position) > 3.2:
 		Net.send_corpse_snapshot(peer_id, corpse_key, [], -1)
 		return
+	_track_network_corpse_revision(corpse, corpse_key)
 	var revision: int = int(_network_corpse_revisions.get(corpse_key, 0))
 	Net.send_corpse_snapshot(peer_id, corpse_key, _serialize_corpse_loot(corpse), revision)
 
@@ -532,6 +549,7 @@ func _on_corpse_loot_requested(corpse: Node) -> void:
 		return
 	if corpse == null or not is_instance_valid(corpse):
 		return
+	_track_network_corpse_revision(corpse, str(corpse.get("spawn_key")))
 	if corpse.has_method("is_humanoid_corpse") and bool(corpse.call("is_humanoid_corpse")):
 		if loot_window and loot_window.visible:
 			loot_window.close_window()
