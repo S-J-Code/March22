@@ -163,6 +163,7 @@ func _ready() -> void:
 	Net.prop_settled_received.connect(_on_network_prop_settled_received)
 	Net.prop_remove_received.connect(_on_network_prop_remove_received)
 	Net.drop_requested.connect(_on_network_drop_requested)
+	Net.flare_drop_requested.connect(_on_network_flare_drop_requested)
 	Net.pickup_requested.connect(_on_network_pickup_requested)
 	Net.pickup_result_received.connect(_on_network_pickup_result_received)
 	Net.pickup_commit_received.connect(_on_network_pickup_commit_received)
@@ -2068,6 +2069,22 @@ func _on_network_drop_requested(peer_id: int, item_id: String, count: int, meta:
 	if item == null or not item.can_drop:
 		return
 	world_manager.spawn_pickup(item, count, pos, velocity, meta)
+
+
+func _on_network_flare_drop_requested(peer_id: int, pos: Vector3, velocity: Vector3, burn_left: float, lit: bool) -> void:
+	if Net.mode != Net.MODE_HOST or world_manager == null or not is_instance_valid(world_manager):
+		return
+	if not pos.is_finite() or not velocity.is_finite() or velocity.length() > 20.0 or burn_left < -1.0 or burn_left > 300.0:
+		return
+	var avatar: Node3D = null
+	if peer_id == 1:
+		avatar = player
+	elif network_player_spawner != null:
+		var avatars: Dictionary = network_player_spawner.get("avatars_by_peer")
+		avatar = avatars.get(peer_id) as Node3D
+	if avatar == null or not is_instance_valid(avatar) or avatar.global_position.distance_to(pos) > 3.2:
+		return
+	world_manager.spawn_flare(pos, velocity, burn_left, lit)
 
 
 func _on_network_pickup_requested(peer_id: int, net_id: int, request_id: int) -> void:
