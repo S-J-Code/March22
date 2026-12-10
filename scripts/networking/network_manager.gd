@@ -112,6 +112,7 @@ signal prop_settled_received(net_id: int, position: Vector3, rotation: Vector3, 
 signal prop_remove_received(net_id: int)
 signal pickup_requested(peer_id: int, net_id: int, request_id: int)
 signal pickup_result_received(request_id: int, accepted: bool, prop: Dictionary)
+signal pickup_commit_received(peer_id: int, request_id: int, accepted_count: int)
 var _next_prop_net_id: int = 0
 var _pickup_request_id: int = 0
 var _last_pickup_request_by_peer: Dictionary = {}
@@ -1140,6 +1141,16 @@ func _rpc_prop_settled(net_id: int, position: Vector3, rotation: Vector3, veloci
 func _rpc_prop_remove(net_id: int) -> void:
 	if mode == MODE_CLIENT and net_id > 0:
 		prop_remove_received.emit(net_id)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_pickup_commit(request_id: int, accepted_count: int) -> void:
+	if mode != MODE_HOST or request_id <= 0 or accepted_count < 0:
+		return
+	var sender_id: int = multiplayer.get_remote_sender_id()
+	if not _is_ready_sender(sender_id):
+		return
+	pickup_commit_received.emit(sender_id, request_id, accepted_count)
 
 
 @rpc("authority", "call_remote", "reliable")
