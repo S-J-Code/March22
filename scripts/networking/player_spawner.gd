@@ -19,6 +19,8 @@ func spawn_remote_avatar(peer_id: int, world_position: Vector3 = Vector3.ZERO, y
 	if avatar == null:
 		return null
 	avatar.name = "RemotePlayer_%d" % peer_id
+	avatar.set("peer_id", peer_id)
+	avatar.add_to_group("player")
 	add_child(avatar)
 	avatar.call("apply_network_pose", world_position, yaw)
 	avatars_by_peer[peer_id] = avatar

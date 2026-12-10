@@ -15,6 +15,7 @@ var alert_others_radius: float = 6.0
 var last_noise_pos: Vector3 = Vector3.ZERO
 var last_noise_strength: float = 0.0
 var last_noise_id: String = ""
+var last_noise_source_peer_id: int = 0
 var sniff_left: float = 0.0
 var heard_total: int = 0
 
@@ -65,7 +66,7 @@ func _apply() -> void:
 
 
 # Вызывается NoiseBus напрямую (синхронно, из потока публикации шума).
-func on_noise_heard(pos: Vector3, strength: float, noise_id: String) -> void:
+func on_noise_heard(pos: Vector3, strength: float, noise_id: String, source_peer_id: int = 0) -> void:
 	if host == null or not is_instance_valid(host) or not is_inside_tree():
 		return
 	if host.is_dead():
@@ -83,8 +84,11 @@ func on_noise_heard(pos: Vector3, strength: float, noise_id: String) -> void:
 		last_noise_pos = pos
 		last_noise_strength = s
 		last_noise_id = noise_id
+		last_noise_source_peer_id = source_peer_id
 		_has_noise = true
 		heard_total += 1
+		if source_peer_id > 0 and host.perception != null:
+			host.perception.prefer_target_peer(source_peer_id, 6.0)
 	# Шум во время «принюхивания» продлевает поиск.
 	if sniff_left > 0.0:
 		sniff_left = maxf(sniff_left, sniff_time * clampf(s, 0.25, 1.0))
@@ -102,6 +106,7 @@ func consume_noise() -> Vector3:
 func clear() -> void:
 	_has_noise = false
 	last_noise_strength = 0.0
+	last_noise_source_peer_id = 0
 	sniff_left = 0.0
 
 

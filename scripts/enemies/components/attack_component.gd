@@ -15,14 +15,14 @@ var is_winding_up: bool = false
 
 var _cooldown_left: float = 0.0
 var _windup_left: float = 0.0
-var _target: PlayerController
+var _target: Node3D
 
 
 func can_attack() -> bool:
 	return not is_winding_up and _cooldown_left <= 0.0
 
 
-func start(target: PlayerController) -> void:
+func start(target: Node3D) -> void:
 	if not can_attack():
 		return
 	_target = target
@@ -58,5 +58,5 @@ func _strike() -> void:
 
 
 # Вернуть true, если удар достиг цели.
-func _deliver(_target_node: PlayerController) -> bool:
+func _deliver(_target_node: Node3D) -> bool:
 	return false

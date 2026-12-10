@@ -38,6 +38,14 @@ func take_damage(amount: float, dir: Vector3 = Vector3.ZERO, hit_pos: Vector3 = 
 	return real
 
 
+func apply_network_state(current_health: float, maximum_health: float) -> void:
+	if not is_finite(current_health) or not is_finite(maximum_health) or maximum_health <= 0.0:
+		return
+	max_health = clampf(maximum_health, 0.01, 1000000.0)
+	health = clampf(current_health, 0.0, max_health)
+	health_changed.emit(health, max_health)
+
+
 func heal(amount: float) -> void:
 	if is_dead or amount <= 0.0:
 		return

@@ -8,18 +8,24 @@ class_name PerceptionComponent extends EnemyComponent
 @export var target_eye_height: float = 0.5
 @export var retarget_interval: float = 0.5
 
-var target: PlayerController
+var target: Node3D
 var distance: float = INF
 var to_target: Vector3 = Vector3.ZERO   # горизонтальный вектор к цели
 var has_los: bool = false
 
 var _los_cd: float = 0.0
 var _retarget_cd: float = 0.0
+var _preferred_peer_id: int = 0
+var _preferred_peer_time_left: float = 0.0
 
 
 # false — цели нет (никого нет или игрок мёртв).
 func update(delta: float) -> bool:
 	_retarget_cd -= delta
+	if _preferred_peer_time_left > 0.0:
+		_preferred_peer_time_left = maxf(_preferred_peer_time_left - delta, 0.0)
+		if _preferred_peer_time_left <= 0.0:
+			_preferred_peer_id = 0
 	if not _is_valid(target) or _retarget_cd <= 0.0:
 		_retarget_cd = retarget_interval
 		target = _find_target()
@@ -59,21 +65,47 @@ func is_lost() -> bool:
 	return distance > lose_range
 
 
-func _is_valid(p) -> bool:
-	if not is_instance_valid(p):
+func prefer_target_peer(peer_id: int, duration: float = 6.0) -> void:
+	if peer_id <= 0:
+		return
+	_preferred_peer_id = peer_id
+	_preferred_peer_time_left = maxf(_preferred_peer_time_left, duration)
+	_retarget_cd = 0.0
+
+
+func _is_valid(p: Variant) -> bool:
+	if not is_instance_valid(p) or not (p is Node3D):
 		return false
 	var pc := p as PlayerController
-	return pc != null and not (pc.survival and pc.survival.is_dead)
+	if pc != null:
+		return not (pc.survival != null and pc.survival.is_dead)
+	var node: Node3D = p as Node3D
+	return node.has_method("is_network_target_valid") and bool(node.call("is_network_target_valid"))
 
 
-func _find_target() -> PlayerController:
-	var best: PlayerController = null
+func _peer_id_for_target(p: Node3D) -> int:
+	if p is PlayerController:
+		return 1
+	if "peer_id" in p:
+		return int(p.get("peer_id"))
+	return 0
+
+
+func _find_target() -> Node3D:
+	var best: Node3D = null
 	var best_d: float = INF
+	var preferred: Node3D = null
 	for n in host.get_tree().get_nodes_in_group("player"):
 		if not _is_valid(n):
 			continue
-		var d: float = host.global_position.distance_squared_to((n as Node3D).global_position)
+		var candidate: Node3D = n as Node3D
+		if _preferred_peer_id > 0 and _peer_id_for_target(candidate) == _preferred_peer_id:
+			preferred = candidate
+			break
+		var d: float = host.global_position.distance_squared_to(candidate.global_position)
 		if d < best_d:
 			best_d = d
-			best = n as PlayerController
+			best = candidate
+	if preferred != null:
+		return preferred
 	return best

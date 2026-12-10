@@ -23,7 +23,7 @@ var _leap_dir: Vector3 = Vector3.ZERO
 var _delivered: bool = false
 
 
-func start(target: PlayerController) -> void:
+func start(target: Node3D) -> void:
 	if not can_attack():
 		return
 	_cut_voice()
