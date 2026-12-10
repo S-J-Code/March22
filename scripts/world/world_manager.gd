@@ -1,4 +1,7 @@
 class_name WorldManager extends Node3D
+
+# Increment whenever procedural world generation rules change incompatibly.
+const GENERATOR_VERSION: int = 1
 # Управление бесконечным миром: загрузка/выгрузка чанков,
 # процедурная генерация (массивы, тоннели, расщелины, комнаты и залы), кисть копания/шлака, симуляция воды и лавы.
 

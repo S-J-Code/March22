@@ -15,7 +15,10 @@ const MODE_HOST: int = NetUtil.MODE_HOST
 const MODE_CLIENT: int = NetUtil.MODE_CLIENT
 
 const DEFAULT_PORT: int = 2456
-const DEFAULT_MAX_CLIENTS: int = 4
+const MAX_CLIENTS: int = 3
+const DEFAULT_MAX_CLIENTS: int = MAX_CLIENTS
+const HANDSHAKE_TIMEOUT_MS: int = 5000
+const IDENTITY_CONFIG_PATH: String = "user://network_identity.cfg"
 
 var mode: int = MODE_OFFLINE
 var local_player: Node3D = null
@@ -30,9 +33,16 @@ var authoritative_level: int = -1
 var pending_death_peers: Dictionary = {}
 var confirmed_death_peers: Dictionary = {}
 
-const PROTOCOL_VERSION: int = 9
+const PROTOCOL_VERSION: int = 10
+const GAME_VERSION: String = str(ProjectSettings.get_setting("application/config/version", "0.0.1"))
 var handshake_complete: bool = false
 var remote_protocol_version: int = -1
+var local_uuid: String = ""
+var local_name: String = "Player"
+var _handshake_started_ms: int = 0
+var _handshake_deadline_by_peer: Dictionary = {}
+var _peer_uuid_by_id: Dictionary = {}
+var _data_hash_cache: String = ""
 
 signal handshake_succeeded(peer_id: int)
 signal handshake_rejected(peer_id: int, reason: String)
@@ -97,7 +107,92 @@ signal brush_rejected(request_id: int, reason: String, operation: Dictionary)
 
 
 
+func _process(_delta: float) -> void:
+	var now_ms: int = Time.get_ticks_msec()
+	if mode == MODE_CLIENT and not handshake_complete and _handshake_started_ms > 0 \
+			and now_ms - _handshake_started_ms >= HANDSHAKE_TIMEOUT_MS:
+		_set_status("handshake_timeout")
+		handshake_rejected.emit(1, "handshake_timeout")
+		leave_session()
+	elif mode == MODE_HOST:
+		for raw_peer_id in _handshake_deadline_by_peer.keys():
+			var peer_id: int = int(raw_peer_id)
+			if not handshake_peers.has(peer_id) and now_ms >= int(_handshake_deadline_by_peer[peer_id]):
+				_handshake_deadline_by_peer.erase(peer_id)
+				if multiplayer.multiplayer_peer != null:
+					multiplayer.multiplayer_peer.disconnect_peer(peer_id)
+
+
+func _load_or_create_network_identity() -> void:
+	var config := ConfigFile.new()
+	if config.load(IDENTITY_CONFIG_PATH) == OK:
+		local_uuid = str(config.get_value("network", "uuid", ""))
+		local_name = str(config.get_value("network", "name", "Player"))
+	if not _is_valid_uuid(local_uuid):
+		var bytes: PackedByteArray = Crypto.new().generate_random_bytes(16)
+		var hex: String = bytes.hex_encode()
+		local_uuid = "%s-%s-%s-%s-%s" % [hex.substr(0, 8), hex.substr(8, 4), hex.substr(12, 4), hex.substr(16, 4), hex.substr(20, 12)]
+	local_name = local_name.strip_edges().substr(0, 24)
+	if local_name.is_empty():
+		local_name = "Player"
+	config.set_value("network", "uuid", local_uuid)
+	config.set_value("network", "name", local_name)
+	var save_error: Error = config.save(IDENTITY_CONFIG_PATH)
+	if save_error != OK:
+		push_warning("Net: не удалось сохранить UUID игрока (%d)" % save_error)
+
+
+func _is_valid_uuid(value: String) -> bool:
+	if value.length() != 36:
+		return false
+	for separator_index in [8, 13, 18, 23]:
+		if value.substr(separator_index, 1) != "-":
+			return false
+	for i in range(value.length()):
+		if i in [8, 13, 18, 23]:
+			continue
+		var code: int = value.unicode_at(i)
+		if not ((code >= 48 and code <= 57) or (code >= 97 and code <= 102) or (code >= 65 and code <= 70)):
+			return false
+	return true
+
+
+func _collect_data_json_files(directory_path: String, result: Array[String]) -> void:
+	var directory := DirAccess.open(directory_path)
+	if directory == null:
+		return
+	var files: PackedStringArray = directory.get_files()
+	files.sort()
+	for file_name in files:
+		if file_name.ends_with(".json"):
+			result.append(directory_path.path_join(file_name))
+	var directories: PackedStringArray = directory.get_directories()
+	directories.sort()
+	for child_name in directories:
+		_collect_data_json_files(directory_path.path_join(child_name), result)
+
+
+func _get_data_hash() -> String:
+	if not _data_hash_cache.is_empty():
+		return _data_hash_cache
+	var files: Array[String] = []
+	_collect_data_json_files("res://data", files)
+	files.sort()
+	var context := HashingContext.new()
+	if context.start(HashingContext.HASH_SHA256) != OK:
+		return ""
+	for file_path in files:
+		var file := FileAccess.open(file_path, FileAccess.READ)
+		if file == null:
+			return ""
+		context.update(file_path.trim_prefix("res://data/").to_utf8_buffer())
+		context.update(file.get_buffer(file.get_length()))
+	_data_hash_cache = context.finish().hex_encode()
+	return _data_hash_cache
+
+
 func _ready() -> void:
+	_load_or_create_network_identity()
 	raid = load("res://scripts/networking/net_raid.gd").new()
 	raid.name = "Raid"
 	add_child(raid)
@@ -182,6 +277,9 @@ func leave_session() -> void:
 	mode = MODE_OFFLINE
 	connected_peers.clear()
 	handshake_peers.clear()
+	_handshake_started_ms = 0
+	_handshake_deadline_by_peer.clear()
+	_peer_uuid_by_id.clear()
 	_last_chest_transaction_request_by_peer.clear()
 	_brush_request_id = 0
 	_next_brush_op_id = 0
@@ -205,6 +303,7 @@ func leave_session() -> void:
 
 func _on_peer_connected(peer_id: int) -> void:
 	connected_peers[peer_id] = true
+	_handshake_deadline_by_peer[peer_id] = Time.get_ticks_msec() + HANDSHAKE_TIMEOUT_MS
 	peer_joined.emit(peer_id)
 
 
@@ -213,6 +312,8 @@ func _on_peer_disconnected(peer_id: int) -> void:
 		raid.call("peer_disconnected", peer_id)
 	connected_peers.erase(peer_id)
 	handshake_peers.erase(peer_id)
+	_handshake_deadline_by_peer.erase(peer_id)
+	_peer_uuid_by_id.erase(peer_id)
 	_last_chest_transaction_request_by_peer.erase(peer_id)
 	_last_brush_request_by_peer.erase(peer_id)
 	_enemy_last_combat_request_erase_peer(peer_id)
@@ -243,22 +344,70 @@ func _set_status(value: String) -> void:
 func _on_connected_to_server() -> void:
 	_set_status("connected")
 	handshake_complete = false
-	_rpc_handshake_request.rpc_id(1, PROTOCOL_VERSION)
+	_handshake_started_ms = Time.get_ticks_msec()
+	_rpc_handshake_request.rpc_id(1, _build_handshake_info())
+
+
+func _build_handshake_info() -> Dictionary:
+	return {
+		"protocol": PROTOCOL_VERSION,
+		"game_version": GAME_VERSION,
+		"generator_version": WorldManager.GENERATOR_VERSION,
+		"data_hash": _get_data_hash(),
+		"uuid": local_uuid,
+		"name": local_name
+	}
+
+
+func _validate_handshake(sender_id: int, info: Dictionary) -> String:
+	if info.size() > 8:
+		return "invalid_handshake"
+	if int(info.get("protocol", -1)) != PROTOCOL_VERSION:
+		return "protocol_mismatch"
+	if str(info.get("game_version", "")) != GAME_VERSION:
+		return "game_version_mismatch"
+	if int(info.get("generator_version", -1)) != WorldManager.GENERATOR_VERSION:
+		return "generator_version_mismatch"
+	var local_data_hash: String = _get_data_hash()
+	if local_data_hash.is_empty() or str(info.get("data_hash", "")) != local_data_hash:
+		return "data_mismatch"
+	var player_uuid: String = str(info.get("uuid", ""))
+	if not _is_valid_uuid(player_uuid):
+		return "invalid_uuid"
+	var player_name: String = str(info.get("name", "")).strip_edges()
+	if player_name.is_empty() or player_name.length() > 24:
+		return "invalid_name"
+	if player_uuid == local_uuid:
+		return "duplicate_player"
+	for raw_peer_id in _peer_uuid_by_id.keys():
+		if str(_peer_uuid_by_id[raw_peer_id]) == player_uuid:
+			return "duplicate_player"
+	if not handshake_peers.has(sender_id) and handshake_peers.size() >= MAX_CLIENTS:
+		return "session_full"
+	if raid == null or not raid.can_join_now():
+		return "raid_in_progress"
+	if authoritative_location != 0 or authoritative_level != 0:
+		return "raid_in_progress"
+	return ""
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func _rpc_handshake_request(client_version: int) -> void:
+func _rpc_handshake_request(info: Dictionary) -> void:
 	if mode != MODE_HOST:
 		return
 	var sender_id: int = multiplayer.get_remote_sender_id()
-	if client_version != PROTOCOL_VERSION:
-		_rpc_handshake_response.rpc_id(sender_id, false, PROTOCOL_VERSION, "protocol_mismatch")
-		connected_peers.erase(sender_id)
-		handshake_rejected.emit(sender_id, "protocol_mismatch")
+	if sender_id <= 1 or not connected_peers.has(sender_id):
 		return
-	_rpc_handshake_response.rpc_id(sender_id, true, PROTOCOL_VERSION, "ok")
+	var rejection: String = _validate_handshake(sender_id, info)
+	if not rejection.is_empty():
+		_rpc_handshake_response.rpc_id(sender_id, false, PROTOCOL_VERSION, rejection)
+		handshake_rejected.emit(sender_id, rejection)
+		return
+	_peer_uuid_by_id[sender_id] = str(info.get("uuid", ""))
+	_handshake_deadline_by_peer.erase(sender_id)
 	handshake_peers[sender_id] = true
 	handshake_complete = true
+	_rpc_handshake_response.rpc_id(sender_id, true, PROTOCOL_VERSION, "ok")
 	handshake_succeeded.emit(sender_id)
 
 
@@ -267,12 +416,13 @@ func _rpc_handshake_response(accepted: bool, server_version: int, reason: String
 	if mode != MODE_CLIENT:
 		return
 	remote_protocol_version = server_version
+	_handshake_started_ms = 0
 	handshake_complete = accepted and server_version == PROTOCOL_VERSION
 	if handshake_complete:
 		_set_status("handshake_ok")
 		handshake_succeeded.emit(1)
 	else:
-		_set_status("handshake_rejected")
+		_set_status("handshake_rejected:%s" % reason)
 		handshake_rejected.emit(1, reason)
 		leave_session()
 

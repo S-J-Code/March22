@@ -513,6 +513,27 @@ func _on_main_menu_multiplayer_requested() -> void:
 	return
 
 func _on_network_status_changed(status: String) -> void:
+	if status.begins_with("handshake_rejected:"):
+		var reason: String = status.get_slice(":", 1)
+		var messages: Dictionary = {
+			"raid_in_progress": "РЕЙД УЖЕ ИДЁТ · подключение запрещено",
+			"session_full": "СЕССИЯ ЗАПОЛНЕНА · достигнут лимит игроков",
+			"protocol_mismatch": "НЕСОВМЕСТИМАЯ ВЕРСИЯ СЕТЕВОГО ПРОТОКОЛА",
+			"game_version_mismatch": "НЕСОВМЕСТИМАЯ ВЕРСИЯ ИГРЫ",
+			"generator_version_mismatch": "НЕСОВМЕСТИМАЯ ВЕРСИЯ ГЕНЕРАТОРА МИРА",
+			"data_mismatch": "ИГРОВЫЕ ДАННЫЕ НЕ СОВПАДАЮТ",
+			"duplicate_player": "ЭТОТ ПРОФИЛЬ УЖЕ ПОДКЛЮЧЁН",
+			"invalid_uuid": "ОШИБКА ИДЕНТИФИКАТОРА ИГРОКА",
+			"invalid_name": "НЕКОРРЕКТНОЕ ИМЯ ИГРОКА",
+			"invalid_handshake": "НЕКОРРЕКТНЫЕ ДАННЫЕ HANDSHAKE"
+		}
+		if save_menu != null:
+			save_menu.show_network_status(str(messages.get(reason, "ПОДКЛЮЧЕНИЕ ОТКЛОНЕНО: %s" % reason)))
+		return
+	if status == "handshake_timeout":
+		if save_menu != null:
+			save_menu.show_network_status("ТАЙМАУТ HANDSHAKE · хост не ответил за 5 секунд")
+		return
 	if status == "server_disconnected" and Net.mode == Net.MODE_CLIENT:
 		if save_menu != null:
 			save_menu.show_network_status("Соединение с хостом потеряно")
@@ -575,6 +596,8 @@ func _on_shared_expedition_loaded(shared_data: Dictionary) -> void:
 func _on_network_session_started(mode: int) -> void:
 	if save_manager != null:
 		save_manager.write_enabled = mode != Net.MODE_CLIENT
+	if mode == Net.MODE_HOST:
+		Net.set_authoritative_location_state(int(current_location), current_level)
 
 func _on_network_join_requested(address: String) -> void:
 	var result: Error = Net.join_session(address)
