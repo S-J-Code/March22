@@ -19,6 +19,8 @@ var _network_brush_applied_ops: Dictionary = {}
 var _network_brush_applied_order: Array[int] = []
 var _network_pickaxe_ore_accum: Dictionary = {}
 var _network_pickup_offers: Dictionary = {}
+var _network_pickup_prop_reservations: Dictionary = {}
+const PICKUP_OFFER_TIMEOUT_SEC: float = 8.0
 var _network_combat_rate_ms: Dictionary = {}
 var ui_layer: CanvasLayer
 var world_hover_ui: WorldHoverUI
@@ -1317,6 +1319,16 @@ func _sync_elevator_ui() -> void:
 
 
 func _process(_delta: float) -> void:
+	# Expire unanswered offers and release their prop reservations.
+	var now_ms: int = Time.get_ticks_msec()
+	for offer_key in _network_pickup_offers.keys():
+		var pending_offer: Dictionary = _network_pickup_offers[offer_key]
+		if now_ms - int(pending_offer.get("created_ms", now_ms)) < int(PICKUP_OFFER_TIMEOUT_SEC * 1000.0):
+			continue
+		var reserved_net_id: int = int(pending_offer.get("net_id", 0))
+		if str(_network_pickup_prop_reservations.get(reserved_net_id, "")) == str(offer_key):
+			_network_pickup_prop_reservations.erase(reserved_net_id)
+		_network_pickup_offers.erase(offer_key)
 	if _is_transitioning:
 		return
 	if player and Net.mode != Net.MODE_OFFLINE and Net.handshake_complete:
@@ -1805,11 +1817,18 @@ func _on_network_pickup_requested(peer_id: int, net_id: int, request_id: int) ->
 	if avatar.global_position.distance_to(pickup.global_position) > 3.2:
 		Net.complete_pickup_request(peer_id, request_id, false)
 		return
+	# One live offer per prop prevents two clients from receiving the same stack.
+	if _network_pickup_prop_reservations.has(net_id):
+		Net.complete_pickup_request(peer_id, request_id, false)
+		return
 	# Offer the current stack first. The client reports the accepted amount via
 	# pickup_commit; the host remains authoritative and only consumes that amount.
 	var payload: Dictionary = {"net_id": net_id, "item_id": pickup.item_data.id,
 		"count": pickup.count, "meta": pickup.meta_data.duplicate(true)}
-	_network_pickup_offers["%d:%d" % [peer_id, request_id]] = {"net_id": net_id, "offered_count": pickup.count}
+	var offer_key: String = "%d:%d" % [peer_id, request_id]
+	_network_pickup_offers[offer_key] = {"net_id": net_id, "offered_count": pickup.count,
+		"created_ms": Time.get_ticks_msec(), "peer_id": peer_id}
+	_network_pickup_prop_reservations[net_id] = offer_key
 	Net.complete_pickup_request(peer_id, request_id, true, payload)
 
 
@@ -1824,6 +1843,8 @@ func _on_network_pickup_commit_received(peer_id: int, request_id: int, accepted_
 	var offer: Dictionary = _network_pickup_offers[key]
 	_network_pickup_offers.erase(key)
 	var net_id: int = int(offer.get("net_id", 0))
+	if str(_network_pickup_prop_reservations.get(net_id, "")) == key:
+		_network_pickup_prop_reservations.erase(net_id)
 	var pickup: WorldPickup = null
 	for node in get_tree().get_nodes_in_group("world_pickups"):
 		if node is WorldPickup and int(node.get("net_id")) == net_id:
