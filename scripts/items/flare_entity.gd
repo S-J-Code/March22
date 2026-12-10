@@ -82,6 +82,8 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	if Net.mode == Net.MODE_CLIENT:
+		return
 	if Net.mode == Net.MODE_HOST and net_id > 0 and is_burning:
 		_network_sync_elapsed += delta
 		if _network_sync_elapsed >= 0.10:
@@ -110,6 +112,8 @@ func _process(delta: float) -> void:
 
 func _become_spent_marker(emit_sig: bool = true) -> void:
 	is_burning = false
+	if Net.mode == Net.MODE_HOST and net_id > 0:
+		Net.broadcast_prop_remove(net_id)
 	FlareVisual.apply_state(_flare_rig, false, true)
 
 	if _light:
