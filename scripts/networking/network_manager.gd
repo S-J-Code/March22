@@ -1080,6 +1080,11 @@ func request_pickup(net_id: int) -> int:
 	_rpc_request_pickup.rpc_id(1, net_id, _pickup_request_id)
 	return _pickup_request_id
 
+func commit_pickup(request_id: int, accepted_count: int) -> void:
+	if mode != MODE_CLIENT or not handshake_complete or request_id <= 0 or accepted_count < 0:
+		return
+	_rpc_pickup_commit.rpc_id(1, request_id, accepted_count)
+
 
 func complete_pickup_request(peer_id: int, request_id: int, accepted: bool, prop: Dictionary = {}) -> void:
 	if mode != MODE_HOST or peer_id <= 0 or request_id <= 0:
