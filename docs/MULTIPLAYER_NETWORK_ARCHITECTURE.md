@@ -680,7 +680,7 @@ Debug overlay в dev-сборке: режим, peer ID, peers (connected/handsha
 | T-51 | Enemy puppet | ✅ | Нет двойных атак, движение плавное |
 | T-52 | Host combat | ✅ | Урон и лут начисляются один раз |
 | T-53 | Сетевой NoiseBus, удалённые цели | ✅ | Враг реагирует на всех |
-| T-54 | Props, pickup, лут трупов (D-18) | 🟡 В работе | Host-issued prop IDs, prop spawn/state/remove, request_pickup с request_id и host distance validation; динамит/файеры реплицируются с host-authoritative физикой и состоянием горения; далее client throw request + host launch, pickup ACK/inventory capacity и network corpse loot |
+| T-54 | Props, pickup, лут трупов (D-18) | 🟡 В работе | Host-issued prop IDs, prop spawn/state/remove, request_pickup с request_id и host distance validation; динамит/файеры реплицируются с host-authoritative физикой и состоянием горения; далее pickup ACK/inventory capacity и network corpse loot; host spawn dynamite теперь получает net_id и рассылает начальную позицию/скорость/фитиль, клиентский запрос броска использует существующий host-validated enemy combat request |
 | T-55 | Звук и FX | ❌ | FX видны, listener локальный |
 | T-56 | Погода и события уровня | ❌ | Состояние совпадает |
 
