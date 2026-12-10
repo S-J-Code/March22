@@ -4,6 +4,9 @@ const HIGHLIGHT_SHADER: Shader = preload("res://shaders/pickup_highlight.gdshade
 
 var item_data: ItemData
 var count: int = 1
+var net_id: int = 0
+var _network_sync_elapsed: float = 0.0
+var _network_settled: bool = false
 var meta_data: Dictionary = {}
 
 # Звук первого касания поверхности после броска (не трещит при перекатывании)
@@ -22,6 +25,9 @@ func _ready() -> void:
 	linear_damp = 2.0
 	angular_damp = 2.0
 	add_to_group("world_pickups")
+	if Net.mode == Net.MODE_CLIENT and net_id > 0:
+		freeze = true
+		set_process(false)
 
 	# Первое касание пола/поверхности — звук по покрытию ног
 	contact_monitor = true
@@ -98,7 +104,12 @@ func set_hover_state(hovered: bool, in_range: bool) -> void:
 	_hl_mat.set_shader_parameter("hover_color", h_col)
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	if Net.mode == Net.MODE_HOST and net_id > 0 and not _network_settled:
+		_network_sync_elapsed += delta
+		if _network_sync_elapsed >= 0.10:
+			_network_sync_elapsed = 0.0
+			Net.broadcast_prop_state({"net_id": net_id, "position": global_position, "rotation": global_rotation, "velocity": linear_velocity})
 	if not _landing_done and absf(linear_velocity.y) > 1.2:
 		_was_airborne = true
 
@@ -121,6 +132,9 @@ func get_hover_title() -> String:
 
 func try_pickup(inv: InventoryComponent) -> bool:
 	if item_data == null or inv == null:
+		return false
+	if Net.mode == Net.MODE_CLIENT and net_id > 0:
+		Net.request_pickup(net_id)
 		return false
 	var leftover: int = inv.add_item(item_data, count, meta_data.duplicate(true))
 	if leftover <= 0:
