@@ -20,6 +20,7 @@ var _network_brush_applied_order: Array[int] = []
 var _network_pickaxe_ore_accum: Dictionary = {}
 var _network_pickup_offers: Dictionary = {}
 var _network_pickup_client_results: Dictionary = {}
+var _network_corpse_revisions: Dictionary = {}
 var _network_pickup_client_result_order: Array[int] = {}
 const MAX_PICKUP_CLIENT_RESULT_CACHE: int = 256
 var _network_pickup_prop_reservations: Dictionary = {}
@@ -156,6 +157,8 @@ func _ready() -> void:
 	Net.pickup_requested.connect(_on_network_pickup_requested)
 	Net.pickup_result_received.connect(_on_network_pickup_result_received)
 	Net.pickup_commit_received.connect(_on_network_pickup_commit_received)
+	Net.corpse_snapshot_requested.connect(_on_network_corpse_snapshot_requested)
+	Net.corpse_transaction_requested.connect(_on_network_corpse_transaction_requested)
 
 	save_manager = SaveManager.new()
 	save_manager.name = "SaveManager"
@@ -407,6 +410,46 @@ func _on_icons_baked() -> void:
 		if is_instance_valid(w) and w.has_method("_refresh_all"):
 			w.call("_refresh_all")
 
+
+func _find_network_corpse(corpse_key: String) -> Node:
+	if corpse_key.is_empty():
+		return null
+	for node in get_tree().get_nodes_in_group("lootable_corpses"):
+		if node != null and is_instance_valid(node) and str(node.get("spawn_key")) == corpse_key:
+			return node
+	return null
+
+func _serialize_corpse_loot(corpse: Node) -> Array:
+	var snapshot: Array = []
+	if corpse == null or not is_instance_valid(corpse) or not corpse.has_method("get_loot_slot_count") or not corpse.has_method("get_loot_slot"):
+		return snapshot
+	var count: int = mini(int(corpse.call("get_loot_slot_count")), 128)
+	for i in range(count):
+		var slot: Dictionary = corpse.call("get_loot_slot", i)
+		var item: ItemData = slot.get("item") as ItemData
+		snapshot.append({"item_id": item.id if item != null else "",
+			"count": int(slot.get("count", 0)), "meta": (slot.get("meta", {}) as Dictionary).duplicate(true)})
+	return snapshot
+
+func _on_network_corpse_snapshot_requested(peer_id: int, corpse_key: String, request_id: int) -> void:
+	if Net.mode != Net.MODE_HOST:
+		return
+	var corpse: Node = _find_network_corpse(corpse_key)
+	if corpse == null or not is_instance_valid(corpse):
+		Net.send_corpse_snapshot(peer_id, corpse_key, [], -1)
+		return
+	var revision: int = int(_network_corpse_revisions.get(corpse_key, 0))
+	Net.send_corpse_snapshot(peer_id, corpse_key, _serialize_corpse_loot(corpse), revision)
+
+func _on_network_corpse_transaction_requested(peer_id: int, corpse_key: String, operation: Dictionary, expected_revision: int, request_id: int) -> void:
+	# Mutations stay disabled until host-side operation validation and inventory commit are wired.
+	if Net.mode != Net.MODE_HOST:
+		return
+	var corpse: Node = _find_network_corpse(corpse_key)
+	var revision: int = int(_network_corpse_revisions.get(corpse_key, 0))
+	var snapshot: Array = _serialize_corpse_loot(corpse)
+	Net.send_corpse_transaction_result(peer_id, corpse_key, request_id, false, snapshot, revision,
+		"Network corpse loot transaction is not enabled yet.")
 
 func _on_corpse_loot_requested(corpse: Node) -> void:
 	# Corpse inventory is still local until T-54 network container transactions
