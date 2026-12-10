@@ -1692,6 +1692,9 @@ func _max_spent_flares() -> int:
 
 
 func spawn_flare(spawn_pos: Vector3, throw_velocity: Vector3, burn_left: float = -1.0, lit: bool = true):
+	if Net.mode == Net.MODE_CLIENT:
+		Net.request_flare_drop(spawn_pos, throw_velocity, burn_left, lit)
+		return null
 	var FlareScript = load("res://scripts/items/flare_entity.gd")
 	active_flares = active_flares.filter(func(f): return is_instance_valid(f))
 	if active_flares.size() >= _max_active_flares():
