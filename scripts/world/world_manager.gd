@@ -1703,6 +1703,7 @@ func spawn_flare(spawn_pos: Vector3, throw_velocity: Vector3, burn_left: float =
 			oldest.extinguish_fast()
 	var flare = FlareScript.new()
 	flare.start_lit = lit
+	flare.start_burn_left = burn_left
 	flare.position = spawn_pos
 	flare.linear_velocity = throw_velocity
 	flare.angular_velocity = Vector3(randf_range(-6, 6), randf_range(-6, 6), randf_range(-6, 6))
@@ -1711,14 +1712,21 @@ func spawn_flare(spawn_pos: Vector3, throw_velocity: Vector3, burn_left: float =
 	if Net.mode == Net.MODE_HOST:
 		flare.net_id = Net.allocate_prop_net_id()
 		Net.broadcast_prop_spawn({"net_id": flare.net_id, "kind": "flare", "position": spawn_pos, "rotation": flare.global_rotation, "velocity": throw_velocity, "burn_left": burn_left, "lit": lit})
-	if lit and burn_left > 0.0:
-		for prop in ["burn_left", "time_left", "burn_time_left"]:
-			if prop in flare:
-				flare.set(prop, burn_left)
-				break
 	if lit:
 		active_flares.append(flare)
 	return flare
+
+
+func register_network_spent_flare(flare: FlareEntity) -> void:
+	if not is_instance_valid(flare) or _spent_flares.has(flare):
+		return
+	active_flares.erase(flare)
+	_spent_flares.append(flare)
+	var lim: int = _max_spent_flares()
+	while _spent_flares.size() > lim:
+		var old = _spent_flares.pop_front()
+		if is_instance_valid(old):
+			old.queue_free()
 
 
 func spawn_spent_flare(pos: Vector3, yaw: float = 0.0) -> void:
