@@ -105,6 +105,20 @@ signal brush_request_received(peer_id: int, request_id: int, operation: Dictiona
 signal brush_commit_received(commit: Dictionary)
 signal brush_rejected(request_id: int, reason: String, operation: Dictionary)
 
+# T-54: host-authoritative floor props and pickup transactions.
+signal prop_spawn_received(prop: Dictionary)
+signal prop_state_received(prop: Dictionary)
+signal prop_settled_received(net_id: int, position: Vector3, rotation: Vector3, velocity: Vector3)
+signal prop_remove_received(net_id: int)
+signal pickup_requested(peer_id: int, net_id: int, request_id: int)
+signal pickup_result_received(request_id: int, accepted: bool, prop: Dictionary)
+var _next_prop_net_id: int = 0
+var _pickup_request_id: int = 0
+var _last_pickup_request_by_peer: Dictionary = {}
+var _pickup_result_cache: Dictionary = {}
+var _pickup_result_order: Array[String] = []
+const MAX_PICKUP_RESULT_CACHE: int = 256
+
 
 
 
