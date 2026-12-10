@@ -121,6 +121,20 @@ func is_authority() -> bool:
 	return mode != MODE_CLIENT
 
 
+# T-33: only peers that completed protocol handshake may receive gameplay RPCs.
+func _is_ready_sender(peer_id: int) -> bool:
+	return peer_id > 1 and connected_peers.has(peer_id) and handshake_peers.has(peer_id)
+
+
+func _send_to_ready_peers(rpc_method: Callable, arguments: Array) -> void:
+	if mode != MODE_HOST or not rpc_method.is_valid():
+		return
+	for raw_peer_id in handshake_peers.keys():
+		var peer_id: int = int(raw_peer_id)
+		if _is_ready_sender(peer_id):
+			rpc_method.bindv(arguments).rpc_id(peer_id)
+
+
 func host_session(port: int = DEFAULT_PORT, max_clients: int = DEFAULT_MAX_CLIENTS) -> Error:
 	leave_session()
 	var peer := ENetMultiplayerPeer.new()
@@ -266,13 +280,13 @@ func _rpc_handshake_response(accepted: bool, server_version: int, reason: String
 func broadcast_expedition_start(slot: String, seed: int) -> void:
 	if mode != MODE_HOST or not handshake_complete:
 		return
-	_rpc_shared_expedition_start.rpc(slot, seed)
+	_send_to_ready_peers(_rpc_shared_expedition_start, [slot, seed])
 
 
 func broadcast_expedition_loaded(save_data: Dictionary) -> void:
 	if mode != MODE_HOST or not handshake_complete or save_data.is_empty():
 		return
-	_rpc_shared_expedition_loaded.rpc(save_data)
+	_send_to_ready_peers(_rpc_shared_expedition_loaded, [save_data])
 
 @rpc("authority", "call_remote", "reliable")
 func _rpc_shared_expedition_start(slot: String, seed: int) -> void:
@@ -292,7 +306,7 @@ func send_player_pose(world_position: Vector3, yaw: float, flashlight_on: bool, 
 	if mode == MODE_OFFLINE or not handshake_complete:
 		return
 	if mode == MODE_HOST:
-		_rpc_replicate_player_pose.rpc(1, world_position, yaw, flashlight_on, moving, equipped_tool)
+		_send_to_ready_peers(_rpc_replicate_player_pose, [1, world_position, yaw, flashlight_on, moving, equipped_tool])
 	elif mode == MODE_CLIENT:
 		_rpc_submit_player_pose.rpc_id(1, world_position, yaw, flashlight_on, moving, equipped_tool)
 
@@ -301,11 +315,11 @@ func _rpc_submit_player_pose(world_position: Vector3, yaw: float, flashlight_on:
 	if mode != MODE_HOST:
 		return
 	var sender_id: int = multiplayer.get_remote_sender_id()
-	if sender_id <= 1 or not connected_peers.has(sender_id):
+	if not _is_ready_sender(sender_id):
 		return
 	# Host also needs to apply the client pose locally; rpc() only sends to remote peers.
 	player_pose_received.emit(sender_id, world_position, yaw, flashlight_on, moving, equipped_tool)
-	_rpc_replicate_player_pose.rpc(sender_id, world_position, yaw, flashlight_on, moving, equipped_tool)
+	_send_to_ready_peers(_rpc_replicate_player_pose, [sender_id, world_position, yaw, flashlight_on, moving, equipped_tool])
 
 @rpc("authority", "call_remote", "unreliable")
 func _rpc_replicate_player_pose(peer_id: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int) -> void:
@@ -319,7 +333,7 @@ func broadcast_base_chest_snapshot(snapshot: Dictionary, revision: int) -> void:
 	if mode != MODE_HOST or not handshake_complete:
 		return
 	base_chest_revision = revision
-	_rpc_base_chest_snapshot.rpc(snapshot, revision)
+	_send_to_ready_peers(_rpc_base_chest_snapshot, [snapshot, revision])
 
 func request_base_chest_change(snapshot: Dictionary, expected_revision: int) -> void:
 	if mode != MODE_CLIENT or not handshake_complete:
@@ -402,7 +416,7 @@ func request_elevator_action(action: String, value: int = 0) -> void:
 func broadcast_elevator_state(selected_level: int, max_unlocked_level: int) -> void:
 	if mode != MODE_HOST or not handshake_complete:
 		return
-	_rpc_elevator_state.rpc(selected_level, max_unlocked_level)
+	_send_to_ready_peers(_rpc_elevator_state, [selected_level, max_unlocked_level])
 
 @rpc("any_peer", "call_remote", "reliable")
 func _rpc_request_elevator_action(action: String, value: int) -> void:
@@ -431,13 +445,13 @@ func broadcast_enemy_spawn(net_id: int, enemy_id: String, spawn_key: String,
 		position: Vector3, yaw: float) -> void:
 	if mode != MODE_HOST or not handshake_complete or net_id <= 0:
 		return
-	_rpc_enemy_spawn.rpc(net_id, enemy_id, spawn_key, position, yaw)
+	_send_to_ready_peers(_rpc_enemy_spawn, [net_id, enemy_id, spawn_key, position, yaw])
 
 
 func broadcast_enemy_despawn(net_id: int, reason: String) -> void:
 	if mode != MODE_HOST or not handshake_complete or net_id <= 0:
 		return
-	_rpc_enemy_despawn.rpc(net_id, reason.substr(0, 64))
+	_send_to_ready_peers(_rpc_enemy_despawn, [net_id, reason.substr(0, 64)])
 
 
 func request_enemy_snapshot() -> void:
@@ -447,7 +461,7 @@ func request_enemy_snapshot() -> void:
 
 
 func send_enemy_snapshot(peer_id: int, enemies: Array) -> void:
-	if mode != MODE_HOST or peer_id <= 1 or not handshake_peers.has(peer_id) or not connected_peers.has(peer_id) or enemies.size() > 512:
+	if mode != MODE_HOST or not _is_ready_sender(peer_id) or enemies.size() > 512:
 		return
 	_rpc_enemy_snapshot.rpc_id(peer_id, enemies)
 
@@ -455,7 +469,7 @@ func send_enemy_snapshot(peer_id: int, enemies: Array) -> void:
 func broadcast_enemy_states(sequence: int, states: Array) -> void:
 	if mode != MODE_HOST or not handshake_complete or sequence <= 0 or states.is_empty() or states.size() > 512:
 		return
-	_rpc_enemy_states.rpc(sequence, states)
+	_send_to_ready_peers(_rpc_enemy_states, [sequence, states])
 
 
 @rpc("authority", "call_remote", "unreliable_ordered", 1)
@@ -480,7 +494,7 @@ func _rpc_request_noise(position: Vector3, noise_id: String, multiplier: float) 
 	if mode != MODE_HOST or not handshake_complete or noise_id.is_empty() or noise_id.length() > 48:
 		return
 	var sender_id: int = multiplayer.get_remote_sender_id()
-	if sender_id <= 1 or not connected_peers.has(sender_id) or not handshake_peers.has(sender_id):
+	if sender_id <= 1 or not _is_ready_sender(sender_id):
 		return
 	if not position.is_finite() or not is_finite(multiplier) or multiplier < 0.0 or multiplier > 2.0:
 		return
@@ -497,8 +511,8 @@ func broadcast_enemy_damaged(net_id: int, amount: float, direction: Vector3,
 		current_health: float, max_health: float) -> void:
 	if mode != MODE_HOST or not handshake_complete or net_id <= 0 or amount <= 0.0:
 		return
-	_rpc_enemy_damaged.rpc(net_id, amount, direction, hit_position, damage_type, crit,
-		current_health, max_health)
+	_send_to_ready_peers(_rpc_enemy_damaged, [net_id, amount, direction, hit_position, damage_type, crit,
+		current_health, max_health])
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -629,7 +643,7 @@ func broadcast_enemy_died(net_id: int, enemy_id: String, spawn_key: String,
 		position: Vector3, yaw: float, dismembered: bool) -> void:
 	if mode != MODE_HOST or not handshake_complete or net_id <= 0:
 		return
-	_rpc_enemy_died.rpc(net_id, enemy_id, spawn_key, position, yaw, dismembered)
+	_send_to_ready_peers(_rpc_enemy_died, [net_id, enemy_id, spawn_key, position, yaw, dismembered])
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -765,7 +779,7 @@ func complete_brush_request(peer_id: int, request_id: int, commit: Dictionary) -
 	final_commit["requester_peer_id"] = peer_id
 	final_commit["request_id"] = request_id
 	_cache_brush_result(peer_id, request_id, {"accepted": true, "commit": final_commit})
-	_rpc_brush_commit.rpc(final_commit)
+	_send_to_ready_peers(_rpc_brush_commit, [final_commit])
 	brush_commit_received.emit(final_commit)
 
 
@@ -904,7 +918,7 @@ func resolve_player_death(peer_id: int, death_position: Vector3, location: int, 
 	confirmed_death_peers[peer_id] = true
 	player_death_confirmed.emit(peer_id, death_position, location, level)
 	if handshake_complete:
-		_rpc_player_death_confirmed.rpc(peer_id, death_position, location, level)
+		_send_to_ready_peers(_rpc_player_death_confirmed, [peer_id, death_position, location, level])
 	if peer_id == 1:
 		player_death_owner_committed.emit(peer_id)
 	elif connected_peers.has(peer_id):

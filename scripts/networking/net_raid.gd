@@ -106,7 +106,7 @@ func _set_peer_ready(peer_id: int, is_ready: bool) -> void:
 func _broadcast_ready_state() -> void:
 	ready_state_changed.emit(token, ready_by_peer.duplicate(true))
 	if Net.mode == Net.MODE_HOST:
-		_rpc_ready_state.rpc(token, proposal, ready_by_peer)
+		Net._send_to_ready_peers(_rpc_ready_state, [token, proposal, ready_by_peer])
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -140,7 +140,7 @@ func _check_ready() -> void:
 	var location: int = int(proposal.get("location", 0))
 	var level: int = int(proposal.get("level", 0))
 	var seed: int = int(proposal.get("seed", 0))
-	_rpc_begin_loading.rpc(token, location, level, seed, 1, transition_snapshot)
+	Net._send_to_ready_peers(_rpc_begin_loading, [token, location, level, seed, 1, transition_snapshot])
 	begin_loading_received.emit(token, location, level, seed, 1, transition_snapshot)
 
 
@@ -201,7 +201,7 @@ func _try_commit() -> void:
 	phase_elapsed = 0.0
 	var spawn_points: Dictionary = spawn_by_peer.duplicate(true)
 	var server_time: float = Time.get_ticks_msec() / 1000.0
-	_rpc_commit_transition.rpc(token, spawn_points, server_time)
+	Net._send_to_ready_peers(_rpc_commit_transition, [token, spawn_points, server_time])
 	commit_received.emit(token, spawn_points, server_time)
 	_clear_transition()
 
@@ -226,7 +226,7 @@ func _abort(reason: String) -> void:
 	var old_token: int = token
 	var old_location: int = restore_location
 	var old_level: int = restore_level
-	_rpc_abort_transition.rpc(old_token, reason, old_location, old_level)
+	Net._send_to_ready_peers(_rpc_abort_transition, [old_token, reason, old_location, old_level])
 	transition_aborted.emit(old_token, reason, old_location, old_level)
 	transition_failed.emit(old_token, reason)
 	_clear_transition()
