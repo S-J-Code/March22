@@ -1759,6 +1759,11 @@ func _on_network_prop_state_received(prop: Dictionary) -> void:
 				# Host owns prop physics. Client replicas stay frozen and are
 				# positioned from authoritative snapshots, never locally simulated.
 				body.freeze = true
+			if pickup is FlareEntity:
+				var flare := pickup as FlareEntity
+				flare._time_left = maxf(0.0, float(prop.get("burn_left", flare._time_left)))
+				flare.is_burning = bool(prop.get("lit", flare.is_burning))
+				FlareVisual.apply_state(flare._flare_rig, flare.is_burning, not flare.is_burning, flare._time_left, flare.fade_duration)
 			return
 
 
