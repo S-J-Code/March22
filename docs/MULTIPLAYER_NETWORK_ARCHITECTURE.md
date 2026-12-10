@@ -1,26 +1,39 @@
-# March22 — План перевода игры на сетевой кооператив (v2)
+# March22 — Сетевой кооператив: архитектура и план (v3)
 
-> **Статус:** проектный план, реализация не начата. Документ заменяет `docs/MULTIPLAYER_NETWORK_ARCHITECTURE.md` (v1).
-> **Цель:** кооператив на 2–4 игрока (хост = игрок, позже dedicated), при этом одиночная игра остаётся рабочей и не меняет поведение.
-> **Аудитория:** архитектор и младшие агенты. Каждая задача (`T-xx`, §14) самодостаточна: файлы, шаги, код, критерий готовности, тест.
-> **Основано на коде:** `main.gd`, `player_controller.gd`, `world_manager.gd`, `enemy_base.gd`, `save_manager.gd`, `noise_bus.gd`, `base_stations_impl.gd`, `inventory_component.gd`, `inventory_slot_ui.gd` и др. Все ссылки на функции проверены по текущим исходникам.
+> **Статус на 2026-12-10:** реализованы фазы A–B и задачи T-40, T-41, T-50…T-53. Текущий `PROTOCOL_VERSION = 9`.
+> **Сверено с кодом:** commit `51a8642` (`main`). Раздел «как есть» описывает фактическую реализацию, раздел «как должно быть» — целевую. Где они расходятся, это помечено явно.
+> **Следующий шаг:** фаза **B+** (§14, T-31…T-39) — исправления по аудиту. После неё T-54.
+> **Цель:** кооператив на 2–4 игрока (хост = игрок, позже dedicated). Одиночная игра остаётся рабочей и не меняет поведение.
+> **Аудитория:** архитектор и агенты-исполнители. Каждая задача `T-xx` (§14) самодостаточна.
+
+### Что изменено в v3 по сравнению с v2
+
+- Статус и шапка приведены к реальности (v2 называл себя «реализация не начата» и «заменяющим» сам себя).
+- §2 ADR-3 и ADR-12 пересмотрены по фактической реализации: сеть сейчас в одном автолоаде `Net` + `Net.raid`; удалённые игроки — отдельный визуальный `NetworkPlayerAvatar`, а не `PlayerController` в режиме `REMOTE`.
+- §3/§4: убрано «оптимистичное копание» — по T-41 клиент применяет только подтверждённый commit.
+- §5: исправлены ссылки на несуществующие задачи (T-03, T-30) и неверные (T-02, T-05); добавлен столбец статуса.
+- **§5.2 (новое): найденные дефекты текущего кода D-01…D-19** и задачи на их исправление.
+- §6: описан фактический API (`host_session`, `join_session`, порт `2456`), исправлено описание каналов ENet, каталог сообщений приведён к реальным RPC, добавлена история версий протокола.
+- §7: исправлена семантика барьера (`in_barrier` не должен включаться на ready-check).
+- §14: добавлена фаза B+ (T-31…T-39), уточнены зависимости T-43/T-54.
 
 ---
 
 ## 0. Как пользоваться документом
 
-### 0.1 Десять правил исполнителя
+### 0.1 Правила исполнителя
 
-1. **Одна задача — один коммит.** После коммита проект запускается, а одиночная игра ведёт себя как раньше.
-2. **Игровой код не знает про ENet.** Сеть доступна только через автолоад `Net` и модули `Net.raid`, `Net.players`, `Net.world`, и т.д.
-3. **Режим проверяем только через `NetUtil`** (`is_offline()`, `is_client()`, `is_authority()`), никогда через `multiplayer.*` напрямую. Так работают headless-тесты без автолоада.
-4. **В режиме OFFLINE поведение не меняется.** Любая новая ветка `if` обязана в offline идти по старому пути.
-5. **RPC объявляются только в модулях сети** (фиксированные пути `/root/Net/...`). Сущности (враги, предметы, контейнеры) адресуются числом `net_id`, а не путём узла.
-6. **Через RPC передаём только примитивы, `Array`, `Dictionary`, `PackedByteArray`, `Vector2/3`.** Нельзя `Object`, `Resource`, `ItemData`. Предметы сериализуем через `SaveManager.serialize_slot()`.
-7. **Не добавлять `randf()` в код, результат которого должен совпасть на разных машинах** (копание, генерация). Использовать `RandomNumberGenerator` с явным seed.
-8. **Каждое новое сообщение добавляется в каталог §6.3** и покрывается тестом.
-9. **Тексты интерфейса — на русском**, через `GameDB.t("KEY", "фолбэк")`.
-10. **Инварианты `AGENT.txt` не нарушать:** слои физики, запрет генерации чанков при чтении, бюджет Mobile (`active_radius = 2`, без теней на массовых лампах, `MultiMesh` для мелочи).
+1. **Одна задача — один коммит.** После коммита проект запускается, одиночная игра ведёт себя как раньше.
+2. **Игровой код не знает про ENet.** Сеть доступна только через автолоад `Net` (и его дочерние модули, если они будут выделены, см. ADR-3).
+3. **Режим проверяем через `NetUtil`** (`is_offline()`, `is_client()`, `is_authority()`) либо через `Net.mode`. Не через `multiplayer.*` напрямую в игровом коде.
+4. **В режиме OFFLINE поведение не меняется.** Любая новая ветка `if` в offline идёт по старому пути.
+5. **RPC объявляются только в `Net` и его дочерних узлах** (фиксированные пути `/root/Net`, `/root/Net/Raid`, …). Сущности адресуются числом `net_id`, а не путём узла.
+6. **Через RPC передаём только примитивы, `Array`, `Dictionary`, `Packed*Array`, `Vector2/3`.** Нельзя `Object`, `Resource`, `ItemData`. Предметы — через `SaveManager.serialize_slot()`.
+7. **Не использовать глобальный `randf()` там, где результат должен совпасть на разных машинах.** Только `RandomNumberGenerator` с явным seed.
+8. **Каждое новое сообщение добавляется в каталог §6.4**, а изменение контракта RPC — в историю протокола §6.5 с увеличением `PROTOCOL_VERSION`.
+9. **Игровые RPC получают только peers из `Net.handshake_peers`.** Входящие `any_peer`-RPC от peer без handshake отбрасываются. Рассылка — через хелпер, а не голый `.rpc()` (см. D-03).
+10. **Тексты интерфейса — на русском**, через `GameDB.t("KEY", "фолбэк")`.
+11. **Инварианты `AGENT.txt` не нарушать:** слои физики, запрет генерации чанков при чтении, бюджет Mobile (`active_radius = 2`, без теней на массовых лампах, `MultiMesh` для мелочи).
 
 ### 0.2 Приоритеты
 
@@ -36,9 +49,9 @@
 |---|---|
 | **Хост / authority** | Пир, владеющий общим состоянием мира (peer id = 1) |
 | **Owner** | Пир, управляющий конкретным игроком |
-| **Puppet** | Копия сущности на пире, которая не считает логику, а повторяет состояние с хоста |
-| **Аватар** | Узел `PlayerController` в режиме `REMOTE` — чужой игрок на этом пире |
-| **Барьер** | Точка синхронизации: никто не продолжает, пока все не сообщили о готовности |
+| **Puppet** | Копия сущности на пире, которая не считает логику, а повторяет состояние хоста |
+| **Аватар** | `NetworkPlayerAvatar` — визуальная копия чужого игрока на этом пире |
+| **Барьер** | Фаза загрузки, в которой симуляция заморожена до общего commit |
 | **Token** | Номер перехода между локациями; отсекает устаревшие сообщения |
 | **net_id** | Целочисленный идентификатор сетевой сущности, выдаётся хостом |
 
@@ -48,13 +61,15 @@
 
 **Входит в MVP (P0):**
 - Хост создаёт сессию, до 3 друзей подключаются по IP; позже — поиск по LAN.
-- Общая база, общий спуск в шахту и возврат через **единый интерфейс «Рейд»** (§7): ready-check, общая загрузка с барьером, голосование за возврат.
-- Все видят аватары друг друга, анимации, фонари, переносимые предметы.
+- Общая база, общий спуск в шахту и возврат через единый поток «Рейд» (§7): ready-check, общая загрузка, согласие на возврат.
+- Все видят аватары друг друга, анимации, фонари, предмет в руке.
 - Общий мир: копание, жидкости, руды, враги, лут, динамит, файеры.
-- Общие станции базы, сундук, строительство, бур-лифт и апгрейды команды.
-- Личный инвентарь, статы, костюм — у владельца; профиль хранится у хоста.
+- Общие станции базы, сундук, строительство, лифт и апгрейды команды.
+- Личный инвентарь, статы, костюм — у владельца; профиль гостя позже хранится у хоста (T-70/T-71).
 
-**Не входит:** миграция хоста, анти-чит против злонамеренных клиентов, relay/матчмейкинг, раздельные инстансы (часть команды на базе, часть в шахте), кроссплатформенный детерминизм «до бита».
+**Не входит:** миграция хоста, анти-чит против злонамеренных клиентов, relay/матчмейкинг, раздельные инстансы, детерминизм «до бита» между платформами.
+
+> **Расхождение с кодом:** `Net.DEFAULT_MAX_CLIENTS = 4` даёт до 5 игроков (хост + 4). Для цели «2–4 игрока» нужно 3. Исправляется в T-32.
 
 ---
 
@@ -62,18 +77,18 @@
 
 | № | Решение | Обоснование |
 |---|---|---|
-| ADR-1 | **Гибридный авторитет.** Мир, враги, общие объекты — у хоста. Движение игрока и личный инвентарь — у владельца (с проверкой хостом) | Кооператив PvE: не нужна client prediction для движения, а ощущение управления остаётся мгновенным |
-| ADR-2 | Транспорт — `ENetMultiplayerPeer`, топология listen-server | Встроен в Godot, работает на Windows и Android; код сервера затем запускается без UI как dedicated |
-| ADR-3 | Свои `@rpc` в фиксированных узлах + `net_id`. Без `MultiplayerSpawner/Synchronizer` | Сущности процедурные и динамические; нужны свои буферы интерполяции, каналы и контроль объёма |
-| ADR-4 | Мир = seed + **снимки изменённых чанков** при загрузке + **живые операции копания** + **аудит хэшей**. Жидкости считает только хост | Репликация мешей невозможна; полный детерминизм между платформами не гарантирован — страхуемся аудитом |
-| ADR-5 | ИИ врагов — только на хосте; на клиентах враги в режиме `puppet` | Единственный источник истины для боя и лута |
-| ADR-6 | Вся команда всегда в **одной локации**. Переход — решение сессии с барьером | У хоста один загруженный мир; раздельные инстансы вне MVP |
-| ADR-7 | Смерть: игрок становится наблюдателем до возврата отряда; Резонанс общий | Не ломает общую локацию; логика двойников (`PlayerZombie`) остаётся |
-| ADR-8 | **Командное** (лифт, апгрейды базы, сундук, станки, Резонанс, постройки) — у хоста. **Личное** (инвентарь, XP, статы, костюм) — у владельца | Соответствует текущей структуре `SaveManager` |
-| ADR-9 | Поздний вход: MVP — только пока команда на базе; P2 — в рейд через снимок | Сокращает риск на старте |
-| ADR-10 | Одиночная игра = режим `OFFLINE` того же кода | Один путь кода, меньше регрессий |
-| ADR-11 | Частоты: игроки 20 Гц, враги 15 Гц, props 10 Гц, жидкости 5 Гц, vitals 2 Гц; интерполяция с задержкой 100 мс | Баланс трафика и плавности для 2–4 игроков |
-| ADR-12 | Один класс `PlayerController` с двумя режимами (`LOCAL`, `REMOTE`) | Враги и компоненты типизированы под `PlayerController` (`perception.target`, `attack.start`) |
+| ADR-1 | **Гибридный авторитет.** Мир, враги, общие объекты — у хоста. Движение игрока и личный инвентарь — у владельца, с проверкой хостом | Кооператив PvE: без client prediction движения, управление мгновенное |
+| ADR-2 | Транспорт — `ENetMultiplayerPeer`, listen-server | Встроен в Godot, работает на Windows и Android |
+| ADR-3 | Свои `@rpc` в фиксированных узлах + `net_id`. Без `MultiplayerSpawner/Synchronizer`. **Сейчас:** все RPC, кроме рейда, живут в `network_manager.gd` (~930 строк); рейд — в `/root/Net/Raid`. **Цель:** при росте выделять модули `/root/Net/<Имя>` (World, Enemies, Props, Containers) отдельными задачами без изменения протокола поведения | Процедурные сущности; свои буферы интерполяции и каналы. Монолит допустим, пока он читаем; дробить — рефакторингом с увеличением protocol (пути RPC меняются) |
+| ADR-4 | Мир = seed + сохранённые дельты, передаваемые в snapshot локации (T-25) + подтверждённые хостом операции копания (T-41) + аудит хэшей (T-43). Жидкости считает только хост | Репликация мешей невозможна; кроссплатформенный детерминизм не гарантирован — страхуемся аудитом |
+| ADR-5 | ИИ врагов — только на хосте; на клиентах враги — puppet | Единственный источник истины для боя и лута |
+| ADR-6 | Вся команда всегда в **одной локации**. Переход — решение сессии с барьером | У хоста один загруженный мир |
+| ADR-7 | Смерть: игрок — наблюдатель до возврата отряда; Резонанс общий | Не ломает общую локацию; двойники `PlayerZombie` сохраняются |
+| ADR-8 | **Командное** (лифт, апгрейды базы, сундук, станки, Резонанс, постройки) — у хоста. **Личное** (инвентарь, XP, статы, костюм) — у владельца | Соответствует структуре `SaveManager` |
+| ADR-9 | Поздний вход: MVP — только пока команда на базе и нет активного перехода; P2 — в рейд через снимок | Сокращает риск. **Сейчас не соблюдается**, см. D-02 |
+| ADR-10 | Одиночная игра = режим `OFFLINE` того же кода | Один путь кода |
+| ADR-11 | Частоты (ориентир): игроки 15–20 Гц, враги 12 Гц (реализовано), props 10 Гц, жидкости 5 Гц, vitals 2 Гц; интерполяция с задержкой 100 мс по **серверному времени** | Баланс трафика и плавности |
+| ADR-12 | **(пересмотрено)** Локальный игрок — `PlayerController`; удалённые — отдельная лёгкая сцена `NetworkPlayerAvatar` (визуал, фонарь, анимация, AI-цель), без ввода, камеры, инвентаря и физики. Компоненты врагов работают с целью через общий интерфейс `Node3D` (`is_network_target_valid()`, `get_stealth_*`); урон удалённому игроку — RPC `player_hit` владельцу | Так реализовано в T-07/T-08/T-53. Убирает риск, что REMOTE-ветки сломают большой `PlayerController`. Режим SPECTATOR — состояние локального `PlayerController` (T-26) |
 
 ---
 
@@ -81,100 +96,117 @@
 
 | Данные | Владелец | Кто изменяет | Как попадает к остальным |
 |---|---|---|---|
-| Позиция, поворот, флаги игрока | Owner | Owner | `player_state` 20 Гц через хост, интерполяция |
-| Инвентарь, хотбар, экипировка | Owner | Owner | Не реплицируется; видимое (инструмент в руке, рюкзак, колбы) — в флагах состояния |
-| Костюм (O2, целостность, пробоины), еда/вода | Owner | Owner; урон от врагов — `receive_suit_hit` | `vitals` 2 Гц для панели отряда |
-| XP и характеристики | Owner | Owner | Профиль уходит хосту при переходах |
-| Террейн (плотность, материал) | Хост | Хост (канон), клиенты оптимистично применяют свои операции | Live-ops + снимки + аудит хэшей |
-| Жидкости | Хост | Хост (клеточный автомат) | Диффы клеток 5 Гц |
-| Враги, трупы, лут трупов | Хост | Хост | `enemy_snapshot`, события спавна/смерти |
-| Предметы на полу, динамит, файеры | Хост | Хост (физика) | `prop_*` сообщения |
-| Сундук, станки, лифт, постройки | Хост | Хост по запросам | Снимки `get_save_data()` + события |
-| Прогрессия (уровни лифта, апгрейды) | Хост | Хост по запросам | `progression_state` при изменении |
-| Резонанс, двойники, мёртвые спавны | Хост | Хост | Снимок уровня при загрузке |
-| Погода Покрова | Хост | Хост | Состояние + события «Дыхания» |
+| Позиция, поворот, флаги игрока | Owner | Owner | `player_pose` через хост (§8.3) |
+| Инвентарь, хотбар, экипировка | Owner | Owner | Не реплицируется; видимое (инструмент, фонарь) — в позе |
+| Костюм (O2, целостность, пробоины), еда/вода | Owner | Owner; урон от врагов хоста — через `player_hit` | `vitals` (план, P1) |
+| XP и характеристики | Owner | Owner; XP за убийство — `enemy_kill_xp` от хоста | Профиль — хосту при переходах (T-70) |
+| Террейн (плотность, материал) | Хост | Только хост. Клиент применяет **только подтверждённый** `brush_commit` | Snapshot локации (T-25) + `brush_commit` (T-41) + аудит (T-43) |
+| Жидкости | Хост | Хост | Диффы клеток (T-42) |
+| Враги, трупы, лут трупов | Хост | Хост | `enemy_*` (T-50…T-52) |
+| Предметы на полу, динамит, файеры | Хост | Хост | `prop_*` (T-54) |
+| Сундук, станки, лифт, постройки | Хост | Хост по запросам | Снимки и события |
+| Прогрессия (уровни лифта, апгрейды) | Хост | Хост по запросам | `elevator_state`; полный `progression_state` — план |
+| Резонанс, двойники, мёртвые спавны | Хост | Хост | Snapshot локации |
+| Погода Покрова | Хост | Хост | T-56 |
 
-**Правило урона по игроку.** Эффект применяется на машине владельца. Если причина принадлежит хосту (враг, динамит), хост отправляет владельцу **намерение** `receive_suit_hit(...)`; владелец сам кидает кубик пробоины и применяет урон. Если причина локальна у владельца (лава, падение, аномалия `AnomalyZone`, споры) — владелец применяет сам, хост не участвует.
+**Правило урона по игроку.** Эффект применяется на машине владельца. Если причина у хоста (враг, динамит), хост отправляет владельцу `player_hit(integrity_damage, breach_chance, knockback, тексты)`; бросок пробоины и применение урона делает владелец. Если причина локальна (падение, `AnomalyZone`, споры), владелец применяет сам. Лава — особый случай: жидкости у хоста, но контакт проверяет владелец по своей реплике жидкостей; расхождение на время диффа (≤200 мс) допустимо.
 
 ---
 
-## 4. Классические техники и как мы их применяем
+## 4. Классические техники и их применение
 
 | Техника | Применяем? | Как именно в March22 |
 |---|---|---|
-| Клиентская предикция + согласование (reconciliation) | Частично | Не для движения (owner-authoritative). Для копания — оптимистичное локальное применение операции с тем же seed. Для выстрелов — визуальный болт без урона |
-| Интерполяция сущностей | Да | `SnapshotBuffer`, рендер на `now − 100 мс` для аватаров, врагов, props |
-| Ограниченная экстраполяция | Да | До 150 мс при потере пакетов, затем замирание |
-| Снимки + дельты | Да | Враги и игроки — снимки; мир — дельты (операции); жидкости — диффы |
-| Interest management | P1 | Врага шлём пиру, только если он в пределах `AOI = 48 м` от аватара; в MVP — все враги в активных чанках |
-| Lag compensation | Нет | Хост проверяет попадание по текущему состоянию; допуск на дистанцию. Для PvE достаточно |
-| Надёжные и ненадёжные каналы | Да | Состояние — `unreliable_ordered`; события и операции — `reliable` (§6.1) |
-| Идемпотентность и `request_id` | Да | Подбор, перенос в контейнер, постройка: повторный запрос не создаёт дубль |
-| Барьерная синхронизация | Да | Общая загрузка в рейд (§7) |
-| Синхронизация часов | Да | Ping/pong, смещение с EMA (§6.4) |
-| Контрольные суммы / детект рассинхрона | Да | Аудит хэшей чанков (§9.3) |
-| Валидация и rate limit на хосте | Да | Скорость, дистанция действия, частота выстрелов |
-| Версионирование и handshake | Да | Версия протокола + хэш `data/*.json` (§6.2) |
-| Снимок при позднем входе | P2 | `level_state` уже используется для загрузки рейда |
-| Корректное отключение / переподключение | P1 / P2 | §7.7 |
+| Клиентская предикция + reconciliation | Нет (MVP) | Движение owner-authoritative. Копание **не** оптимистичное: клиент ждёт `brush_commit`. Оптимистичное копание с тем же `op_seed` — возможная оптимизация P2. Лазерный болт клиента — только визуал |
+| Интерполяция сущностей | Да | Враги — буфер 6 снимков, задержка 100 мс (T-51). Игроки — пока экспоненциальный lerp без буфера (D-09) |
+| Ограниченная экстраполяция | Да | До 150 мс, затем замирание |
+| Снимки + дельты | Да | Враги и игроки — снимки; мир — операции; жидкости — диффы |
+| Interest management | P1 | AOI 48 м (T-82); в MVP — все враги активных чанков |
+| Lag compensation | Нет | Хост проверяет попадания по текущему состоянию с допуском |
+| Надёжные и ненадёжные каналы | Да | §6.3 |
+| Идемпотентность и `request_id` | Да | Копание, бой, сундук: повтор не исполняется второй раз |
+| Барьерная синхронизация | Да | Загрузка локации (§7) |
+| Синхронизация часов | **Нет, нужно** | Не реализована (D-11); целевой алгоритм — §6.6 |
+| Детект рассинхрона | План | Аудит хэшей чанков (T-43) |
+| Валидация и rate limit на хосте | Частично | Копание, бой, шум, смерть — да; поза — нет (D-09) |
+| Версионирование и handshake | Частично | Только `PROTOCOL_VERSION` (D-08) |
+| Снимок при позднем входе | P2 | `begin_loading` уже несёт snapshot локации |
+| Корректное отключение / переподключение | P1 / P2 | §7.5, D-13 |
 
 ---
 
-## 5. Аудит текущего кода: что мешает сети
+## 5. Аудит кода
 
-| Файл / место | Проблема | Решение | Задача |
-|---|---|---|---|
-| `main.gd`: `@onready var player`, `players[1]` | Один игрок, жёсткое имя узла | `PlayerSpawner` в `Net.players`, `Net.local_player` | T-02, T-30 |
-| `main.gd`: `_enter_location_session` | Переход — локальное действие, сохраняет и выгружает сразу | Разбить на `request_transition` + `_run_transition` с барьером | T-05, T-24 |
-| `main.gd`: `_on_player_died_in_mine`, `_finalize_mine_death` | Смерть и воскрешение локальны | Наблюдатель + `report_death` хосту | T-26 |
-| `main.gd._process`: `world_manager.update_chunks_around([player.global_position])` | Хост загрузит чанки только вокруг себя | Передавать позиции **всех** игроков | T-41 |
-| `player_controller.gd`: `get_first_node_in_group("player")` в `FogVisibility`, `DynamiteEntity`, `HotbarUI`, `ExplosionFX`, `PlayerZombie` | Вернёт случайного игрока | `NetUtil.local_player()` либо перебор всей группы | T-02 |
-| `player_controller.gd`: `_unhandled_input`, `_input`, камера, `RenderingServer.global_shader_parameter_set("player_world_pos")` | Всё завязано на единственного игрока | Режим `REMOTE`: ввод, камера и глобалы выключены | T-30 |
-| `player_controller.gd`: `world_manager.queue_brush`, `apply_brush`, `spawn_pickup`, `spawn_dynamite`, `take_damage` по группе `enemies` | Изменения мира напрямую | Через `Net.world`, `Net.combat`, `Net.props` | T-41, T-52 |
-| `melee_attack_component.gd`, `cave_mite.gd._try_leap_bite`, `leap_attack_component.gd` | Бьют `target.survival` напрямую | `target.receive_suit_hit(...)` | T-03 |
-| `world_manager.gd.apply_brush`: `randf()` | Результат зависит от генератора случайных чисел | `_brush_rng` с `op_seed` | T-40 |
-| `world_manager.gd._apply_pending_deltas_for_chunk` | Применение дельт зависит от порядка генерации чанков | Клиенты не воспроизводят дельты; получают снимки чанков | T-40 |
-| `world_manager.gd._step_liquids` | Автомат зависит от тайминга и порядка словаря | Только хост; клиенты принимают диффы | T-42 |
-| `world_manager.gd._spawn_chunk_enemies`, `_despawn_chunk_enemies` | Спавн врагов на каждом пире | Только хост | T-50 |
-| `enemy_base.gd`: ИИ, `randf()`, `has_los_to` через `intersect_ray` | ИИ на каждом пире | `is_puppet`, `net_id` | T-51 |
-| `noise_bus.gd`: `emit_noise`, `_distribute` | Слышат только враги этого пира; на клиентах враги — puppet | Клиент пересылает шум хосту | T-53 |
-| `fog_visibility.gd` | Один игрок, один источник тумана | Каждый клиент считает туман только для себя | T-02 |
-| `sound_manager.gd` (`instance`, `listener_node`) | Синглтон | Оставить локальным; события звука — через сеть | T-55 |
-| `save_manager.gd`: один `data` на игрока и мир | Смешаны личное и общее | Добавить `player_profiles`, версию формата, атомарную запись | T-70 |
-| `inventory_slot_ui.gd._drop_data`: перенос в контейнер двумя шагами без атомарности | Дюп и потеря предметов по сети | Слой `InventoryOps` с двухфазным переносом | T-60 |
-| `craft_recipes.gd.consume_item(inv, chest)` | Списывает у игрока и из сундука одновременно | `ResourcePayment` (§11.2) | T-61 |
-| `base_stations_impl.gd`: станки считают `_process` | Нужен один счётчик | Станки считает хост; на клиентах — реплики | T-62 |
-| `weather_manager.gd` | Случайные циклы погоды на каждом пире | Состояние ведёт хост | T-56 |
+### 5.1 Что мешало сети и где это решено
+
+| Файл / место | Проблема | Решение | Задача | Статус |
+|---|---|---|---|---|
+| `main.gd`: единственный `player`, жёсткий узел `Player` | Один игрок | Локальный `PlayerController` + `NetworkPlayerSpawner` с аватарами `RemotePlayer_<peer_id>` | T-07, T-08 | ✅ |
+| `main.gd`: `_enter_location_session` | Переход локальный | Через `Net.raid.propose_transition` + барьер | T-20, T-24 | ✅ |
+| `main.gd`: смерть и воскрешение | Локальные | `report_player_death` → хост → `player_death_confirmed` | T-26 | ✅ |
+| `main.gd._process`: чанки только вокруг хоста | Клиент без мира | Фокус чанков по всем аватарам | T-41, T-53 | ✅ |
+| `get_first_node_in_group("player")` в `HotbarUI`, `FogVisibility`, `DynamiteEntity`, `ExplosionFX` | После T-53 в группе `player` есть удалённые аватары; результат зависит от порядка дерева | Явный `Net.local_player` / `NetUtil.local_player()` | **T-36** | ❌ (D-07) |
+| `PlayerController`: ввод, камера, `player_world_pos` | Завязано на единственного игрока | Удалённые игроки — отдельная сцена без этих систем (ADR-12) | T-08 | ✅ |
+| Копание: `queue_brush`/`apply_brush` напрямую | Изменение мира мимо хоста | `req_brush` → `brush_commit` | T-41 | ✅ (кроме динамита — D-05) |
+| `melee_attack_component.gd`, `cave_mite.gd` | Бьют `target.survival` напрямую | Для удалённой цели — `Net.send_player_hit` | T-53 | ✅ |
+| `world_manager.gd.apply_brush`: `randf()` | Недетерминированно | `op_seed` + `RandomNumberGenerator` | T-40 | ✅ (offline и динамит — `op_seed = -1`) |
+| `world_manager.gd._apply_pending_deltas_for_chunk` | Результат зависит от порядка генерации | Клиент **воспроизводит** дельты из snapshot хоста (T-25, seed из T-40); расхождения ловит аудит | T-25, T-40, T-43 | ✅ / аудит ❌ |
+| `world_manager.gd._step_liquids` | Тайминг и порядок словаря | Только хост, клиенты — диффы | T-42 | ❌ |
+| `world_manager.gd._spawn_chunk_enemies` | Спавн на каждом пире | Только хост, `net_id` | T-50 | ✅ |
+| `enemy_base.gd`: ИИ на каждом пире | Двойная логика | `is_network_puppet` | T-51 | ✅ |
+| `noise_bus.gd` | Слышат только враги этого пира | `req_noise` → хост | T-53 | ✅ |
+| `sound_manager.gd` | Синглтон | Остаётся локальным; события звука — по сети | T-55 | ❌ |
+| `save_manager.gd`: один `data` на игрока и мир, неатомарная запись | Смешаны личное и общее; клиент пишет в свой слот | Изоляция клиента (T-31), затем `WorldSave` + `PlayerProfile` (T-70) | T-31, T-70 | ❌ (D-01) |
+| `inventory_slot_ui.gd._drop_data` | Неатомарный перенос | Операции сундука с revision | T-23, T-60 | частично |
+| `craft_recipes.gd.consume_item(inv, chest)` | Списание из двух источников | `ResourcePayment` | T-61 | ❌ |
+| `base_stations_impl.gd`: таймеры в `_process` | Нужен один счётчик | Хост считает, клиенты — реплики | T-62 | ❌ |
+| `weather_manager.gd` | Случайные циклы на каждом пире | Состояние ведёт хост | T-56 | ❌ |
+
+### 5.2 Дефекты текущей реализации (аудит commit `51a8642`)
+
+| ID | Сер. | Где | Проблема | Исправление | Задача |
+|---|---|---|---|---|---|
+| **D-01** | **P0, потеря данных** | `main.gd._on_shared_expedition_started` → `SaveManager.create_new_game(slot)` → `save_game()`; также `_save_all_state()` при переходах и закрытии окна | Клиент получает **имя слота хоста** и создаёт новую игру в своём `user://saves/<slot>.json`. Одиночное сохранение клиента в этом слоте **перезаписывается** миром сессии. Запись неатомарная | В CLIENT запись на диск запрещена (`SaveManager.write_enabled = false`) или идёт в отдельный слот `net_<uuid хоста>`; имя слота хоста клиент не использует. Атомарная запись: tmp → rename + `.bak` | T-31 |
+| **D-02** | **P0** | `Net._rpc_handshake_request` | `NetRaid.can_join_now()` нигде не вызывается: клиент входит посреди рейда или во время ready-check. Аватар появляется у позиции хоста, мир клиент не получает | Отклонять handshake с причиной `raid_in_progress`, если хост не на базе или `raid.step != IDLE` | T-32 |
+| **D-03** | **P0** | Все `broadcast_*` в `Net`, `NetRaid` | `.rpc()` уходит всем **подключённым**, включая peers без handshake (в т.ч. с неверной версией протокола до их отключения). `handshake_complete` на хосте — глобальный флаг «хоть кто-то прошёл». `_rpc_submit_player_pose`, `_rpc_request_base_chest_change`, `_rpc_request_elevator_action` проверяют только `connected_peers` | Хелпер `_send_to_ready_peers(callable, args)` с циклом по `handshake_peers`; во всех `any_peer`-RPC проверять `handshake_peers.has(sender_id)`. На хосте `handshake_complete` заменить на `not handshake_peers.is_empty()` | T-33 |
+| **D-04** | **P0** | `NetUtil.in_barrier()`, `NetRaid.in_barrier()` | Возвращают `true` уже в `PROPOSED`. Хост в это время (до 45 с) отклоняет клиентские `req_brush`, `req_enemy_combat` и шум (`world_unavailable`), а сам продолжает копать и драться | Барьер = `LOADING` или `COMMITTING` (код §7.1) | T-34 |
+| **D-05** | **P0, рассинхрон мира** | `dynamite_entity.gd.explode()` | На хосте вызывает `apply_brush(..., op_seed = -1, ...)` напрямую: глобальный `randf()`, без `op_id`, без `brush_commit`. У клиентов кратера нет — расходятся коллизии и навигация | Взрыв на хосте идёт через тот же путь, что T-41: `op_id`, `op_seed`, применение, рассылка `brush_commit` с `kind = "explosion"`. Offline — прежний путь | T-35 |
+| D-06 | P1 | `ChunkData.chunk_version` | Версия только в памяти: не сохраняется в дельтах/snapshot и обнуляется при перегенерации чанка. Сравнение версий в `_on_network_brush_commit` даёт ложные `push_warning` после выгрузки/загрузки чанка или после snapshot | До T-43 — понизить до debug-лога. В T-43: передавать `chunk_version` в snapshot и хранить вместе с дельтами | T-43 |
+| D-07 | P1 | `Net.local_player`, `NetUtil.local_player()`, `hotbar_ui.gd`, `fog_visibility.gd`, `dynamite_entity.gd`, `explosion_fx.gd` | `Net.local_player` **нигде не присваивается**, `NetUtil.local_player()` всегда идёт в фолбэк по группе. Работает только потому, что `Player` в `main.tscn` стоит раньше `NetworkPlayerSpawner` в дереве. `HotbarUI` приводит результат к `PlayerController` и получит `null`, если порядок сменится | `main.gd` присваивает `Net.local_player = player` при старте и пересоздании. Все `get_first_node_in_group("player")`, где нужен **свой** игрок, заменить на `NetUtil.local_player()`. Перебор группы для AI-целей оставить | T-36 |
+| D-08 | P1 | `Net._rpc_handshake_request` | Проверяется только `PROTOCOL_VERSION`. Нет хэша `data/*.json` (генерация читает `GameDB`), версии игры/генератора, UUID, имени, лимита игроков. `DEFAULT_MAX_CLIENTS = 4` → 5 игроков | Handshake v2 (§6.2), `MAX_CLIENTS = 3` | T-32 |
+| D-09 | P1 | `_rpc_submit_player_pose` / `_rpc_replicate_player_pose`, `network_player_avatar.gd` | Режим `unreliable` (не `ordered`) на канале 0, без `sequence` и времени: старый пакет может прийти после нового и откатить аватар. Интерполяция — экспоненциальный `lerp(delta*12)`, без буфера. Хост не проверяет скорость/телепорт (§8.4) | `unreliable_ordered`, канал 1, поля `seq` и `t` (серверное время); общий `SnapshotBuffer` с врагами; проверка скорости с `teleport_epoch` | T-37 |
+| D-10 | P1 | `enemy_base.gd` (`received_at`), `broadcast_enemy_states` | Интерполяция по **времени получения** — сетевой джиттер превращается в рывки. Один ненадёжный пакет может нести до 512 записей-`Dictionary` (~десятки КБ): фрагментация, потеря одного фрагмента губит весь снимок | Время хоста в пакете; батчи ≤ ~1 КБ; упаковка в `PackedFloat32Array`/`PackedByteArray` вместо словарей | T-37 |
+| D-11 | P1 | `Net` | Синхронизации часов нет. `server_time` в `commit_transition` — `Time.get_ticks_msec()` хоста, для клиента бессмысленен | §6.6 | T-37 |
+| D-12 | P2 | `Net._rpc_request_base_chest_change`, `reject_base_chest_transaction` | Устаревший RPC с полным snapshot от клиента остался (обработчик только отклоняет). `reject_base_chest_transaction` берёт адресата из `multiplayer.get_remote_sender_id()` вне контекста RPC — работает лишь потому, что вызывается синхронно из сигнала | Удалить legacy RPC и сигнал (protocol bump); `peer_id` передавать явно | T-38 |
+| D-13 | P1 | `Net._on_server_disconnected` → `leave_session()`; `main._on_network_session_ended` | После потери хоста `mode` становится `OFFLINE`, а клиент остаётся в мире сессии и дальше играет как в одиночной игре (и при D-01 сохраняет его). `_on_network_session_ended` только убирает аватары | При разрыве в CLIENT: сообщение «Соединение с хостом потеряно», выход в меню **без** сохранения мира. Вместо `multiplayer_peer = null` — `OfflineMultiplayerPeer.new()` | T-31 |
+| D-14 | P1 | `Net` | Для подключившихся, но не приславших handshake peers нет таймаута — они занимают слот | Таймаут handshake 5 с → `disconnect_peer` | T-32 |
+| D-15 | P1 | `tests/` | Сетевых тестов нет (`tests/net/` отсутствует), хотя DoD §15.2 их требует | Headless-тесты NetUtil/raid/кэшей + двухпроцессный smoke | T-39 |
+| D-16 | P2 | `NetRaid._check_ready` | Snapshot локации идёт целиком в одном reliable RPC по каналу 0 и на больших `world_deltas` блокирует управляющий канал | `NetBlob` на отдельном канале (§6.3) | T-81 / по профилю |
+| D-17 | P2 | `NetRaid.PHASE_TIMEOUT_SEC = 45` | Один таймаут на все фазы. На слабом Android загрузка шахты может не уложиться | Раздельные таймауты: PROPOSED 60 с, LOADING 90 с; прогресс загрузки продлевает таймер | T-34 |
+| D-18 | P1, геймплей | T-26, T-52 | Трупы врагов и тело-двойник погибшего клиента лутаются **только на хосте**. Клиент не может вернуть свои вещи | Сетевые контейнеры трупов (как сундук: операции + revision) | T-54 / T-60 |
+| D-19 | P2 | `main.gd` обработка `chest_withdraw*` | Проверить: предмет зачисляется в инвентарь клиента только после ACK, а при переполнении инвентаря остаток не теряется | Тест сценария C (§15.3) | T-38 |
 
 ---
 
-## 6. Целевая архитектура
+## 6. Сетевой слой
 
 ### 6.1 Структура файлов
 
+**Как есть:**
+
 ```text
 scripts/networking/
-  net_util.gd            # статические хелперы режима (безопасны без автолоада)
-  network_manager.gd     # автолоад Net: сессия, peers, handshake, часы
-  net_blob.gd            # передача крупных данных кусками (снимки уровня)
-  net_raid.gd            # ready-check, барьер загрузки, голосование (§7)
-  net_players.gd         # аватары, player_state, vitals, hits
-  net_world.gd           # brush ops, снимки и аудит чанков, жидкости, шум
-  net_enemies.gd         # net_id, spawn/despawn, снимки, fx-события
-  net_combat.gd          # запросы melee / laser / flame / dynamite
-  net_props.gd           # предметы на полу, динамит, файеры
-  net_containers.gd      # контейнеры, станции, оплата ресурсов, лифт, постройки
-  snapshot_buffer.gd     # интерполяция
-  lan_discovery.gd       # UDP-поиск игр
-scripts/ui/
-  multiplayer_menu_ui.gd # «Играть с другом»: создать / подключиться / LAN
-  raid_flow_ui.gd        # ready-check, общая загрузка, голосование, обратный отсчёт
-  squad_panel_ui.gd      # панель отряда (имена, O2, целостность)
-  spectator_ui.gd        # режим наблюдателя
-tests/net/               # двухпроцессные проверки (§15)
+  net_util.gd               # статические хелперы режима (безопасны без автолоада)
+  network_manager.gd        # автолоад Net: сессия, handshake, все игровые RPC
+  net_raid.gd               # /root/Net/Raid: ready-check, загрузка, commit, abort
+  player_spawner.gd         # NetworkPlayerSpawner: аватары удалённых игроков
+  network_player_avatar.gd  # визуальный удалённый игрок
+scenes/network_player_avatar.tscn
 ```
 
-В `project.godot` добавляется **один** автолоад:
+**Цель (по мере роста, отдельными задачами):** `snapshot_buffer.gd` (T-37), `net_blob.gd` (D-16), `lan_discovery.gd` (T-73), UI `squad_panel_ui.gd`, `spectator_ui.gd`; модули `/root/Net/World`, `/Enemies`, `/Props`, `/Containers` — при выделении из монолита (ADR-3). `tests/net/` (T-39).
+
+`project.godot`:
 
 ```ini
 [autoload]
@@ -182,646 +214,487 @@ GameDB="*uid://kadksvypitgb"
 Net="*res://scripts/networking/network_manager.gd"
 ```
 
-Модули создаются как дети `Net` в `_ready()` с **фиксированными именами**. Это гарантирует одинаковые пути `/root/Net/Raid`, `/root/Net/Players` и т.д. на всех пирах — условие работы `@rpc`.
+### 6.2 Автолоад `Net`: фактический API
 
-### 6.2 Автолоад `Net` и `NetUtil`
+| Что | Значение |
+|---|---|
+| Режимы | `MODE_OFFLINE = 0`, `MODE_HOST = 1`, `MODE_CLIENT = 2` (константы в `NetUtil`) |
+| Сессия | `host_session(port = 2456, max_clients)`, `join_session(address, port = 2456)`, `leave_session()` |
+| Порт | `DEFAULT_PORT = 2456` (в v2 ошибочно 24565) |
+| Peers | `connected_peers` (ENet-соединения), `handshake_peers` (прошли handshake) |
+| Сигналы сессии | `session_started(mode)`, `session_ended`, `peer_joined`, `peer_left`, `connection_status_changed`, `connection_failed`, `handshake_succeeded`, `handshake_rejected` |
+| Рейд | `Net.raid` (`/root/Net/Raid`) |
 
-```gdscript
-# res://scripts/networking/net_util.gd
-class_name NetUtil extends RefCounted
-# Безопасный доступ к Net: работает и в headless-тестах без автолоада.
+**Handshake как есть (protocol 9):** клиент после `connected_to_server` шлёт `_rpc_handshake_request(PROTOCOL_VERSION)`; хост отвечает `_rpc_handshake_response(accepted, version, reason)`. При отказе клиент сам вызывает `leave_session()` — это надёжнее, чем `disconnect_peer` на хосте сразу после ответа (тот может обогнать ответ).
 
-static func net() -> Node:
-	var loop := Engine.get_main_loop()
-	if loop is SceneTree and (loop as SceneTree).root != null:
-		return (loop as SceneTree).root.get_node_or_null('Net')
-	return null
-
-static func is_offline() -> bool:
-	var n := net()
-	return n == null or int(n.get('mode')) == 0      # Mode.OFFLINE
-
-static func is_client() -> bool:
-	var n := net()
-	return n != null and int(n.get('mode')) == 2     # Mode.CLIENT
-
-static func is_authority() -> bool:                  # OFFLINE и HOST
-	return not is_client()
-
-static func local_player() -> Node3D:
-	var n := net()
-	if n != null:
-		var lp: Variant = n.get('local_player')
-		if lp != null and is_instance_valid(lp):
-			return lp as Node3D
-	var tree := Engine.get_main_loop() as SceneTree
-	if tree != null:
-		return tree.get_first_node_in_group('player') as Node3D   # фолбэк для тестов
-	return null
-
-static func in_barrier() -> bool:                    # идёт переход: симуляцию враждебных систем замораживаем
-	var n := net()
-	if n == null:
-		return false
-	var raid: Variant = n.get('raid')
-	return raid != null and int(raid.get('step')) != 0
-```
+**Handshake v2 (T-32, protocol 10):**
 
 ```gdscript
-# res://scripts/networking/network_manager.gd  (автолоад Net)
-extends Node
+# Клиент → хост
+func _hello_info() -> Dictionary:
+	return {
+		"protocol": PROTOCOL_VERSION,
+		"game_version": str(ProjectSettings.get_setting("application/config/version", "0")),
+		"generator_version": WorldManager.GENERATOR_VERSION,   # добавить константу
+		"data_hash": _data_hash_cached(),
+		"uuid": local_uuid,
+		"name": local_name.substr(0, 24),
+	}
 
-enum Mode { OFFLINE, HOST, CLIENT }
-
-const PROTOCOL_VERSION: int = 1
-const DEFAULT_PORT: int = 24565
-const MAX_PLAYERS: int = 4
-
-signal session_started(mode: int)
-signal session_ended(reason: String)
-signal peer_joined(peer_id: int, info: Dictionary)
-signal peer_left(peer_id: int)
-signal join_failed(reason: String)
-
-var mode: Mode = Mode.OFFLINE
-var players: Dictionary = {}          # peer_id -> {uuid, name, alive, ready_for_raid, ping_ms}
-var local_player: PlayerController = null
-var local_uuid: String = ''
-var local_name: String = 'Диггер'
-var clock_offset: float = 0.0         # server_time = local_time + clock_offset
-
-var raid: Node
-var players_net: Node
-var world: Node
-var enemies: Node
-var combat: Node
-var props: Node
-var containers: Node
-var blob: Node
-
-
-func _ready() -> void:
-	raid = _add_module('Raid', 'res://scripts/networking/net_raid.gd')
-	players_net = _add_module('Players', 'res://scripts/networking/net_players.gd')
-	world = _add_module('World', 'res://scripts/networking/net_world.gd')
-	enemies = _add_module('Enemies', 'res://scripts/networking/net_enemies.gd')
-	combat = _add_module('Combat', 'res://scripts/networking/net_combat.gd')
-	props = _add_module('Props', 'res://scripts/networking/net_props.gd')
-	containers = _add_module('Containers', 'res://scripts/networking/net_containers.gd')
-	blob = _add_module('Blob', 'res://scripts/networking/net_blob.gd')
-	local_uuid = _load_or_create_uuid()
-
-
-func _add_module(node_name: String, path: String) -> Node:
-	var n: Node = (load(path) as GDScript).new()
-	n.name = node_name                       # имя фиксировано: путь /root/Net/<имя> одинаков на всех пирах
-	add_child(n)
-	return n
-
-
-func is_offline() -> bool: return mode == Mode.OFFLINE
-func is_client() -> bool: return mode == Mode.CLIENT
-func is_authority() -> bool: return mode != Mode.CLIENT
-func my_id() -> int: return 1 if mode == Mode.OFFLINE else multiplayer.get_unique_id()
-func server_time() -> float: return Time.get_ticks_msec() / 1000.0 + clock_offset
-
-
-func host_game(port: int = DEFAULT_PORT) -> Error:
-	var peer := ENetMultiplayerPeer.new()
-	var err: Error = peer.create_server(port, MAX_PLAYERS - 1)
-	if err != OK:
-		return err
-	multiplayer.multiplayer_peer = peer
-	mode = Mode.HOST
-	_connect_signals()
-	_register_peer(1, _hello_info())
-	session_started.emit(mode)
-	return OK
-
-
-func join_game(address: String, port: int = DEFAULT_PORT) -> Error:
-	var peer := ENetMultiplayerPeer.new()
-	var err: Error = peer.create_client(address, port)
-	if err != OK:
-		return err
-	multiplayer.multiplayer_peer = peer
-	mode = Mode.CLIENT
-	_connect_signals()
-	return OK
-
-
-func leave_session(reason: String = '') -> void:
-	if multiplayer.multiplayer_peer != null:
-		multiplayer.multiplayer_peer.close()
-		multiplayer.multiplayer_peer = null
-	mode = Mode.OFFLINE
-	players.clear()
-	session_ended.emit(reason)
-
-
-func _connect_signals() -> void:
-	if not multiplayer.peer_connected.is_connected(_on_peer_connected):
-		multiplayer.peer_connected.connect(_on_peer_connected)
-		multiplayer.peer_disconnected.connect(_on_peer_disconnected)
-		multiplayer.connected_to_server.connect(_on_connected_to_server)
-		multiplayer.connection_failed.connect(_on_connection_failed)
-		multiplayer.server_disconnected.connect(_on_server_disconnected)
+# Хост: порядок проверок и причины отказа
+func _validate_hello(sender_id: int, info: Dictionary) -> String:
+	if int(info.get("protocol", -1)) != PROTOCOL_VERSION: return "protocol_mismatch"
+	if str(info.get("game_version", "")) != _game_version(): return "game_version_mismatch"
+	if int(info.get("generator_version", -1)) != WorldManager.GENERATOR_VERSION: return "generator_mismatch"
+	if str(info.get("data_hash", "")) != _data_hash_cached(): return "data_mismatch"
+	if not _is_valid_uuid(str(info.get("uuid", ""))): return "bad_uuid"
+	if _uuid_in_session(str(info.get("uuid", ""))): return "duplicate_player"
+	if handshake_peers.size() >= MAX_CLIENTS: return "session_full"
+	if raid != null and not raid.can_join_now(): return "raid_in_progress"
+	if not _host_at_base(): return "raid_in_progress"                    # ADR-9
+	return ""
 ```
 
-**Handshake.** Клиент сразу после подключения шлёт `hello`. Хост отклоняет несовпадение версии протокола или хэша данных (генерация мира читает `GameDB`, поэтому расхождение `data/*.json` ломает мир).
+Хэш данных — по **каноническому** JSON, иначе CRLF/LF между Windows- и Android-сборкой дадут разные байты при одинаковых данных:
 
 ```gdscript
 static func compute_data_hash() -> String:
 	var ctx := HashingContext.new()
 	ctx.start(HashingContext.HASH_SHA256)
-	for f in ['player_rpg', 'items', 'ores', 'weapons_tools', 'enemies', 'levels',
-			'recipes', 'noise', 'dread', 'surface']:
-		var path := 'res://data/%s.json' % f
-		if FileAccess.file_exists(path):
-			ctx.update(FileAccess.get_file_as_bytes(path))
-	return ctx.finish().hex_encode()          # localization.json не входит: он косметический
-
-
-func _hello_info() -> Dictionary:
-	return {
-		'protocol': PROTOCOL_VERSION,
-		'game_version': str(ProjectSettings.get_setting('application/config/version', '0')),
-		'data_hash': compute_data_hash(),
-		'uuid': local_uuid,
-		'name': local_name,
-	}
-
-
-func _on_connected_to_server() -> void:
-	_rpc_hello.rpc_id(1, _hello_info())
-
-
-@rpc('any_peer', 'call_remote', 'reliable')
-func _rpc_hello(info: Dictionary) -> void:
-	if not multiplayer.is_server():
-		return
-	var id: int = multiplayer.get_remote_sender_id()
-	var err: String = _validate_hello(info)
-	if err != '':
-		_rpc_join_rejected.rpc_id(id, err)
-		multiplayer.multiplayer_peer.disconnect_peer(id)     # graceful: сообщение успеет дойти
-		return
-	_register_peer(id, info)
-	_rpc_welcome.rpc_id(id, id, players)                     # клиент узнаёт свой id и список игроков
-	_rpc_peer_joined.rpc(id, info)                           # остальным: новый игрок
-
-
-func _validate_hello(info: Dictionary) -> String:
-	if int(info.get('protocol', -1)) != PROTOCOL_VERSION:
-		return 'Разные версии протокола. Обновите игру.'
-	if str(info.get('data_hash', '')) != compute_data_hash():
-		return 'Файлы данных (data/*.json) отличаются от хоста.'
-	if players.size() >= MAX_PLAYERS:
-		return 'Сессия заполнена.'
-	if not raid.can_join_now():                              # MVP: вход только пока команда на базе
-		return 'Рейд уже идёт. Дождитесь возвращения на базу.'
-	return ''
+	var files := DirAccess.get_files_at("res://data")
+	files.sort()
+	for f in files:
+		if not f.ends_with(".json") or f == "localization.json":   # локализация косметическая
+			continue
+		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://data/" + f))
+		ctx.update(f.to_utf8_buffer())
+		ctx.update(JSON.stringify(parsed, "", true).to_utf8_buffer())  # sort_keys = true
+	return ctx.finish().hex_encode()
 ```
 
-### 6.3 Каталог сообщений
+Хэш считать один раз и кэшировать. Проверить, что `*.json` попадают в экспорт Android (фильтр нересурсных файлов).
 
-Каналы: **0** — управление (reliable), **1** — состояние (`unreliable_ordered`), **2** — операции мира (reliable, упорядоченные), **3** — крупные блоки. Номер 0 зарезервирован под системные сообщения Godot, поэтому свои высокочастотные потоки идут по каналам 1–3.
+Причины отказа показываются через `GameDB.t("NET_REJECT_<REASON>", "…")`. ENet сам отказывает 5-му клиенту при `max_clients = 3`, и тот получает `connection_failed` без текста — UI должен показывать «Сессия заполнена или недоступна».
 
-| Сообщение | Направление | Канал / надёжность | Содержимое |
+### 6.3 Каналы
+
+Уточнение к v2: канал 0 **не зарезервирован** Godot. ENet-пир держит свои служебные каналы отдельно, а `transfer_channel = 0` — обычный канал по умолчанию, на который сейчас попадает большинство RPC. Разные каналы нужны, чтобы упорядоченные потоки не блокировали друг друга (head-of-line). В ENet ненадёжные пакеты упорядочены относительно надёжных **на том же канале**, поэтому reliable и `unreliable_ordered` потоки нельзя смешивать на одном канале.
+
+| Канал | Как есть | Цель |
+|---|---|---|
+| 0 | управление (reliable), поза игрока (`unreliable`), бой, смерть, сундук, лифт, враги spawn/despawn/died | управление и события (reliable) |
+| 1 | `enemy_states` (`unreliable_ordered`) | потоки состояния: поза игроков + враги + props (`unreliable_ordered`) |
+| 2 | `req_brush` / `brush_commit` / `brush_rejected` (reliable) | операции мира (reliable) |
+| 3 | `req_noise` (`unreliable`) | ненадёжные одиночные события (шум) |
+| 4 | — | крупные блоки `NetBlob` (reliable), диффы жидкостей — отдельный канал 5 |
+
+При добавлении каналов проверить, что `create_server`/`create_client` не ограничивают число каналов (параметр `max_channels`) на версии Godot 4.7 проекта.
+
+### 6.4 Каталог сообщений (фактические RPC, protocol 9)
+
+Направления: C — клиент, H — хост. «все» = все peers с handshake (после T-33).
+
+| Сообщение (RPC) | Направление | Канал / режим | Содержимое |
 |---|---|---|---|
-| `hello` / `welcome` / `join_rejected` | C→H / H→C | 0 reliable | версия, хэш данных, uuid, имя / id и список игроков / причина |
-| `peer_joined` / `peer_left` | H→все | 0 reliable | peer_id, info |
-| `ping` / `pong` | C↔H | 1 unreliable | клиентское время, серверное время |
-| `propose_transition` | C→H | 0 reliable | kind, loc, level |
-| `ready_state` | H→все | 0 reliable | предложение, словарь готовности, шаг |
-| `set_ready` / `cancel_proposal` | C→H | 0 reliable | token, bool |
-| `begin_loading` | H→все | 0 reliable | token, loc, level, seed, snapshot_version, location_snapshot (T-25) |
-| `blob_*` | H→C | 3 reliable | тип, token, номер куска, байты |
-| `load_progress` / `load_done` / `load_failed` | C→H | 0 reliable | token, stage, pct / причина |
-| `load_state` | H→все | 0 reliable | token, прогресс всех (5 Гц) |
-| `commit_transition` | H→все | 0 reliable | token, точки спавна, серверное время |
-| `player_state` | C→H→другие | 1 unreliable_ordered | поза, флаги, инструмент, id предмета |
-| `vitals` | C→H→все | 0 reliable (2 Гц) | O2 %, целостность %, жив |
-| `suit_hit` | H→owner | 0 reliable | урон, шанс пробоины, отталкивание, тексты |
-| `report_death` / `player_death_confirmed` / `death_owner_committed` | C→H / H→все / H→owner | 0 reliable | location, level, position, serialized owner inventory / peer_id, location, level, position / peer_id |
-| `req_brush` / `brush_commit` / `brush_reject` | C→H / H→все / H→owner | 2 reliable | `request_id + {kind, pos, radius, strength, duration, tool costs/options}` / `op_id, op_seed, chunk_versions, итоговые ресурсы и drops` / причина; повторный request_id получает прежний результат |
-| `chunk_audit` / `request_chunk` / `chunk_snapshot` | H→C / C→H / H→C | 0 / 0 / 3 | `[x,z,hash]` / координата / сжатые байты |
-| `liquid_diff` | H→все | 1 reliable-ordered | `PackedInt32Array` троек |
-| `noise` | C→H | 0 reliable | pos, noise_id, mult |
-| `enemy_spawn` / `enemy_despawn` / `req_enemy_snapshot` / `enemy_snapshot` | H→все / H→все / C→H / H→C | 0 reliable | `net_id`, whitelist type, `spawn_key`, position/yaw / `net_id + reason` / active enemy records (T-50 bootstrap) |
-| `enemy_states` | H→все | 1 `unreliable_ordered` | sequence + `net_id`, position, velocity, visual yaw, state, attack windup (10–15 Гц, T-51) |
-| `req_enemy_combat` / `enemy_combat_result` | C→H / H→owner | 0 reliable | request_id, тип атаки, направление/aim position; только намерение, host ACK/reject |
-| `enemy_died` / `enemy_kill_xp` | H→все / H→owner | 0 reliable | net_id, type, spawn_key, position, yaw, dismembered / enemy_id и XP |
-| `prop_spawn` / `prop_state` / `prop_settled` / `prop_remove` | H→все | 0 / 1 / 0 / 0 | см. §10.4 |
-| `req_pickup` / `ack_pickup` | C→H / H→C | 0 reliable | net_id, request_id / итог и слот |
-| `prop_spawn` / `prop_state` / `prop_settled` / `prop_remove` | H→все | 0 / 1 / 0 / 0 | см. §10.4 |
-| `req_pickup` / `ack_pickup` | C→H / H→C | 0 reliable | net_id, request_id / итог и слот |
-| `container_open` / `container_state` / `container_op` / `container_ack` | C↔H | 0 reliable | см. §11 |
-| `station_action` | C→H | 0 reliable | station_id, action, args |
-| `req_build` / `build_spawned` | C→H / H→все | 0 reliable | чертёж и позиция / запись |
-| `progression_state` | H→все | 0 reliable | словарь `ProgressionManager.get_save_data()` |
+| `_rpc_handshake_request` / `_rpc_handshake_response` | C→H / H→C | 0 reliable | версия / accepted, версия, причина |
+| `_rpc_shared_expedition_start` | H→все | 0 reliable | slot, seed (**см. D-01**) |
+| `_rpc_submit_player_pose` / `_rpc_replicate_player_pose` | C→H / H→все | 0 `unreliable` (**D-09**) | позиция, yaw, фонарь, moving, `equipped_tool` |
+| `_rpc_report_player_death` | C→H | 0 reliable | позиция, location, level, сериализованный инвентарь |
+| `_rpc_player_death_confirmed` / `_rpc_player_death_owner_committed` / `_rpc_player_death_report_rejected` | H→все / H→owner / H→owner | 0 reliable | peer_id, позиция, location, level / peer_id / причина |
+| `_rpc_player_hit` | H→owner | 0 reliable | урон целостности, шанс пробоины, отталкивание, тексты |
+| `_rpc_base_chest_snapshot` | H→все | 0 reliable | снимок сундука, revision |
+| `_rpc_request_base_chest_transaction` / `_rpc_base_chest_transaction_result` | C→H / H→C | 0 reliable | `{type: chest_slot_move \| chest_withdraw \| chest_withdraw_one, …, revision}`, request_id / accepted, снимок, revision, причина |
+| `_rpc_request_base_chest_change` / `_rpc_base_chest_transaction_rejected` | C→H / H→C | 0 reliable | **legacy, только отказ; удалить в T-38** |
+| `_rpc_request_elevator_action` / `_rpc_elevator_state` | C→H / H→все | 0 reliable | `step \| unlock \| descend \| return`, value / выбранный и максимальный уровень |
+| `_rpc_enemy_spawn` / `_rpc_enemy_despawn` | H→все | 0 reliable | net_id, enemy_id, spawn_key, позиция, yaw / net_id, причина |
+| `_rpc_request_enemy_snapshot` / `_rpc_enemy_snapshot` | C→H / H→C | 0 reliable | — / ≤512 записей |
+| `_rpc_enemy_states` | H→все | 1 `unreliable_ordered` | sequence + записи: net_id, позиция, velocity, yaw, state, `attack_winding_up`, `health`, `max_health` |
+| `_rpc_request_enemy_combat` / `_rpc_enemy_combat_result` | C→H / H→C | 0 reliable | тип атаки, payload, request_id / accepted, причина |
+| `_rpc_enemy_damaged` | H→все | 0 reliable | net_id, урон, направление, точка, тип, crit, HP, max HP |
+| `_rpc_enemy_died` / `_rpc_enemy_kill_xp` | H→все / H→owner | 0 reliable | net_id, тип, spawn_key, позиция, yaw, dismembered / enemy_id, XP |
+| `_rpc_request_noise` | C→H | 3 `unreliable` | позиция, noise_id, множитель (rate limit 25 мс) |
+| `_rpc_request_brush` / `_rpc_brush_commit` / `_rpc_brush_rejected` | C→H / H→все / H→C | 2 reliable | операция, request_id / op_id, op_seed, параметры, `chunk_versions`, добыча и drops / request_id, причина |
+| Raid: `_rpc_set_ready`, `_rpc_ready_state`, `_rpc_begin_loading`, `_rpc_load_result`, `_rpc_commit_transition`, `_rpc_abort_transition` | §7 | 0 reliable | token, состояние готовности, snapshot локации, spawn data |
 
-### 6.4 Синхронизация часов
+**Запланированные (не реализованы):** `ping/pong` (T-37), `vitals` (P1), `chunk_audit/request_chunk/chunk_snapshot` (T-43), `liquid_diff` (T-42), `prop_spawn/prop_state/prop_settled/prop_remove`, `req_pickup/ack_pickup` (T-54), `station_action`, `req_build/build_spawned` (T-62), `progression_state`.
+
+### 6.5 История протокола
+
+| Protocol | Задача | Изменение |
+|---|---|---|
+| 1–2 | T-04…T-24 | handshake, поза, сундук, рейд |
+| 3 | T-25 | snapshot локации в `begin_loading` |
+| 4 | T-26 | `report_player_death` с инвентарём, подтверждения смерти |
+| 5–8 | T-40…T-51 | **уточнить по `git log`** и заполнить |
+| 9 | T-52, T-53 | бой с хостом, `enemy_damaged`, `player_hit`, `req_noise`. В v2 обе задачи указали 9 — проверить, был ли промежуточный номер |
+| 10 (план) | T-32/T-33 | handshake v2 |
+
+### 6.6 Синхронизация часов (T-37, не реализована)
 
 ```gdscript
-# в Net: клиент раз в 2 с измеряет смещение часов
-func _tick_clock() -> void:
-	if is_client():
-		_rpc_ping.rpc_id(1, Time.get_ticks_msec() / 1000.0)
+var clock_offset: float = 0.0          # server_time = local_time + clock_offset
+var _clock_synced: bool = false
+var _best_rtt: float = INF
 
-@rpc('any_peer', 'call_remote', 'unreliable', 1)
+func server_time() -> float:
+	return Time.get_ticks_msec() / 1000.0 + (0.0 if mode != MODE_CLIENT else clock_offset)
+
+func _tick_clock() -> void:                                 # таймер 2 с, только CLIENT
+	_rpc_ping.rpc_id(1, Time.get_ticks_msec() / 1000.0)
+
+@rpc("any_peer", "call_remote", "unreliable", 3)
 func _rpc_ping(client_t: float) -> void:
-	if multiplayer.is_server():
+	if mode == MODE_HOST:
 		_rpc_pong.rpc_id(multiplayer.get_remote_sender_id(), client_t, Time.get_ticks_msec() / 1000.0)
 
-@rpc('authority', 'call_remote', 'unreliable', 1)
+@rpc("authority", "call_remote", "unreliable", 3)
 func _rpc_pong(client_t: float, server_t: float) -> void:
-	var now: float = Time.get_ticks_msec() / 1000.0
-	var rtt: float = now - client_t
-	var offset: float = server_t + rtt * 0.5 - now
-	clock_offset = offset if absf(clock_offset) < 0.0001 else lerpf(clock_offset, offset, 0.2)
+	var now := Time.get_ticks_msec() / 1000.0
+	var rtt := now - client_t
+	if _clock_synced and rtt > _best_rtt * 1.5:
+		return                                              # выброс: замер на загруженной сети
+	_best_rtt = minf(_best_rtt * 1.05, rtt)                 # медленно «забываем» минимум
+	var offset := server_t + rtt * 0.5 - now
+	clock_offset = offset if not _clock_synced else lerpf(clock_offset, offset, 0.2)
+	_clock_synced = true
 ```
 
+Признак первого замера — флаг `_clock_synced`, а не `absf(clock_offset) < 0.0001` (как в v2): смещение около нуля легитимно. Сбрасывать в `leave_session()`.
+
+### 6.7 Рассылка только готовым peers (T-33)
+
+```gdscript
+func _send_to_ready_peers(rpc_callable: Callable, args: Array) -> void:
+	for raw_id in handshake_peers.keys():
+		var peer_id := int(raw_id)
+		if peer_id > 1 and connected_peers.has(peer_id):
+			rpc_callable.rpc_id.callv([peer_id] + args)
+
+func _is_ready_sender(sender_id: int) -> bool:
+	return sender_id > 1 and connected_peers.has(sender_id) and handshake_peers.has(sender_id)
+```
+
+Все `broadcast_*` и широковещательные вызовы в `NetRaid` переводятся на хелпер; все `any_peer`-обработчики начинаются с `_is_ready_sender`.
 
 ---
 
 ## 7. Общий рейд и переходы между локациями
 
-### 7.1 Состояния перехода
+### 7.1 Состояния (`/root/Net/Raid`)
 
-Переход управляется только хостом. NetRaid хранит step, token, proposal, ready_by_peer, load_by_peer, target_location и target_level.
+| Step | Смысл | Как есть |
+|---|---|---|
+| `IDLE` | Команда в локации, переходы доступны | ✅ |
+| `PROPOSED` | Хост предложил переход, ждём ready от всех | ✅ Игра идёт, **симуляция не заморожена** |
+| `LOADING` | Все готовы, сцена и состояние загружаются | ✅ Барьер |
+| `COMMITTING` | Все загрузились, рассылается commit | На хосте мгновенный: `_try_commit` рассылает commit и сразу вызывает `_clear_transition()` |
+| `ABORTING` | Отмена | Мгновенный, сразу сбрасывается в `IDLE` |
 
-| Step | Смысл |
-|---|---|
-| IDLE | Команда в общей локации, переходы доступны |
-| PROPOSED | Хост предложил переход, ожидается ready от всех |
-| LOADING | Все готовы, сцена и состояние загружаются |
-| COMMITTING | Все клиенты сообщили load_done, ожидается общий commit |
-| ABORTING | Ошибка/таймаут, отмена или восстановление |
+Исправленный барьер (D-04):
+
+```gdscript
+# net_raid.gd
+func in_barrier() -> bool:
+	return step == Step.LOADING or step == Step.COMMITTING
+
+# net_util.gd
+const RAID_STEP_LOADING: int = 2
+const RAID_STEP_COMMITTING: int = 3
+
+static func in_barrier() -> bool:
+	var n: Node = net()
+	if n == null:
+		return false
+	var raid: Variant = n.get("raid")
+	if not (raid is Node):
+		return false
+	var s := int((raid as Node).get("step"))
+	return s == RAID_STEP_LOADING or s == RAID_STEP_COMMITTING
+```
 
 ### 7.2 Ready-check
 
-- Переход инициируется UI запросом; хост проверяет текущую локацию, допустимость действия и target.
-- Хост создаёт новый token, выставляет себя ready и рассылает ready_state.
-- Каждый клиент отправляет set_ready(token, bool). Устаревший token игнорируется.
-- Запуск только при готовности всех участников; опция «начать без игрока» в MVP отсутствует.
-- При disconnect хост обновляет список участников и пересчитывает барьер.
+- Инициирует **только хост** (`propose_transition`). Клиент запрашивает переход через `request_elevator_action("descend" | "return")`; хост проверяет действие и сам вызывает `propose_transition`.
+- Хост увеличивает `token`, отмечает себя ready, рассылает `ready_state`. Ожидаемые участники — `handshake_peers` на момент предложения.
+- Клиент отправляет `set_ready(token, bool)`; устаревший token игнорируется.
+- Старт только при готовности всех; «начать без игрока» в MVP нет.
+- Disconnect участника пересчитывает барьер (`peer_disconnected`).
+- Пока `step != IDLE`, новые подключения отклоняются (D-02).
 
 ### 7.3 Загрузка и commit
 
-1. Хост сохраняет checkpoint текущей локации и общий snapshot.
-2. Рассылает begin_loading(token, location, level, seed, snapshot_version, location_snapshot). Для T-25 snapshot включает seed и сохранённое состояние целевой шахты (world_deltas, level_flares, level_entities) или Покрова (explored, beacons, corpses, resonance); клиент проверяет версию/локацию/уровень и применяет данные до создания мира.
-3. Все участники загружают сцену и применяют состояние; симуляция мира на время барьера заморожена.
-4. Клиенты отправляют load_done только после готовности WorldManager, PlayerSpawner и обязательных компонентов. Ошибка отправляется как load_failed.
-5. Хост ждёт всех ожидаемых peers, затем рассылает commit_transition с точками спавна и server_time.
-6. После commit снимается блокировка, включаются симуляция, таймеры и музыка.
-
-Не считать scene_changed подтверждением готовности игрового мира: readiness определяется явным методом Main.is_location_ready().
+1. Хост сохраняет checkpoint текущей локации и собирает snapshot целевой.
+2. Рассылает `begin_loading(token, location, level, seed, snapshot_version, location_snapshot)`. Snapshot включает seed и состояние целевой шахты (`world_deltas`, `level_flares`, `level_entities`) или Покрова (explored, beacons, corpses, resonance). Клиент проверяет версию/локацию/уровень и применяет данные до создания мира.
+3. Все загружают сцену; симуляция заморожена (барьер).
+4. Клиент отправляет `load_result(ok)` только когда мир готов (`Main` ждёт `_applying_network_transition`); ошибка — `load_result(false, reason)`.
+5. Хост, дождавшись всех, рассылает `commit_transition(token, spawn_points, server_time)`. `server_time` осмыслен только после T-37.
+6. После commit — снятие блокировки, симуляция, таймеры, музыка. Клиент в шахте запрашивает `enemy_snapshot` (T-50).
 
 ### 7.4 Возврат и смерть
 
-- Возврат к базе запускается через голосование; в MVP требуется согласие всех активных игроков.
-- Умерший игрок остаётся наблюдателем и не блокирует переход.
-- Условия автоматического возврата и общие штрафы рассчитываются один раз на хосте.
-- Результаты и профили рассылаются после авторитетного расчёта.
+- Возврат — тот же ready-check: нужно согласие всех **живых** участников.
+- Погибший — наблюдатель, не блокирует переход (проверить, что `ready_by_peer` для мёртвых выставляется автоматически).
+- Штрафы и последствия смерти считает хост один раз (T-26).
 
-### 7.5 Отказ, таймауты и отключение
+### 7.5 Отказ, таймауты, отключение
 
-- У каждой фазы есть таймаут. Нельзя бесконечно держать мир замороженным.
-- При load_failed хост отменяет переход, показывает причину и восстанавливает предыдущую локацию из checkpoint.
-- Если клиент пропал во время загрузки, хост удаляет его из барьера и продолжает только при готовности остальных.
-- Token и phase входят в сообщения, чтобы поздний ответ не завершил новый переход.
-- Выход клиента удаляет его аватар и готовность; профиль сохраняется по UUID.
-- Выход хоста завершает сессию всем. Host migration не входит в MVP.
-- Reconnect — P2: handshake по UUID, проверка тайм-окна, выдача актуального snapshot.
+- Таймауты раздельные (D-17): PROPOSED 60 с, LOADING 90 с с продлением по прогрессу.
+- `load_failed` → abort, все восстанавливают предыдущую локацию из checkpoint.
+- Клиент пропал во время загрузки — удаляется из барьера, остальные продолжают.
+- Выход клиента удаляет его аватар и готовность.
+- **Выход хоста:** клиент выходит в меню с сообщением, **без сохранения** мира сессии (D-13). Host migration вне MVP.
+- Reconnect — P2.
 
 ---
 
-## 8. Спавн игроков и PlayerController
+## 8. Игроки
 
-### 8.1 PlayerSpawner
+### 8.1 Спавн
 
-Net.players создаёт игроков из сцены PlayerController:
-- peer 1 — хост и его LOCAL игрок;
-- каждому клиенту создаётся LOCAL аватар и REMOTE аватары остальных;
-- имена узлов уникальны: Player_<peer_id>, без жёсткого имени Player;
-- Net.local_player — ссылка только на локального игрока;
-- Net.players[peer_id] хранит сетевую запись, а не только Node.
+`main.gd` создаёт `NetworkPlayerSpawner` в `_ready()`. Аватары `RemotePlayer_<peer_id>` создаются на `handshake_succeeded` и после commit перехода по `spawn_points`; удаляются на `peer_left` и в `session_ended`. Локальный игрок — узел `Player` из `main.tscn`; после T-36 он же в `Net.local_player`.
 
-### 8.2 Режимы
+### 8.2 Удалённый аватар (`NetworkPlayerAvatar`)
 
-PlayerController вводит ControlMode { LOCAL, REMOTE, SPECTATOR }.
+Визуал (`PlayerModelRig`), фонарь, предмет в руке, анимация по скорости, поза смерти/воскрешения. Состоит в группе `player` как AI-цель; интерфейс цели: `is_network_target_valid()`, `get_stealth_aggro_mult()`, `get_stealth_close_sense_mult()`. Нет ввода, камеры, HUD, инвентаря, коллизий и физики. Наблюдатель (SPECTATOR) — режим **локального** `PlayerController` (T-26).
 
-- LOCAL: input, камера, HUD, локальные звуки и управление инвентарём.
-- REMOTE: input/HUD/камера отключены; принимает snapshots, обновляет анимации, визуальный предмет и фонарь.
-- SPECTATOR: разрешено управление камерой наблюдения, но не взаимодействие с миром и не обычный targeting.
+### 8.3 Поза
 
-Режим устанавливается при создании, а не вычисляется каждый кадр через multiplayer API.
+**Как есть:** `world_position`, `yaw`, `flashlight_on`, `moving`, `equipped_tool`; `unreliable`, канал 0, частота — по вызову `send_player_pose`; без sequence и времени.
 
-### 8.3 Состояние игрока
+**Цель (T-37):** `seq`, `t = Net.server_time()`, `teleport_epoch`, позиция, yaw, velocity, флаги (фонарь, moving, grounded, spectator), `equipped_tool`; `unreliable_ordered`, канал 1, 15–20 Гц; аватар использует `SnapshotBuffer` (общий с врагами) с задержкой 100 мс и экстраполяцией ≤150 мс.
 
-Snapshot содержит peer_id, sequence, server_time, позицию, поворот, velocity (опционально), grounded, animation state, короткие флаги, held_item_id/visual key и spectator state. Не передавать Object, Resource, дерево компонентов или весь инвентарь каждый кадр.
+### 8.4 Валидация движения
 
-20 Гц — целевая частота после профилирования; для MVP можно начать с 10–15 Гц.
+Хост ограничивает скорость, ускорение, частоту сообщений. Легальные телепорты (spawn после commit, лифт, воскрешение) увеличивают `teleport_epoch`, который выставляет только хост; поза со старым epoch после телепорта отбрасывается. Поза не может менять HP, ресурсы, инвентарь или мир. При частых ложных срабатываниях пересмотреть ADR-1 в пользу host-authoritative движения.
 
-### 8.4 Движение и валидация
+### 8.5 Камера, туман, шейдеры, звук
 
-В ADR-1 движение owner-authoritative: владелец отправляет состояние, хост ретранслирует. Это не полноценная авторитетная симуляция, поэтому хост ограничивает скорость, ускорение, телепортацию и частоту сообщений. Клиент не может через player snapshot менять HP, ресурсы, инвентарь, мир или выдавать лут. Если проверка движения окажется ненадёжной, ADR-1 пересматривается в пользу host-authoritative movement.
-
-### 8.5 Камера, туман, shader и звук
-
-- Камера и UI включены только у LOCAL игрока.
-- Глобальные shader-параметры, завязанные на player_world_pos, задаёт локальный игрок.
-- Туман видимости — локальный визуальный слой от local_player; игровое состояние тумана отдельно авторитетно.
-- SoundManager и listener остаются локальными; сеть передаёт тип и позицию звука.
-- get_first_node_in_group("player") заменить явной ссылкой либо функцией выбора локального/ближайшего игрока по смыслу. Универсальный «первый игрок» не использовать для AI.
+- Камера и UI — только у локального игрока.
+- `player_world_pos` и прочие глобальные shader-параметры задаёт локальный игрок.
+- Туман видимости считается от `NetUtil.local_player()` (T-36).
+- `SoundManager` и listener локальны; по сети — тип и позиция звука (T-55).
+- `get_first_node_in_group("player")` не использовать для «своего» игрока; для AI — перебор группы с выбором по смыслу.
 
 ---
 
-## 9. Синхронизация мира и чанков
+## 9. Мир и чанки
 
 ### 9.1 Генерация
 
-Seed и версия генератора фиксируются в WorldSessionData. Хост создаёт канонический мир. Клиент генерирует базовый чанк только при совпадении seed, версии генератора и данных; иначе получает snapshot. Одинаковый seed сам по себе не гарантирует совпадение RNG, порядка вызовов или платформенных результатов.
+Seed и `GENERATOR_VERSION` фиксируются в сессии и сверяются в handshake (T-32). Клиент генерирует базовый чанк сам только при совпадении seed, версии генератора и `data_hash`; иначе — snapshot (T-43). Одинаковый seed сам по себе не гарантирует совпадение результата.
 
-### 9.2 Копание
+### 9.2 Копание (T-41, реализовано)
 
-Каждая операция получает op_id хоста, peer_id, request_id, параметры brush, seed и chunk_version.
+1. Клиент шлёт `req_brush` (бур, кирка, сброс шлака); до ответа мир и личные ресурсы не меняются.
+2. Хост проверяет peer/handshake, локацию, барьер, живое состояние, тип инструмента, дистанцию по последней позе, радиус/силу/длительность/стоимость, частоту, whitelist материалов.
+3. Хост назначает монотонный `op_id`, строит `op_seed`, применяет операцию, считает добычу и drops.
+4. Рассылает `brush_commit`; владелец списывает ресурсы и получает добычу только после commit.
+5. При `brush_rejected` мир клиента не меняется.
+6. Повтор `request_id` возвращает кэшированный результат (кэш 256).
 
-1. Клиент отправляет req_brush.
-2. Хост проверяет расстояние, инструмент, расход/заряд, частоту и область.
-3. Хост применяет brush, определяет ресурсы и drops.
-4. Хост рассылает brush_commit с op_id, chunk_version, параметрами и drops.
-5. Клиент применяет подтверждённую операцию; при reject/correction запрашивает актуальный snapshot.
-6. Повторный request_id возвращает прежний результат, не выполняя операцию второй раз.
+**Динамит (D-05, T-35):** взрыв на хосте должен идти этим же путём (`kind = "explosion"`, `op_seed` от хоста), а не прямым `apply_brush(..., -1, ...)`.
 
-Клиентское действие не рассылается другим клиентам до подтверждения хоста.
+### 9.3 Снимки чанков и аудит (T-43)
 
-### 9.3 Снимки чанков и аудит
+Snapshot: координаты, seed/версия генератора, `chunk_version`, сжатые плотность/материал/жидкости, checksum. Крупное — через `NetBlob`.
 
-Snapshot содержит координаты, seed/версию генератора, chunk_version, сжатые данные плотности/материала/дельт/жидкостей и checksum. Крупные блоки передаются через NetBlob с лимитом размера и памяти.
-
-- Клиент запрашивает snapshot при входе в область или отсутствии актуальной версии.
-- Хост отправляет snapshot с номером версии; клиент применяет только актуальные token/version.
-- Audit выполняется после генерации/загрузки и периодически, не каждый кадр.
-- При mismatch клиент сообщает координату и hash; хост отправляет snapshot, затем выполняется повторная проверка.
-- Хэшировать стабильные сериализованные данные, не mesh/physics RID или внутренний порядок Dictionary.
+- Клиент запрашивает snapshot при входе в область без актуальной версии.
+- Audit — после загрузки и периодически, не каждый кадр.
+- Mismatch → snapshot → повторная проверка.
+- Хэшировать стабильную сериализацию, не меши, RID или порядок `Dictionary`.
+- `chunk_version` хранится вместе с дельтами и входит в snapshot (D-06); до этого несовпадение версий в `brush_commit` — только debug-лог.
 
 ### 9.4 Жидкости и шум
 
-- Simulation step жидкостей и порядок клеток принадлежат хосту.
-- Клиенты не запускают клеточный автомат, а применяют компактные диффы с sequence/version.
-- При пропуске sequence клиент запрашивает snapshot жидкости чанка.
-- Шум от действий клиента отправляется хосту; только хост решает, какие враги его услышат.
-- Освещение, туман, постобработка и локальные звуковые слои остаются клиентскими, если не влияют на AI, обнаружение, лут или прогрессию.
+- Автомат жидкостей — только хост; клиенты применяют диффы с sequence, при пропуске — snapshot жидкости чанка (T-42).
+- Шум клиента идёт хосту (`req_noise`, реализовано); только хост решает, кто из врагов его услышал. `PerceptionComponent` временно предпочитает источник-peer.
+- Освещение, туман, постобработка — клиентские, пока не влияют на AI, лут, прогрессию.
 
 ---
 
-## 10. Враги, бой и физические предметы
+## 10. Враги, бой, предметы
 
-### 10.1 Net ID и жизненный цикл
+### 10.1 Net ID и жизненный цикл (T-50, реализовано)
 
-Хост выдаёт врагам и props уникальный net_id в пределах сессии. ID не переиспользуется до конца сессии. Spawn содержит whitelist тип, ID, позицию, поворот и необходимые параметры. Despawn содержит ID и причину. Для late join/reconnect нужен snapshot актуальных сущностей. NodePath не является сетевым ID.
+Хост выдаёт монотонный `net_id` на сессию, без переиспользования. `enemy_spawn` — whitelist-тип, `spawn_key`, позиция, yaw; `enemy_despawn` — ID и причина. Переход врага в другой активный чанк ID не меняет. Клиент после commit в шахту запрашивает `enemy_snapshot` (≤512 записей, живые и мёртвые с dead-флагом). Дубли `net_id` игнорируются; snapshot заменяет только сетевые реплики.
 
-В T-50 процедурный spawn врагов из чанков выполняется только на хосте. Клиенты создают реплики по reliable `enemy_spawn`, удаляют их по `enemy_despawn` и после commit перехода в шахту запрашивают актуальный снимок, чтобы не потерять спавны, отправленные во время собственной загрузки. Снимок T-50 содержит живых процедурных врагов; состояние движения/ИИ, смерть и loot/corpse state относятся к T-51/T-52.
+### 10.2 Puppet (T-51, реализовано)
 
-### 10.2 Enemy puppet
+На клиенте `is_network_puppet`: выключены компоненты ИИ, атаки, слуха, все collision shapes/areas, локальный урон (`HealthComponent` неуязвим). Виды с логикой в `_physics_process` имеют раннюю puppet-ветку. Хост шлёт `enemy_states` ~12 Гц (`unreliable_ordered`, канал 1): net_id, позиция, velocity, yaw, state, `attack_winding_up`, `health`, `max_health`. Клиент: буфер 6 снимков, задержка 100 мс, экстраполяция ≤150 мс, отсечение старых sequence.
 
-На хосте враг выполняет AI, perception, physics, cooldown, pathfinding и расчёт урона. На клиентах AI/attack decisions/spawn выключены, принимаются snapshots 10–15 Гц и движение интерполируется. Атаки проигрывают FX, но не применяют урон. Локальные collision shapes не должны запускать вторичный урон или толкать игроков. Клиент ждёт enemy_died, не определяет смерть по локальному HP.
+**Требует исправления (T-37):** время в буфере — время получения (D-10); батч — без ограничения по байтам (D-10).
 
-В T-51 клиентские реплики создаются по lifecycle T-50 и переводятся в puppet-режим: отключаются компоненты ИИ/атаки/слуха, collision shapes и локальное получение урона. Кадровая анимация вида врага остаётся включённой; виды, у которых часть анимации выполняется в `_physics_process`, обязаны иметь отдельную puppet-ветку без state machine. Хост раз в ~0.083 с рассылает `enemy_states` с монотонным sequence, позицией, velocity, yaw визуальной модели, state, признаком замаха и текущими `health/max_health`. Клиент отбрасывает устаревшие sequence и интерполирует позиции с задержкой 100 мс; экстраполяция ограничена 150 мс. Смерть и появление трупа не определяются по локальному HP и остаются отдельным событием T-52.
+### 10.3 Бой (T-52, реализовано)
 
-Если текущая сцена врага не позволяет безопасно выключить AI и физику, сначала выделить сетевую модель состояния и визуальную реплику, а не добавлять множество условных веток в AI.
+Клиент шлёт намерение `req_enemy_combat` (тип, ограниченный payload, request_id). Хост проверяет handshake, позу, смерть/барьер, тип инструмента, геометрию, cooldown, частоту; сам делает raycast/конус/LOS, урон, горение, HP, смерть, loot. `enemy_damaged` — визуальный отклик и новое HP; `enemy_died` — после анимации падения; XP — peer, нанёсший летальный урон. Клиент не сообщает итоговый урон, радиус взрыва или loot.
 
-### 10.3 Бой
+Ограничения ADR-1: остаток приватной батареи/топлива/прочности и наличие конкретного предмета хост не проверяет (нужен inventory mirror, вне MVP); поза передаёт только категорию инструмента.
 
-Клиент отправляет намерение: тип атаки, направление/позицию, target net_id, request_id и допустимые параметры. Хост проверяет оружие, cooldown, ammo/energy, дальность, угол и LOS, сам вычисляет попадание и damage, меняет HP и выдаёт drops/XP один раз. Клиент не сообщает итоговый урон, мощность взрыва или радиус поражения.
+### 10.4 Props и pickup (T-54, следующая)
 
-### 10.4 Props и pickup
-
-Хост создаёт и симулирует предметы на полу, динамит и файеры. Клиенты получают spawn и snapshots; локальная физика не определяет итоговое положение.
-
-Pickup — req_pickup(net_id, request_id). Хост проверяет дистанцию, свободный слот, stack rules и доступность предмета, резервирует его, подтверждает результат и удаляет prop. Динамит: клиент сообщает бросок, хост проверяет параметры и рассчитывает траекторию/взрыв. Damage и копание выполняет хост. Световые эффекты локально отображаются на всех клиентах.
+Хост создаёт и симулирует предметы на полу, динамит, файеры; клиенты получают spawn/state/settled/remove. Pickup — `req_pickup(net_id, request_id)`: хост проверяет дистанцию, слот, stack rules, доступность, резервирует, подтверждает, удаляет prop. Динамит: клиент сообщает бросок, хост считает траекторию и взрыв (кратер — через `brush_commit`, T-35). В объём T-54 включить сетевой лут трупов и тела-двойника (D-18), либо вынести отдельной задачей сразу после.
 
 ### 10.5 Идемпотентность
 
-Каждый запрос имеет request_id в пределах peer и операции. Хост хранит ограниченный кэш результатов и при повторе отправляет прежний ACK. Повтор не должен создавать предметы, списания или события второй раз.
+Каждый запрос — `request_id` на peer и тип операции; хост хранит ограниченный кэш результатов и при повторе шлёт прежний ACK. Сейчас: brush (256), combat (256), сундук (монотонный last id).
 
 ---
 
-## 11. Контейнеры, станки, строительство и экономика
+## 11. Контейнеры, станки, строительство, экономика
 
-### 11.1 Контейнеры
+### 11.1 Сундук базы (T-23, реализовано частично)
 
-Хост хранит канонические слоты общего сундука. Клиент получает snapshot и отправляет container_op с container_id, request_id, типом операции, слотами и ожидаемой revision. Хост проверяет revision и атомарно выполняет move/split/merge. При устаревшей revision возвращает актуальный state и отказ. Операция либо полностью выполняется, либо не меняет ничего.
+Хост хранит канонические 24 слота и `revision`. Клиент шлёт операцию через `_rpc_request_base_chest_transaction`:
+- `chest_slot_move {from, to, revision}` — host-side merge или swap;
+- `chest_withdraw {slot, count, revision}`, `chest_withdraw_one {slot, revision}` — списание из сундука на хосте.
 
-Текущий первый вертикальный срез T-23: RPC `chest_slot_move` передаёт только индексы `from`, `to` и ожидаемую `revision`. Хост проверяет revision и 24-slot границы, читает предметы из собственной модели, затем выполняет host-side merge или swap и возвращает snapshot/ACK. Полный snapshot от клиента отвергается, а повторный/устаревший request_id не исполняется. UI пока не должен отправлять этот тип для личного инвентаря, сортировщиков или других контейнеров: для Deposit/Withdraw требуется host-side inventory mirror и отдельная валидация источника.
+Хост проверяет revision, границы, содержимое по **своей** модели, возвращает snapshot + ACK; при успехе рассылает snapshot всем. Полный snapshot от клиента не принимается (legacy RPC удалить, D-12). Deposit из личного инвентаря требует проверки источника (inventory mirror) — T-60. Проверить сценарий переполнения инвентаря клиента при withdraw (D-19).
 
-### 11.2 Крафт и оплата
+### 11.2 Крафт и оплата (T-61)
 
-Ввести ResourcePayment/InventoryOps:
-1. собрать стоимость рецепта;
-2. проверить личные и командные ресурсы;
-3. зафиксировать источники и revision;
-4. атомарно списать;
-5. создать результат только после успешного списания;
-6. при ошибке не оставлять частичное списание.
+`ResourcePayment`/`InventoryOps`: собрать стоимость → проверить личные и командные ресурсы → зафиксировать источники и revision → атомарно списать → выдать результат → при ошибке без частичного списания. Рецепт выбирает хост из whitelist; клиенту не доверяем ингредиенты, стоимость, результат и XP.
 
-Клиент отправляет craft_request/action; хост выбирает рецепт из whitelist, рассчитывает стоимость и выдаёт результат. Не доверять клиенту ингредиентам, стоимости, предмету результата или XP.
+### 11.3 Станции и строительство (T-62)
 
-### 11.3 Станции и строительство
-
-Станки, лифт, командные апгрейды и стройка — host-authoritative. Хост проверяет доступность станции, дистанцию, состояние локации, ресурсы и размещение, затем рассылает новую revision/state. Клиентский UI — только отображение канонического состояния; локальные производственные таймеры не запускаются. Станциям присваиваются стабильные ID.
+Host-authoritative: доступность, дистанция, локация, ресурсы, размещение → новая revision/state всем. Клиентский UI — только отображение; локальные таймеры не запускаются. У станций стабильные ID. Лифт уже реализован через `request_elevator_action` / `elevator_state`.
 
 ### 11.4 Личный инвентарь
 
-Личный инвентарь остаётся у владельца, но действия, затрагивающие общий мир (крафт, drop, pickup, строительство), подтверждаются хостом. Для полной защиты от читов понадобится серверная модель личного инвентаря; это вне MVP.
+Остаётся у владельца; действия, затрагивающие общий мир (крафт, drop, pickup, стройка), подтверждает хост. Полная защита — серверная модель инвентаря, вне MVP.
 
 ---
 
 ## 12. Сохранения и профили
 
-### 12.1 Разделение
+### 12.1 Инвариант (сразу, T-31)
 
-- WorldSave: seed, версия генератора, изменения чанков, жидкости, базы/станции/постройки, командная прогрессия, состояние рейда.
-- PlayerProfile: UUID, имя, XP, характеристики, личный инвентарь, экипировка, костюм и настройки.
-- SessionState: peer_id → UUID, локация, ready/alive/spectator и временные ID.
+**Клиент в сетевой сессии не пишет на диск ничего, кроме собственных настроек.** Имя слота хоста клиентом не используется. При разрыве с хостом мир сессии не сохраняется. `SaveManager.save_game()` — атомарная запись: временный файл → `close` → `rename` поверх → `.bak` предыдущей валидной версии.
 
-peer_id — временный сетевой идентификатор. Ключ профиля — UUID, созданный локально и хранимый хостом.
+### 12.2 Разделение (T-70)
 
-### 12.2 Сохранение и восстановление
+- `WorldSave`: seed, версия генератора, изменения чанков, жидкости, база/станции/постройки, командная прогрессия, состояние рейда.
+- `PlayerProfile`: UUID, имя, XP, характеристики, инвентарь, экипировка, костюм.
+- `SessionState`: peer_id → UUID, локация, ready/alive/spectator, временные ID.
 
-Хост — единственный автор общего мира и профилей. Клиент отправляет профильные изменения в предусмотренных точках, хост проверяет поля. Не записывать каждую сетевую позицию на диск; checkpoints — при переходе, завершении рейда, выходе игрока и штатном завершении.
+peer_id — временный; ключ профиля — UUID (создаётся локально, хранится хостом). Формат с `save_version` и миграцией старых одиночных сохранений. Checkpoints — при переходе, завершении рейда, выходе игрока и штатном завершении.
 
-Формат содержит save_version, миграции старых singleplayer saves обязательны. Использовать атомарную запись: временный файл, flush/close, rename/replace и backup последнего валидного save. В MVP гостевой профиль хранится только у хоста; экспорт между хостами не реализуется.
+### 12.3 Профиль гостя (T-71)
+
+Хост хранит профиль гостя по UUID; при повторном входе гость получает его. До T-71 личный прогресс гостя между сессиями не сохраняется — это нужно явно показать в UI («прогресс в гостях не сохраняется»).
 
 ---
 
-## 13. Безопасность, производительность и диагностика
+## 13. Безопасность, производительность, диагностика
 
 ### 13.1 Доверительная модель
 
-MVP рассчитан на друзей, а не злонамеренных клиентов, но все RPC запросы:
-- используют get_remote_sender_id() и проверяют право действия;
-- проверяют диапазоны чисел, размер Array/Dictionary и длины строк;
-- используют whitelist типов сущностей, предметов, рецептов и действий;
-- имеют rate limit на peer и тип сообщения;
-- валидируют net_id, request_id, token и sequence;
-- не принимают client→client сообщения для авторитетных игровых действий.
+MVP — для друзей, но все `any_peer`-RPC:
+- берут отправителя из `get_remote_sender_id()` и требуют `handshake_peers.has(sender_id)` (D-03);
+- проверяют диапазоны, конечность (`is_finite`), размер `Array/Dictionary`, длину строк;
+- используют whitelist типов сущностей, предметов, рецептов, действий;
+- имеют rate limit на peer и тип;
+- валидируют `net_id`, `request_id`, token, sequence.
 
-Клиент не передаёт финальный damage, loot, стоимость, уровень апгрейда, позицию врага или решение о смерти.
+Клиент не передаёт итоговый урон, loot, стоимость, уровень апгрейда, позицию врага или решение о смерти.
 
-### 13.2 Трафик и производительность
+### 13.2 Трафик
 
-Частоты из ADR-11 — ориентиры, не жёсткие требования. Сначала измерить packet size и число объектов на типичном рейде. Snapshots объединять в batch, не отправлять неизменившиеся поля, ограничивать blobs, использовать interest management после профилирования. Сохранять текущий mobile rendering budget.
+Частоты ADR-11 — ориентир; сначала измерить. Ненадёжные пакеты держать **≤ ~1 КБ** (ниже MTU), иначе фрагментация и потеря целого снимка. Состояние паковать в `Packed*Array`, а не в массивы словарей. Не слать неизменившиеся поля. Сохранять мобильный бюджет рендера.
 
-### 13.3 Диагностика
+### 13.3 Диагностика (T-72)
 
-Debug overlay в dev build показывает режим, peer ID, peers, RTT, таймауты/потери, входящий/исходящий трафик, число snapshots/entities, raid step/token, ошибки handshake/chunk audit и revisions мира/контейнеров. Сетевые логи категоризированы и ограничены по частоте.
+Debug overlay в dev-сборке: режим, peer ID, peers (connected/handshake), RTT, потери, трафик, число snapshots/entities, raid step/token, ошибки handshake/аудита, revisions. Сетевые логи с категориями и ограничением частоты.
 
-### 13.4 Сетевые сбои
+### 13.4 Сбои
 
-Потеря snapshot не ломает мир: клиент показывает последнее состояние ограниченное время и запрашивает resync. Reliable операции, от которых зависит игровой процесс, имеют ACK/timeout. Очереди pending blobs/requests/history ограничены. После reconnect клиент не продолжает RPC со старым token/sequence.
+Потеря снимка не ломает мир. Reliable-операции имеют ACK/timeout. Очереди ограничены. После reconnect старые token/sequence не принимаются.
+
+### 13.5 Android
+
+- Разрешение `INTERNET` в export preset.
+- LAN discovery (T-73): приём UDP-broadcast на многих устройствах требует `WifiManager.MulticastLock` и `CHANGE_WIFI_MULTICAST_STATE`; Godot его сам не берёт — нужен плагин или только ручной IP.
+- `res://data/*.json` в фильтре экспорта.
 
 ---
 
-## 14. План реализации и задачи
+## 14. План реализации
 
-**Не начинать с копания, врагов, рейда или сетевого UI.** Сначала создать стабильный цикл: host → connect → peer registry → disconnect, без изменения singleplayer.
+### Фаза A — фундамент (P0) — ✅ выполнена
 
-### Фаза A — фундамент (P0)
+| ID | Задача | Критерий готовности |
+|---|---|---|
+| T-01 | Baseline и регрессия (`docs/MULTIPLAYER_BASELINE_CHECKLIST.md`) | Одиночная игра одинакова до/после |
+| T-02 | `NetUtil` и режимы | Без автолоада всё работает |
+| T-04 | Сетевой lifecycle | Два процесса создают и завершают сессию |
+| T-05 | Handshake (protocol) | Несовместимый клиент отклонён. Хэш данных — перенесён в T-32 |
+| T-06 | Минимальное меню | Подключение из UI |
+| T-07 | Спавнер и аватары | Хост видит peers; disconnect удаляет аватар |
+| T-08 | Локальный игрок + удалённый аватар (ADR-12) | Управление только локальным |
+| T-09 | Репликация позы | Второй игрок виден. Буфер/sequence — перенесены в T-37 |
+| T-10 | Визуальное состояние | Фонарь, предмет в руке, анимация |
 
-| ID | Задача | Изменения | Критерий готовности |
-|---|---|---|---|
-| T-01 | Baseline и регрессия | smoke checklist singleplayer | До/после сети старт, база, рейд, бой, save/load работают одинаково |
-| T-02 | NetUtil и режимы | net_util.gd, OFFLINE/HOST/CLIENT | Без Net автолоада singleplayer и тесты работают |
-| T-04 | Сетевой lifecycle | network_manager.gd, host/join/leave, peer signals | Два процесса создают и завершают сессию |
-| T-05 | Handshake | protocol/game/data hash, hello/welcome/reject | Несовместимый клиент отклонён с понятной причиной |
-| T-06 | Минимальное меню | host/join, IP, порт, статус/ошибка | Подключение из UI без gameplay sync |
-| T-07 | PlayerSpawner и registry | local/remote spawn, уникальные имена | Host видит peers; disconnect чисто удаляет |
-| T-08 | Режимы PlayerController | LOCAL/REMOTE, камера/input/HUD | Два игрока в сцене, управление только локальным |
-| T-09 | Репликация позы | snapshots, sequence, interpolation | Второй игрок виден и движется плавно |
-| T-10 | Визуальное состояние | фонарь, предмет в руке, animation flags | Другие игроки видят основные визуальные состояния |
+### Фаза B — общая локация (P0) — ✅ выполнена
 
-### Фаза B — общая локация (P0)
+| ID | Задача | Критерий готовности |
+|---|---|---|
+| T-20 | Единый API перехода | Offline переходы не меняются |
+| T-21 | Snapshot базы | Совпадают станции/сундук |
+| T-22 | Командные объекты (лифт) | Действие видно всем |
+| T-23 | Транзакции сундука | Нет дюпа/потери (deposit — T-60) |
+| T-24 | Ready-check и барьер | Все переходят вместе; timeout не зависает |
+| T-25 | Snapshot локации | Сохранённые изменения и сущности совпадают после загрузки |
+| T-26 | Смерть и наблюдатель | Смерть одного не ломает сессию |
 
-| ID | Задача | Изменения | Критерий готовности |
-|---|---|---|---|
-| T-20 | Разделить локальную загрузку и session transition | Main, единый API перехода | Offline переходы не меняются |
-| T-21 | Snapshot базы | world/base state | Клиент появляется с совпадающими станциями/сундуком |
-| T-22 | Командные объекты | host authority для лифта/станков/upgrades | Действие видно всем |
-| T-23 | Контейнерные транзакции | InventoryOps, revision, ACK | Нет дюпа/потери при конкурирующих операциях |
-| T-24 | Raid ready-check и barrier | token, ready, loading, commit, rollback | Все переходят вместе; timeout не зависает |
-| T-25 | Snapshot локации | seed, world state, initial entities; host snapshot применяется клиентом до загрузки | После загрузки общий мир |
-| T-26 | Смерть/наблюдатель | host подтверждает смерть; игрок наблюдает у тела-зомби до возвращения отряда на базу | Смерть одного не ломает сессию; кнопки локального respawn/menu заблокированы в сетевом режиме |
+Граница T-25: только начальное состояние локации; live-репликация — фаза C.
 
-#### Статус T-25 на 2026-12-09
+### Фаза B+ — исправления по аудиту (P0/P1) — **следующая, до T-54**
 
-Реализация initial location snapshot находится в commit `cb89e89775210a7eb4f42cf8c3a655eb42c193b2` (`Implement T-25 authoritative location snapshots`, protocol 2 → 3). Клиент проверяет snapshot и применяет сохранённое состояние целевой локации до загрузки сцены.
+| ID | Задача | Дефекты | Изменения | Критерий готовности |
+|---|---|---|---|---|
+| **T-31** | Изоляция сохранений клиента и потеря хоста | D-01, D-13 | `SaveManager.write_enabled` (false в CLIENT), клиент не использует слот хоста; атомарная запись; при `server_disconnected` — меню без сохранения; `OfflineMultiplayerPeer` | Подключение к хосту, рейд, закрытие окна, обрыв — одиночный слот клиента побайтно не изменился |
+| **T-33** | Рассылка только готовым peers | D-03 | `_send_to_ready_peers`, `_is_ready_sender`, все `broadcast_*` и `NetRaid` | Peer с неверной версией не получает ни одного игрового RPC; его pose/chest/elevator игнорируются |
+| **T-32** | Handshake v2 и политика входа | D-02, D-08, D-14 | §6.2: data hash, game/generator version, UUID, имя, `MAX_CLIENTS = 3`, отказ при рейде/переходе, таймаут 5 с. Protocol 10 | Вход в идущий рейд отклонён с текстом; разные `data/*.json` отклонены; 5-й игрок не входит |
+| **T-34** | Семантика барьера и таймауты | D-04, D-17 | §7.1, раздельные таймауты | На ready-check клиент копает и стреляет; на загрузке — нет |
+| **T-35** | Динамит через `brush_commit` | D-05 | `kind = "explosion"`, `op_seed` хоста | Кратер одинаков у хоста и клиента; offline без изменений |
+| **T-36** | `Net.local_player` и группы | D-07 | Присвоение в `main.gd`; замена `get_first_node_in_group` в hotbar/fog/dynamite/explosion_fx | grep не находит `get_first_node_in_group("player")` вне `NetUtil`; HUD/туман корректны при любом порядке узлов |
+| T-37 | Поза v2, SnapshotBuffer, часы | D-09, D-10, D-11 | §6.6, §8.3, батчи ≤1 КБ, время хоста в снимках. Protocol 11 | Плавные аватары и враги при RTT 100 мс, jitter 30 мс, потерях 5% |
+| T-38 | Чистка legacy | D-12, D-19 | Удалить `_rpc_request_base_chest_change`; явный `peer_id` в reject; тест withdraw при полном инвентаре | Нет legacy RPC; предметы не теряются |
+| T-39 | Сетевые тесты | D-15 | `tests/net/`: NetUtil без автолоада, raid state machine, кэши request_id, валидация handshake; скрипт двухпроцессного smoke | Тесты запускаются headless в CI/локально |
 
-**Граница приёмки T-25:** задача отвечает за начальное состояние локации при session transition (seed, сохранённые изменения мира и сущности, включённые в snapshot). Она не реализует непрерывную репликацию текущего мира после загрузки. Отсутствие live-sync врагов, боевых действий, динамических props и подтверждённого сетевого pickup не считать дефектом T-25: это предусмотрено T-50/T-51/T-52/T-54.
-
-**Наблюдения теста, отложенные до соответствующих задач:**
-- враги и их жизненный цикл на разных peers → T-50/T-51;
-- авторитетный урон, смерть и loot врагов → T-52;
-- появление/движение/удаление предметов на полу и взаимоисключающий pickup → T-54.
-
-T-25 не объявляется полностью принятым только на основании реализации. Перед переходом к T-26 следует проверить именно сценарий initial snapshot: host сохраняет локацию и инициирует переход; client применяет переданный snapshot до загрузки; ранее сохранённые изменения мира и сущности, которые входят в snapshot, совпадают на обоих peers. Live gameplay после загрузки в этот тест не входит. Если обнаружится несоответствие именно initial snapshot, исправить его отдельным T-25 follow-up, не внедряя задачи фазы C раньше плана.
-
-#### T-26 — наблюдатель у тела (реализация)
-
-Сетевой игрок сообщает о смерти хосту через reliable RPC вместе с сериализованным исходным состоянием личного инвентаря (обычные слоты, без `Resource`/`ItemData`). Клиент не рассчитывает и не передаёт готовый лут. Хост проверяет peer, конечность координат, соответствие location/level авторитетной локации, форму снимка инвентаря и whitelist предметов; повторный отчёт до возврата на базу игнорируется. Хост сам выполняет случайные броски, собирает лут `PlayerZombie`, создаёт общий труп/двойника, фиксирует Резонанс и предметы, выпавшие из рук. Только после успешной записи этих последствий хост рассылает `player_death_confirmed` и отправляет владельцу `death_owner_committed`; владелец очищает личный инвентарь и получает аварийный набор, оставаясь наблюдателем. На подтверждённом командном commit перехода на базу экран наблюдателя закрывается, персонажи восстанавливаются. При отмене перехода погибший остаётся наблюдателем. Offline death flow оставлен прежним. Камера на других игроков/free spectator view не входит в T-26. Изменение RPC-контракта `report_death` требует protocol 4; клиенты с protocol 3 отклоняются handshake.
+Порядок: **T-31 → T-33 → T-32 → T-34 → T-35 → T-36**, затем T-54. T-37…T-39 — параллельно, но T-39 желательно начать первым (тесты для остальных).
 
 ### Фаза C — мир и PvE (P0)
 
-| ID | Задача | Изменения | Критерий готовности |
+| ID | Задача | Статус | Критерий готовности |
 |---|---|---|---|
-| T-40 | Seed и brush RNG | WorldManager, op_seed, chunk version | Операция воспроизводима; offline unchanged |
-| T-41 | Host-authoritative копание | request, validation, commit/correction | Клиент не выдаёт ресурсы сам |
-| T-42 | Жидкости на хосте | host simulation, client diff | Нет заметного рассинхрона после 5 минут |
-| T-43 | Snapshot и chunk audit | serialization, checksum, resync | Mismatch исправляется |
-| T-50 | Host spawn/despawn врагов | net_id, lifecycle | Враги совпадают у всех |
-| T-51 | Enemy puppet | AI/урон выключены на клиентах | Нет двойных атак, движение плавное |
-| T-52 | Host combat | melee/laser/flame/dynamite requests | Урон и лут начисляются один раз |
-| T-53 | Network NoiseBus | шум клиента отправляется хосту | Враг реагирует на всех |
-| T-54 | Props и pickup | host physics, pickup ACK | Один предмет подбирает только один игрок |
-| T-55 | Звук и FX | сетевые события, локальный listener | FX видны, listener локальный |
-| T-56 | Погода и события уровня | host state, snapshots | Состояние совпадает |
+| T-40 | Seed и brush RNG | ✅ | Операция воспроизводима; offline без изменений |
+| T-41 | Host-authoritative копание | ✅ | Клиент не выдаёт ресурсы сам |
+| T-42 | Жидкости на хосте | ❌ | Нет заметного рассинхрона за 5 минут |
+| T-43 | Snapshot и аудит чанков (+ `chunk_version` в snapshot, D-06) | ❌ | Mismatch исправляется |
+| T-50 | Host spawn/despawn врагов | ✅ | Враги совпадают у всех |
+| T-51 | Enemy puppet | ✅ | Нет двойных атак, движение плавное |
+| T-52 | Host combat | ✅ | Урон и лут начисляются один раз |
+| T-53 | Сетевой NoiseBus, удалённые цели | ✅ | Враг реагирует на всех |
+| T-54 | Props, pickup, лут трупов (D-18) | ❌ | Один предмет подбирает только один игрок; клиент лутает трупы |
+| T-55 | Звук и FX | ❌ | FX видны, listener локальный |
+| T-56 | Погода и события уровня | ❌ | Состояние совпадает |
 
-#### T-40 — seed и brush RNG (реализация)
-
-`WorldManager.queue_brush()` и `apply_brush()` принимают явный `op_seed`; seeded-операция использует отдельный `RandomNumberGenerator`, а `apply_brush()` возвращает seed и версии изменённых чанков. `ChunkData.chunk_version` увеличивается один раз на операцию для каждого затронутого чанка, включая соседние чанки на границах. Seed сохраняется в `world_deltas` и применяется при повторном проигрывании дельты. Для `op_seed = -1` используется прежний глобальный `randf()` и прежнее слияние offline-дельт. Назначение host operation ID, сетевой запрос/commit и авторитетная проверка кисти остаются в T-41.
-
-#### T-41 — host-authoritative копание (реализация)
-
-Клиент отправляет `req_brush` для бура, кирки или сброса шлака; до ответа хоста он не меняет общий террейн, не расходует личные ресурсы и не получает добычу. Net назначает request sequence на владельца, хост выдаёт монотонный `op_id`, строит `op_seed` через T-40 и применяет операцию один раз. Хост проверяет peer/handshake, локацию и barrier, живое состояние аватара, экипированный тип инструмента, дистанцию и активную область, радиус/силу/длительность/стоимость, частоту и whitelist материалов кирки. `brush_commit` передаёт параметры воспроизведения, seed, версии изменённых чанков, добычу и рассчитанные host drops; клиенты применяют commit только после получения. При отказе неподтверждённая операция не меняет клиентский мир. Результат по `request_id` кэшируется ограниченно; повтор возвращает прежний commit/reject без повторного копания. Кэши применённых `op_id` и незавершённые локальные запросы очищаются при завершении/старте сессии, поскольку счётчики Net начинаются заново.
-
-Личный инвентарь остаётся owner-authoritative по ADR-1: хост валидирует форму и верхние границы объявленных расходов, но не может проверить фактический остаток приватной батареи/контейнера без будущей inventory mirror. Владелец списывает батарею/прочность/шлаковый ресурс, а также выносливость для сетевого удара киркой, и получает добычу только после host commit. Дропы руды кирки формирует хост; их физическая реплика пока локально создаётся из commit и будет переведена на общий lifecycle props в T-54. Несовпадение `chunk_version` диагностируется; chunk snapshot correction входит в T-43.
-
-В `main.gd` загрузка чанков теперь фокусируется на локальном игроке и известных удалённых аватарах, чтобы хост держал область каждого участника. OFFLINE сохраняет прежний прямой путь `queue_brush/apply_brush` без сетевых запросов.
-
-**Ручная проверка T-41:** два процесса в одной шахте; клиент бурит породу и руду, затем киркой и сбрасывает шлак; обе машины видят одинаковые изменения террейна, а добыча/личные списания появляются у владельца только после commit. Проверить отказ с неверным инструментом/за пределами дальности, повтор одного request_id (без повторного изменения террейна), disconnect/reconnect, а также офлайн-копание и загрузку старых world_deltas.
-
-
-#### T-50 — host spawn/despawn врагов (реализация)
-
-WorldManager._spawn_chunk_enemies() больше не выполняет процедурный выбор врагов на клиентах: в сетевой игре спавн создаёт только хост, используя прежний детерминированный seed чанка. После создания врагу назначается монотонный net_id на сессию; reliable enemy_spawn передаёт ID, whitelist enemy_id, spawn_key, мировую позицию и yaw. При окончательной выгрузке чанка хост отправляет enemy_despawn с ID и причиной. Если живой враг перешёл в другой активный чанк, его ID сохраняется и despawn не отправляется.
-
-После commit перехода клиента в шахту он запрашивает snapshot. Хост отвечает текущим списком живых процедурных врагов, поэтому клиент восстанавливает состояние, даже если spawn-событие пришло до завершения его загрузки. Дубли net_id игнорируются; сетевой snapshot заменяет только сетевые реплики, не затрагивая локально восстановленные тела/трупы. Сохранённые трупы и двойники, а также движение/AI/атаки/урон/подтверждённая смерть не входят в T-50 и остаются в границах дальнейших задач T-51/T-52. OFFLINE продолжает создавать врагов прежним путём без сетевых ID.
-
-**Ручная проверка T-50:** запустить хост и клиента, перейти в одну шахту и убедиться, что процедурные враги видны обоим; пройти в новые чанки и проверить появление врагов на обоих процессах; уйти из области так, чтобы хост выгрузил чанк, и проверить удаление тех же сетевых ID у клиента. Повторно войти в шахту через переход и проверить восстановление активных врагов из snapshot. Отдельно проверить OFFLINE: частота и поведение процедурного спавна не должны измениться.
-
-
-#### T-51 — enemy puppet (реализация)
-
-Сетевые враги, созданные на клиенте по T-50, переводятся в `is_network_puppet`: отключаются `EnemyComponent` process/physics, локальный слух, все collision shapes/areas и возможность нанести локальный урон. Виды с собственной логикой в `_physics_process` получают раннюю puppet-ветку: клиент не выполняет leap/AI/движение; для Pale Crawler остаётся только визуальная анимация. OFFLINE и host-враги продолжают использовать исходную state machine.
-
-Хост отправляет до 12 snapshots в секунду по `enemy_states` (`unreliable_ordered`, канал 1). Каждый record содержит `net_id`, position, velocity, visual yaw, `state` и `attack_winding_up`. Клиент хранит ограниченный буфер из 6 снимков, рендерит состояние на 100 мс позади времени получения, интерполирует transform и визуальную ориентацию; ограниченная экстраполяция — до 150 мс. Sequence отсекает устаревшие пакеты. Переходы в ATTACK и окончание замаха запускают только локальные visual FX; `HealthComponent` реплики invulnerable, а смерть/труп подтверждает host-событие T-52.
-
-**Ручная проверка T-51:** два процесса в шахте; враг преследует одного игрока и двигается одинаково плавно на обеих машинах. Проверить, что локальный клиентский контакт/атака не убивает врага, не запускает его собственный AI и не толкает игрока. Проверить несколько типов (клещ, нетопырь, слепыш), переходы idle/chase/attack и краткую потерю пакетов. Повторить OFFLINE и убедиться, что поведение врагов не изменилось.
-
-#### T-52 — host combat (реализация)
-
-Protocol 9. Клиент отправляет только reliable `req_enemy_combat` с монотонным `request_id`, типом атаки и ограниченным payload. Хост принимает запросы только от peer с завершённым handshake, проверяет игрока по последней сетевой позе, смерть/барьер, тип экипированного инструмента, допустимую геометрию, cooldown и частоту. Для laser хост выполняет raycast, для melee и flame рассчитывает попадания по дистанции/углу/LOS, для dynamite сам рассчитывает бросок и создаёт заряд. Клиентский лазерный болт остаётся визуальным; melee/flame отправляют намерение и не меняют HP локально. Урон, горение, HP, переход врага в DEAD и выпадение loot slots остаются на хосте. Reliable `enemy_damaged` передаёт на клиент только визуальный feedback и новое HP; он не запускает клиентскую смерть или повторный расчёт урона.
-
-При смерти хост посылает reliable `enemy_died` с net_id, spawn_key, конечной позицией, visual yaw и флагом расчленения после завершения анимации падения. Клиент переводит существующую puppet-копию в визуальный труп; snapshot хоста также содержит dead-флаг для умерших сетевых врагов, пока они находятся в активном lifecycle. Клиентский труп не содержит loot slots и не входит в `lootable_corpses`: взаимодействие и loot остаются на хосте до отдельной репликации контейнеров/props. XP получает peer, чей запрос последним нанёс lethal damage; host-local убийства используют прежний локальный сигнал. При выгрузке чанка хост публикует смерть до освобождения тела и не отправляет следом despawn для трупа.
-
-Границы ADR-1: фактический остаток приватной батареи/топлива/прочности и наличие конкретного предмета в private inventory хост пока проверить не может; владелец списывает личный ресурс у себя, а host проверяет только объявленный тип экипировки и допустимые параметры. Полная серверная проверка требует inventory mirror и не входит в MVP. Текущая поза передаёт только категорию `ITEM`, поэтому проверка, что в руке именно динамит, также ограничена. Визуальный полёт/состояние динамита и синхронизация выбитой им породы остаются следующими границами T-54/T-43; T-52 реплицирует авторитетный урон врагам и подтверждение смерти, а не физический prop.
-
-**Ручная проверка T-52:** двумя процессами проверить laser, pickaxe melee и flame: клиентский урон не применяется локально, хост подтверждает попадания, HP врага меняется один раз, смерть и труп появляются на обеих машинах, loot доступен только на хосте. Убить врага клиентом и проверить начисление XP только владельцу убийства. Проверить дубликат request_id (без повторного урона), rate limit/cooldown и неверный тип инструмента. Бросить динамит клиентом: заряд создаётся и симулируется хостом, урон врагам рассчитывается на хосте; визуальный prop у клиента и кратер террейна в этом этапе ещё не реплицируются. Повторить OFFLINE: прежние атаки, динамит и loot не меняются.
-
-
-#### T-53 — network NoiseBus и цели удалённых игроков (реализация)
-
-Protocol 9. Клиент не рассылает шум локальным puppet-слушателям: он отправляет req_noise с координатой, известным типом шума и ограниченным множителем. Хост проверяет peer/handshake, частоту, область шахты и близость источника к последней позе отправителя, после чего вызывает NoiseBus на хосте. Только host-side HearingComponent принимает событие и меняет AI. В событии сохраняется source peer; PerceptionComponent временно предпочитает этого игрока, поэтому реакция на шум клиента не переключает моба на ближайшего хостового игрока.
-
-Удалённый визуальный аватар добавляется в группу player как валидная AI-цель, но остаётся без локального управления и физики. Perception работает с общим интерфейсом Node3D; обычный локальный PlayerController сохраняет старую проверку живого состояния. Если враг атакует удалённый аватар, хост отправляет владельцу reliable player_hit; только владелец меняет приватную целостность скафандра и выполняет бросок пробоины. OFFLINE и host-local атаки остаются прямыми. Специальный прыжок клеща также использует тот же owner-hit путь.
-
-Очередь генерации чанков выбирает работу по ближайшему из всех активных player-focus чанков с round-robin при равном приоритете, чтобы удалённая область клиента не ждала полной загрузки области хоста. Это не меняет host-authoritative spawn/AI: врагов по-прежнему создаёт и симулирует хост.
-
-**Ручная проверка T-53 и follow-up T-52:** хост и клиент в одной шахте, разнести игроков на несколько радиусов чанка. Клиент шумит шагами/буром/лазером; шумочувствительный враг (особенно Pale Crawler) должен среагировать и при наличии нескольких игроков идти к источнику шума. Проверить, что враг может выбрать удалённый avatar целью и его атака уменьшает HP костюма только у владельца. Клиент наносит урон сетевому врагу лазером/киркой/огнём: на обеих машинах появляется hit feedback и обновляется HP; lethal hit приводит к одному host-событию смерти и общему трупу. Убедиться, что область чанков вокруг удалённого клиента загружается независимо от расстояния до хоста. Повторить OFFLINE без изменения поведения.
+Подробности реализованных T-40…T-53 — в §9.2, §10.1–10.3 и в истории коммитов; ручные сценарии проверки — §15.4.
 
 ### Фаза D — прогрессия и качество (P1/P2)
 
-| ID | Задача | Изменения | Критерий готовности |
-|---|---|---|---|
-| T-60 | Inventory transaction layer | move/split/merge revision | Нет частичных транзакций |
-| T-61 | Крафт и ResourcePayment | host recipe/resources | Один ресурс не расходуется дважды |
-| T-62 | Станки и постройки | host timers/actions | Одинаковая прогрессия |
-| T-70 | WorldSave + PlayerProfile | UUID, save version, atomic save | Host восстанавливает мир и профили |
-| T-71 | Профиль гостя | хранение на host по UUID | Reconnect получает профиль |
-| T-72 | Debug overlay | RTT, peers, revisions, raid step | Сбои диагностируются |
-| T-73 | LAN discovery | UDP advertise/browse | LAN игры находятся, ручной IP остаётся |
-| T-80 | Headless server | server boot без UI/camera | Authority запускается headless |
-| T-81 | Reconnect/late join | snapshot и правила входа | Безопасное возвращение |
-| T-82 | Interest management | AOI и batch snapshots | 4 игрока держат целевой FPS/трафик |
-
-### Рекомендуемые milestones
-
-1. T-01 → T-02 → T-04 → T-05 → T-06 → T-07 → T-08 → T-09. Не подключать мир до стабильного вертикального среза.
-2. T-20 → T-21 → T-24 → T-25 → T-26: общая база, initial location snapshot и обработка смерти/наблюдателя. Перед T-26 проверить T-25 по ограниченному initial-snapshot acceptance; live world replication остаётся задачами фазы C.
-3. T-40 → T-41 → T-50 → T-51 → T-52 → T-53 → T-54: копание, враги, бой, шум, pickup.
-4. Жидкости, контейнеры, крафт, станции, сохранения подключать отдельными небольшими задачами.
+| ID | Задача | Критерий готовности |
+|---|---|---|
+| T-60 | Inventory transaction layer (deposit, split, merge) | Нет частичных транзакций |
+| T-61 | Крафт и `ResourcePayment` | Ресурс не расходуется дважды |
+| T-62 | Станки и постройки | Одинаковая прогрессия |
+| T-70 | `WorldSave` + `PlayerProfile` | Хост восстанавливает мир и профили |
+| T-71 | Профиль гостя по UUID | Повторный вход получает профиль |
+| T-72 | Debug overlay | Сбои диагностируются |
+| T-73 | LAN discovery (с учётом §13.5) | Игры находятся; ручной IP остаётся |
+| T-80 | Headless server | Authority запускается без UI |
+| T-81 | Reconnect/late join + `NetBlob` (D-16) | Безопасное возвращение |
+| T-82 | Interest management | 4 игрока держат целевой FPS/трафик |
 
 ---
 
@@ -829,44 +702,57 @@ Protocol 9. Клиент не рассылает шум локальным puppe
 
 ### 15.1 Уровни тестов
 
-1. Unit/headless: сериализация, NetUtil без autoload, request_id cache, validation, chunk hash, SnapshotBuffer.
-2. Singleplayer regression: старт, новая игра, база, спуск/возврат, копание, жидкости, бой, смерть, save/load.
-3. Два процесса: host/client, handshake, spawn, движение, disconnect.
-4. 3–4 игрока: одновременные запросы, переходы, бой, pickup, контейнер.
-5. Сетевые условия: RTT 50/100/200 мс, jitter, потеря пакетов, кратковременный disconnect.
-6. Mobile: текущие активный радиус и графический бюджет не ухудшаются; проверить на устройстве.
+1. Unit/headless: сериализация, NetUtil без автолоада, кэши `request_id`, валидация, хэш чанка, SnapshotBuffer, state machine рейда.
+2. Регрессия одиночной игры (`MULTIPLAYER_BASELINE_CHECKLIST.md`).
+3. Два процесса: handshake, спавн, движение, disconnect.
+4. 3–4 игрока: одновременные запросы, переходы, бой, pickup, сундук.
+5. Сетевые условия: RTT 50/100/200 мс, jitter, потери, кратковременный разрыв.
+6. Mobile: активный радиус и графический бюджет не ухудшились — на устройстве.
 
 ### 15.2 Definition of Done
 
-- Проект запускается на актуальной версии Godot без parse/runtime/RPC ошибок.
-- Singleplayer smoke checklist пройден.
-- Добавлен тест либо ручной сценарий.
-- Описаны изменённые файлы и поведение OFFLINE/HOST/CLIENT.
-- Протокол сообщений обновлён при добавлении RPC.
-- Коммит содержит одну логическую задачу.
-- Удалены временные debug prints, секреты и локальные пути.
+- Проект запускается на Godot 4.7 без parse/runtime/RPC ошибок.
+- Одиночный smoke checklist пройден.
+- Добавлен тест в `tests/net/` или ручной сценарий в §15.4.
+- Описано поведение OFFLINE/HOST/CLIENT.
+- Каталог §6.4 и история протокола §6.5 обновлены при изменении RPC.
+- Один коммит — одна логическая задача.
+- Нет временных debug prints, секретов, локальных путей.
 
-### 15.3 Первые ручные сценарии
+### 15.3 Базовые ручные сценарии
 
-**A — соединение:** два экземпляра; host на порту 24565; client по LAN IP; проверить handshake/peer registry; отключить клиента и убедиться, что host работает. Проверить неверный порт, версию и заполненную сессию.
+**A — соединение:** хост на порту 2456; клиент по LAN IP; handshake; отключение клиента — хост работает. Неверный порт, другая версия протокола, другой `data/*.json` (после T-32), заполненная сессия (5-й клиент получает `connection_failed`).
 
-**B — аватары:** оба на базе, двигаются/прыгают/включают фонарь/меняют предмет. Remote не принимает input, не активирует камеру и не меняет global shader параметры. Проверить RTT 100 мс.
+**B — аватары:** оба на базе двигаются, прыгают, включают фонарь, меняют предмет. Аватар не принимает ввод, не включает камеру, не меняет глобальные shader-параметры. RTT 100 мс.
 
-**C — атомарная операция:** два клиента запрашивают один предмет; хост подтверждает одному. Повтор request_id не создаёт дюп, повторное списание или событие.
+**C — атомарность:** два клиента одновременно берут один слот сундука — успех у одного. Повтор `request_id` не создаёт дюп. Withdraw при полном инвентаре — предмет не теряется.
 
-**D — переход:** один предлагает спуск, второй не ready — переход не стартует; оба ready — загрузка и commit; задержка клиента проверяет timeout/rollback.
+**D — переход:** один не ready — переход не стартует, при этом **оба могут копать** (T-34); оба ready — загрузка и commit; задержка клиента — timeout/rollback.
+
+**E — сохранения (T-31):** запомнить хэш `user://saves/slot_1.json` клиента; подключиться, пройти рейд, вернуться, закрыть окно; затем убить хост посреди рейда. Хэш файла клиента не изменился.
+
+**F — вход в рейд (T-32):** хост в шахте; клиент подключается — получает «Рейд уже идёт».
+
+### 15.4 Сценарии реализованных задач фазы C
+
+**T-41:** два процесса в шахте; клиент бурит породу и руду, бьёт киркой, сбрасывает шлак — изменения террейна одинаковы, добыча и списания у владельца только после commit. Отказ при неверном инструменте/дальности; повтор `request_id` без повторного копания; offline-копание и загрузка старых `world_deltas`.
+
+**T-50:** враги видны обоим; появляются в новых чанках у обоих; при выгрузке чанка хостом удаляются у клиента те же `net_id`; повторный вход в шахту восстанавливает врагов из snapshot; offline-частота спавна не меняется.
+
+**T-51:** враг преследует игрока одинаково плавно на обеих машинах; клиентский контакт не убивает врага, не запускает AI, не толкает игрока; клещ, нетопырь, слепыш; idle/chase/attack; краткая потеря пакетов; offline без изменений.
+
+**T-52:** лазер, кирка, огонь клиента — урон только через хост, HP меняется один раз, смерть и труп у обоих, XP — убившему; повтор `request_id`, cooldown, неверный инструмент; динамит клиента симулирует хост (кратер — после T-35); offline без изменений.
+
+**T-53:** клиент шумит — шумочувствительный враг (Pale Crawler) идёт к нему, а не к хосту; атака по удалённому аватару уменьшает целостность только у владельца; область чанков вокруг удалённого клиента грузится независимо от расстояния до хоста.
 
 ---
 
-## 16. Что проверить перед реализацией
+## 16. Перед каждой задачей
 
-Документ — спецификация, не готовый код. Перед копированием примеров:
-- сверить API Godot 4.7: RPC annotations, channels, ENet lifecycle, scene readiness и сериализацию;
-- проверить одинаковые RPC node paths на host/client и порядок создания модулей;
-- уточнить тип PlayerController, class_name и зависимости, чтобы Net не ломал parse;
-- проверить сериализацию слотов, chunk data, жидкостей и save state по реальным функциям;
-- убедиться, что data hash включает все файлы, влияющие на генерацию, предметы, рецепты и баланс;
-- не реализовывать целиком разделы 6/10 одним PR.
+- Сверить API Godot 4.7: аннотации `@rpc`, каналы, жизненный цикл ENet, готовность сцены.
+- Пути RPC одинаковы на хосте и клиенте (`/root/Net`, `/root/Net/Raid`); новые дочерние модули создаются в `_ready()` с фиксированными именами.
+- Проверить сериализацию слотов, данных чанков, жидкостей и сохранений по реальным функциям.
+- Не реализовывать большие разделы одним коммитом.
 
 ---
 
@@ -874,23 +760,18 @@ Protocol 9. Клиент не рассылает шум локальным puppe
 
 | Риск | Решение | Когда |
 |---|---|---|
-| Owner-authoritative movement допускает ложную позицию | Прототип проверки скорости/телепорта; при проблеме host-authoritative movement | T-09 |
-| Генерация чанков расходится | Snapshot канонических чанков и audit; при частом mismatch — host-only generation | T-43 |
-| RPC Dictionary слишком большой/невалидный | Размерные лимиты, whitelist, chunked blobs | T-05/T-21 |
-| Копание зависит от порядка загрузки чанков | op_id/chunk_version и тесты разных порядков | T-40/T-43 |
-| Один PlayerController усложняет старые системы | Выделить PlayerAvatar/NetworkProxy, если conditional branches чрезмерны | T-08 |
-| Networking сцепляется с UI | UI вызывает Net API, networking не зависит от UI | T-06 |
-| Host disconnect завершает сессию | Предупреждение и безопасное сохранение; migration позже | P2 |
-| Godot RPC не защищает от читов | Friend-only MVP, авторитетные результаты проверяются хостом | Всегда |
+| Клиент портит своё одиночное сохранение | Запрет записи в CLIENT, атомарная запись | T-31 (**сейчас происходит**, D-01) |
+| Owner-authoritative движение допускает ложную позицию | Проверка скорости с `teleport_epoch`; при проблеме — host-authoritative | T-37 |
+| Генерация чанков расходится между платформами | Snapshot канонических чанков и аудит; при частом mismatch — генерация только на хосте | T-43 |
+| Террейн расходится от динамита | Через `brush_commit` | T-35 |
+| Крупные RPC блокируют управление | Лимиты, `NetBlob`, отдельный канал | T-37, T-81 |
+| Монолит `network_manager.gd` растёт | Выделять модули при росте (ADR-3) с увеличением protocol | после T-54 |
+| `get_first_node_in_group` зависит от порядка дерева | `Net.local_player` | T-36 |
+| Хост пропал — сессия завершается | Корректный выход клиента; migration позже | T-31 / P2 |
+| Godot RPC не защищает от читов | Friend-only MVP, авторитетные результаты на хосте | Всегда |
 
 ---
 
-## 18. Первое поручение агенту
+## 18. Поручение агенту на следующий PR
 
-**Начать с T-01 и T-02, затем T-04. Не делать пока сетевой мир, врагов или переходы.**
-
-Поручение на первый PR:
-
-> Изучи docs/MULTIPLAYER_NETWORK_ARCHITECTURE.md, AGENT.txt, main.gd, player_controller.gd и project.godot. Реализуй только фундамент сетевой сессии: NetUtil и autoload Net с OFFLINE/HOST/CLIENT, host_game(), join_game(), leave_session(), peer signals и handshake protocol/data hash. Не спавни сетевых игроков, не синхронизируй мир, не меняй gameplay. Сначала зафиксируй и проверь singleplayer baseline. После изменений проект должен запускаться в OFFLINE как раньше; два процесса должны соединяться и корректно отключаться. Добавь минимальные тесты или ручной checklist, сообщи список файлов и commit SHA. Один коммит — только эта задача.
-
-Если handshake или peer lifecycle потребует менять UI/сцену, сначала добавь изолированный API и тестовый вызов, UI оставь на T-06. Не расширять scope без отдельного согласования.
+> Изучи `docs/MULTIPLAYER_NETWORK_ARCHITECTURE.md` (§5.2, §12.1, §14 фаза B+), `AGENT.txt`, `scripts/main.gd`, `scripts/save/save_manager.gd`, `scripts/networking/network_manager.gd`. Реализуй **только T-31**: в режиме CLIENT `SaveManager` не пишет на диск и не использует имя слота хоста; `save_game()` пишет атомарно (tmp → rename, `.bak`); при `server_disconnected` клиент выходит в меню с сообщением «Соединение с хостом потеряно» без сохранения мира; вместо `multiplayer_peer = null` используй `OfflineMultiplayerPeer`. Offline-поведение не меняется. Проверь сценарий E (§15.3) и одиночный checklist. Сообщи изменённые файлы и SHA коммита. Один коммит — одна задача.
