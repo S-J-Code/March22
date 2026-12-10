@@ -134,7 +134,16 @@ func explode() -> void:
 
 	var brush_res: Dictionary = {}
 	if world_manager != null and is_instance_valid(world_manager):
-		brush_res = world_manager.apply_brush(blast_pos, blast_radius, -blast_strength, -1, true, true, true, 1.0)
+		if Net.mode == Net.MODE_OFFLINE:
+			brush_res = world_manager.apply_brush(blast_pos, blast_radius, -blast_strength, -1, true, true, true, 1.0)
+		elif Net.mode == Net.MODE_HOST or Net.mode == Net.MODE_CLIENT:
+			# Terrain crater is authority-committed; clients only apply the resulting brush_commit.
+			Net.request_brush({
+				"kind": "explosion",
+				"pos": blast_pos,
+				"radius": blast_radius,
+				"strength": -blast_strength
+			}, owner_peer_id)
 	var ore_col: Dictionary = brush_res.get("ore_collected", {})
 	var rock_col: Color = Color(0.45, 0.38, 0.32)
 	if world_manager != null and is_instance_valid(world_manager) and world_manager.biome != null:
