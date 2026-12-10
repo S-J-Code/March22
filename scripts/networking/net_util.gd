@@ -8,7 +8,8 @@ extends RefCounted
 const MODE_OFFLINE: int = 0
 const MODE_HOST: int = 1
 const MODE_CLIENT: int = 2
-const RAID_STEP_IDLE: int = 0
+const RAID_STEP_LOADING: int = 2
+const RAID_STEP_COMMITTING: int = 3
 
 
 static func net() -> Node:
@@ -68,4 +69,5 @@ static func in_barrier() -> bool:
 	var raid: Variant = n.get("raid")
 	if not (raid is Node):
 		return false
-	return int((raid as Node).get("step")) != RAID_STEP_IDLE
+	var raid_step: int = int((raid as Node).get("step"))
+	return raid_step == RAID_STEP_LOADING or raid_step == RAID_STEP_COMMITTING
