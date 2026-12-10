@@ -1115,6 +1115,12 @@ func send_corpse_snapshot(peer_id: int, corpse_key: String, snapshot: Array, rev
 		return
 	_rpc_corpse_snapshot.rpc_id(peer_id, corpse_key, snapshot.duplicate(true), revision)
 
+
+func broadcast_corpse_snapshot(corpse_key: String, snapshot: Array, revision: int) -> void:
+	if mode != MODE_HOST or not handshake_complete or corpse_key.is_empty() or corpse_key.length() > 160 or revision < 0 or snapshot.size() > 128:
+		return
+	_send_to_ready_peers(_rpc_corpse_snapshot, [corpse_key, snapshot.duplicate(true), revision])
+
 func send_corpse_transaction_result(peer_id: int, corpse_key: String, request_id: int, accepted: bool, snapshot: Array, revision: int, reason: String = "") -> void:
 	if mode != MODE_HOST or peer_id <= 0 or request_id <= 0 or snapshot.size() > 128:
 		return
