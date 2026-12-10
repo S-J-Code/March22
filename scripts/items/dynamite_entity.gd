@@ -14,6 +14,8 @@ class_name DynamiteEntity extends RigidBody3D
 
 var world_manager: WorldManager = null
 var owner_peer_id: int = 1
+var net_id: int = 0
+var _network_sync_elapsed: float = 0.0
 
 var _fuse_left: float = 2.2
 var _exploded: bool = false
@@ -106,6 +108,11 @@ func _on_body_entered(_body: Node) -> void:
 
 
 func _process(delta: float) -> void:
+	if Net.mode == Net.MODE_HOST and net_id > 0 and not _exploded:
+		_network_sync_elapsed += delta
+		if _network_sync_elapsed >= 0.10:
+			_network_sync_elapsed = 0.0
+			Net.broadcast_prop_state({"net_id": net_id, "position": global_position, "rotation": global_rotation, "velocity": linear_velocity})
 	if _exploded:
 		return
 	if not _landing_done and absf(linear_velocity.y) > 1.2:
