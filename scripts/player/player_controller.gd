@@ -100,6 +100,7 @@ var world_manager: WorldManager
 # true — смерть вне шахты (Покров) идёт через общий экран смерти и труп, а не молчаливым респавном.
 var report_death_without_world: bool = false
 var inventory
+var _pending_network_drops: Dictionary = {}
 var survival: SuitSurvivalComponent
 var stats: PlayerStatsComponent
 var _dig_xp_accum: float = 0.0
@@ -320,6 +321,8 @@ func _ready() -> void:
 	wall_min_slide_angle = deg_to_rad(15.0)
 
 	_ensure_input_actions()
+	if not Net.drop_result_received.is_connected(_on_network_drop_result_received):
+		Net.drop_result_received.connect(_on_network_drop_result_received)
 
 	_dig_particles = GPUParticles3D.new()
 	_dig_particles.name = "DigParticles"
@@ -661,8 +664,31 @@ func drop_specific_slot(container_id: String, idx: int) -> void:
 	var spawn_pos: Vector3 = global_position + dir * 0.7 + Vector3(0, 0.35, 0)
 	var vel: Vector3 = _compute_throw_velocity(spawn_pos, 2.0,
 		_get_throw_item_weight(extracted["item"], extracted["count"], extracted["meta"]))
-	world_manager.spawn_pickup(extracted["item"], extracted["count"], spawn_pos, vel, extracted["meta"])
+	if Net.mode == Net.MODE_CLIENT:
+		var drop_item: ItemData = extracted["item"] as ItemData
+		var request_id: int = Net.request_drop(drop_item.id, int(extracted["count"]), extracted["meta"], spawn_pos, vel)
+		if request_id > 0:
+			_pending_network_drops[request_id] = extracted.duplicate(true)
+		else:
+			inventory.add_item(drop_item, int(extracted["count"]), (extracted["meta"] as Dictionary).duplicate(true))
+			status_message.emit("Сетевой сброс не отправлен — предмет возвращён", 1.5)
+	else:
+		world_manager.spawn_pickup(extracted["item"], extracted["count"], spawn_pos, vel, extracted["meta"])
 	if _model_rig: _model_rig.play_throw_swing()
+
+
+func _on_network_drop_result_received(request_id: int, accepted: bool) -> void:
+	if not _pending_network_drops.has(request_id):
+		return
+	var extracted: Dictionary = _pending_network_drops[request_id]
+	_pending_network_drops.erase(request_id)
+	if accepted:
+		return
+	if inventory != null:
+		var item: ItemData = extracted.get("item") as ItemData
+		if item != null:
+			inventory.add_item(item, int(extracted.get("count", 1)), (extracted.get("meta", {}) as Dictionary).duplicate(true))
+	status_message.emit("Хост отклонил сброс — предмет возвращён", 1.8)
 
 
 func _get_item_restore(item_id: String, def_food: float, def_water: float) -> Vector2:
