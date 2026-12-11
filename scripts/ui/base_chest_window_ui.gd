@@ -104,9 +104,9 @@ func refresh() -> void:
 		s.refresh()
 
 
-func register_client_deposit(request_id: int, container: String, slot_index: int, item_id: String, count: int) -> void:
+func register_client_deposit(request_id: int, container: String, slot_index: int, item_id: String, count: int, meta: Dictionary = {}) -> void:
 	if request_id > 0:
-		_pending_client_deposits[request_id] = {"container": container, "index": slot_index, "item_id": item_id, "count": count}
+		_pending_client_deposits[request_id] = {"container": container, "index": slot_index, "item_id": item_id, "count": count, "meta": meta.duplicate(true)}
 
 func _on_slot_double_clicked(idx: int) -> void:
 	if current_chest == null or _player_inventory == null:
