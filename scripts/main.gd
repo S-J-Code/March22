@@ -591,7 +591,7 @@ func _on_network_corpse_item_commit_received(peer_id: int, corpse_key: String, r
 	if corpse_key != offered_corpse_key or accepted_count < 0 or accepted_count > offered_count:
 		return
 	var corpse: Node = _find_network_corpse(offered_corpse_key)
-	if corpse == null or not is_instance_valid(corp):
+	if corpse == null or not is_instance_valid(corpse):
 		return
 	var revision: int = int(_network_corpse_revisions.get(offered_corpse_key, 0))
 	var slot_idx: int = int(offer.get("slot", -1))
