@@ -539,6 +539,11 @@ func broadcast_expedition_loaded(save_data: Dictionary) -> void:
 		return
 	_send_to_ready_peers(_rpc_shared_expedition_loaded, [save_data])
 
+func send_expedition_loaded_to_peer(peer_id: int, save_data: Dictionary) -> void:
+	if mode != MODE_HOST or not handshake_peers.has(peer_id) or save_data.is_empty():
+		return
+	_rpc_shared_expedition_loaded.rpc_id(peer_id, save_data)
+
 @rpc("authority", "call_remote", "reliable")
 func _rpc_shared_expedition_start(slot: String, seed: int) -> void:
 	if mode != MODE_CLIENT:
