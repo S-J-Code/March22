@@ -158,7 +158,7 @@
 | `world_manager.gd._spawn_chunk_enemies` | Спавн на каждом пире | Только хост, `net_id` | T-50 | ✅ |
 | `enemy_base.gd`: ИИ на каждом пире | Двойная логика | `is_network_puppet` | T-51 | ✅ |
 | `noise_bus.gd` | Слышат только враги этого пира | `req_noise` → хост | T-53 | ✅ |
-| `sound_manager.gd` | Синглтон | Остаётся локальным; события звука — по сети | T-55 | ❌ |
+| `sound_manager.gd` | Синглтон | Остаётся локальным; события звука — по сети | T-55 | 🟡 |
 | `save_manager.gd`: один `data` на игрока и мир, неатомарная запись | Смешаны личное и общее; клиент пишет в свой слот | Изоляция клиента (T-31), затем `WorldSave` + `PlayerProfile` (T-70) | T-31, T-70 | ❌ (D-01) |
 | `inventory_slot_ui.gd._drop_data` | Неатомарный перенос | Операции сундука с revision | T-23, T-60 | частично |
 | `craft_recipes.gd.consume_item(inv, chest)` | Списание из двух источников | `ResourcePayment` | T-61 | ❌ |
