@@ -2968,62 +2968,11 @@ func _on_network_brush_request_received(peer_id: int, request_id: int, operation
 
 
 func _on_network_brush_commit_received(commit: Dictionary) -> void:
-	if commit.is_empty() or world_manager == null or current_level <= 0 or current_location != Location.MINE:
-		return
-	var op_id: int = int(commit.get("op_id", 0))
-	if op_id <= 0 or _network_brush_applied_ops.has(op_id):
-		return
-	_network_brush_applied_ops[op_id] = true
-	_network_brush_applied_order.append(op_id)
-	while _network_brush_applied_order.size() > 512:
-		var old_op: int = _network_brush_applied_order.pop_front()
-		_network_brush_applied_ops.erase(old_op)
-
-	if Net.mode == Net.MODE_CLIENT:
-		if typeof(commit.get("pos")) != TYPE_VECTOR3:
-			return
-		var pos: Vector3 = commit["pos"]
-		var material_whitelist: Array = commit.get("material_whitelist", []) as Array
-		var local_result: Dictionary = world_manager.apply_brush(
-			pos, float(commit.get("radius", 0.0)), float(commit.get("strength", 0.0)),
-			int(commit.get("mode_material", -1)), bool(commit.get("can_rock", true)),
-			bool(commit.get("can_ore", true)), false, -1.0, material_whitelist,
-			float(commit.get("ore_strength_mult", 1.0)), int(commit.get("op_seed", -1))
-		)
-		var local_versions: Dictionary = local_result.get("chunk_versions", {}) as Dictionary
-		var host_versions: Dictionary = commit.get("chunk_versions", {}) as Dictionary
-		if not _brush_chunk_versions_match(local_versions, host_versions):
-			push_warning("T-41: brush chunk_version mismatch for op_id=%d; chunk snapshot resync is T-43" % op_id)
-
-	# The host creates and replicates ore pickups. Clients only apply the terrain
-	# commit; spawning these locally would create non-authoritative duplicate props.
-	if Net.mode != Net.MODE_CLIENT:
-		var ore_drops: Array = commit.get("ore_drops", []) as Array
-		var drop_pos: Vector3 = commit.get("pos", Vector3.ZERO) as Vector3
-		var push_dir: Vector3 = commit.get("push_dir", Vector3.FORWARD) as Vector3
-		for raw_drop in ore_drops:
-			if typeof(raw_drop) != TYPE_DICTIONARY:
-				continue
-			var drop: Dictionary = raw_drop
-			var mat_id: int = int(drop.get("mat_id", -1))
-			var count: int = clampi(int(drop.get("count", 0)), 0, 8)
-			if not ChunkData.is_ore(mat_id):
-				continue
-			for _i in range(count):
-				world_manager.spawn_ore_chip_pickup(drop_pos, mat_id, push_dir)
-
-	var requester_peer: int = int(commit.get("requester_peer_id", -1))
-	if requester_peer == Net.get_local_peer_id() and player != null:
-		player.apply_network_brush_commit(commit)
+	_network_brush_commits.apply_commit(self, commit)
 
 
 func _brush_chunk_versions_match(local_versions: Dictionary, host_versions: Dictionary) -> bool:
-	if local_versions.size() != host_versions.size():
-		return false
-	for key in host_versions.keys():
-		if int(local_versions.get(key, -1)) != int(host_versions[key]):
-			return false
-	return true
+	return _network_brush_commits.chunk_versions_match(local_versions, host_versions)
 
 
 func _on_network_brush_rejected(request_id: int, reason: String, _operation: Dictionary) -> void:
