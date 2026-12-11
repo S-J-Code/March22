@@ -13,6 +13,7 @@ var _network_pickup_transactions = preload("res://scripts/networking/network_pic
 var _network_corpse_transactions = preload("res://scripts/networking/network_corpse_transactions.gd").new()
 var _network_lifecycle = preload("res://scripts/networking/network_lifecycle.gd").new()
 var _network_base_chest = preload("res://scripts/networking/network_base_chest.gd").new()
+var _network_brush_commits = preload("res://scripts/networking/network_brush_commits.gd").new()
 var _applying_network_transition: bool = false
 var _network_transition_token: int = 0
 var _raid_ready_dialog: ConfirmationDialog = null
