@@ -93,6 +93,11 @@ const PLAIN_ROCK_HARDNESS_MULT: float = 2.0
 const SOLID_ORE_COMPENSATION: float = 2.0
 
 var _active_liquids: Dictionary = {}
+# T-42: latest authoritative cell state waiting for reliable replication.
+var _network_liquid_cells: Dictionary = {}
+var _network_liquid_flush_accum: float = 0.0
+const NETWORK_LIQUID_FLUSH_INTERVAL: float = 0.13
+const MAX_NETWORK_LIQUID_CELLS_PER_PACKET: int = 450
 var _liquid_tick_accum: float = 0.0
 var _liquid_tick_count: int = 0
 const LIQUID_TICK_INTERVAL: float = 0.13
@@ -155,6 +160,8 @@ func _ready() -> void:
 	add_child(fog)
 
 	_ensure_audio_layer()
+	if Net.has_signal("liquid_cells_received") and not Net.liquid_cells_received.is_connected(apply_network_liquid_cells):
+		Net.liquid_cells_received.connect(apply_network_liquid_cells)
 
 
 # Голоса врагов и режиссёр страха — оба ребёнка WorldManager и умирают вместе с уровнем.
@@ -371,10 +378,16 @@ func _process(delta: float) -> void:
 	# и при 60 FPS он съедал сотни клеток * чтение сетки на кадр.
 	# В кадре с загрузкой чанка тик откладываем: накопитель не сбрасывается,
 	# поэтому тик выполнится на следующем кадре без загрузки.
-	_liquid_tick_accum += delta
-	if _liquid_tick_accum >= LIQUID_TICK_INTERVAL and loaded_this_frame == 0:
-		_liquid_tick_accum = fmod(_liquid_tick_accum, LIQUID_TICK_INTERVAL)
-		_step_liquids()
+	if NetUtil.is_offline() or NetUtil.is_authority():
+		_liquid_tick_accum += delta
+		if _liquid_tick_accum >= LIQUID_TICK_INTERVAL and loaded_this_frame == 0:
+			_liquid_tick_accum = fmod(_liquid_tick_accum, LIQUID_TICK_INTERVAL)
+			_step_liquids()
+	if Net.mode == Net.MODE_HOST:
+		_network_liquid_flush_accum += delta
+		if _network_liquid_flush_accum >= NETWORK_LIQUID_FLUSH_INTERVAL:
+			_network_liquid_flush_accum = fmod(_network_liquid_flush_accum, NETWORK_LIQUID_FLUSH_INTERVAL)
+			_flush_network_liquid_cells()
 
 	# Пересборка чанков идёт порциями из накопленных списков грязных координат.
 	_collect_dirty_chunks()
@@ -1011,6 +1024,8 @@ func _set_global_density(gx: int, gz: int, val: int, mat: int = -1) -> void:
 		return
 	_mark_brush_chunk_changed(coord)
 	data.density[idx] = val
+	if mat == ChunkData.MaterialType.BASALT:
+		_queue_network_liquid_cell(gx, gz)
 	data.is_dirty = true
 	_mark_wall_dirty(coord)
 	_sync_node_to_neighbors(coord, lx, lz, val, data)
@@ -1094,9 +1109,93 @@ func _set_global_liquid(gx: int, gz: int, l_type: int, level: int) -> void:
 		return
 	data.liquid_type[idx] = final_type
 	data.liquid_level[idx] = clamped_lvl
+	_queue_network_liquid_cell(gx, gz)
 	data.is_liquid_dirty = true
 	_mark_liquid_dirty(coord)
 	_sync_liquid_to_neighbors(coord, lx, lz, final_type, clamped_lvl)
+
+
+# T-42: the host publishes final cell values, not simulation instructions. Reliable
+# ordered delivery means a client never runs the cellular automaton and cannot
+# drift because of packet loss or dictionary iteration order.
+func _queue_network_liquid_cell(gx: int, gz: int) -> void:
+	if Net.mode != Net.MODE_HOST:
+		return
+	var cx: int = floori(float(gx) / float(ChunkData.CHUNK_SIZE))
+	var cz: int = floori(float(gz) / float(ChunkData.CHUNK_SIZE))
+	var lx: int = gx - cx * ChunkData.CHUNK_SIZE
+	var lz: int = gz - cz * ChunkData.CHUNK_SIZE
+	var data: ChunkData = chunk_data_map.get(Vector2i(cx, cz)) as ChunkData
+	if data == null or not data.is_valid(lx, lz):
+		return
+	var idx: int = data.get_index(lx, lz)
+	_network_liquid_cells[Vector2i(gx, gz)] = {
+		"x": gx, "z": gz,
+		"density": int(data.density[idx]),
+		"material": int(data.material_id[idx]),
+		"type": int(data.liquid_type[idx]),
+		"level": int(data.liquid_level[idx]),
+	}
+
+
+func _flush_network_liquid_cells() -> void:
+	if Net.mode != Net.MODE_HOST or _network_liquid_cells.is_empty():
+		return
+	var cells: Array = []
+	var keys: Array = _network_liquid_cells.keys()
+	var count: int = mini(keys.size(), MAX_NETWORK_LIQUID_CELLS_PER_PACKET)
+	for i in range(count):
+		var key: Vector2i = keys[i]
+		cells.append(_network_liquid_cells[key])
+		_network_liquid_cells.erase(key)
+	if not cells.is_empty():
+		Net.broadcast_liquid_cells(cells)
+
+
+func apply_network_liquid_cells(cells: Array) -> void:
+	if not NetUtil.is_client() or cells.is_empty() or cells.size() > MAX_NETWORK_LIQUID_CELLS_PER_PACKET:
+		return
+	for raw_cell in cells:
+		if typeof(raw_cell) != TYPE_DICTIONARY:
+			continue
+		var cell: Dictionary = raw_cell
+		if cell.size() > 8:
+			continue
+		var gx: int = int(cell.get("x", 2147483647))
+		var gz: int = int(cell.get("z", 2147483647))
+		if absi(gx) > 1000000 or absi(gz) > 1000000:
+			continue
+		var cx: int = floori(float(gx) / float(ChunkData.CHUNK_SIZE))
+		var cz: int = floori(float(gz) / float(ChunkData.CHUNK_SIZE))
+		var lx: int = gx - cx * ChunkData.CHUNK_SIZE
+		var lz: int = gz - cz * ChunkData.CHUNK_SIZE
+		if lx < 0 or lx >= ChunkData.GRID_SIZE or lz < 0 or lz >= ChunkData.GRID_SIZE:
+			continue
+		var coord := Vector2i(cx, cz)
+		var data: ChunkData = chunk_data_map.get(coord) as ChunkData
+		if data == null:
+			continue
+		var density_value: int = clampi(int(cell.get("density", data.get_density(lx, lz))), 0, 255)
+		var material_value: int = clampi(int(cell.get("material", data.get_material(lx, lz))), 0, ChunkData.MaterialType.ORE_SINGULIT)
+		var liquid_type_value: int = clampi(int(cell.get("type", 0)), ChunkData.LiquidType.NONE, ChunkData.LiquidType.LAVA)
+		var liquid_level_value: int = clampi(int(cell.get("level", 0)), 0, 255)
+		if liquid_level_value == 0:
+			liquid_type_value = ChunkData.LiquidType.NONE
+		var idx: int = data.get_index(lx, lz)
+		var density_changed: bool = int(data.density[idx]) != density_value or int(data.material_id[idx]) != material_value
+		var liquid_changed: bool = int(data.liquid_type[idx]) != liquid_type_value or int(data.liquid_level[idx]) != liquid_level_value
+		if density_changed:
+			data.density[idx] = density_value
+			data.material_id[idx] = material_value
+			data.is_dirty = true
+			_mark_wall_dirty(coord)
+			_sync_node_to_neighbors(coord, lx, lz, density_value, data)
+		if liquid_changed:
+			data.liquid_type[idx] = liquid_type_value
+			data.liquid_level[idx] = liquid_level_value
+			data.is_liquid_dirty = true
+			_mark_liquid_dirty(coord)
+			_sync_liquid_to_neighbors(coord, lx, lz, liquid_type_value, liquid_level_value)
 
 
 func get_material_at(world_pos: Vector3) -> int:
