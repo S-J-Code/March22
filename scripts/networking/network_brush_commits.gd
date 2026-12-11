@@ -2,23 +2,23 @@ extends RefCounted
 class_name NetworkBrushCommits
 
 func apply_commit(main, commit: Dictionary) -> void:
-		if commit.is_empty() or world_manager == null or current_level <= 0 or current_location != Location.MINE:
+		if commit.is_empty() or main.world_manager == null or main.current_level <= 0 or main.current_location != Location.MINE:
 			return
 		var op_id: int = int(commit.get("op_id", 0))
-		if op_id <= 0 or _network_brush_applied_ops.has(op_id):
+		if op_id <= 0 or main._network_brush_applied_ops.has(op_id):
 			return
-		_network_brush_applied_ops[op_id] = true
-		_network_brush_applied_order.append(op_id)
-		while _network_brush_applied_order.size() > 512:
-			var old_op: int = _network_brush_applied_order.pop_front()
-			_network_brush_applied_ops.erase(old_op)
+		main._network_brush_applied_ops[op_id] = true
+		main._network_brush_applied_order.append(op_id)
+		while main._network_brush_applied_order.size() > 512:
+			var old_op: int = main._network_brush_applied_order.pop_front()
+			main._network_brush_applied_ops.erase(old_op)
 	
 		if Net.mode == Net.MODE_CLIENT:
 			if typeof(commit.get("pos")) != TYPE_VECTOR3:
 				return
 			var pos: Vector3 = commit["pos"]
 			var material_whitelist: Array = commit.get("material_whitelist", []) as Array
-			var local_result: Dictionary = world_manager.apply_brush(
+			var local_result: Dictionary = main.world_manager.apply_brush(
 				pos, float(commit.get("radius", 0.0)), float(commit.get("strength", 0.0)),
 				int(commit.get("mode_material", -1)), bool(commit.get("can_rock", true)),
 				bool(commit.get("can_ore", true)), false, -1.0, material_whitelist,
@@ -44,11 +44,11 @@ func apply_commit(main, commit: Dictionary) -> void:
 				if not ChunkData.is_ore(mat_id):
 					continue
 				for _i in range(count):
-					world_manager.spawn_ore_chip_pickup(drop_pos, mat_id, push_dir)
+					main.world_manager.spawn_ore_chip_pickup(drop_pos, mat_id, push_dir)
 	
 		var requester_peer: int = int(commit.get("requester_peer_id", -1))
-		if requester_peer == Net.get_local_peer_id() and player != null:
-			player.apply_network_brush_commit(commit)
+		if requester_peer == Net.get_local_peer_id() and main.player != null:
+			main.player.apply_network_brush_commit(commit)
 	
 
 func chunk_versions_match(local_versions: Dictionary, host_versions: Dictionary) -> bool:
