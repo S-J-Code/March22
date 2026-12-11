@@ -19,13 +19,20 @@ func sound_requested(main, peer_id: int, position: Vector3, sound_id: String) ->
 	var offset: Vector3 = position - actor_position
 	if Vector2(offset.x, offset.z).length() > 18.0 or absf(offset.y) > 8.0:
 		return
-	if main.sound_manager != null:
-		main.sound_manager.play_3d(sound_id, position, -11.0)
+	_play_sound(main, position, sound_id)
 	Net.broadcast_sound_event(position, sound_id, peer_id)
 
 
 func sound_received(main, position: Vector3, sound_id: String) -> void:
 	if not NetUtil.is_client() or not ALLOWED_SOUND_IDS.has(sound_id) or not position.is_finite():
 		return
-	if main.sound_manager != null:
-		main.sound_manager.play_3d(sound_id, position, -11.0)
+	_play_sound(main, position, sound_id)
+
+
+func _play_sound(main, position: Vector3, sound_id: String) -> void:
+	if main.sound_manager == null:
+		return
+	var is_footstep: bool = sound_id.begins_with("step_")
+	var volume_db: float = -20.0 if is_footstep else -11.0
+	var in_mine: bool = main.current_location == main.Location.MINE
+	main.sound_manager.play_3d(sound_id, position, volume_db, 0.08, 120, in_mine)
