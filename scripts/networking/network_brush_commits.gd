@@ -47,6 +47,21 @@ func apply_commit(main, commit: Dictionary) -> void:
 					main.world_manager.spawn_ore_chip_pickup(drop_pos, mat_id, push_dir)
 	
 		var requester_peer: int = int(commit.get("requester_peer_id", -1))
+		var brush_kind: String = str(commit.get("kind", ""))
+		# The requester already emits its local chips in apply_network_brush_commit.
+		# Other peers render the same confirmed impact from their local particle emitter.
+		if brush_kind == "pickaxe" and requester_peer != Net.get_local_peer_id() \
+				and main.player != null and is_instance_valid(main.player):
+			var impact_pos: Vector3 = commit.get("pos", Vector3.ZERO)
+			var push_dir: Vector3 = commit.get("push_dir", Vector3.FORWARD)
+			if impact_pos.is_finite() and push_dir.is_finite():
+				if float(commit.get("rock_removed", 0.0)) > 0.0 \
+						or not (commit.get("ore_collected", {}) as Dictionary).is_empty():
+					main.player.call("_emit_pickaxe_chips", impact_pos, push_dir,
+						int(commit.get("hit_material", ChunkData.MaterialType.ROCK)), false)
+				elif bool(commit.get("hit_hard_rock", false)):
+					main.player.call("_emit_pickaxe_chips", impact_pos, push_dir,
+						ChunkData.MaterialType.HARD_ROCK, true)
 		if requester_peer == Net.get_local_peer_id() and main.player != null:
 			main.player.apply_network_brush_commit(commit)
 	
