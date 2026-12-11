@@ -2071,11 +2071,10 @@ func _get_network_actor_position(peer_id: int) -> Vector3:
 	return Vector3.INF
 
 func _on_network_drop_requested(peer_id: int, item_id: String, count: int, meta: Dictionary, pos: Vector3, velocity: Vector3, request_id: int) -> void:
-	var accepted: bool = false
 	if Net.mode != Net.MODE_HOST or world_manager == null or not is_instance_valid(world_manager):
 		Net.complete_drop_request(peer_id, request_id, false)
 		return
-	if item_id.is_empty() or count <= 0 or count > 9999 or meta.size() > 32 \\
+	if item_id.is_empty() or count <= 0 or count > 9999 or meta.size() > 32 \
 			or not pos.is_finite() or not velocity.is_finite() or velocity.length() > 20.0:
 		Net.complete_drop_request(peer_id, request_id, false)
 		return
