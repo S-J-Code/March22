@@ -42,6 +42,30 @@ func transaction_requested(main, peer_id: int, operation: Dictionary, request_id
 					withdraw_sd["count"] = withdraw_count
 					main.base_world.chest.set_loot_slot(slot_idx, {"item": null, "count": 0, "meta": {}} if withdraw_count <= 0 else withdraw_sd)
 					accepted = true
+	# Client deposit: host validates item definition/count and inserts into canonical chest.
+	elif str(operation.get("type", "")) == "chest_deposit":
+		var expected_revision := int(operation.get("revision", -1))
+		var item_id := str(operation.get("item_id", ""))
+		var deposit_count := int(operation.get("count", 0))
+		var meta: Dictionary = operation.get("meta", {}) as Dictionary
+		var db: Node = main.get_tree().root.get_node_or_null("GameDB")
+		var item: ItemData = db.call("make_item_data", item_id) as ItemData if db != null else null
+		if expected_revision != main._base_chest_revision:
+			reason = "stale_revision"
+		elif item == null or deposit_count <= 0 or deposit_count > 999:
+			reason = "invalid_item_or_count"
+		elif item.item_type == ItemData.ItemType.TOOL_DRILL:
+			reason = "item_rejected"
+		else:
+			var remaining: int = main.base_world.chest._add_to_chest(item, deposit_count, meta)
+			if remaining == 0:
+				main.base_world.chest._update_label()
+				main.base_world.chest.loot_changed.emit()
+				accepted = true
+			else:
+				# Undo partial insertion by restoring the pre-transaction snapshot.
+				main.base_world.chest.load_save_data(main.base_world.chest.get_save_data())
+				reason = "chest_full"
 	# Initial supported operation: move/swap/merge between two authoritative
 	# slots in the shared chest. Client submits indices, never item contents.
 	elif str(operation.get("type", "")) == "chest_slot_move":
