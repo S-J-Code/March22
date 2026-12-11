@@ -19,6 +19,7 @@ var _network_elevator_events = preload("res://scripts/networking/network_elevato
 var _network_noise_events = preload("res://scripts/networking/network_noise_events.gd").new()
 var _network_enemy_events = preload("res://scripts/networking/network_enemy_events.gd").new()
 var _network_combat_events = preload("res://scripts/networking/network_combat_events.gd").new()
+var _network_sound_events = preload("res://scripts/networking/network_sound_events.gd").new()
 var _applying_network_transition: bool = false
 var _network_transition_token: int = 0
 var _raid_ready_dialog: ConfirmationDialog = null
@@ -163,6 +164,8 @@ func _ready() -> void:
 	Net.enemy_combat_request_received.connect(_on_network_enemy_combat_request_received)
 	Net.enemy_combat_result_received.connect(_on_network_enemy_combat_result_received)
 	Net.noise_requested.connect(_on_network_noise_requested)
+	Net.sound_event_requested.connect(_on_network_sound_event_requested)
+	Net.sound_event_received.connect(_on_network_sound_event_received)
 	Net.player_hit_received.connect(_on_network_player_hit_received)
 	Net.base_chest_snapshot_received.connect(_on_network_base_chest_snapshot_received)
 	Net.base_chest_transaction_result_received.connect(_on_network_base_chest_transaction_result_received)
@@ -1846,6 +1849,14 @@ func _on_network_enemy_damaged_received(net_id: int, amount: float, direction: V
 		current_health: float, max_health: float) -> void:
 	_network_enemy_events.damaged_received(self, net_id, amount, direction,
 		hit_position, damage_type, crit, current_health, max_health)
+
+
+func _on_network_sound_event_requested(peer_id: int, position: Vector3, sound_id: String) -> void:
+	_network_sound_events.sound_requested(self, peer_id, position, sound_id)
+
+
+func _on_network_sound_event_received(position: Vector3, sound_id: String) -> void:
+	_network_sound_events.sound_received(self, position, sound_id)
 
 
 func _on_network_noise_requested(peer_id: int, noise_position: Vector3,
