@@ -203,8 +203,8 @@ func apply_snapshot(main, corpse_key: String, snapshot: Array, revision: int) ->
 			return
 		safe_snapshot.append({"item_id": item_id, "count": count, "meta": (meta as Dictionary).duplicate(true)})
 	main._network_corpse_client_snapshots[corpse_key] = {"revision": revision, "slots": safe_snapshot}
-	if network_corpse_main.loot_window != null:
-		network_corpse_main.loot_window.apply_snapshot(corpse_key, safe_snapshot, revision)
+	if main.network_corpse_loot_window.loot_window != null:
+		main.network_corpse_loot_window.loot_window.apply_snapshot(corpse_key, safe_snapshot, revision)
 	if main.player != null:
 		main.player.status_message.emit("Получен снимок лута трупа от хоста.", 2.5)
 
@@ -228,9 +228,9 @@ func apply_transaction_result(main, corpse_key: String, request_id: int, accepte
 		while main._network_corpse_client_processed_order.size() > main.MAX_CORPSE_CLIENT_GRANT_CACHE:
 			main._network_corpse_client_processed_results.erase(main._network_corpse_client_processed_order.pop_front())
 	if revision >= 0:
-		_on_network_corpse_snapshot_received(corpse_key, snapshot, revision)
-	if network_corpse_main.loot_window != null:
-		network_corpse_main.loot_window.apply_transaction_result(corpse_key, snapshot, revision, reason)
+		apply_snapshot(main, corpse_key, snapshot, revision)
+	if main.network_corpse_loot_window.loot_window != null:
+		main.network_corpse_loot_window.loot_window.apply_transaction_result(corpse_key, snapshot, revision, reason)
 	if main.player != null and not reason.is_empty():
 		main.player.status_message.emit("Лут: " + reason, 2.5)
 
