@@ -479,7 +479,7 @@ func _on_network_corpse_snapshot_requested(peer_id: int, corpse_key: String, req
 	if peer_id != 1 and network_player_spawner != null:
 		var avatars: Dictionary = network_player_spawner.get("avatars_by_peer")
 		avatar = avatars.get(peer_id) as Node3D
-	if avatar == null or not is_instance_valid(avatar) or avatar.global_position.distance_to(corpse.global_position) > 3.2:
+	if avatar == null or not is_instance_valid(avatar) or _get_network_actor_position(peer_id).distance_to(corpse.global_position) > 3.2:
 		Net.send_corpse_snapshot(peer_id, corpse_key, [], -1)
 		return
 	_track_network_corpse_revision(corpse, corpse_key)
@@ -501,7 +501,7 @@ func _on_network_corpse_transaction_requested(peer_id: int, corpse_key: String, 
 	if peer_id != 1 and network_player_spawner != null:
 		var avatars: Dictionary = network_player_spawner.get("avatars_by_peer")
 		avatar = avatars.get(peer_id) as Node3D
-	if avatar == null or not is_instance_valid(avatar) or avatar.global_position.distance_to(corpse.global_position) > 3.2:
+	if avatar == null or not is_instance_valid(avatar) or _get_network_actor_position(peer_id).distance_to(corpse.global_position) > 3.2:
 		Net.send_corpse_transaction_result(peer_id, corpse_key, request_id, false, _serialize_corpse_loot(corpse), revision, "Too far from corpse.")
 		return
 	if str(operation.get("type", "")) != "take_slot":
@@ -2057,6 +2057,19 @@ func _on_network_prop_remove_received(net_id: int) -> void:
 				node.queue_free()
 
 
+func _get_network_actor_position(peer_id: int) -> Vector3:
+	if peer_id == 1 and player != null and is_instance_valid(player):
+		return player.global_position
+	if network_player_spawner != null:
+		var avatars: Dictionary = network_player_spawner.get("avatars_by_peer")
+		var avatar: Node3D = avatars.get(peer_id) as Node3D
+		if avatar != null and is_instance_valid(avatar):
+			var target: Variant = avatar.get("target_position")
+			if target is Vector3 and (target as Vector3).is_finite():
+				return target as Vector3
+			return avatar.global_position
+	return Vector3.INF
+
 func _on_network_drop_requested(peer_id: int, item_id: String, count: int, meta: Dictionary, pos: Vector3, velocity: Vector3) -> void:
 	if Net.mode != Net.MODE_HOST or world_manager == null or not is_instance_valid(world_manager):
 		return
@@ -2069,7 +2082,7 @@ func _on_network_drop_requested(peer_id: int, item_id: String, count: int, meta:
 	elif network_player_spawner != null:
 		var avatars: Dictionary = network_player_spawner.get("avatars_by_peer")
 		avatar = avatars.get(peer_id) as Node3D
-	if avatar == null or not is_instance_valid(avatar) or avatar.global_position.distance_to(pos) > 3.2:
+	if avatar == null or not is_instance_valid(avatar) or _get_network_actor_position(peer_id).distance_to(pos) > 3.2:
 		return
 	var db: Node = get_tree().root.get_node_or_null("GameDB")
 	if db == null or not db.has_method("make_item_data"):
@@ -2091,7 +2104,7 @@ func _on_network_flare_drop_requested(peer_id: int, pos: Vector3, velocity: Vect
 	elif network_player_spawner != null:
 		var avatars: Dictionary = network_player_spawner.get("avatars_by_peer")
 		avatar = avatars.get(peer_id) as Node3D
-	if avatar == null or not is_instance_valid(avatar) or avatar.global_position.distance_to(pos) > 3.2:
+	if avatar == null or not is_instance_valid(avatar) or _get_network_actor_position(peer_id).distance_to(pos) > 3.2:
 		return
 	world_manager.spawn_flare(pos, velocity, burn_left, lit)
 
@@ -2121,7 +2134,7 @@ func _on_network_pickup_requested(peer_id: int, net_id: int, request_id: int) ->
 	if avatar == null or not is_instance_valid(avatar) or pickup == null or not is_instance_valid(pickup):
 		Net.complete_pickup_request(peer_id, request_id, false)
 		return
-	if avatar.global_position.distance_to(pickup.global_position) > 3.2:
+	if _get_network_actor_position(peer_id).distance_to(pickup.global_position) > 3.2:
 		Net.complete_pickup_request(peer_id, request_id, false)
 		return
 	# One live offer per prop prevents two clients from receiving the same stack.
