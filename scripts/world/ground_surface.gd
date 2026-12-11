@@ -177,7 +177,10 @@ static func announce_landing(node: Node3D, world_manager: Node) -> void:
 	if node == null or not is_instance_valid(node) or SoundManager.instance == null:
 		return
 	var surf: SurfaceType = detect_surface(node.global_position, world_manager)
-	SoundManager.instance.play_3d(get_drop_sound_id(surf), node.global_position, -5.0, 0.10, 120, true)
+	var drop_sound_id: String = get_drop_sound_id(surf)
+	SoundManager.instance.play_3d(drop_sound_id, node.global_position, -5.0, 0.10, 120, true)
+	if Net.mode == Net.MODE_HOST and node is WorldPickup and (node as WorldPickup).net_id > 0:
+		Net.broadcast_sound_event(node.global_position, drop_sound_id)
 	var is_flare: bool = node is FlareEntity
 	if is_flare and SoundManager.instance.has_sound("flare_land"):
 		SoundManager.instance.play_3d("flare_land", node.global_position, -4.0, 0.10, 120, true)
