@@ -617,43 +617,7 @@ func _on_main_menu_multiplayer_requested() -> void:
 	return
 
 func _on_network_status_changed(status: String) -> void:
-	if status.begins_with("handshake_rejected:"):
-		var reason: String = status.get_slice(":", 1)
-		var messages: Dictionary = {
-			"raid_in_progress": "РЕЙД УЖЕ ИДЁТ · подключение запрещено",
-			"session_full": "СЕССИЯ ЗАПОЛНЕНА · достигнут лимит игроков",
-			"protocol_mismatch": "НЕСОВМЕСТИМАЯ ВЕРСИЯ СЕТЕВОГО ПРОТОКОЛА",
-			"game_version_mismatch": "НЕСОВМЕСТИМАЯ ВЕРСИЯ ИГРЫ",
-			"generator_version_mismatch": "НЕСОВМЕСТИМАЯ ВЕРСИЯ ГЕНЕРАТОРА МИРА",
-			"data_mismatch": "ИГРОВЫЕ ДАННЫЕ НЕ СОВПАДАЮТ",
-			"duplicate_player": "ЭТОТ ПРОФИЛЬ УЖЕ ПОДКЛЮЧЁН",
-			"invalid_uuid": "ОШИБКА ИДЕНТИФИКАТОРА ИГРОКА",
-			"invalid_name": "НЕКОРРЕКТНОЕ ИМЯ ИГРОКА",
-			"invalid_handshake": "НЕКОРРЕКТНЫЕ ДАННЫЕ HANDSHAKE"
-		}
-		if save_menu != null:
-			save_menu.show_network_status(str(messages.get(reason, "ПОДКЛЮЧЕНИЕ ОТКЛОНЕНО: %s" % reason)))
-		return
-	if status == "handshake_timeout":
-		if save_menu != null:
-			save_menu.show_network_status("ТАЙМАУТ HANDSHAKE · хост не ответил за 5 секунд")
-		return
-	if status == "server_disconnected" and Net.mode == Net.MODE_CLIENT:
-		if save_menu != null:
-			save_menu.show_network_status("Соединение с хостом потеряно")
-		# Do not capture or save the remote session world into the local slot.
-		_reset_to_main_menu(false)
-	if save_menu == null:
-		return
-	match status:
-		"connected":
-			save_menu.show_network_status("Связь установлена · проверяем версию протокола...")
-		"handshake_ok":
-			save_menu.show_network_status("СОЕДИНЕНИЕ УСТАНОВЛЕНО · протокол совместим")
-		"connection_failed":
-			save_menu.show_network_status("ОШИБКА ПОДКЛЮЧЕНИЯ · проверьте IP и брандмауэр")
-		"server_disconnected":
-			save_menu.show_network_status("ХОСТ ОТКЛЮЧИЛСЯ")
+	_network_session_events.status_changed(self, status)
 
 func _on_network_peer_joined(peer_id: int) -> void:
 	if save_menu != null and Net.mode == Net.MODE_HOST:
