@@ -90,8 +90,11 @@ signal enemy_combat_request_received(peer_id: int, request_id: int, attack_type:
 signal enemy_combat_result_received(request_id: int, accepted: bool, reason: String)
 signal enemy_damaged_received(net_id: int, amount: float, direction: Vector3, hit_position: Vector3, damage_type: int, crit: bool, current_health: float, max_health: float)
 signal noise_requested(peer_id: int, position: Vector3, noise_id: String, multiplier: float)
+signal sound_event_requested(peer_id: int, position: Vector3, sound_id: String)
+signal sound_event_received(position: Vector3, sound_id: String)
 signal player_hit_received(integrity_damage: float, breach_chance: float, knockback: Vector3, hit_text: String, breach_text: String)
 var _last_noise_request_by_peer: Dictionary = {}
+var _last_sound_request_by_peer: Dictionary = {}
 signal player_pose_received(peer_id: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int)
 signal player_death_report_received(peer_id: int, death_position: Vector3, location: int, level: int, inventory_snapshot: Dictionary)
 signal player_death_confirmed(peer_id: int, death_position: Vector3, location: int, level: int)
@@ -374,6 +377,7 @@ func leave_session() -> void:
 	_enemy_combat_result_cache.clear()
 	_enemy_combat_result_order.clear()
 	_last_noise_request_by_peer.clear()
+	_last_sound_request_by_peer.clear()
 	pending_death_peers.clear()
 	confirmed_death_peers.clear()
 	authoritative_location = -1
@@ -419,6 +423,7 @@ func _on_peer_disconnected(peer_id: int) -> void:
 	_last_brush_request_by_peer.erase(peer_id)
 	_enemy_last_combat_request_erase_peer(peer_id)
 	_last_noise_request_by_peer.erase(peer_id)
+	_last_sound_request_by_peer.erase(peer_id)
 	_brush_cache_erase_peer(peer_id)
 	pending_death_peers.erase(peer_id)
 	confirmed_death_peers.erase(peer_id)
@@ -760,6 +765,53 @@ func _rpc_request_noise(position: Vector3, noise_id: String, multiplier: float) 
 		return
 	_last_noise_request_by_peer[sender_id] = now_ms
 	noise_requested.emit(sender_id, position, noise_id, multiplier)
+
+
+
+# T-55: one-shot positional sound events. The local peer plays its own sound;
+# the host relays it to every other ready peer.
+const NETWORK_SOUND_IDS: Array[String] = ["laser_shot"]
+
+
+func request_sound_event(position: Vector3, sound_id: String) -> void:
+	if mode != MODE_CLIENT or not handshake_complete or not NETWORK_SOUND_IDS.has(sound_id):
+		return
+	if not position.is_finite():
+		return
+	_rpc_request_sound_event.rpc_id(1, position, sound_id)
+
+
+@rpc("any_peer", "call_remote", "unreliable", 3)
+func _rpc_request_sound_event(position: Vector3, sound_id: String) -> void:
+	if mode != MODE_HOST or not handshake_complete or not NETWORK_SOUND_IDS.has(sound_id):
+		return
+	var sender_id: int = multiplayer.get_remote_sender_id()
+	if not _is_ready_sender(sender_id) or not position.is_finite():
+		return
+	var now_ms: int = Time.get_ticks_msec()
+	if now_ms - int(_last_sound_request_by_peer.get(sender_id, -1000000)) < 80:
+		return
+	_last_sound_request_by_peer[sender_id] = now_ms
+	sound_event_requested.emit(sender_id, position, sound_id)
+
+
+func broadcast_sound_event(position: Vector3, sound_id: String, exclude_peer_id: int = 0) -> void:
+	if mode != MODE_HOST or not handshake_complete or not NETWORK_SOUND_IDS.has(sound_id) \\
+			or not position.is_finite():
+		return
+	for raw_peer_id in handshake_peers.keys():
+		var peer_id: int = int(raw_peer_id)
+		if peer_id != exclude_peer_id and _is_ready_sender(peer_id):
+			_rpc_sound_event.rpc_id(peer_id, position, sound_id)
+
+
+@rpc("authority", "call_remote", "unreliable", 3)
+func _rpc_sound_event(position: Vector3, sound_id: String) -> void:
+	if mode != MODE_CLIENT or not handshake_complete or not NETWORK_SOUND_IDS.has(sound_id):
+		return
+	if not position.is_finite():
+		return
+	sound_event_received.emit(position, sound_id)
 
 
 func broadcast_enemy_damaged(net_id: int, amount: float, direction: Vector3,
