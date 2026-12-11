@@ -1201,6 +1201,21 @@ func send_corpse_transaction_result(peer_id: int, corpse_key: String, request_id
 	if connected_peers.has(peer_id):
 		_rpc_corpse_transaction_result.rpc_id(peer_id, corpse_key, request_id, accepted, snapshot.duplicate(true), revision, reason)
 
+func replay_corpse_transaction_result(peer_id: int, request_id: int) -> bool:
+	if mode != MODE_HOST or peer_id <= 0 or request_id <= 0:
+		return false
+	var cache_key: String = "%d:%d" % [peer_id, request_id]
+	if not _corpse_transaction_result_cache.has(cache_key):
+		return false
+	var cached: Dictionary = _corpse_transaction_result_cache[cache_key]
+	if connected_peers.has(peer_id):
+		_rpc_corpse_transaction_result.rpc_id(peer_id,
+			str(cached.get("corpse_key", "")), request_id,
+			bool(cached.get("accepted", false)), cached.get("snapshot", []) as Array,
+			int(cached.get("revision", -1)), str(cached.get("reason", "")))
+	return true
+
+
 func send_corpse_item_offer(peer_id: int, corpse_key: String, request_id: int, item_id: String, count: int, meta: Dictionary, revision: int) -> void:
 	if mode != MODE_HOST or peer_id <= 0 or not connected_peers.has(peer_id) or request_id <= 0 or item_id.is_empty() or count <= 0:
 		return
