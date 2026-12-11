@@ -12,8 +12,8 @@ func handle_drop_requested(main, peer_id: int, item_id: String, count: int, meta
 	var avatar: Node3D = null
 	if peer_id == 1:
 		avatar = main.player
-	elif network_main.player_spawner != null:
-		var avatars: Dictionary = network_main.player_spawner.get("avatars_by_peer")
+	elif main.network_player_spawner != null:
+		var avatars: Dictionary = main.network_player_spawner.get("avatars_by_peer")
 		avatar = avatars.get(peer_id) as Node3D
 	if avatar == null or not is_instance_valid(avatar) or main._get_network_actor_position(peer_id).distance_to(pos) > 3.2:
 		Net.complete_drop_request(peer_id, request_id, false)
@@ -38,21 +38,12 @@ func handle_flare_drop_requested(main, peer_id: int, pos: Vector3, velocity: Vec
 	var avatar: Node3D = null
 	if peer_id == 1:
 		avatar = main.player
-	elif network_main.player_spawner != null:
-		var avatars: Dictionary = network_main.player_spawner.get("avatars_by_peer")
+	elif main.network_player_spawner != null:
+		var avatars: Dictionary = main.network_player_spawner.get("avatars_by_peer")
 		avatar = avatars.get(peer_id) as Node3D
 	if avatar == null or not is_instance_valid(avatar) or main._get_network_actor_position(peer_id).distance_to(pos) > 3.2:
 		return
 	main.world_manager.spawn_flare(pos, velocity, burn_left, lit)
-
-
-func _find_world_pickup_by_net_id(net_id: int) -> WorldPickup:
-	if net_id <= 0:
-		return null
-	for node in main.get_tree().get_nodes_in_group("world_pickups"):
-		if node is WorldPickup and int(node.get("net_id")) == net_id:
-			return node as WorldPickup
-	return null
 
 
 func handle_pickup_requested(main, peer_id: int, net_id: int, request_id: int) -> void:
@@ -60,8 +51,8 @@ func handle_pickup_requested(main, peer_id: int, net_id: int, request_id: int) -
 		Net.complete_pickup_request(peer_id, request_id, false)
 		return
 	var avatar: Node3D = main.player if peer_id == 1 else null
-	if peer_id != 1 and network_main.player_spawner != null:
-		var avatars: Dictionary = network_main.player_spawner.get("avatars_by_peer")
+	if peer_id != 1 and main.network_player_spawner != null:
+		var avatars: Dictionary = main.network_player_spawner.get("avatars_by_peer")
 		avatar = avatars.get(peer_id) as Node3D
 	var pickup: WorldPickup = null
 	for node in main.get_tree().get_nodes_in_group("world_pickups"):
