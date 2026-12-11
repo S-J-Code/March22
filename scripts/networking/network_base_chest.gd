@@ -57,6 +57,7 @@ func transaction_requested(main, peer_id: int, operation: Dictionary, request_id
 		elif item.item_type == ItemData.ItemType.TOOL_DRILL:
 			reason = "item_rejected"
 		else:
+			var before_deposit: Dictionary = main.base_world.chest.get_save_data()
 			var remaining: int = main.base_world.chest._add_to_chest(item, deposit_count, meta)
 			if remaining == 0:
 				main.base_world.chest._update_label()
@@ -64,7 +65,7 @@ func transaction_requested(main, peer_id: int, operation: Dictionary, request_id
 				accepted = true
 			else:
 				# Undo partial insertion by restoring the pre-transaction snapshot.
-				main.base_world.chest.load_save_data(main.base_world.chest.get_save_data())
+				main.base_world.chest.load_save_data(before_deposit)
 				reason = "chest_full"
 	# Initial supported operation: move/swap/merge between two authoritative
 	# slots in the shared chest. Client submits indices, never item contents.
