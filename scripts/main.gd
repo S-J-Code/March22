@@ -573,7 +573,6 @@ func _on_network_corpse_item_offer_received(corpse_key: String, request_id: int,
 	while _network_corpse_client_grant_order.size() > MAX_CORPSE_CLIENT_GRANT_CACHE:
 		var expired_id: int = _network_corpse_client_grant_order.pop_front()
 		_network_corpse_client_grants.erase(expired_id)
-		_network_corpse_client_pending_items.erase(expired_id)
 	Net.commit_corpse_item(corpse_key, request_id, accepted_count)
 
 func _on_network_corpse_item_commit_received(peer_id: int, corpse_key: String, request_id: int, accepted_count: int) -> void:
