@@ -12,6 +12,7 @@ var _network_world_props = preload("res://scripts/networking/network_world_props
 var _network_pickup_transactions = preload("res://scripts/networking/network_pickup_transactions.gd").new()
 var _network_corpse_transactions = preload("res://scripts/networking/network_corpse_transactions.gd").new()
 var _network_lifecycle = preload("res://scripts/networking/network_lifecycle.gd").new()
+var _network_base_chest = preload("res://scripts/networking/network_base_chest.gd").new()
 var _applying_network_transition: bool = false
 var _network_transition_token: int = 0
 var _raid_ready_dialog: ConfirmationDialog = null
@@ -3063,98 +3064,16 @@ func _on_network_elevator_state_received(selected_level: int, max_unlocked_level
 	_sync_elevator_ui()
 
 func _on_network_base_chest_transaction_result_received(_request_id: int, accepted: bool, snapshot: Dictionary, _revision: int, _reason: String) -> void:
-	if accepted:
-		_on_network_base_chest_snapshot_received(snapshot)
-
+	_network_base_chest.transaction_result_received(self, _request_id, accepted, snapshot, _revision, _reason)
 
 func _on_network_base_chest_snapshot_received(snapshot: Dictionary) -> void:
-	if base_world == null or base_world.chest == null:
-		return
-	_applying_network_chest_snapshot = true
-	base_world.chest.load_save_data(snapshot)
-	_applying_network_chest_snapshot = false
+	_network_base_chest.snapshot_received(self, snapshot)
 
 func _on_network_base_chest_transaction_requested(peer_id: int, operation: Dictionary, request_id: int) -> void:
-	if Net.mode != Net.MODE_HOST or base_world == null or base_world.chest == null:
-		return
-	var accepted := false
-	var reason := "invalid_operation"
-	# Suppress per-slot chest signals while applying one atomic host transaction.
-	_applying_network_chest_snapshot = true
-	# Client requests a single item from a chest slot. Host removes it from canonical state.
-	if str(operation.get("type", "")) in ["chest_withdraw_one", "chest_withdraw"]:
-		var expected_revision := int(operation.get("revision", -1))
-		var slot_idx := int(operation.get("slot", -1))
-		if expected_revision != _base_chest_revision:
-			reason = "stale_revision"
-		elif slot_idx < 0 or slot_idx >= 24:
-			reason = "slot_out_of_range"
-		else:
-			var withdraw_sd: Dictionary = base_world.chest.get_loot_slot(slot_idx)
-			if withdraw_sd.get("item") == null or int(withdraw_sd.get("count", 0)) <= 0:
-				reason = "empty_source"
-			else:
-				var requested_count := 1 if str(operation.get("type", "")) == "chest_withdraw_one" else int(operation.get("count", 0))
-				var available_count := int(withdraw_sd.get("count", 0))
-				if requested_count <= 0 or requested_count > available_count:
-					reason = "invalid_count"
-				else:
-					var withdraw_count := available_count - requested_count
-					withdraw_sd["count"] = withdraw_count
-					base_world.chest.set_loot_slot(slot_idx, {"item": null, "count": 0, "meta": {}} if withdraw_count <= 0 else withdraw_sd)
-					accepted = true
-	# Initial supported operation: move/swap/merge between two authoritative
-	# slots in the shared chest. Client submits indices, never item contents.
-	elif str(operation.get("type", "")) == "chest_slot_move":
-		var expected_revision := int(operation.get("revision", -1))
-		var from_idx := int(operation.get("from", -1))
-		var to_idx := int(operation.get("to", -1))
-		if expected_revision != _base_chest_revision:
-			reason = "stale_revision"
-		elif from_idx < 0 or from_idx >= 24 or to_idx < 0 or to_idx >= 24 or from_idx == to_idx:
-			reason = "slot_out_of_range"
-		else:
-			var src: Dictionary = base_world.chest.get_loot_slot(from_idx)
-			var dst: Dictionary = base_world.chest.get_loot_slot(to_idx)
-			var src_item: ItemData = src.get("item") as ItemData
-			var dst_item: ItemData = dst.get("item") as ItemData
-			if src_item == null or int(src.get("count", 0)) <= 0:
-				reason = "empty_source"
-			elif dst_item != null and src_item.id == dst_item.id and src_item.max_stack > 1 and src.get("meta", {}).is_empty() and dst.get("meta", {}).is_empty():
-				var space := src_item.max_stack - int(dst.get("count", 0))
-				if space > 0:
-					var moved := mini(int(src.get("count", 0)), space)
-					var next_src := src.duplicate(true)
-					var next_dst := dst.duplicate(true)
-					next_src["count"] = int(src.get("count", 0)) - moved
-					next_dst["count"] = int(dst.get("count", 0)) + moved
-					base_world.chest.set_loot_slot(from_idx, {"item": null, "count": 0, "meta": {}} if int(next_src["count"]) <= 0 else next_src)
-					base_world.chest.set_loot_slot(to_idx, next_dst)
-					accepted = true
-			else:
-				if dst_item == null or dst_item.max_stack <= 1 or base_world.chest.can_accept_loot_slot(from_idx, dst_item):
-					base_world.chest.set_loot_slot(from_idx, dst)
-					base_world.chest.set_loot_slot(to_idx, src)
-					accepted = true
-				else:
-					reason = "destination_rejected_item"
-	_applying_network_chest_snapshot = false
-	if accepted:
-		_base_chest_revision += 1
-	var snapshot: Dictionary = base_world.chest.get_save_data()
-	if accepted:
-		Net.broadcast_base_chest_snapshot(snapshot, _base_chest_revision)
-	Net.send_base_chest_transaction_result(peer_id, request_id, accepted, snapshot, _base_chest_revision, "ok" if accepted else reason)
-
+	_network_base_chest.transaction_requested(self, peer_id, operation, request_id)
 
 func _on_network_base_chest_change_requested(_peer_id: int, _snapshot: Dictionary, _expected_revision: int, request_id: int) -> void:
-	if Net.mode != Net.MODE_HOST or base_world == null or base_world.chest == null:
-		return
-	# Security boundary: clients must never submit a complete chest snapshot as
-	# authority. This legacy endpoint is deliberately reject-only; the new
-	# operation endpoint will validate individual moves and update host state.
-	Net.reject_base_chest_transaction(request_id)
-	Net.broadcast_base_chest_snapshot(base_world.chest.get_save_data(), _base_chest_revision)
+	_network_base_chest.legacy_change_requested(self, _peer_id, _snapshot, _expected_revision, request_id)
 
 func _on_base_chest_changed() -> void:
 	if _applying_network_chest_snapshot or not Net.handshake_complete or base_world == null or base_world.chest == null:
