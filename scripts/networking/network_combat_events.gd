@@ -3,7 +3,7 @@ extends RefCounted
 
 var _rate_ms: Dictionary = {}
 
-func handle_combat_request(main,peer_id: int, request_id: int,
+func handle_combat_request(main, peer_id: int, request_id: int,
 		attack_type: String, payload: Dictionary) -> void:
 	if Net.mode != Net.MODE_HOST or int(main.current_location) != 2 or main.world_manager == null \
 			or not is_instance_valid(main.world_manager) or NetUtil.in_barrier():
@@ -22,7 +22,7 @@ func handle_combat_request(main,peer_id: int, request_id: int,
 	var actor_position: Vector3 = avatar.get("target_position")
 	var actor_yaw: float = float(avatar.get("target_yaw"))
 	var equipped_tool: int = int(avatar.get("target_equipped_tool"))
-	if not _vector_is_valid(main, actor_position) or not is_finite(actor_yaw):
+	if not _vector_is_valid(actor_position) or not is_finite(actor_yaw):
 		Net.complete_enemy_combat_request(peer_id, request_id, false, "invalid_actor")
 		return
 	var expected_tool: int = -1
@@ -168,7 +168,7 @@ func handle_combat_request(main,peer_id: int, request_id: int,
 	Net.complete_enemy_combat_request(peer_id, request_id, true, "ok")
 
 
-func _vector_is_valid(main, value: Variant) -> bool:
+func _vector_is_valid(value: Variant) -> bool:
 	if not (value is Vector3):
 		return false
 	var v: Vector3 = value
