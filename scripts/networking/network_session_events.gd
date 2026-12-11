@@ -54,3 +54,37 @@ func status_changed(main, status: String) -> void:
 			main.save_menu.show_network_status("ОШИБКА ПОДКЛЮЧЕНИЯ · проверьте IP и брандмауэр")
 		"server_disconnected":
 			main.save_menu.show_network_status("ХОСТ ОТКЛЮЧИЛСЯ")
+
+
+func peer_joined(main, peer_id: int) -> void:
+	if main.save_menu != null and Net.mode == Net.MODE_HOST:
+		main.save_menu.show_network_status("КЛИЕНТ %d ПОДКЛЮЧИЛСЯ · проверяем протокол..." % peer_id)
+
+func host_requested(main) -> void:
+	var result: Error = Net.host_session()
+	if result == OK:
+		main.save_menu.show_network_status("ХОСТ ЗАПУЩЕН · порт %d · ожидаем подключение" % Net.DEFAULT_PORT)
+	else:
+		main.save_menu.show_network_status("Не удалось создать сервер (код %d)" % result)
+
+func start_requested(main) -> void:
+	if Net.mode == Net.MODE_CLIENT:
+		main.save_menu.show_network_status("СОЕДИНЕНИЕ УСТАНОВЛЕНО · сохранение выбирает HOST")
+		return
+	if Net.mode != Net.MODE_HOST:
+		main.save_menu.show_network_status("СНАЧАЛА СОЗДАЙТЕ HOST ИЛИ ПОДКЛЮЧИТЕСЬ К СЕССИИ")
+		return
+	if not Net.handshake_complete:
+		main.save_menu.show_network_status("HOST ЗАПУЩЕН · ДОЖДИТЕСЬ ПОДКЛЮЧЕНИЯ И ПРОВЕРКИ КЛИЕНТА")
+		return
+	main.save_menu.show_slots("network")
+
+func load_requested(main, slot: String) -> void:
+	if Net.mode != Net.MODE_HOST or not Net.handshake_complete:
+		main.save_menu.show_network_status("Для загрузки сетевого сохранения нужен HOST и подключённый клиент")
+		return
+	if main.save_manager == null or not main.save_manager.load_game(slot):
+		main.save_menu.show_network_status("Не удалось загрузить сохранение %s" % slot)
+		return
+	Net.broadcast_expedition_loaded(main.save_manager.data.duplicate(true))
+	main._start_loaded_game(true)
