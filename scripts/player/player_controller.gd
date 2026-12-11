@@ -91,6 +91,7 @@ var _flame_particles: GPUParticles3D
 var _flame_light: OmniLight3D
 var _network_flame_request_timer: float = 0.0
 var _network_tool_loop_state: Dictionary = {"drill": false, "flamer": false}
+var _network_tool_loop_refresh_timer: float = 0.0
 var _network_dynamite_pending_id: int = 0
 var _network_dynamite_container: String = ""
 var _network_dynamite_index: int = -1
@@ -1400,6 +1401,7 @@ func _physics_process(delta: float) -> void:
 		SoundManager.instance.set_loop_active("flamer", _flame_particles != null and _flame_particles.emitting, 1.0)
 	_sync_network_tool_loop("drill", is_digging)
 	_sync_network_tool_loop("flamer", _flame_particles != null and _flame_particles.emitting)
+	_tick_network_tool_loop_refresh(delta)
 
 
 func _setup_player_shadow_layers(node: Node) -> void:
@@ -2292,6 +2294,23 @@ func _sync_network_tool_loop(loop_id: String, active: bool) -> void:
 	if NetUtil.is_offline():
 		return
 	Net.set_tool_loop(loop_id, active)
+
+
+func _tick_network_tool_loop_refresh(delta: float) -> void:
+	if NetUtil.is_offline():
+		_network_tool_loop_refresh_timer = 0.0
+		return
+	if not bool(_network_tool_loop_state.get("drill", false)) \
+			and not bool(_network_tool_loop_state.get("flamer", false)):
+		_network_tool_loop_refresh_timer = 0.0
+		return
+	_network_tool_loop_refresh_timer += delta
+	if _network_tool_loop_refresh_timer < 0.75:
+		return
+	_network_tool_loop_refresh_timer = 0.0
+	for loop_id in ["drill", "flamer"]:
+		if bool(_network_tool_loop_state.get(loop_id, false)):
+			Net.set_tool_loop(loop_id, true)
 
 
 func _flamethrower_slot() -> int:
