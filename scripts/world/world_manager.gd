@@ -2380,6 +2380,10 @@ func restore_level_entities(ent_data: Dictionary) -> void:
 		if not key.is_empty():
 			_active_spawn_keys.erase(key)
 
+	# Saved world pickups are authority-owned in multiplayer. Clients receive
+	# their current state from the host prop snapshot instead of issuing drops.
+	if Net.mode == Net.MODE_CLIENT:
+		return
 	for p_raw in ent_data.get("pickups", []):
 		if typeof(p_raw) != TYPE_DICTIONARY:
 			continue
