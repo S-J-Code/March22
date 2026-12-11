@@ -15,6 +15,51 @@ var target_flashlight_on: bool = true
 var target_equipped_tool: int = PlayerModelRig.EquippedTool.NONE
 var has_network_pose: bool = false
 var is_network_dead: bool = false
+var _network_audio_loops: Dictionary = {}
+
+
+func set_network_audio_loop(loop_id: String, active: bool) -> void:
+	if loop_id not in ["drill", "flamer"]:
+		return
+	if not active:
+		var existing: AudioStreamPlayer3D = _network_audio_loops.get(loop_id) as AudioStreamPlayer3D
+		if existing != null and is_instance_valid(existing):
+			existing.stop()
+			existing.queue_free()
+		_network_audio_loops.erase(loop_id)
+		return
+	if is_network_dead or _network_audio_loops.has(loop_id):
+		return
+	if SoundManager.instance == null or not is_instance_valid(SoundManager.instance):
+		return
+	var sound_id: String = "drill_loop" if loop_id == "drill" else "flamer_loop"
+	var stream: AudioStream = SoundManager.instance.get_stream(sound_id)
+	if stream == null:
+		return
+	if stream is AudioStreamWAV:
+		(stream as AudioStreamWAV).loop_mode = AudioStreamWAV.LOOP_FORWARD
+	elif stream is AudioStreamOggVorbis:
+		(stream as AudioStreamOggVorbis).loop = true
+	var player := AudioStreamPlayer3D.new()
+	player.name = "RemoteLoop_" + loop_id
+	player.stream = stream
+	player.bus = "CaveSFX"
+	player.volume_db = -12.0 if loop_id == "drill" else -11.0
+	player.max_distance = 24.0
+	player.unit_size = 8.0
+	player.position = Vector3(0.0, 0.45, -0.35)
+	add_child(player)
+	_network_audio_loops[loop_id] = player
+	player.play()
+
+
+func _stop_network_audio_loops() -> void:
+	for raw_loop_id in _network_audio_loops.keys():
+		var player: AudioStreamPlayer3D = _network_audio_loops[raw_loop_id] as AudioStreamPlayer3D
+		if player != null and is_instance_valid(player):
+			player.stop()
+			player.queue_free()
+	_network_audio_loops.clear()
 
 func is_network_target_valid() -> bool:
 	return has_network_pose and not is_network_dead
@@ -65,6 +110,7 @@ func _process(delta: float) -> void:
 		model_rig.update_animation_v2(delta, move_velocity, -visuals.global_transform.basis.z, false, true, 0.0)
 
 func apply_network_death(death_position: Vector3) -> void:
+	_stop_network_audio_loops()
 	is_network_dead = true
 	velocity = Vector3.ZERO
 	target_position = death_position
