@@ -167,6 +167,7 @@ func _ready() -> void:
 	Net.noise_requested.connect(_on_network_noise_requested)
 	Net.sound_event_requested.connect(_on_network_sound_event_requested)
 	Net.sound_event_received.connect(_on_network_sound_event_received)
+	Net.tool_loop_received.connect(_on_network_tool_loop_received)
 	Net.player_hit_received.connect(_on_network_player_hit_received)
 	Net.base_chest_snapshot_received.connect(_on_network_base_chest_snapshot_received)
 	Net.base_chest_transaction_result_received.connect(_on_network_base_chest_transaction_result_received)
@@ -1833,6 +1834,15 @@ func _on_network_sound_event_requested(peer_id: int, position: Vector3, sound_id
 
 func _on_network_sound_event_received(position: Vector3, sound_id: String) -> void:
 	_network_sound_events.sound_received(self, position, sound_id)
+
+
+func _on_network_tool_loop_received(peer_id: int, loop_id: String, active: bool) -> void:
+	if network_player_spawner == null:
+		return
+	var avatars: Dictionary = network_player_spawner.get("avatars_by_peer")
+	var avatar: Node3D = avatars.get(peer_id) as Node3D
+	if avatar != null and is_instance_valid(avatar) and avatar.has_method("set_network_audio_loop"):
+		avatar.call("set_network_audio_loop", loop_id, active)
 
 
 func _on_network_noise_requested(peer_id: int, noise_position: Vector3,
