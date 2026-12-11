@@ -3324,19 +3324,22 @@ func _on_network_brush_commit_received(commit: Dictionary) -> void:
 		if not _brush_chunk_versions_match(local_versions, host_versions):
 			push_warning("T-41: brush chunk_version mismatch for op_id=%d; chunk snapshot resync is T-43" % op_id)
 
-	var ore_drops: Array = commit.get("ore_drops", []) as Array
-	var drop_pos: Vector3 = commit.get("pos", Vector3.ZERO) as Vector3
-	var push_dir: Vector3 = commit.get("push_dir", Vector3.FORWARD) as Vector3
-	for raw_drop in ore_drops:
-		if typeof(raw_drop) != TYPE_DICTIONARY:
-			continue
-		var drop: Dictionary = raw_drop
-		var mat_id: int = int(drop.get("mat_id", -1))
-		var count: int = clampi(int(drop.get("count", 0)), 0, 8)
-		if not ChunkData.is_ore(mat_id):
-			continue
-		for _i in range(count):
-			world_manager.spawn_ore_chip_pickup(drop_pos, mat_id, push_dir)
+	# The host creates and replicates ore pickups. Clients only apply the terrain
+	# commit; spawning these locally would create non-authoritative duplicate props.
+	if Net.mode != Net.MODE_CLIENT:
+		var ore_drops: Array = commit.get("ore_drops", []) as Array
+		var drop_pos: Vector3 = commit.get("pos", Vector3.ZERO) as Vector3
+		var push_dir: Vector3 = commit.get("push_dir", Vector3.FORWARD) as Vector3
+		for raw_drop in ore_drops:
+			if typeof(raw_drop) != TYPE_DICTIONARY:
+				continue
+			var drop: Dictionary = raw_drop
+			var mat_id: int = int(drop.get("mat_id", -1))
+			var count: int = clampi(int(drop.get("count", 0)), 0, 8)
+			if not ChunkData.is_ore(mat_id):
+				continue
+			for _i in range(count):
+				world_manager.spawn_ore_chip_pickup(drop_pos, mat_id, push_dir)
 
 	var requester_peer: int = int(commit.get("requester_peer_id", -1))
 	if requester_peer == Net.get_local_peer_id() and player != null:
