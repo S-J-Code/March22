@@ -34,7 +34,7 @@ var authoritative_level: int = -1
 var pending_death_peers: Dictionary = {}
 var confirmed_death_peers: Dictionary = {}
 
-const PROTOCOL_VERSION: int = 18
+const PROTOCOL_VERSION: int = 19
 var GAME_VERSION: String = str(ProjectSettings.get_setting("application/config/version", "0.0.1"))
 var handshake_complete: bool = false
 var remote_protocol_version: int = -1
@@ -110,6 +110,8 @@ signal prop_spawn_received(prop: Dictionary)
 signal prop_state_received(prop: Dictionary)
 signal prop_settled_received(net_id: int, position: Vector3, rotation: Vector3, velocity: Vector3)
 signal prop_remove_received(net_id: int)
+signal prop_snapshot_requested(peer_id: int)
+signal prop_snapshot_received(props: Array)
 signal dynamite_explosion_received(position: Vector3, radius: float, rock_color: Color, fx_tier: String)
 signal pickup_requested(peer_id: int, net_id: int, request_id: int)
 signal drop_requested(peer_id: int, item_id: String, count: int, meta: Dictionary, position: Vector3, velocity: Vector3)
@@ -1093,6 +1095,35 @@ func allocate_prop_net_id() -> int:
 	_next_prop_net_id += 1
 	return _next_prop_net_id
 
+
+func request_prop_snapshot() -> void:
+	if mode != MODE_CLIENT or not handshake_complete:
+		return
+	_rpc_request_prop_snapshot.rpc_id(1)
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_prop_snapshot() -> void:
+	if mode != MODE_HOST or not handshake_complete:
+		return
+	var sender_id: int = multiplayer.get_remote_sender_id()
+	if not _is_ready_sender(sender_id):
+		return
+	prop_snapshot_requested.emit(sender_id)
+
+func send_prop_snapshot(peer_id: int, props: Array) -> void:
+	if mode != MODE_HOST or peer_id <= 0 or not connected_peers.has(peer_id) or props.size() > 2000:
+		return
+	_rpc_prop_snapshot.rpc_id(peer_id, props.duplicate(true))
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_prop_snapshot(props: Array) -> void:
+	if mode != MODE_CLIENT or props.size() > 2000:
+		return
+	var safe_props: Array = []
+	for raw_prop in props:
+		if raw_prop is Dictionary and (raw_prop as Dictionary).size() <= 20 and int((raw_prop as Dictionary).get("net_id", 0)) > 0:
+			safe_props.append((raw_prop as Dictionary).duplicate(true))
+	prop_snapshot_received.emit(safe_props)
 
 func broadcast_prop_spawn(prop: Dictionary) -> void:
 	if mode != MODE_HOST or not handshake_complete or prop.is_empty() or prop.size() > 20:
