@@ -583,6 +583,41 @@ func _get_array_for_container(c_id: String) -> Array[Dictionary]:
 
 
 # ─── Добавление / списание предметов ──────────────────────────
+# Returns how many items would fit without mutating inventory or emitting signals.
+# Keep the slot ordering and stacking rules in sync with add_item().
+func get_add_capacity(item: ItemData, amount: int, meta_data: Dictionary = {}) -> int:
+	if item == null or amount <= 0:
+		return 0
+	if item.item_type == ItemDataGd.ItemType.BACKPACK:
+		if backpack_equip_slot.get("item") == null:
+			return mini(amount, 1)
+		if is_backpack_non_empty({"item": item, "meta": meta_data}):
+			return 0
+		return 0
+
+	var rem: int = amount
+	var stackable: bool = item.max_stack > 1 and meta_data.is_empty()
+	if stackable:
+		for c_id in ["belt", "chest", "backpack"]:
+			var arr: Array[Dictionary] = _get_array_for_container(c_id)
+			for s in arr:
+				if s.get("item") != null and (s["item"] as ItemData).id == item.id \
+						and int(s.get("count", 0)) < item.max_stack \
+						and (s.get("meta", {}) as Dictionary).is_empty():
+					rem -= mini(rem, item.max_stack - int(s.get("count", 0)))
+					if rem <= 0:
+						return amount
+
+	for c_id in ["backpack", "belt", "chest"]:
+		var arr: Array[Dictionary] = _get_array_for_container(c_id)
+		for s in arr:
+			if s.get("item") == null:
+				rem -= mini(rem, item.max_stack)
+				if rem <= 0:
+					return amount
+	return amount - rem
+
+
 func add_item(item, amount: int, meta_data: Dictionary = {}) -> int:
 	if item == null or amount <= 0:
 		return 0
