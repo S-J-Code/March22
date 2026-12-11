@@ -92,6 +92,7 @@ signal enemy_damaged_received(net_id: int, amount: float, direction: Vector3, hi
 signal noise_requested(peer_id: int, position: Vector3, noise_id: String, multiplier: float)
 signal sound_event_requested(peer_id: int, position: Vector3, sound_id: String)
 signal sound_event_received(position: Vector3, sound_id: String)
+signal tool_loop_received(peer_id: int, loop_id: String, active: bool)
 signal player_hit_received(integrity_damage: float, breach_chance: float, knockback: Vector3, hit_text: String, breach_text: String)
 var _last_noise_request_by_peer: Dictionary = {}
 var _last_sound_request_by_peer: Dictionary = {}
@@ -812,6 +813,49 @@ func _rpc_sound_event(position: Vector3, sound_id: String) -> void:
 	if not position.is_finite():
 		return
 	sound_event_received.emit(position, sound_id)
+
+
+# T-55: remote positional loops for drill and flamethrower.
+const NETWORK_TOOL_LOOP_IDS: Array[String] = ["drill", "flamer"]
+
+
+func set_tool_loop(loop_id: String, active: bool) -> void:
+	if not NETWORK_TOOL_LOOP_IDS.has(loop_id) or not handshake_complete:
+		return
+	if mode == MODE_CLIENT:
+		_rpc_request_tool_loop.rpc_id(1, loop_id, active)
+	elif mode == MODE_HOST:
+		tool_loop_received.emit(1, loop_id, active)
+		_broadcast_tool_loop(1, loop_id, active)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_tool_loop(loop_id: String, active: bool) -> void:
+	if mode != MODE_HOST or not handshake_complete or not NETWORK_TOOL_LOOP_IDS.has(loop_id):
+		return
+	var sender_id: int = multiplayer.get_remote_sender_id()
+	if not _is_ready_sender(sender_id):
+		return
+	tool_loop_received.emit(sender_id, loop_id, active)
+	_broadcast_tool_loop(sender_id, loop_id, active, sender_id)
+
+
+func _broadcast_tool_loop(peer_id: int, loop_id: String, active: bool,
+		exclude_peer_id: int = 0) -> void:
+	if mode != MODE_HOST or not handshake_complete or not NETWORK_TOOL_LOOP_IDS.has(loop_id):
+		return
+	for raw_peer_id in handshake_peers.keys():
+		var target_peer_id: int = int(raw_peer_id)
+		if target_peer_id != exclude_peer_id and _is_ready_sender(target_peer_id):
+			_rpc_tool_loop.rpc_id(target_peer_id, peer_id, loop_id, active)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_tool_loop(peer_id: int, loop_id: String, active: bool) -> void:
+	if mode != MODE_CLIENT or not handshake_complete or peer_id <= 0 \
+			or not NETWORK_TOOL_LOOP_IDS.has(loop_id):
+		return
+	tool_loop_received.emit(peer_id, loop_id, active)
 
 
 func broadcast_enemy_damaged(net_id: int, amount: float, direction: Vector3,
