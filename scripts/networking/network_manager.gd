@@ -34,7 +34,7 @@ var authoritative_level: int = -1
 var pending_death_peers: Dictionary = {}
 var confirmed_death_peers: Dictionary = {}
 
-const PROTOCOL_VERSION: int = 17
+const PROTOCOL_VERSION: int = 18
 var GAME_VERSION: String = str(ProjectSettings.get_setting("application/config/version", "0.0.1"))
 var handshake_complete: bool = false
 var remote_protocol_version: int = -1
@@ -110,6 +110,7 @@ signal prop_spawn_received(prop: Dictionary)
 signal prop_state_received(prop: Dictionary)
 signal prop_settled_received(net_id: int, position: Vector3, rotation: Vector3, velocity: Vector3)
 signal prop_remove_received(net_id: int)
+signal dynamite_explosion_received(position: Vector3, radius: float, rock_color: Color, fx_tier: String)
 signal pickup_requested(peer_id: int, net_id: int, request_id: int)
 signal drop_requested(peer_id: int, item_id: String, count: int, meta: Dictionary, position: Vector3, velocity: Vector3)
 signal flare_drop_requested(peer_id: int, position: Vector3, velocity: Vector3, burn_left: float, lit: bool)
@@ -1099,6 +1100,17 @@ func broadcast_prop_settled(net_id: int, position: Vector3, rotation: Vector3, v
 		return
 	_send_to_ready_peers(_rpc_prop_settled, [net_id, position, rotation, velocity])
 
+
+func broadcast_dynamite_explosion(position: Vector3, radius: float, rock_color: Color, fx_tier: String) -> void:
+	if mode != MODE_HOST or not handshake_complete or not position.is_finite() or radius <= 0.0:
+		return
+	_send_to_ready_peers(_rpc_dynamite_explosion, [position, radius, rock_color, fx_tier])
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_dynamite_explosion(position: Vector3, radius: float, rock_color: Color, fx_tier: String) -> void:
+	if mode != MODE_CLIENT or not position.is_finite() or radius <= 0.0 or radius > 20.0:
+		return
+	dynamite_explosion_received.emit(position, radius, rock_color, fx_tier)
 
 func broadcast_prop_remove(net_id: int) -> void:
 	if mode != MODE_HOST or not handshake_complete or net_id <= 0:
