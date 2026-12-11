@@ -1763,15 +1763,24 @@ func _try_fire_laser() -> void:
 	if is_crit:
 		bolt.damage *= stats.get_crit_damage_mult()
 	bolt.is_crit = is_crit
+	if NetUtil.is_client():
+		bolt.network_target_hit.connect(_on_client_laser_target_hit.bind(shot_dir, muzzle))
 	world_manager.add_child(bolt)
 	bolt.launch(muzzle, muzzle, shot_dir)
-	if NetUtil.is_client():
-		var target_net_id: int = int(target_node.get("net_id")) if target_node != null and "net_id" in target_node else 0
-		Net.request_enemy_combat("laser", {"direction": shot_dir, "target_net_id": target_net_id, "origin": muzzle})
 	inventory.damage_item_durability(tc, ti, 0.5)
 	if SoundManager.instance != null:
 		SoundManager.instance.play_3d("laser_shot", muzzle, -11.0)
 	NoiseBus.emit_noise(muzzle, "laser", 1.0, self)
+
+
+func _on_client_laser_target_hit(net_id: int, direction: Vector3, origin: Vector3) -> void:
+	if not NetUtil.is_client() or net_id <= 0:
+		return
+	Net.request_enemy_combat("laser", {
+		"direction": direction,
+		"target_net_id": net_id,
+		"origin": origin
+	})
 
 
 func _get_aimed_enemy_target() -> Node3D:
