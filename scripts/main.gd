@@ -2948,8 +2948,7 @@ func _on_base_chest_changed() -> void:
 		Net.request_base_chest_change(snapshot, _base_chest_revision)
 
 func _on_network_player_pose_received(peer_id: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int) -> void:
-	if network_player_spawner != null and peer_id != multiplayer.get_unique_id():
-		network_player_spawner.call("update_remote_pose", peer_id, world_position, yaw, flashlight_on, moving, equipped_tool)
+	_network_session_events.player_pose_received(self, peer_id, world_position, yaw, flashlight_on, moving, equipped_tool)
 
 func _on_network_peer_left(peer_id: int) -> void:
 	_network_lifecycle.peer_left(self, peer_id)
