@@ -11,6 +11,7 @@ var _network_pose_timer: float = 0.0
 var _network_world_props = preload("res://scripts/networking/network_world_props.gd").new()
 var _network_pickup_transactions = preload("res://scripts/networking/network_pickup_transactions.gd").new()
 var _network_corpse_transactions = preload("res://scripts/networking/network_corpse_transactions.gd").new()
+var _network_lifecycle = preload("res://scripts/networking/network_lifecycle.gd").new()
 var _applying_network_transition: bool = false
 var _network_transition_token: int = 0
 var _raid_ready_dialog: ConfirmationDialog = null
@@ -3170,55 +3171,7 @@ func _on_network_player_pose_received(peer_id: int, world_position: Vector3, yaw
 		network_player_spawner.call("update_remote_pose", peer_id, world_position, yaw, flashlight_on, moving, equipped_tool)
 
 func _on_network_peer_left(peer_id: int) -> void:
-	_network_pickaxe_ore_accum.erase(peer_id)
-	# Release pickup offers only when their requesting peer disconnects.
-	var pickup_offer_prefix: String = "%d:" % peer_id
-	for pickup_offer_key in _network_pickup_offers.keys():
-		if not str(pickup_offer_key).begins_with(pickup_offer_prefix):
-			continue
-		var pickup_offer: Dictionary = _network_pickup_offers[pickup_offer_key]
-		var pickup_net_id: int = int(pickup_offer.get("net_id", 0))
-		if str(_network_pickup_prop_reservations.get(pickup_net_id, "")) == str(pickup_offer_key):
-			_network_pickup_prop_reservations.erase(pickup_net_id)
-		var reserved_pickup: WorldPickup = _find_world_pickup_by_net_id(pickup_net_id)
-		if reserved_pickup != null:
-			reserved_pickup.network_reserved = false
-		_network_pickup_offers.erase(pickup_offer_key)
-	var offer_prefix: String = "%d:" % peer_id
-	for offer_key in _network_corpse_pending_offers.keys():
-		if str(offer_key).begins_with(offer_prefix):
-			var offer: Dictionary = _network_corpse_pending_offers[offer_key]
-			var reservation_key: String = "%s:%d" % [str(offer.get("corpse_key", "")), int(offer.get("slot", -1))]
-			_network_corpse_slot_reservations.erase(reservation_key)
-			_network_corpse_pending_offers.erase(offer_key)
-	var rate_prefix: String = "%d:" % peer_id
-	for raw_key in _network_combat_rate_ms.keys():
-		if str(raw_key).begins_with(rate_prefix):
-			_network_combat_rate_ms.erase(raw_key)
-	for rate_key in _network_brush_rate_ms.keys():
-		if str(rate_key).begins_with("%d:" % peer_id):
-			_network_brush_rate_ms.erase(rate_key)
-	if network_player_spawner != null:
-		network_player_spawner.call("despawn_remote_avatar", peer_id)
-
+	_network_lifecycle.peer_left(self, peer_id)
 
 func _on_network_session_ended() -> void:
-	if save_manager != null:
-		save_manager.write_enabled = true
-	_network_combat_rate_ms.clear()
-	_network_pickup_offers.clear()
-	_network_pickup_prop_reservations.clear()
-	_network_pickup_client_results.clear()
-	_network_pickup_client_result_order.clear()
-	_network_corpse_pending_offers.clear()
-	_network_corpse_slot_reservations.clear()
-	_network_corpse_client_grants.clear()
-	_network_corpse_client_grant_order.clear()
-	_network_corpse_client_pending_items.clear()
-	_network_corpse_client_processed_results.clear()
-	_network_corpse_client_processed_order.clear()
-	_network_corpse_client_snapshots.clear()
-	if network_corpse_loot_window != null:
-		network_corpse_loot_window.close_window()
-	if network_player_spawner != null:
-		network_player_spawner.call("clear_remote_avatars")
+	_network_lifecycle.session_ended(self)
