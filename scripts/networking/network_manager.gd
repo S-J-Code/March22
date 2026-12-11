@@ -134,6 +134,9 @@ var _drop_request_id: int = 0
 var _flare_drop_request_id: int = 0
 var _last_flare_drop_request_by_peer: Dictionary = {}
 var _last_drop_request_by_peer: Dictionary = {}
+var _drop_result_cache: Dictionary = {}
+var _drop_result_order: Array[String] = []
+const MAX_DROP_RESULT_CACHE: int = 256
 var _last_pickup_request_by_peer: Dictionary = {}
 var _pickup_result_cache: Dictionary = {}
 var _pickup_result_order: Array[String] = []
@@ -346,6 +349,8 @@ func leave_session() -> void:
 	_peer_uuid_by_id.clear()
 	_last_chest_transaction_request_by_peer.clear()
 	_last_drop_request_by_peer.clear()
+	_drop_result_cache.clear()
+	_drop_result_order.clear()
 	_last_flare_drop_request_by_peer.clear()
 	_last_pickup_request_by_peer.clear()
 	_pickup_result_cache.clear()
@@ -388,6 +393,11 @@ func _on_peer_disconnected(peer_id: int) -> void:
 	_peer_uuid_by_id.erase(peer_id)
 	_last_chest_transaction_request_by_peer.erase(peer_id)
 	_last_drop_request_by_peer.erase(peer_id)
+	var drop_cache_prefix: String = "%d:" % peer_id
+	for drop_cache_key in _drop_result_cache.keys():
+		if str(drop_cache_key).begins_with(drop_cache_prefix):
+			_drop_result_cache.erase(drop_cache_key)
+			_drop_result_order.erase(drop_cache_key)
 	_last_flare_drop_request_by_peer.erase(peer_id)
 	_last_pickup_request_by_peer.erase(peer_id)
 	var pickup_cache_prefix: String = "%d:" % peer_id
@@ -1204,7 +1214,13 @@ func _rpc_request_drop(item_id: String, count: int, meta: Dictionary, position: 
 	var sender_id: int = multiplayer.get_remote_sender_id()
 	if not _is_ready_sender(sender_id):
 		return
+	var result_key: String = "%d:%d" % [sender_id, request_id]
+	if _drop_result_cache.has(result_key):
+		var cached_accepted: bool = bool(_drop_result_cache[result_key])
+		_rpc_drop_result.rpc_id(sender_id, request_id, cached_accepted)
+		return
 	if request_id <= int(_last_drop_request_by_peer.get(sender_id, 0)):
+		_rpc_drop_result.rpc_id(sender_id, request_id, false)
 		return
 	_last_drop_request_by_peer[sender_id] = request_id
 	drop_requested.emit(sender_id, item_id, count, meta.duplicate(true), position, velocity, request_id)
@@ -1213,6 +1229,12 @@ func _rpc_request_drop(item_id: String, count: int, meta: Dictionary, position: 
 func complete_drop_request(peer_id: int, request_id: int, accepted: bool) -> void:
 	if mode != MODE_HOST or peer_id <= 0 or request_id <= 0:
 		return
+	var result_key: String = "%d:%d" % [peer_id, request_id]
+	if not _drop_result_cache.has(result_key):
+		_drop_result_order.append(result_key)
+	_drop_result_cache[result_key] = accepted
+	while _drop_result_order.size() > MAX_DROP_RESULT_CACHE:
+		_drop_result_cache.erase(_drop_result_order.pop_front())
 	if peer_id == 1:
 		drop_result_received.emit(request_id, accepted)
 	elif connected_peers.has(peer_id):
