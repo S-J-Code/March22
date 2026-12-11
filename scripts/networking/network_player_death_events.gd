@@ -56,7 +56,7 @@ func death_owner_committed(main, peer_id: int) -> void:
 	main.player.inventory.clear_all_slots()
 	main._grant_respawn_kit(main.player.inventory)
 	if main.player.survival:
-		if main.current_location == Location.SURFACE:
+		if main.current_location == main.Location.SURFACE:
 			main.player.survival.set_environment(SuitSurvivalComponent.EnvKind.BASE_HUB, 0.0)
 		else:
 			main.player.survival.safe_zone = true
