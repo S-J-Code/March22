@@ -56,6 +56,8 @@ func open_for_chest(chest: BaseStationsImpl.BaseChest) -> void:
 	if current_chest and current_chest.loot_changed.is_connected(refresh):
 		current_chest.loot_changed.disconnect(refresh)
 	current_chest = chest
+	if current_chest != null:
+		current_chest.set_meta("chest_window_ui", self)
 	if current_chest == null:
 		close_window()
 		return
@@ -69,6 +71,8 @@ func open_for_chest(chest: BaseStationsImpl.BaseChest) -> void:
 func close_window() -> void:
 	if InventorySlotUI.active_loot_owner == current_chest:
 		InventorySlotUI.active_loot_owner = null
+	if current_chest != null and is_instance_valid(current_chest) and current_chest.get_meta("chest_window_ui", null) == self:
+		current_chest.remove_meta("chest_window_ui")
 	super.close_window()
 
 
