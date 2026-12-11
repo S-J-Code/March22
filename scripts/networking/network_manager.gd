@@ -111,6 +111,9 @@ signal elevator_state_received(selected_level: int, max_unlocked_level: int)
 
 signal brush_request_received(peer_id: int, request_id: int, operation: Dictionary)
 signal brush_commit_received(commit: Dictionary)
+signal liquid_cells_received(cells: Array)
+var _liquid_state_sequence: int = 0
+var _last_liquid_state_sequence: int = 0
 signal brush_rejected(request_id: int, reason: String, operation: Dictionary)
 
 # T-54: host-authoritative floor props and pickup transactions.
@@ -373,6 +376,8 @@ func leave_session() -> void:
 	_flare_drop_request_id = 0
 	_brush_request_id = 0
 	_next_brush_op_id = 0
+	_liquid_state_sequence = 0
+	_last_liquid_state_sequence = 0
 	_last_brush_request_by_peer.clear()
 	_brush_result_cache.clear()
 	_brush_result_order.clear()
@@ -1260,6 +1265,27 @@ func _rpc_brush_commit(commit: Dictionary) -> void:
 	if mode != MODE_CLIENT or commit.is_empty() or commit.size() > 32:
 		return
 	brush_commit_received.emit(commit.duplicate(true))
+
+
+
+# T-42: reliable ordered authoritative liquid cell stream.
+func broadcast_liquid_cells(cells: Array) -> void:
+	if mode != MODE_HOST or not handshake_complete or cells.is_empty() or cells.size() > 450:
+		return
+	_liquid_state_sequence += 1
+	_send_to_ready_peers(_rpc_liquid_cells, [_liquid_state_sequence, cells.duplicate(true)])
+
+
+@rpc("authority", "call_remote", "reliable", 3)
+func _rpc_liquid_cells(sequence: int, cells: Array) -> void:
+	if mode != MODE_CLIENT or not handshake_complete or sequence <= 0 or cells.is_empty() or cells.size() > 450:
+		return
+	if sequence <= _last_liquid_state_sequence:
+		return
+	_last_liquid_state_sequence = sequence
+	liquid_cells_received.emit(cells)
+
+
 
 
 @rpc("authority", "call_remote", "reliable", 2)
