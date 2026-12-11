@@ -114,8 +114,8 @@ func handle_transaction_request(main, peer_id: int, corpse_key: String, operatio
 	# Prevent host-side loot UI from mutating a slot while a client owns its offer.
 	if main.loot_window != null and main.loot_window.visible and main.loot_window.current_corpse == corpse:
 		main.loot_window.close_window()
-	if humanoid_main.loot_window != null and humanoid_main.loot_window.visible and humanoid_main.loot_window.current_corpse == corpse:
-		humanoid_main.loot_window.close_window()
+	if main.loot_window != null and main.loot_window.visible and main.loot_window.current_corpse == corpse:
+		main.loot_window.close_window()
 	Net.send_corpse_item_offer(peer_id, corpse_key, request_id, item.id, requested_count,
 		(slot.get("meta", {}) as Dictionary), revision)
 
@@ -158,7 +158,7 @@ func handle_item_commit(main, peer_id: int, corpse_key: String, request_id: int,
 	# Ignore malformed commits without releasing the valid offer/reservation.
 	if corpse_key != offered_corpse_key or accepted_count < 0 or accepted_count > offered_count:
 		return
-	var corpse: Node = _find_network_corpse(offered_corpse_key)
+	var corpse: Node = find_corpse(main, offered_corpse_key)
 	if corpse == null or not is_instance_valid(corpse):
 		return
 	var revision: int = int(main._network_corpse_revisions.get(offered_corpse_key, 0))
