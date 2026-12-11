@@ -161,7 +161,7 @@ func _ready() -> void:
 	Net.prop_state_received.connect(_on_network_prop_state_received)
 	Net.prop_settled_received.connect(_on_network_prop_settled_received)
 	Net.prop_remove_received.connect(_on_network_prop_remove_received)
-Net.dynamite_explosion_received.connect(_on_network_dynamite_explosion_received)
+	Net.dynamite_explosion_received.connect(_on_network_dynamite_explosion_received)
 	Net.drop_requested.connect(_on_network_drop_requested)
 	Net.flare_drop_requested.connect(_on_network_flare_drop_requested)
 	Net.pickup_requested.connect(_on_network_pickup_requested)
