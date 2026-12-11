@@ -182,10 +182,10 @@ func _on_network_transaction_result(request_id: int, accepted: bool, _snapshot: 
 				var remaining_count: int = int(source_slot.get("count", 1)) - moved_count
 				var old_item_id: String = source_item.id
 				if remaining_count <= 0:
-				_player_inventory.set_slot_direct(source_container, source_index, _player_inventory._empty_slot())
-				_player_inventory._relink_or_clear_empty_ref(source_container, source_index, old_item_id)
-			else:
-				source_slot["count"] = remaining_count
+					_player_inventory.set_slot_direct(source_container, source_index, _player_inventory._empty_slot())
+					_player_inventory._relink_or_clear_empty_ref(source_container, source_index, old_item_id)
+				else:
+					source_slot["count"] = remaining_count
 			_player_inventory.inventory_changed.emit()
 		return
 	if not _pending_client_withdrawals.has(request_id):
