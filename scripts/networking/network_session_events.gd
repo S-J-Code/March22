@@ -88,3 +88,16 @@ func load_requested(main, slot: String) -> void:
 		return
 	Net.broadcast_expedition_loaded(main.save_manager.data.duplicate(true))
 	main._start_loaded_game(true)
+
+func session_started(main, mode: int) -> void:
+	if main.save_manager != null:
+		main.save_manager.write_enabled = mode != Net.MODE_CLIENT
+	if mode == Net.MODE_HOST:
+		Net.set_authoritative_location_state(int(main.current_location), main.current_level)
+
+func join_requested(main, address: String) -> void:
+	var result: Error = Net.join_session(address)
+	if result == OK:
+		main.save_menu.show_network_status("Подключаемся к %s:%d..." % [address, Net.DEFAULT_PORT])
+	else:
+		main.save_menu.show_network_status("Не удалось подключиться (код %d)" % result)
