@@ -574,6 +574,9 @@ func _on_network_corpse_item_commit_received(peer_id: int, corpse_key: String, r
 		return
 	var offer_key: String = "%d:%d" % [peer_id, request_id]
 	if not _network_corpse_pending_offers.has(offer_key):
+		# A repeated commit must replay the original result, never consume the
+		# corpse slot a second time. Unknown commits receive no mutation.
+		Net.replay_corpse_transaction_result(peer_id, request_id)
 		return
 	var offer: Dictionary = _network_corpse_pending_offers[offer_key]
 	var reservation_key: String = "%s:%d" % [str(offer.get("corpse_key", "")), int(offer.get("slot", -1))]
