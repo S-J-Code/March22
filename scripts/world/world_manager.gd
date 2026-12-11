@@ -95,6 +95,7 @@ const SOLID_ORE_COMPENSATION: float = 2.0
 var _active_liquids: Dictionary = {}
 # T-42: latest authoritative cell state waiting for reliable replication.
 var _network_liquid_cells: Dictionary = {}
+var _pending_network_liquid_cells: Dictionary = {}
 var _network_liquid_flush_accum: float = 0.0
 const NETWORK_LIQUID_FLUSH_INTERVAL: float = 0.13
 const MAX_NETWORK_LIQUID_CELLS_PER_PACKET: int = 450
@@ -685,6 +686,7 @@ func update_chunks_around(positions, immediate: bool = false) -> void:
 
 func _load_chunk(coord: Vector2i) -> void:
 	var data: ChunkData = _get_or_create_data(coord)
+	_apply_pending_network_liquid_cells(coord, data)
 
 	var node := ChunkNode.new()
 	node.name = "Chunk_%d_%d" % [coord.x, coord.y]
@@ -1139,7 +1141,7 @@ func _queue_network_liquid_cell(gx: int, gz: int) -> void:
 
 
 func _flush_network_liquid_cells() -> void:
-	if Net.mode != Net.MODE_HOST or _network_liquid_cells.is_empty():
+	if Net.mode != Net.MODE_HOST or not Net.handshake_complete or _network_liquid_cells.is_empty():
 		return
 	var cells: Array = []
 	var keys: Array = _network_liquid_cells.keys()
@@ -1150,6 +1152,31 @@ func _flush_network_liquid_cells() -> void:
 		_network_liquid_cells.erase(key)
 	if not cells.is_empty():
 		Net.broadcast_liquid_cells(cells)
+
+
+func _apply_pending_network_liquid_cells(coord: Vector2i, data: ChunkData) -> void:
+	var pending_keys: Array = _pending_network_liquid_cells.keys()
+	for raw_key in pending_keys:
+		var cell_key: Vector2i = raw_key as Vector2i
+		var cell_coord := Vector2i(
+			floori(float(cell_key.x) / float(ChunkData.CHUNK_SIZE)),
+			floori(float(cell_key.y) / float(ChunkData.CHUNK_SIZE))
+		)
+		if cell_coord != coord:
+			continue
+		var cell: Dictionary = _pending_network_liquid_cells[cell_key]
+		var lx: int = cell_key.x - coord.x * ChunkData.CHUNK_SIZE
+		var lz: int = cell_key.y - coord.y * ChunkData.CHUNK_SIZE
+		var idx: int = data.get_index(lx, lz)
+		data.density[idx] = clampi(int(cell.get("density", data.density[idx])), 0, 255)
+		data.material_id[idx] = clampi(int(cell.get("material", data.material_id[idx])), 0, ChunkData.MaterialType.ORE_SINGULIT)
+		var level: int = clampi(int(cell.get("level", 0)), 0, 255)
+		var liquid_type: int = clampi(int(cell.get("type", 0)), ChunkData.LiquidType.NONE, ChunkData.LiquidType.LAVA)
+		data.liquid_level[idx] = level
+		data.liquid_type[idx] = liquid_type if level > 0 else ChunkData.LiquidType.NONE
+		_pending_network_liquid_cells.erase(cell_key)
+		data.is_dirty = true
+		data.is_liquid_dirty = true
 
 
 func apply_network_liquid_cells(cells: Array) -> void:
@@ -1174,6 +1201,7 @@ func apply_network_liquid_cells(cells: Array) -> void:
 		var coord := Vector2i(cx, cz)
 		var data: ChunkData = chunk_data_map.get(coord) as ChunkData
 		if data == null:
+			_pending_network_liquid_cells[Vector2i(gx, gz)] = cell.duplicate(true)
 			continue
 		var density_value: int = clampi(int(cell.get("density", data.get_density(lx, lz))), 0, 255)
 		var material_value: int = clampi(int(cell.get("material", data.get_material(lx, lz))), 0, ChunkData.MaterialType.ORE_SINGULIT)
