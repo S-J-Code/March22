@@ -233,4 +233,3 @@ func apply_transaction_result(main, corpse_key: String, request_id: int, accepte
 		main.network_corpse_loot_window.loot_window.apply_transaction_result(corpse_key, snapshot, revision, reason)
 	if main.player != null and not reason.is_empty():
 		main.player.status_message.emit("Лут: " + reason, 2.5)
-
