@@ -1546,7 +1546,7 @@ func _make_network_death_inventory_snapshot() -> Dictionary:
 
 
 func _on_network_player_death_report_received(peer_id: int, death_pos: Vector3, location: int, level: int, inventory_snapshot: Dictionary) -> void:
-	_network_player_death_events.report_received(self, peer_id, death_pos, location, level)
+	_network_player_death_events.report_received(self, peer_id, death_pos, location, level, inventory_snapshot)
 
 
 func _deserialize_network_death_inventory(snapshot: Dictionary) -> InventoryComponent:
