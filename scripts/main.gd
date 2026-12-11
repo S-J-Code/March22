@@ -2720,12 +2720,7 @@ func _on_context_menu_action(action_id: int, ctx: Dictionary) -> void:
 
 
 func _reset_network_brush_session_state() -> void:
-	_network_brush_rate_ms.clear()
-	_network_brush_applied_ops.clear()
-	_network_brush_applied_order.clear()
-	_network_pickaxe_ore_accum.clear()
-	if player != null:
-		player.reset_network_brush_session()
+	_network_brush_commits.reset_session_state(self)
 
 
 func _on_network_brush_session_started(_mode: int) -> void:
