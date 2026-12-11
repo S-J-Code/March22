@@ -8,6 +8,7 @@ const MINE_SCENE: PackedScene = preload("res://scenes/mine_level.tscn")
 var players: Dictionary = {}
 var network_player_spawner: Node = null
 var _network_pose_timer: float = 0.0
+var _network_world_props = preload("res://scripts/networking/network_world_props.gd").new()
 var _applying_network_transition: bool = false
 var _network_transition_token: int = 0
 var _raid_ready_dialog: ConfirmationDialog = null
@@ -2001,131 +2002,31 @@ func _apply_network_death_world_consequences(death_pos: Vector3, location: int, 
 
 
 func _on_network_prop_snapshot_requested(peer_id: int) -> void:
-	if Net.mode != Net.MODE_HOST or world_manager == null or not is_instance_valid(world_manager):
-		Net.send_prop_snapshot(peer_id, [])
-		return
-	var props: Array = []
-	for node in get_tree().get_nodes_in_group("world_pickups"):
-		if node is WorldPickup and is_instance_valid(node):
-			var pickup: WorldPickup = node as WorldPickup
-			if pickup.net_id <= 0 or pickup.item_data == null:
-				continue
-			props.append({"net_id": pickup.net_id, "item_id": pickup.item_data.id, "count": pickup.count, "meta": pickup.meta_data.duplicate(true), "position": pickup.global_position, "rotation": pickup.global_rotation})
-	for node in get_tree().get_nodes_in_group("flares"):
-		if node is FlareEntity and is_instance_valid(node):
-			var flare: FlareEntity = node as FlareEntity
-			if flare.net_id <= 0:
-				continue
-			props.append({"net_id": flare.net_id, "kind": "flare", "position": flare.global_position, "rotation": flare.global_rotation, "velocity": flare.linear_velocity, "burn_left": flare._time_left, "lit": flare.is_burning})
-	for node in get_tree().get_nodes_in_group("dynamite_entities"):
-		if node is DynamiteEntity and is_instance_valid(node):
-			var dynamite: DynamiteEntity = node as DynamiteEntity
-			if dynamite.net_id <= 0 or dynamite._exploded:
-				continue
-			props.append({"net_id": dynamite.net_id, "kind": "dynamite", "position": dynamite.global_position, "rotation": dynamite.global_rotation, "velocity": dynamite.linear_velocity, "fuse_time": maxf(dynamite._fuse_left, 0.1), "owner_peer_id": dynamite.owner_peer_id})
-	Net.send_prop_snapshot(peer_id, props)
+	_network_world_props.send_snapshot(self, peer_id)
 
 
 func _on_network_prop_snapshot_received(props: Array) -> void:
-	if not NetUtil.is_client() or world_manager == null or not is_instance_valid(world_manager):
-		return
-	for node in get_tree().get_nodes_in_group("world_pickups") + get_tree().get_nodes_in_group("flares") + get_tree().get_nodes_in_group("dynamite_entities"):
-		if is_instance_valid(node) and int(node.get("net_id")) > 0:
-			node.queue_free()
-	for prop in props:
-		if prop is Dictionary:
-			_on_network_prop_spawn_received(prop as Dictionary)
+	_network_world_props.apply_snapshot(self, props)
 
 
 func _on_network_prop_spawn_received(prop: Dictionary) -> void:
-	if not NetUtil.is_client() or world_manager == null or not is_instance_valid(world_manager):
-		return
-	var kind: String = str(prop.get("kind", "pickup"))
-	if kind == "dynamite":
-		var dyn := DynamiteEntity.new()
-		dyn.net_id = int(prop.get("net_id", 0))
-		dyn.fuse_time = clampf(float(prop.get("fuse_time", 2.2)), 0.1, 10.0)
-		dyn.owner_peer_id = clampi(int(prop.get("owner_peer_id", 1)), 1, 65535)
-		world_manager.add_child(dyn)
-		dyn.global_position = prop.get("position", Vector3.ZERO) as Vector3
-		dyn.global_rotation = prop.get("rotation", Vector3.ZERO) as Vector3
-		dyn.freeze = true
-		return
-	if kind == "flare":
-		var flare := FlareEntity.new()
-		flare.net_id = int(prop.get("net_id", 0))
-		flare.start_lit = bool(prop.get("lit", true))
-		flare.start_burn_left = float(prop.get("burn_left", -1.0))
-		world_manager.add_child(flare)
-		flare.global_position = prop.get("position", Vector3.ZERO) as Vector3
-		flare.global_rotation = prop.get("rotation", Vector3.ZERO) as Vector3
-		flare.freeze = true
-		return
-	var item_id: String = str(prop.get("item_id", ""))
-	var db: Node = get_tree().root.get_node_or_null("GameDB")
-	if item_id.is_empty() or db == null or not db.has_method("make_item_data"):
-		return
-	var item: ItemData = db.call("make_item_data", item_id) as ItemData
-	if item == null:
-		return
-	var pickup := WorldPickup.new()
-	pickup.net_id = int(prop.get("net_id", 0))
-	pickup.item_data = item
-	pickup.count = clampi(int(prop.get("count", 1)), 1, 9999)
-	pickup.meta_data = prop.get("meta", {}) as Dictionary
-	world_manager.add_child(pickup)
-	pickup.global_position = prop.get("position", Vector3.ZERO) as Vector3
-	pickup.global_rotation = prop.get("rotation", Vector3.ZERO) as Vector3
-	pickup.freeze = true
+	_network_world_props.spawn_prop(self, prop)
 
 
 func _on_network_prop_state_received(prop: Dictionary) -> void:
-	if not NetUtil.is_client():
-		return
-	var net_id: int = int(prop.get("net_id", 0))
-	for node in get_tree().get_nodes_in_group("world_pickups") + get_tree().get_nodes_in_group("dynamite_entities") + get_tree().get_nodes_in_group("flares"):
-		if int(node.get("net_id")) == net_id and node is Node3D:
-			var pickup := node as Node3D
-			pickup.global_position = prop.get("position", pickup.global_position) as Vector3
-			pickup.global_rotation = prop.get("rotation", pickup.global_rotation) as Vector3
-			if pickup is WorldPickup and prop.has("count"):
-				(pickup as WorldPickup).count = clampi(int(prop.get("count", 1)), 1, 9999)
-			if pickup is RigidBody3D:
-				var body := pickup as RigidBody3D
-				body.linear_velocity = prop.get("velocity", Vector3.ZERO) as Vector3
-				# Host owns prop physics. Client replicas stay frozen and are
-				# positioned from authoritative snapshots, never locally simulated.
-				body.freeze = true
-			if pickup is FlareEntity:
-				var flare := pickup as FlareEntity
-				flare._time_left = maxf(0.0, float(prop.get("burn_left", flare._time_left)))
-				var host_lit: bool = bool(prop.get("lit", flare.is_burning))
-				if not host_lit and flare.is_burning:
-					flare._become_spent_marker(false)
-					if world_manager != null and is_instance_valid(world_manager):
-						world_manager.register_network_spent_flare(flare)
-				else:
-					flare.is_burning = true
-					FlareVisual.apply_state(flare._flare_rig, true, false, flare._time_left, flare.fade_duration)
-					flare._update_flicker()
-			return
+	_network_world_props.apply_state(self, prop)
 
 
 func _on_network_prop_settled_received(net_id: int, pos: Vector3, rot: Vector3, vel: Vector3) -> void:
-	_on_network_prop_state_received({"net_id": net_id, "position": pos, "rotation": rot, "velocity": vel})
+	_network_world_props.apply_settled(self, net_id, pos, rot, vel)
 
 
 func _on_network_dynamite_explosion_received(pos: Vector3, radius: float, rock_color: Color, fx_tier: String) -> void:
-	if not NetUtil.is_client() or world_manager == null or not is_instance_valid(world_manager):
-		return
-	# Clients render only the replicated blast FX; gameplay damage and terrain remain host-authoritative.
-	ExplosionFX.spawn(get_parent(), pos, radius, rock_color, Color(1.0, 0.55, 0.15), world_manager, {}, fx_tier)
+	_network_world_props.show_dynamite_explosion(self, pos, radius, rock_color, fx_tier)
+
 
 func _on_network_prop_remove_received(net_id: int) -> void:
-	for group_name in ["world_pickups", "dynamite_entities", "flares"]:
-		for node in get_tree().get_nodes_in_group(group_name):
-			if int(node.get("net_id")) == net_id:
-				node.queue_free()
+	_network_world_props.remove_prop(self, net_id)
 
 
 func _get_network_actor_position(peer_id: int) -> Vector3:
