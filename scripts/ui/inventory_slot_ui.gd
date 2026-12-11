@@ -412,7 +412,11 @@ func _drop_data(_at_position: Vector2, data: Variant) -> void:
 		elif container_id == "loot" and from_c not in ["loot", "hotbar"] and loot_owner != null:
 			var player_slot: Dictionary = inventory.get_slot(from_c, from_i)
 			var player_item: ItemData = player_slot.get("item") as ItemData
-			if player_item != null and int(player_slot.get("count", 0)) > 0:
+			var source_count: int = int(player_slot.get("count", 0))
+			if player_item != null and source_count <= 0 and from_c in ["battery", "o2_tank", "ore_canister", "slag_canister", "backpack_equip", "hand_right", "hand_left"]:
+				source_count = 1
+			if player_item != null and source_count > 0:
+				var source_meta: Dictionary = (player_slot.get("meta", {}) as Dictionary).duplicate(true)
 				var deposit_request_id: int = Net.request_base_chest_transaction({
 					"type": "chest_deposit",
 					"revision": Net.base_chest_revision,
@@ -424,7 +428,7 @@ func _drop_data(_at_position: Vector2, data: Variant) -> void:
 				if deposit_request_id > 0:
 					var chest_window: Variant = loot_owner.get_meta("chest_window_ui", null)
 					if chest_window is BaseChestWindowUI:
-						chest_window.register_client_deposit(deposit_request_id, from_c, from_i, player_item.id, int(player_slot.get("count", 1)), (player_slot.get("meta", {}) as Dictionary).duplicate(true))
+						chest_window.register_client_deposit(deposit_request_id, from_c, from_i, player_item.id, source_count, source_meta)
 		return
 
 	# 0. Батарея -> оружие
