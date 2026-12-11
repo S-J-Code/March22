@@ -63,3 +63,12 @@ func chunk_versions_match(local_versions: Dictionary, host_versions: Dictionary)
 func handle_rejected(main, request_id: int, reason: String) -> void:
 	if main.player != null:
 		main.player.handle_network_brush_rejected(request_id, reason)
+
+
+func reset_session_state(main) -> void:
+	main._network_brush_rate_ms.clear()
+	main._network_brush_applied_ops.clear()
+	main._network_brush_applied_order.clear()
+	main._network_pickaxe_ore_accum.clear()
+	if main.player != null:
+		main.player.reset_network_brush_session()
