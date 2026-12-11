@@ -14,7 +14,7 @@ func noise_requested(main, peer_id: int, noise_position: Vector3, noise_id: Stri
 			or not bool(avatar.call("is_network_target_valid")):
 		return
 	var actor_position: Vector3 = avatar.get("target_position")
-	if not main._network_combat_vector_is_valid(actor_position):
+	if not actor_position.is_finite():
 		return
 	var offset: Vector3 = noise_position - actor_position
 	if Vector2(offset.x, offset.z).length() > 18.0 or absf(offset.y) > 8.0:
