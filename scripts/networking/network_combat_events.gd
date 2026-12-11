@@ -179,5 +179,3 @@ func _vector_is_valid(value: Variant) -> bool:
 func _has_los(main, from_pos: Vector3, to_pos: Vector3) -> bool:
 	var query := PhysicsRayQueryParameters3D.create(from_pos, to_pos, 1 | 2)
 	return main.get_world_3d().direct_space_state.intersect_ray(query).is_empty()
-
-

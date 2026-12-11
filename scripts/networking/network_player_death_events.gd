@@ -34,7 +34,7 @@ func death_confirmed(main, peer_id: int, death_pos: Vector3, location: int, leve
 	# A stale confirmation for a different location must not affect any avatar.
 	if main.current_location != location or main.current_level != level:
 		return
-	var local_peer_id: int = 1 if Net.mode == Net.MODE_HOST else multiplayer.get_unique_id()
+	var local_peer_id: int = 1 if Net.mode == Net.MODE_HOST else main.multiplayer.get_unique_id()
 	if peer_id != local_peer_id:
 		if main.network_player_spawner != null:
 			main.network_player_spawner.call("mark_remote_player_dead", peer_id, death_pos)
