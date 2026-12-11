@@ -110,7 +110,7 @@ func set_hover_state(hovered: bool, in_range: bool) -> void:
 func _process(delta: float) -> void:
 	if Net.mode == Net.MODE_HOST and net_id > 0 and not _network_settled:
 		_network_sync_elapsed += delta
-		if _network_sync_elapsed >= 0.10:
+		if _network_sync_elapsed >= 0.20:
 			_network_sync_elapsed = 0.0
 			Net.broadcast_prop_state({"net_id": net_id, "position": global_position, "rotation": global_rotation, "velocity": linear_velocity})
 	if not _landing_done and absf(linear_velocity.y) > 1.2:
