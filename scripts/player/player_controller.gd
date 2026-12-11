@@ -1900,6 +1900,10 @@ func _try_swing_pickaxe() -> void:
 		_model_rig.play_melee_swing()
 	if SoundManager.instance != null:
 		SoundManager.instance.play_3d("pickaxe_swing", global_position, -4.0, 0.08, 120)
+	if NetUtil.is_client():
+		Net.request_sound_event(global_position, "pickaxe_swing")
+	elif NetUtil.is_authority() and not NetUtil.is_offline():
+		Net.broadcast_sound_event(global_position, "pickaxe_swing")
 
 	var forward: Vector3 = -_visuals.global_transform.basis.z
 	forward.y = 0.0

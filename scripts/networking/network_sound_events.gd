@@ -1,6 +1,6 @@
 extends RefCounted
 
-const ALLOWED_SOUND_IDS: Array[String] = ["laser_shot", "drop_rock", "drop_dirt", "drop_slime", "drop_water", "drop_lava", "step_rock", "step_dirt", "step_slime", "step_water", "step_lava"]
+const ALLOWED_SOUND_IDS: Array[String] = ["laser_shot", "drop_rock", "drop_dirt", "drop_slime", "drop_water", "drop_lava", "step_rock", "step_dirt", "step_slime", "step_water", "step_lava", "pickaxe_swing"]
 
 
 func sound_requested(main, peer_id: int, position: Vector3, sound_id: String) -> void:
