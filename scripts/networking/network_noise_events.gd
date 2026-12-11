@@ -1,7 +1,7 @@
 extends RefCounted
 
 func noise_requested(main, peer_id: int, noise_position: Vector3, noise_id: String, multiplier: float) -> void:
-	if Net.mode != Net.MODE_HOST or main.current_location != main.Location.MINE or main.world_manager == null \
+	if Net.mode != Net.MODE_HOST or int(main.current_location) != 2 or main.world_manager == null \
 			or not is_instance_valid(main.world_manager) or NetUtil.in_barrier():
 		return
 	if NoiseBus.base_radius(noise_id) <= 0.0 or not noise_position.is_finite():
