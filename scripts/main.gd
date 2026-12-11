@@ -646,17 +646,10 @@ func _on_shared_expedition_loaded(shared_data: Dictionary) -> void:
 	_start_loaded_game(false)
 
 func _on_network_session_started(mode: int) -> void:
-	if save_manager != null:
-		save_manager.write_enabled = mode != Net.MODE_CLIENT
-	if mode == Net.MODE_HOST:
-		Net.set_authoritative_location_state(int(current_location), current_level)
+	_network_session_events.session_started(self, mode)
 
 func _on_network_join_requested(address: String) -> void:
-	var result: Error = Net.join_session(address)
-	if result == OK:
-		save_menu.show_network_status("Подключаемся к %s:%d..." % [address, Net.DEFAULT_PORT])
-	else:
-		save_menu.show_network_status("Не удалось подключиться (код %d)" % result)
+	_network_session_events.join_requested(self, address)
 
 
 func _on_save_and_menu_requested() -> void:
