@@ -31,7 +31,6 @@ const MAX_CORPSE_CLIENT_GRANT_CACHE: int = 256
 var _network_pickup_client_result_order: Array[int] = []
 const MAX_PICKUP_CLIENT_RESULT_CACHE: int = 256
 var _network_pickup_prop_reservations: Dictionary = {}
-const PICKUP_OFFER_TIMEOUT_SEC: float = 8.0
 var _network_combat_rate_ms: Dictionary = {}
 var ui_layer: CanvasLayer
 var world_hover_ui: WorldHoverUI
@@ -1570,19 +1569,8 @@ func _sync_elevator_ui() -> void:
 
 
 func _process(_delta: float) -> void:
-	# Expire unanswered offers and release their prop reservations.
-	var now_ms: int = Time.get_ticks_msec()
-	for offer_key in _network_pickup_offers.keys():
-		var pending_offer: Dictionary = _network_pickup_offers[offer_key]
-		if now_ms - int(pending_offer.get("created_ms", now_ms)) < int(PICKUP_OFFER_TIMEOUT_SEC * 1000.0):
-			continue
-		var reserved_net_id: int = int(pending_offer.get("net_id", 0))
-		if str(_network_pickup_prop_reservations.get(reserved_net_id, "")) == str(offer_key):
-			_network_pickup_prop_reservations.erase(reserved_net_id)
-		var reserved_pickup: WorldPickup = _find_world_pickup_by_net_id(reserved_net_id)
-		if reserved_pickup != null:
-			reserved_pickup.network_reserved = false
-		_network_pickup_offers.erase(offer_key)
+	# Pickup offers stay reserved until commit or peer/session teardown. Expiring
+	# them while a client has already granted inventory can duplicate the stack.
 	if _is_transitioning:
 		return
 	if player and Net.mode != Net.MODE_OFFLINE and Net.handshake_complete:
@@ -3513,6 +3501,19 @@ func _on_network_player_pose_received(peer_id: int, world_position: Vector3, yaw
 
 func _on_network_peer_left(peer_id: int) -> void:
 	_network_pickaxe_ore_accum.erase(peer_id)
+	# Release pickup offers only when their requesting peer disconnects.
+	var pickup_offer_prefix: String = "%d:" % peer_id
+	for pickup_offer_key in _network_pickup_offers.keys():
+		if not str(pickup_offer_key).begins_with(pickup_offer_prefix):
+			continue
+		var pickup_offer: Dictionary = _network_pickup_offers[pickup_offer_key]
+		var pickup_net_id: int = int(pickup_offer.get("net_id", 0))
+		if str(_network_pickup_prop_reservations.get(pickup_net_id, "")) == str(pickup_offer_key):
+			_network_pickup_prop_reservations.erase(pickup_net_id)
+		var reserved_pickup: WorldPickup = _find_world_pickup_by_net_id(pickup_net_id)
+		if reserved_pickup != null:
+			reserved_pickup.network_reserved = false
+		_network_pickup_offers.erase(pickup_offer_key)
 	var offer_prefix: String = "%d:" % peer_id
 	for offer_key in _network_corpse_pending_offers.keys():
 		if str(offer_key).begins_with(offer_prefix):
@@ -3535,6 +3536,10 @@ func _on_network_session_ended() -> void:
 	if save_manager != null:
 		save_manager.write_enabled = true
 	_network_combat_rate_ms.clear()
+	_network_pickup_offers.clear()
+	_network_pickup_prop_reservations.clear()
+	_network_pickup_client_results.clear()
+	_network_pickup_client_result_order.clear()
 	_network_corpse_pending_offers.clear()
 	_network_corpse_slot_reservations.clear()
 	_network_corpse_client_grants.clear()
