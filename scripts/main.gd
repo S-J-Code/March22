@@ -20,6 +20,7 @@ var _network_noise_events = preload("res://scripts/networking/network_noise_even
 var _network_enemy_events = preload("res://scripts/networking/network_enemy_events.gd").new()
 var _network_combat_events = preload("res://scripts/networking/network_combat_events.gd").new()
 var _network_sound_events = preload("res://scripts/networking/network_sound_events.gd").new()
+var _network_player_death_events = preload("res://scripts/networking/network_player_death_events.gd").new()
 var _applying_network_transition: bool = false
 var _network_transition_token: int = 0
 var _raid_ready_dialog: ConfirmationDialog = null
@@ -1545,32 +1546,7 @@ func _make_network_death_inventory_snapshot() -> Dictionary:
 
 
 func _on_network_player_death_report_received(peer_id: int, death_pos: Vector3, location: int, level: int, inventory_snapshot: Dictionary) -> void:
-	if Net.mode != Net.MODE_HOST:
-		return
-	if current_location != location or current_level != level or save_manager == null:
-		Net.reject_player_death_report(peer_id, "host_location_changed")
-		return
-
-	var source_inventory: InventoryComponent = null
-	var owns_source_inventory: bool = false
-	if peer_id == 1:
-		source_inventory = player.inventory if player != null else null
-	else:
-		source_inventory = _deserialize_network_death_inventory(inventory_snapshot)
-		owns_source_inventory = source_inventory != null
-	if source_inventory == null:
-		Net.reject_player_death_report(peer_id, "invalid_inventory_snapshot")
-		return
-
-	var consequences_applied: bool = _apply_network_death_world_consequences(death_pos, location, level, source_inventory)
-	if owns_source_inventory and is_instance_valid(source_inventory):
-		source_inventory.free()
-	if not consequences_applied:
-		Net.reject_player_death_report(peer_id, "death_consequences_failed")
-		return
-
-	# The host confirms only after the world-side loot/corpse/doppelganger result is stored.
-	Net.resolve_player_death(peer_id, death_pos, location, level)
+	_network_player_death_events.report_received(self, peer_id, death_pos, location, level)
 
 
 func _deserialize_network_death_inventory(snapshot: Dictionary) -> InventoryComponent:
@@ -1892,44 +1868,15 @@ func _on_network_enemy_combat_request_received(peer_id: int, request_id: int,
 
 
 func _on_network_player_death_confirmed(peer_id: int, death_pos: Vector3, location: int, level: int) -> void:
-	# A stale confirmation for a different location must not affect any avatar.
-	if current_location != location or current_level != level:
-		return
-	var local_peer_id: int = 1 if Net.mode == Net.MODE_HOST else multiplayer.get_unique_id()
-	if peer_id != local_peer_id:
-		if network_player_spawner != null:
-			network_player_spawner.call("mark_remote_player_dead", peer_id, death_pos)
-		return
-	_death_report_pending = false
-	if _is_player_dead:
-		return
-	_is_player_dead = true
-	_pending_death_pos = death_pos
-	_set_gameplay_active(false)
-	if death_screen:
-		death_screen.show_death(current_level, true)
+	_network_player_death_events.death_confirmed(self, peer_id, death_pos, location, level)
 
 
 func _on_network_player_death_owner_committed(peer_id: int) -> void:
-	var local_peer_id: int = 1 if Net.mode == Net.MODE_HOST else multiplayer.get_unique_id()
-	if peer_id != local_peer_id or player == null or player.inventory == null:
-		return
-	player.inventory.clear_all_slots()
-	_grant_respawn_kit(player.inventory)
-	if player.survival:
-		if current_location == Location.SURFACE:
-			player.survival.set_environment(SuitSurvivalComponent.EnvKind.BASE_HUB, 0.0)
-		else:
-			player.survival.safe_zone = true
-		player.survival.reset_suit()
+	_network_player_death_events.death_owner_committed(self, peer_id)
 
 
 func _on_network_player_death_report_rejected(peer_id: int, reason: String) -> void:
-	var local_peer_id: int = 1 if Net.mode == Net.MODE_HOST else multiplayer.get_unique_id()
-	if peer_id != local_peer_id:
-		return
-	_death_report_pending = false
-	push_warning("Хост отклонил сообщение о смерти: %s" % reason)
+	_network_player_death_events.report_rejected(self, peer_id, reason)
 
 
 func _finalize_mine_death(death_pos: Vector3) -> void:
