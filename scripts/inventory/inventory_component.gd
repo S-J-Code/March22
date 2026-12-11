@@ -593,7 +593,6 @@ func get_add_capacity(item: ItemData, amount: int, meta_data: Dictionary = {}) -
 			return mini(amount, 1)
 		if is_backpack_non_empty({"item": item, "meta": meta_data}):
 			return 0
-		return 0
 
 	var rem: int = amount
 	var stackable: bool = item.max_stack > 1 and meta_data.is_empty()
