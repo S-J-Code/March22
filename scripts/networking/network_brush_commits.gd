@@ -58,3 +58,8 @@ func chunk_versions_match(local_versions: Dictionary, host_versions: Dictionary)
 		if int(local_versions.get(key, -1)) != int(host_versions[key]):
 			return false
 	return true
+
+
+func handle_rejected(main, request_id: int, reason: String) -> void:
+	if main.player != null:
+		main.player.handle_network_brush_rejected(request_id, reason)
