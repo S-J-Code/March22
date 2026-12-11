@@ -2969,6 +2969,8 @@ func _on_network_brush_request_received(peer_id: int, request_id: int, operation
 
 
 func _on_network_brush_commit_received(commit: Dictionary) -> void:
+	if current_location != Location.MINE:
+		return
 	_network_brush_commits.apply_commit(self, commit)
 
 
