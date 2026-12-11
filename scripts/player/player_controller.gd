@@ -1775,6 +1775,9 @@ func _try_fire_laser() -> void:
 	bolt.is_crit = is_crit
 	if NetUtil.is_client():
 		bolt.network_target_hit.connect(_on_client_laser_target_hit.bind(shot_dir, muzzle))
+		Net.request_laser_shot(muzzle, shot_dir)
+	elif NetUtil.is_authority() and not NetUtil.is_offline():
+		Net.broadcast_laser_shot(muzzle, shot_dir)
 	world_manager.add_child(bolt)
 	bolt.launch(muzzle, muzzle, shot_dir)
 	inventory.damage_item_durability(tc, ti, 0.5)
