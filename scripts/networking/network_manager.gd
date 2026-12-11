@@ -796,7 +796,7 @@ func _rpc_request_sound_event(position: Vector3, sound_id: String) -> void:
 
 
 func broadcast_sound_event(position: Vector3, sound_id: String, exclude_peer_id: int = 0) -> void:
-	if mode != MODE_HOST or not handshake_complete or not NETWORK_SOUND_IDS.has(sound_id) \\
+	if mode != MODE_HOST or not handshake_complete or not NETWORK_SOUND_IDS.has(sound_id) \
 			or not position.is_finite():
 		return
 	for raw_peer_id in handshake_peers.keys():
