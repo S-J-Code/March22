@@ -5,6 +5,7 @@ var _player_inventory: InventoryComponent = null
 var _grid: GridContainer
 var _slots_ui: Array[InventorySlotUI] = []
 var _pending_client_withdrawals: Dictionary = {}
+var _pending_client_deposits: Dictionary = {}
 var _client_take_all_active: bool = false
 var _client_take_all_next_slot: int = 0
 
@@ -99,6 +100,10 @@ func refresh() -> void:
 		s.refresh()
 
 
+func register_client_deposit(request_id: int, container: String, slot_index: int, item_id: String, count: int) -> void:
+	if request_id > 0:
+		_pending_client_deposits[request_id] = {"container": container, "index": slot_index, "item_id": item_id, "count": count}
+
 func _on_slot_double_clicked(idx: int) -> void:
 	if current_chest == null or _player_inventory == null:
 		return
@@ -164,6 +169,25 @@ func _request_client_withdraw_slot(idx: int) -> void:
 
 
 func _on_network_transaction_result(request_id: int, accepted: bool, _snapshot: Dictionary, _revision: int, _reason: String) -> void:
+	if _pending_client_deposits.has(request_id):
+		var deposit: Dictionary = _pending_client_deposits[request_id]
+		_pending_client_deposits.erase(request_id)
+		if accepted and _player_inventory != null:
+			var source_container: String = str(deposit.get("container", ""))
+			var source_index: int = int(deposit.get("index", -1))
+			var source_slot: Dictionary = _player_inventory.get_slot(source_container, source_index)
+			var source_item: ItemData = source_slot.get("item") as ItemData
+			if source_item != null and source_item.id == str(deposit.get("item_id", "")):
+				var moved_count: int = int(deposit.get("count", 0))
+				var remaining_count: int = int(source_slot.get("count", 1)) - moved_count
+				var old_item_id: String = source_item.id
+				if remaining_count <= 0:
+				_player_inventory.set_slot_direct(source_container, source_index, _player_inventory._empty_slot())
+				_player_inventory._relink_or_clear_empty_ref(source_container, source_index, old_item_id)
+			else:
+				source_slot["count"] = remaining_count
+			_player_inventory.inventory_changed.emit()
+		return
 	if not _pending_client_withdrawals.has(request_id):
 		return
 	var pending: Dictionary = _pending_client_withdrawals[request_id]
