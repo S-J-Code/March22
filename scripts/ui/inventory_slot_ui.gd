@@ -419,11 +419,12 @@ func _drop_data(_at_position: Vector2, data: Variant) -> void:
 					"item_id": player_item.id,
 					"count": int(player_slot.get("count", 1)),
 					"meta": (player_slot.get("meta", {}) as Dictionary).duplicate(true),
+				"target_slot": slot_index,
 				})
 				if deposit_request_id > 0:
 					var chest_window: Variant = loot_owner.get_meta("chest_window_ui", null)
 					if chest_window is BaseChestWindowUI:
-						chest_window.register_client_deposit(deposit_request_id, from_c, from_i, player_item.id, int(player_slot.get("count", 1)))
+						chest_window.register_client_deposit(deposit_request_id, from_c, from_i, player_item.id, int(player_slot.get("count", 1)), (player_slot.get("meta", {}) as Dictionary).duplicate(true))
 		return
 
 	# 0. Батарея -> оружие
