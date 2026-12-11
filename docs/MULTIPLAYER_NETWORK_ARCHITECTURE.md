@@ -771,6 +771,7 @@ Debug overlay в dev-сборке: режим, peer ID, peers (connected/handsha
 - Пути RPC одинаковы на хосте и клиенте (`/root/Net`, `/root/Net/Raid`); новые дочерние модули создаются в `_ready()` с фиксированными именами.
 - Проверить сериализацию слотов, данных чанков, жидкостей и сохранений по реальным функциям.
 - Не реализовывать большие разделы одним коммитом.
+- T-54.9: обработчики сетевых событий выносятся из `main.gd` в узкие `RefCounted`-модули с делегированием из прежних callback; при переносе сохраняются авторитетность хоста, проверки и OFFLINE-поведение. Уже выделены world props, pickup/corpse transactions, lifecycle/session, elevator, noise, enemy replication и host combat events.
 
 ---
 
