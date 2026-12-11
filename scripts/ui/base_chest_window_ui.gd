@@ -183,6 +183,8 @@ func _on_network_transaction_result(request_id: int, accepted: bool, _snapshot: 
 			var source_item: ItemData = source_slot.get("item") as ItemData
 			var moved_count: int = int(deposit.get("count", 0))
 			var current_count: int = int(source_slot.get("count", 0))
+			if current_count <= 0 and source_container in ["battery", "o2_tank", "ore_canister", "slag_canister", "backpack_equip", "hand_right", "hand_left"] and source_item != null:
+				current_count = 1
 			var current_meta: Dictionary = (source_slot.get("meta", {}) as Dictionary).duplicate(true)
 			var expected_meta: Dictionary = (deposit.get("meta", {}) as Dictionary).duplicate(true)
 			if source_item != null and source_item.id == str(deposit.get("item_id", "")) and current_count >= moved_count and current_meta == expected_meta and moved_count > 0:
