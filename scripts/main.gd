@@ -9,6 +9,7 @@ var players: Dictionary = {}
 var network_player_spawner: Node = null
 var _network_pose_timer: float = 0.0
 var _network_world_props = preload("res://scripts/networking/network_world_props.gd").new()
+var _network_pickup_transactions = preload("res://scripts/networking/network_pickup_transactions.gd").new()
 var _applying_network_transition: bool = false
 var _network_transition_token: int = 0
 var _raid_ready_dialog: ConfirmationDialog = null
@@ -2043,48 +2044,11 @@ func _get_network_actor_position(peer_id: int) -> Vector3:
 	return Vector3.INF
 
 func _on_network_drop_requested(peer_id: int, item_id: String, count: int, meta: Dictionary, pos: Vector3, velocity: Vector3, request_id: int) -> void:
-	if Net.mode != Net.MODE_HOST or world_manager == null or not is_instance_valid(world_manager):
-		Net.complete_drop_request(peer_id, request_id, false)
-		return
-	if item_id.is_empty() or count <= 0 or count > 9999 or meta.size() > 32 \
-			or not pos.is_finite() or not velocity.is_finite() or velocity.length() > 20.0:
-		Net.complete_drop_request(peer_id, request_id, false)
-		return
-	var avatar: Node3D = null
-	if peer_id == 1:
-		avatar = player
-	elif network_player_spawner != null:
-		var avatars: Dictionary = network_player_spawner.get("avatars_by_peer")
-		avatar = avatars.get(peer_id) as Node3D
-	if avatar == null or not is_instance_valid(avatar) or _get_network_actor_position(peer_id).distance_to(pos) > 3.2:
-		Net.complete_drop_request(peer_id, request_id, false)
-		return
-	var db: Node = get_tree().root.get_node_or_null("GameDB")
-	if db == null or not db.has_method("make_item_data"):
-		Net.complete_drop_request(peer_id, request_id, false)
-		return
-	var item: ItemData = db.call("make_item_data", item_id) as ItemData
-	if item == null or not item.can_drop:
-		Net.complete_drop_request(peer_id, request_id, false)
-		return
-	world_manager.spawn_pickup(item, count, pos, velocity, meta)
-	Net.complete_drop_request(peer_id, request_id, true)
+	_network_pickup_transactions.handle_drop_requested(self, peer_id, item_id, count, meta, pos, velocity, request_id)
 
 
 func _on_network_flare_drop_requested(peer_id: int, pos: Vector3, velocity: Vector3, burn_left: float, lit: bool) -> void:
-	if Net.mode != Net.MODE_HOST or world_manager == null or not is_instance_valid(world_manager):
-		return
-	if not pos.is_finite() or not velocity.is_finite() or velocity.length() > 20.0 or burn_left < -1.0 or burn_left > 300.0:
-		return
-	var avatar: Node3D = null
-	if peer_id == 1:
-		avatar = player
-	elif network_player_spawner != null:
-		var avatars: Dictionary = network_player_spawner.get("avatars_by_peer")
-		avatar = avatars.get(peer_id) as Node3D
-	if avatar == null or not is_instance_valid(avatar) or _get_network_actor_position(peer_id).distance_to(pos) > 3.2:
-		return
-	world_manager.spawn_flare(pos, velocity, burn_left, lit)
+	_network_pickup_transactions.handle_flare_drop_requested(self, peer_id, pos, velocity, burn_left, lit)
 
 
 func _find_world_pickup_by_net_id(net_id: int) -> WorldPickup:
@@ -2097,106 +2061,15 @@ func _find_world_pickup_by_net_id(net_id: int) -> WorldPickup:
 
 
 func _on_network_pickup_requested(peer_id: int, net_id: int, request_id: int) -> void:
-	if Net.mode != Net.MODE_HOST or world_manager == null or not is_instance_valid(world_manager):
-		Net.complete_pickup_request(peer_id, request_id, false)
-		return
-	var avatar: Node3D = player if peer_id == 1 else null
-	if peer_id != 1 and network_player_spawner != null:
-		var avatars: Dictionary = network_player_spawner.get("avatars_by_peer")
-		avatar = avatars.get(peer_id) as Node3D
-	var pickup: WorldPickup = null
-	for node in get_tree().get_nodes_in_group("world_pickups"):
-		if int(node.get("net_id")) == net_id and node is WorldPickup:
-			pickup = node as WorldPickup
-			break
-	if avatar == null or not is_instance_valid(avatar) or pickup == null or not is_instance_valid(pickup):
-		Net.complete_pickup_request(peer_id, request_id, false)
-		return
-	if _get_network_actor_position(peer_id).distance_to(pickup.global_position) > 3.2:
-		Net.complete_pickup_request(peer_id, request_id, false)
-		return
-	# One live offer per prop prevents two clients from receiving the same stack.
-	if _network_pickup_prop_reservations.has(net_id):
-		Net.complete_pickup_request(peer_id, request_id, false)
-		return
-	# Offer the current stack first. The client reports the accepted amount via
-	# pickup_commit; the host remains authoritative and only consumes that amount.
-	var payload: Dictionary = {"net_id": net_id, "item_id": pickup.item_data.id,
-		"count": pickup.count, "meta": pickup.meta_data.duplicate(true)}
-	var offer_key: String = "%d:%d" % [peer_id, request_id]
-	_network_pickup_offers[offer_key] = {"net_id": net_id, "offered_count": pickup.count,
-		"created_ms": Time.get_ticks_msec(), "peer_id": peer_id}
-	_network_pickup_prop_reservations[net_id] = offer_key
-	pickup.network_reserved = true
-	Net.complete_pickup_request(peer_id, request_id, true, payload)
+	_network_pickup_transactions.handle_pickup_requested(self, peer_id, net_id, request_id)
 
 
 func _on_network_pickup_commit_received(peer_id: int, request_id: int, accepted_count: int) -> void:
-	if Net.mode != Net.MODE_HOST or world_manager == null or not is_instance_valid(world_manager):
-		return
-	# The pending offer is keyed by peer/request and resolved against the live prop.
-	# Replayed ACKs are harmless because an already-consumed amount is capped at zero.
-	var key: String = "%d:%d" % [peer_id, request_id]
-	if not _network_pickup_offers.has(key):
-		return
-	var offer: Dictionary = _network_pickup_offers[key]
-	_network_pickup_offers.erase(key)
-	var net_id: int = int(offer.get("net_id", 0))
-	if str(_network_pickup_prop_reservations.get(net_id, "")) == key:
-		_network_pickup_prop_reservations.erase(net_id)
-	var pickup: WorldPickup = _find_world_pickup_by_net_id(net_id)
-	if pickup != null:
-		pickup.network_reserved = false
-	if pickup == null or not is_instance_valid(pickup):
-		return
-	var accepted: int = clampi(accepted_count, 0, int(offer.get("offered_count", 0)))
-	if accepted <= 0:
-		return
-	pickup.count -= accepted
-	if pickup.count <= 0:
-		pickup.queue_free()
-		Net.broadcast_prop_remove(net_id)
-	else:
-		Net.broadcast_prop_state({"net_id": net_id, "position": pickup.global_position,
-			"rotation": pickup.global_rotation, "velocity": pickup.linear_velocity,
-			"count": pickup.count})
+	_network_pickup_transactions.handle_pickup_commit(self, peer_id, request_id, accepted_count)
 
 
 func _on_network_pickup_result_received(request_id: int, accepted: bool, prop: Dictionary) -> void:
-	# Reliable RPC retries or a cached host response must never grant the same
-	# offered stack twice on this client.
-	if _network_pickup_client_results.has(request_id):
-		return
-	_network_pickup_client_results[request_id] = true
-	_network_pickup_client_result_order.append(request_id)
-	while _network_pickup_client_result_order.size() > MAX_PICKUP_CLIENT_RESULT_CACHE:
-		_network_pickup_client_results.erase(_network_pickup_client_result_order.pop_front())
-	if NetUtil.is_client():
-		for node in get_tree().get_nodes_in_group("world_pickups"):
-			if node is WorldPickup and int(node.get("pickup_request_id")) == request_id:
-				(node as WorldPickup).pickup_request_pending = false
-				(node as WorldPickup).pickup_request_id = 0
-	if not NetUtil.is_client() or player == null or player.inventory == null:
-		return
-	if not accepted:
-		player.status_message.emit("Не удалось подобрать предмет", 1.5)
-		return
-	var db: Node = get_tree().root.get_node_or_null("GameDB")
-	if db == null or not db.has_method("make_item_data"):
-		return
-	var item: ItemData = db.call("make_item_data", str(prop.get("item_id", ""))) as ItemData
-	if item == null:
-		return
-	var count: int = clampi(int(prop.get("count", 1)), 1, 9999)
-	var leftover: int = player.inventory.add_item(item, count, prop.get("meta", {}) as Dictionary)
-	var accepted_count: int = clampi(count - leftover, 0, count)
-	Net.commit_pickup(request_id, accepted_count)
-	if accepted_count == 0:
-		player.status_message.emit("Нет места в рюкзаке!", 1.5)
-	elif accepted_count < count:
-		player.status_message.emit("Не хватает места: предмет получен частично.", 2.0)
-	else:
-		player.status_message.emit("Предмет подобран", 1.2)
+	_network_pickup_transactions.handle_pickup_result(self, request_id, accepted, prop)
 
 
 func _on_network_enemy_spawn_received(net_id: int, enemy_id: String, spawn_key: String,
