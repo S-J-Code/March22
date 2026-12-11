@@ -50,7 +50,7 @@ func death_confirmed(main, peer_id: int, death_pos: Vector3, location: int, leve
 
 
 func death_owner_committed(main, peer_id: int) -> void:
-	var local_peer_id: int = 1 if Net.mode == Net.MODE_HOST else multiplayer.get_unique_id()
+	var local_peer_id: int = 1 if Net.mode == Net.MODE_HOST else main.multiplayer.get_unique_id()
 	if peer_id != local_peer_id or main.player == null or main.player.inventory == null:
 		return
 	main.player.inventory.clear_all_slots()
@@ -64,7 +64,7 @@ func death_owner_committed(main, peer_id: int) -> void:
 
 
 func report_rejected(main, peer_id: int, reason: String) -> void:
-	var local_peer_id: int = 1 if Net.mode == Net.MODE_HOST else multiplayer.get_unique_id()
+	var local_peer_id: int = 1 if Net.mode == Net.MODE_HOST else main.multiplayer.get_unique_id()
 	if peer_id != local_peer_id:
 		return
 	main._death_report_pending = false
