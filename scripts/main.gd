@@ -620,38 +620,16 @@ func _on_network_status_changed(status: String) -> void:
 	_network_session_events.status_changed(self, status)
 
 func _on_network_peer_joined(peer_id: int) -> void:
-	if save_menu != null and Net.mode == Net.MODE_HOST:
-		save_menu.show_network_status("КЛИЕНТ %d ПОДКЛЮЧИЛСЯ · проверяем протокол..." % peer_id)
+	_network_session_events.peer_joined(self, peer_id)
 
 func _on_network_host_requested() -> void:
-	var result: Error = Net.host_session()
-	if result == OK:
-		save_menu.show_network_status("ХОСТ ЗАПУЩЕН · порт %d · ожидаем подключение" % Net.DEFAULT_PORT)
-	else:
-		save_menu.show_network_status("Не удалось создать сервер (код %d)" % result)
+	_network_session_events.host_requested(self)
 
 func _on_network_start_requested() -> void:
-	if Net.mode == Net.MODE_CLIENT:
-		save_menu.show_network_status("СОЕДИНЕНИЕ УСТАНОВЛЕНО · сохранение выбирает HOST")
-		return
-	if Net.mode != Net.MODE_HOST:
-		save_menu.show_network_status("СНАЧАЛА СОЗДАЙТЕ HOST ИЛИ ПОДКЛЮЧИТЕСЬ К СЕССИИ")
-		return
-	if not Net.handshake_complete:
-		save_menu.show_network_status("HOST ЗАПУЩЕН · ДОЖДИТЕСЬ ПОДКЛЮЧЕНИЯ И ПРОВЕРКИ КЛИЕНТА")
-		return
-	save_menu.show_slots("network")
+	_network_session_events.start_requested(self)
 
 func _on_network_load_requested(slot: String) -> void:
-	if Net.mode != Net.MODE_HOST or not Net.handshake_complete:
-		save_menu.show_network_status("Для загрузки сетевого сохранения нужен HOST и подключённый клиент")
-		return
-	if save_manager == null or not save_manager.load_game(slot):
-		save_menu.show_network_status("Не удалось загрузить сохранение %s" % slot)
-		return
-	# Send the loaded world state to guests. Their local player profile is not shared.
-	Net.broadcast_expedition_loaded(save_manager.data.duplicate(true))
-	_start_loaded_game(true)
+	_network_session_events.load_requested(self, slot)
 
 func _on_shared_expedition_started(_slot: String, seed: int) -> void:
 	# The host save slot name is private session metadata, not a local client slot.
