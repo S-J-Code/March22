@@ -31,6 +31,8 @@ func get_stealth_close_sense_mult() -> float:
 func _ready() -> void:
 	model_rig = PlayerModelRig.new()
 	model_rig.name = "RemoteModelRig"
+	# Match the local PlayerModelRig origin: CharacterBody3D is centered on its capsule.
+	model_rig.position = Vector3(0.0, -0.8, 0.0)
 	visuals.add_child(model_rig)
 	model_rig.set_suit_powered(true)
 
