@@ -15,6 +15,7 @@ var _network_lifecycle = preload("res://scripts/networking/network_lifecycle.gd"
 var _network_base_chest = preload("res://scripts/networking/network_base_chest.gd").new()
 var _network_brush_commits = preload("res://scripts/networking/network_brush_commits.gd").new()
 var _network_session_events = preload("res://scripts/networking/network_session_events.gd").new()
+var _network_elevator_events = preload("res://scripts/networking/network_elevator_events.gd").new()
 var _applying_network_transition: bool = false
 var _network_transition_token: int = 0
 var _raid_ready_dialog: ConfirmationDialog = null
@@ -2919,26 +2920,10 @@ func _on_network_handshake_succeeded(peer_id: int) -> void:
 
 
 func _on_network_elevator_action_requested(_peer_id: int, action: String, value: int) -> void:
-	if Net.mode != Net.MODE_HOST:
-		return
-	match action:
-		"step":
-			_on_elevator_step_requested(clampi(value, -1, 1))
-		"unlock":
-			_on_elevator_unlock_requested()
-		"descend":
-			_on_elevator_descend_requested(clampi(value, 1, SaveManager.MAX_MINE_LEVEL))
-		"return":
-			_on_return_to_base_requested()
-	Net.broadcast_elevator_state(selected_mine_level, progression.max_unlocked_level if progression != null else 1)
+	_network_elevator_events.action_requested(self, _peer_id, action, value)
 
 func _on_network_elevator_state_received(selected_level: int, max_unlocked_level: int) -> void:
-	selected_mine_level = clampi(selected_level, 1, SaveManager.MAX_MINE_LEVEL)
-	if progression != null:
-		progression.max_unlocked_level = clampi(max_unlocked_level, 1, SaveManager.MAX_MINE_LEVEL)
-	if base_world != null and is_instance_valid(base_world) and base_world.elevator_pad != null:
-		base_world.elevator_pad.selected_level = selected_mine_level
-	_sync_elevator_ui()
+	_network_elevator_events.state_received(self, selected_level, max_unlocked_level)
 
 func _on_network_base_chest_transaction_result_received(_request_id: int, accepted: bool, snapshot: Dictionary, _revision: int, _reason: String) -> void:
 	_network_base_chest.transaction_result_received(self, _request_id, accepted, snapshot, _revision, _reason)
