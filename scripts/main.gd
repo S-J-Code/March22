@@ -2979,8 +2979,7 @@ func _brush_chunk_versions_match(local_versions: Dictionary, host_versions: Dict
 
 
 func _on_network_brush_rejected(request_id: int, reason: String, _operation: Dictionary) -> void:
-	if player != null:
-		player.handle_network_brush_rejected(request_id, reason)
+	_network_brush_commits.handle_rejected(self, request_id, reason)
 
 
 func _on_network_handshake_succeeded(peer_id: int) -> void:
