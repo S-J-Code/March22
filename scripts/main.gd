@@ -27,6 +27,9 @@ var _network_corpse_pending_offers: Dictionary = {}
 var _network_corpse_slot_reservations: Dictionary = {}
 var _network_corpse_client_grants: Dictionary = {}
 var _network_corpse_client_grant_order: Array[int] = []
+var _network_corpse_client_pending_items: Dictionary = {}
+var _network_corpse_client_processed_results: Dictionary = {}
+var _network_corpse_client_processed_order: Array[int] = []
 const MAX_CORPSE_CLIENT_GRANT_CACHE: int = 256
 var _network_pickup_client_result_order: Array[int] = []
 const MAX_PICKUP_CLIENT_RESULT_CACHE: int = 256
@@ -555,55 +558,65 @@ func _on_network_corpse_item_offer_received(corpse_key: String, request_id: int,
 		Net.commit_corpse_item(corpse_key, request_id, int(_network_corpse_client_grants[request_id]))
 		return
 	var accepted_count: int = 0
-	if player != null and player.inventory != null:
-		var db: Node = get_tree().root.get_node_or_null("GameDB")
-		var item: ItemData = db.call("make_item_data", item_id) as ItemData if db != null and db.has_method("make_item_data") else null
-		if item != null:
-			var safe_count: int = clampi(count, 1, 9999)
-			var safe_meta: Dictionary = meta.duplicate(true)
-			accepted_count = safe_count - player.inventory.add_item(item, safe_count, safe_meta)
+	var db: Node = get_tree().root.get_node_or_null("GameDB")
+	var item: ItemData = db.call("make_item_data", item_id) as ItemData if db != null and db.has_method("make_item_data") else null
+	if player != null and player.inventory != null and item != null:
+		accepted_count = player.inventory.get_add_capacity(item, clampi(count, 1, 9999), meta)
+	# Keep the grant payload locally, but do not mutate inventory until the
+	# host confirms that it has consumed the corpse slot.
+	_network_corpse_client_pending_items[request_id] = {
+		"item": item, "count": accepted_count, "meta": meta.duplicate(true),
+		"corpse_key": corpse_key
+	}
 	_network_corpse_client_grants[request_id] = accepted_count
 	_network_corpse_client_grant_order.append(request_id)
 	while _network_corpse_client_grant_order.size() > MAX_CORPSE_CLIENT_GRANT_CACHE:
-		_network_corpse_client_grants.erase(_network_corpse_client_grant_order.pop_front())
+		var expired_id: int = _network_corpse_client_grant_order.pop_front()
+		_network_corpse_client_grants.erase(expired_id)
 	Net.commit_corpse_item(corpse_key, request_id, accepted_count)
-
 
 func _on_network_corpse_item_commit_received(peer_id: int, corpse_key: String, request_id: int, accepted_count: int) -> void:
 	if Net.mode != Net.MODE_HOST or peer_id <= 0 or request_id <= 0:
 		return
 	var offer_key: String = "%d:%d" % [peer_id, request_id]
 	if not _network_corpse_pending_offers.has(offer_key):
+		# A repeated commit must replay the original result, never consume the
+		# corpse slot a second time. Unknown commits receive no mutation.
+		Net.replay_corpse_transaction_result(peer_id, request_id)
 		return
 	var offer: Dictionary = _network_corpse_pending_offers[offer_key]
-	var reservation_key: String = "%s:%d" % [str(offer.get("corpse_key", "")), int(offer.get("slot", -1))]
-	_network_corpse_pending_offers.erase(offer_key)
-	_network_corpse_slot_reservations.erase(reservation_key)
-	var corpse: Node = _find_network_corpse(corpse_key)
-	if corpse == null or not is_instance_valid(corpse) or str(offer.get("corpse_key", "")) != corpse_key:
+	var offered_corpse_key: String = str(offer.get("corpse_key", ""))
+	var offered_count: int = int(offer.get("count", 0))
+	# Ignore malformed commits without releasing the valid offer/reservation.
+	if corpse_key != offered_corpse_key or accepted_count < 0 or accepted_count > offered_count:
 		return
-	var revision: int = int(_network_corpse_revisions.get(corpse_key, 0))
+	var corpse: Node = _find_network_corpse(offered_corpse_key)
+	if corpse == null or not is_instance_valid(corp):
+		return
+	var revision: int = int(_network_corpse_revisions.get(offered_corpse_key, 0))
 	var slot_idx: int = int(offer.get("slot", -1))
-	if slot_idx < 0 or slot_idx >= int(corpse.call("get_loot_slot_count")):
-		Net.send_corpse_transaction_result(peer_id, corpse_key, request_id, false, _serialize_corpse_loot(corpse), revision, "Corpse changed during transfer.")
+	if slot_idx < 0 or slot_idx >= int(corp.call("get_loot_slot_count")):
+		Net.send_corpse_transaction_result(peer_id, offered_corpse_key, request_id, false, _serialize_corpse_loot(corpse), revision, "Corpse changed during transfer.")
 		return
 	var slot: Dictionary = corpse.call("get_loot_slot", slot_idx).duplicate(true)
 	var item: ItemData = slot.get("item") as ItemData
-	var offered_count: int = int(offer.get("count", 0))
 	if item == null or item.id != str(offer.get("item_id", "")) or int(slot.get("count", 0)) < offered_count or (slot.get("meta", {}) as Dictionary) != (offer.get("meta", {}) as Dictionary):
-		Net.send_corpse_transaction_result(peer_id, corpse_key, request_id, false, _serialize_corpse_loot(corpse), revision, "Corpse slot changed during transfer.")
+		Net.send_corpse_transaction_result(peer_id, offered_corpse_key, request_id, false, _serialize_corpse_loot(corpse), revision, "Corpse slot changed during transfer.")
 		return
-	var committed_count: int = clampi(accepted_count, 0, offered_count)
-	if committed_count > 0:
-		var remaining: int = int(slot.get("count", 0)) - committed_count
+	# All commit identity and slot checks passed; release the reservation once.
+	var reservation_key: String = "%s:%d" % [offered_corpse_key, slot_idx]
+	_network_corpse_pending_offers.erase(offer_key)
+	_network_corpse_slot_reservations.erase(reservation_key)
+	if accepted_count > 0:
+		var remaining: int = int(slot.get("count", 0)) - accepted_count
 		if remaining <= 0:
 			corpse.call("set_loot_slot", slot_idx, {"item": null, "count": 0, "meta": {}})
 		else:
 			slot["count"] = remaining
 			corpse.call("set_loot_slot", slot_idx, slot)
-		revision = int(_network_corpse_revisions.get(corpse_key, revision + 1))
-	var reason: String = "ok" if committed_count > 0 else "Инвентарь заполнен — предмет остался у трупа."
-	Net.send_corpse_transaction_result(peer_id, corpse_key, request_id, committed_count > 0,
+		revision = int(_network_corpse_revisions.get(offered_corpse_key, revision + 1))
+	var reason: String = "ok" if accepted_count > 0 else "Инвентарь заполнен — предмет остался у трупа."
+	Net.send_corpse_transaction_result(peer_id, offered_corpse_key, request_id, accepted_count > 0,
 		_serialize_corpse_loot(corpse), revision, reason)
 
 
@@ -627,9 +640,25 @@ func _on_network_corpse_snapshot_received(corpse_key: String, snapshot: Array, r
 	if player != null:
 		player.status_message.emit("Получен снимок лута трупа от хоста.", 2.5)
 
-func _on_network_corpse_transaction_result_received(corpse_key: String, _request_id: int, _accepted: bool, snapshot: Array, revision: int, reason: String) -> void:
+func _on_network_corpse_transaction_result_received(corpse_key: String, request_id: int, accepted: bool, snapshot: Array, revision: int, reason: String) -> void:
 	if Net.mode != Net.MODE_CLIENT or corpse_key.is_empty():
 		return
+	# A reliable result may be replayed after a retry; grant the inventory once.
+	if not _network_corpse_client_processed_results.has(request_id):
+		var pending: Dictionary = _network_corpse_client_pending_items.get(request_id, {}) as Dictionary
+		if accepted and str(pending.get("corpse_key", "")) == corpse_key:
+			var item: ItemData = pending.get("item") as ItemData
+			var grant_count: int = int(pending.get("count", 0))
+			var meta: Dictionary = pending.get("meta", {}) as Dictionary
+			if item != null and grant_count > 0 and player != null and player.inventory != null:
+				var remainder: int = player.inventory.add_item(item, grant_count, meta)
+				if remainder > 0:
+					player.status_message.emit("Не удалось разместить подтверждённый лут целиком.", 3.0)
+		_network_corpse_client_processed_results[request_id] = true
+		_network_corpse_client_processed_order.append(request_id)
+		_network_corpse_client_pending_items.erase(request_id)
+		while _network_corpse_client_processed_order.size() > MAX_CORPSE_CLIENT_GRANT_CACHE:
+			_network_corpse_client_processed_results.erase(_network_corpse_client_processed_order.pop_front())
 	if revision >= 0:
 		_on_network_corpse_snapshot_received(corpse_key, snapshot, revision)
 	if network_corpse_loot_window != null:
@@ -3612,6 +3641,9 @@ func _on_network_session_ended() -> void:
 	_network_corpse_slot_reservations.clear()
 	_network_corpse_client_grants.clear()
 	_network_corpse_client_grant_order.clear()
+	_network_corpse_client_pending_items.clear()
+	_network_corpse_client_processed_results.clear()
+	_network_corpse_client_processed_order.clear()
 	_network_corpse_client_snapshots.clear()
 	if network_corpse_loot_window != null:
 		network_corpse_loot_window.close_window()

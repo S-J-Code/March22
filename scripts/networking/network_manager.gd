@@ -350,6 +350,9 @@ func leave_session() -> void:
 	_handshake_deadline_by_peer.clear()
 	_peer_uuid_by_id.clear()
 	_last_chest_transaction_request_by_peer.clear()
+	_last_corpse_transaction_request_by_peer.clear()
+	_corpse_transaction_result_cache.clear()
+	_corpse_transaction_result_order.clear()
 	_last_drop_request_by_peer.clear()
 	_drop_result_cache.clear()
 	_drop_result_order.clear()
@@ -394,6 +397,12 @@ func _on_peer_disconnected(peer_id: int) -> void:
 	_handshake_deadline_by_peer.erase(peer_id)
 	_peer_uuid_by_id.erase(peer_id)
 	_last_chest_transaction_request_by_peer.erase(peer_id)
+	_last_corpse_transaction_request_by_peer.erase(peer_id)
+	var corpse_cache_prefix: String = "%d:" % peer_id
+	for corpse_cache_key in _corpse_transaction_result_cache.keys():
+		if str(corpse_cache_key).begins_with(corpse_cache_prefix):
+			_corpse_transaction_result_cache.erase(corpse_cache_key)
+			_corpse_transaction_result_order.erase(corpse_cache_key)
 	_last_drop_request_by_peer.erase(peer_id)
 	var drop_cache_prefix: String = "%d:" % peer_id
 	for drop_cache_key in _drop_result_cache.keys():
@@ -1200,6 +1209,21 @@ func send_corpse_transaction_result(peer_id: int, corpse_key: String, request_id
 		_corpse_transaction_result_cache.erase(_corpse_transaction_result_order.pop_front())
 	if connected_peers.has(peer_id):
 		_rpc_corpse_transaction_result.rpc_id(peer_id, corpse_key, request_id, accepted, snapshot.duplicate(true), revision, reason)
+
+func replay_corpse_transaction_result(peer_id: int, request_id: int) -> bool:
+	if mode != MODE_HOST or peer_id <= 0 or request_id <= 0:
+		return false
+	var cache_key: String = "%d:%d" % [peer_id, request_id]
+	if not _corpse_transaction_result_cache.has(cache_key):
+		return false
+	var cached: Dictionary = _corpse_transaction_result_cache[cache_key]
+	if connected_peers.has(peer_id):
+		_rpc_corpse_transaction_result.rpc_id(peer_id,
+			str(cached.get("corpse_key", "")), request_id,
+			bool(cached.get("accepted", false)), cached.get("snapshot", []) as Array,
+			int(cached.get("revision", -1)), str(cached.get("reason", "")))
+	return true
+
 
 func send_corpse_item_offer(peer_id: int, corpse_key: String, request_id: int, item_id: String, count: int, meta: Dictionary, revision: int) -> void:
 	if mode != MODE_HOST or peer_id <= 0 or not connected_peers.has(peer_id) or request_id <= 0 or item_id.is_empty() or count <= 0:
