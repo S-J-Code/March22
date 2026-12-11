@@ -56,8 +56,8 @@ func handle_combat_request(main, peer_id: int, request_id: int,
 			var direction_raw: Variant = payload.get("direction", null)
 			var origin_raw: Variant = payload.get("origin", null)
 			var requested_net_id: int = int(payload.get("target_net_id", 0))
-			if not (direction_raw is Vector3) or not _vector_is_valid(main, direction_raw) \
-					or not (origin_raw is Vector3) or not _vector_is_valid(main, origin_raw) \
+			if not (direction_raw is Vector3) or not _vector_is_valid(direction_raw) \
+					or not (origin_raw is Vector3) or not _vector_is_valid(origin_raw) \
 					or requested_net_id < 0 or (origin_raw as Vector3).distance_to(actor_position) > 2.5:
 				accepted = false
 			else:
@@ -139,7 +139,7 @@ func handle_combat_request(main, peer_id: int, request_id: int,
 				flame_enemy.apply_burn(burn_duration, burn_dps)
 		"dynamite":
 			var aim_raw: Variant = payload.get("aim_position", null)
-			if not (aim_raw is Vector3) or not _vector_is_valid(main, aim_raw):
+			if not (aim_raw is Vector3) or not _vector_is_valid(aim_raw):
 				accepted = false
 			else:
 				var aim_position: Vector3 = aim_raw
