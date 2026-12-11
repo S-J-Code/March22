@@ -3038,6 +3038,12 @@ func _on_network_handshake_succeeded(peer_id: int) -> void:
 	# Точную позицию и движение подключим отдельным этапом репликации.
 	var spawn_pos: Vector3 = player.global_position + Vector3(2.0, 0.0, 0.0)
 	network_player_spawner.call("spawn_remote_avatar", peer_id, spawn_pos, 0.0)
+	# A peer may reconnect after the host has already entered the expedition.
+	# Send the current authoritative world state directly to that peer.
+	if Net.mode == Net.MODE_HOST and _session_active and save_manager != null:
+		var shared_data: Dictionary = save_manager.data.duplicate(true)
+		if not shared_data.is_empty():
+			Net.send_expedition_loaded_to_peer(peer_id, shared_data)
 
 
 
