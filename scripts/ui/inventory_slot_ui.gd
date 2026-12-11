@@ -409,6 +409,17 @@ func _drop_data(_at_position: Vector2, data: Variant) -> void:
 				"from": from_i,
 				"to": slot_index,
 			})
+		elif container_id == "loot" and from_c in ["backpack", "belt", "chest"] and loot_owner != null:
+			var player_slot: Dictionary = inventory.get_slot(from_c, from_i)
+			var player_item: ItemData = player_slot.get("item") as ItemData
+			if player_item != null and int(player_slot.get("count", 0)) > 0:
+				Net.request_base_chest_transaction({
+					"type": "chest_deposit",
+					"revision": Net.base_chest_revision,
+					"item_id": player_item.id,
+					"count": int(player_slot.get("count", 1)),
+					"meta": (player_slot.get("meta", {}) as Dictionary).duplicate(true),
+				})
 		return
 
 	# 0. Батарея -> оружие
