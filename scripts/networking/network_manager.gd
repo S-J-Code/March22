@@ -345,6 +345,10 @@ func leave_session() -> void:
 	_last_chest_transaction_request_by_peer.clear()
 	_last_drop_request_by_peer.clear()
 	_last_flare_drop_request_by_peer.clear()
+	_last_pickup_request_by_peer.clear()
+	_pickup_result_cache.clear()
+	_pickup_result_order.clear()
+	_pickup_request_id = 0
 	_drop_request_id = 0
 	_flare_drop_request_id = 0
 	_brush_request_id = 0
@@ -383,6 +387,12 @@ func _on_peer_disconnected(peer_id: int) -> void:
 	_last_chest_transaction_request_by_peer.erase(peer_id)
 	_last_drop_request_by_peer.erase(peer_id)
 	_last_flare_drop_request_by_peer.erase(peer_id)
+	_last_pickup_request_by_peer.erase(peer_id)
+	var pickup_cache_prefix: String = "%d:" % peer_id
+	for pickup_cache_key in _pickup_result_cache.keys():
+		if str(pickup_cache_key).begins_with(pickup_cache_prefix):
+			_pickup_result_cache.erase(pickup_cache_key)
+			_pickup_result_order.erase(pickup_cache_key)
 	_last_brush_request_by_peer.erase(peer_id)
 	_enemy_last_combat_request_erase_peer(peer_id)
 	_last_noise_request_by_peer.erase(peer_id)
