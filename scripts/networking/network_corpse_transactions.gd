@@ -49,8 +49,8 @@ func handle_snapshot_request(main, peer_id: int, corpse_key: String, request_id:
 	# A snapshot is private corpse inventory data; require the requesting peer
 	# to be physically near the corpse, just like a mutating transaction.
 	var avatar: Node3D = main.player if peer_id == 1 else null
-	if peer_id != 1 and network_main.player_spawner != null:
-		var avatars: Dictionary = network_main.player_spawner.get("avatars_by_peer")
+	if peer_id != 1 and main.network_player_spawner != null:
+		var avatars: Dictionary = main.network_player_spawner.get("avatars_by_peer")
 		avatar = avatars.get(peer_id) as Node3D
 	if avatar == null or not is_instance_valid(avatar) or main._get_network_actor_position(peer_id).distance_to(corpse.global_position) > 3.2:
 		Net.send_corpse_snapshot(peer_id, corpse_key, [], -1)
@@ -71,8 +71,8 @@ func handle_transaction_request(main, peer_id: int, corpse_key: String, operatio
 		Net.send_corpse_transaction_result(peer_id, corpse_key, request_id, false, serialize_loot(main, corpse), revision, "Stale corpse revision.")
 		return
 	var avatar: Node3D = main.player if peer_id == 1 else null
-	if peer_id != 1 and network_main.player_spawner != null:
-		var avatars: Dictionary = network_main.player_spawner.get("avatars_by_peer")
+	if peer_id != 1 and main.network_player_spawner != null:
+		var avatars: Dictionary = main.network_player_spawner.get("avatars_by_peer")
 		avatar = avatars.get(peer_id) as Node3D
 	if avatar == null or not is_instance_valid(avatar) or main._get_network_actor_position(peer_id).distance_to(corpse.global_position) > 3.2:
 		Net.send_corpse_transaction_result(peer_id, corpse_key, request_id, false, serialize_loot(main, corpse), revision, "Too far from corpse.")
