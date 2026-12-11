@@ -161,6 +161,7 @@ func _ready() -> void:
 	Net.prop_state_received.connect(_on_network_prop_state_received)
 	Net.prop_settled_received.connect(_on_network_prop_settled_received)
 	Net.prop_remove_received.connect(_on_network_prop_remove_received)
+Net.dynamite_explosion_received.connect(_on_network_dynamite_explosion_received)
 	Net.drop_requested.connect(_on_network_drop_requested)
 	Net.flare_drop_requested.connect(_on_network_flare_drop_requested)
 	Net.pickup_requested.connect(_on_network_pickup_requested)
@@ -2042,6 +2043,12 @@ func _on_network_prop_state_received(prop: Dictionary) -> void:
 func _on_network_prop_settled_received(net_id: int, pos: Vector3, rot: Vector3, vel: Vector3) -> void:
 	_on_network_prop_state_received({"net_id": net_id, "position": pos, "rotation": rot, "velocity": vel})
 
+
+func _on_network_dynamite_explosion_received(pos: Vector3, radius: float, rock_color: Color, fx_tier: String) -> void:
+	if not NetUtil.is_client() or world_manager == null or not is_instance_valid(world_manager):
+		return
+	# Clients render only the replicated blast FX; gameplay damage and terrain remain host-authoritative.
+	ExplosionFX.spawn(get_parent(), pos, radius, rock_color, Color(1.0, 0.55, 0.15), world_manager, {}, fx_tier)
 
 func _on_network_prop_remove_received(net_id: int) -> void:
 	for group_name in ["world_pickups", "dynamite_entities", "flares"]:
