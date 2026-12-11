@@ -57,16 +57,26 @@ func transaction_requested(main, peer_id: int, operation: Dictionary, request_id
 		elif item.item_type == ItemData.ItemType.TOOL_DRILL:
 			reason = "item_rejected"
 		else:
-			var before_deposit: Dictionary = main.base_world.chest.get_save_data()
-			var remaining: int = main.base_world.chest._add_to_chest(item, deposit_count, meta)
-			if remaining == 0:
-				main.base_world.chest._update_label()
-				main.base_world.chest.loot_changed.emit()
-				accepted = true
+			var target_slot: int = int(operation.get("target_slot", -1))
+			if target_slot < 0 or target_slot >= main.base_world.chest.get_loot_slot_count():
+				reason = "invalid_target_slot"
 			else:
-				# Undo partial insertion by restoring the pre-transaction snapshot.
-				main.base_world.chest.load_save_data(before_deposit)
-				reason = "chest_full"
+				var target_data: Dictionary = main.base_world.chest.get_loot_slot(target_slot)
+				var target_item: ItemData = target_data.get("item") as ItemData
+				var target_count: int = int(target_data.get("count", 0))
+				var target_meta: Dictionary = (target_data.get("meta", {}) as Dictionary).duplicate(true)
+				if target_item == null:
+					main.base_world.chest.set_loot_slot(target_slot, {"item": item, "count": deposit_count, "meta": meta.duplicate(true)})
+					accepted = true
+				elif target_item.id == item.id and target_meta == meta and item.max_stack > 1 and target_count + deposit_count <= item.max_stack:
+					target_data["count"] = target_count + deposit_count
+					main.base_world.chest.set_loot_slot(target_slot, target_data)
+					accepted = true
+				else:
+					reason = "target_slot_occupied_or_stack_full"
+				if accepted:
+					main.base_world.chest._update_label()
+					main.base_world.chest.loot_changed.emit()
 	# Initial supported operation: move/swap/merge between two authoritative
 	# slots in the shared chest. Client submits indices, never item contents.
 	elif str(operation.get("type", "")) == "chest_slot_move":
