@@ -17,6 +17,7 @@ var _network_brush_commits = preload("res://scripts/networking/network_brush_com
 var _network_session_events = preload("res://scripts/networking/network_session_events.gd").new()
 var _network_elevator_events = preload("res://scripts/networking/network_elevator_events.gd").new()
 var _network_noise_events = preload("res://scripts/networking/network_noise_events.gd").new()
+var _network_enemy_events = preload("res://scripts/networking/network_enemy_events.gd").new()
 var _applying_network_transition: bool = false
 var _network_transition_token: int = 0
 var _raid_ready_dialog: ConfirmationDialog = null
@@ -1814,54 +1815,37 @@ func _on_network_pickup_result_received(request_id: int, accepted: bool, prop: D
 
 func _on_network_enemy_spawn_received(net_id: int, enemy_id: String, spawn_key: String,
 		position: Vector3, yaw: float) -> void:
-	if not NetUtil.is_client() or current_location != Location.MINE or world_manager == null or not is_instance_valid(world_manager):
-		return
-	world_manager.spawn_network_enemy(net_id, enemy_id, spawn_key, position, yaw)
+	_network_enemy_events.spawn_received(self, net_id, enemy_id, spawn_key, position, yaw)
 
 
 func _on_network_enemy_despawn_received(net_id: int, reason: String) -> void:
-	if not NetUtil.is_client() or current_location != Location.MINE or world_manager == null or not is_instance_valid(world_manager):
-		return
-	world_manager.remove_network_enemy(net_id, reason)
+	_network_enemy_events.despawn_received(self, net_id, reason)
 
 
 func _on_network_enemy_snapshot_requested(peer_id: int) -> void:
-	if not NetUtil.is_authority() or NetUtil.is_offline():
-		return
-	var enemies: Array = []
-	if current_location == Location.MINE and world_manager != null and is_instance_valid(world_manager):
-		enemies = world_manager.get_network_enemy_snapshot()
-	Net.send_enemy_snapshot(peer_id, enemies)
+	_network_enemy_events.snapshot_requested(self, peer_id)
 
 
 func _on_network_enemy_snapshot_received(enemies: Array) -> void:
-	if not NetUtil.is_client() or current_location != Location.MINE or world_manager == null or not is_instance_valid(world_manager):
-		return
-	world_manager.apply_network_enemy_snapshot(enemies)
+	_network_enemy_events.snapshot_received(self, enemies)
 
 
 func _on_network_enemy_states_received(sequence: int, states: Array) -> void:
-	if not NetUtil.is_client() or current_location != Location.MINE or world_manager == null or not is_instance_valid(world_manager):
-		return
-	world_manager.apply_network_enemy_states(sequence, states)
+	_network_enemy_events.states_received(self, sequence, states)
 
 
 func _on_network_enemy_died_received(net_id: int, enemy_id: String, spawn_key: String,
 		death_position: Vector3, yaw: float, dismembered: bool) -> void:
-	if not NetUtil.is_client() or current_location != Location.MINE or world_manager == null or not is_instance_valid(world_manager):
-		return
-	world_manager.apply_network_enemy_death(net_id, enemy_id, spawn_key, death_position, yaw, dismembered)
+	_network_enemy_events.died_received(self, net_id, enemy_id, spawn_key,
+		death_position, yaw, dismembered)
 
 
 
 func _on_network_enemy_damaged_received(net_id: int, amount: float, direction: Vector3,
 		hit_position: Vector3, damage_type: int, crit: bool,
 		current_health: float, max_health: float) -> void:
-	if not NetUtil.is_client() or current_location != Location.MINE or world_manager == null \
-			or not is_instance_valid(world_manager):
-		return
-	world_manager.apply_network_enemy_hit(net_id, amount, direction, hit_position,
-		damage_type, crit, current_health, max_health)
+	_network_enemy_events.damaged_received(self, net_id, amount, direction,
+		hit_position, damage_type, crit, current_health, max_health)
 
 
 func _on_network_noise_requested(peer_id: int, noise_position: Vector3,
@@ -1884,14 +1868,11 @@ func _on_network_player_hit_received(integrity_damage: float, breach_chance: flo
 
 
 func _on_network_enemy_kill_xp_received(enemy_id: String, xp_reward: int) -> void:
-	if not NetUtil.is_client() or player == null or player.stats == null:
-		return
-	player.stats.add_xp(xp_reward if xp_reward > 0 else 25, "kill:" + enemy_id)
+	_network_enemy_events.kill_xp_received(self, enemy_id, xp_reward)
 
 
 func _on_network_enemy_combat_result_received(request_id: int, accepted: bool, reason: String) -> void:
-	if player != null:
-		player.handle_network_combat_result(request_id, accepted, reason)
+	_network_enemy_events.combat_result_received(self, request_id, accepted, reason)
 
 
 func _on_network_enemy_combat_request_received(peer_id: int, request_id: int,
