@@ -5,13 +5,13 @@ func action_requested(main, _peer_id: int, action: String, value: int) -> void:
 		return
 	match action:
 		"step":
-		main._on_elevator_step_requested(clampi(value, -1, 1))
+			main._on_elevator_step_requested(clampi(value, -1, 1))
 		"unlock":
-		main._on_elevator_unlock_requested()
+			main._on_elevator_unlock_requested()
 		"descend":
-		main._on_elevator_descend_requested(clampi(value, 1, SaveManager.MAX_MINE_LEVEL))
+			main._on_elevator_descend_requested(clampi(value, 1, SaveManager.MAX_MINE_LEVEL))
 		"return":
-		main._on_return_to_base_requested()
+			main._on_return_to_base_requested()
 	Net.broadcast_elevator_state(main.selected_mine_level, main.progression.max_unlocked_level if main.progression != null else 1)
 
 func state_received(main, selected_level: int, max_unlocked_level: int) -> void:
