@@ -167,6 +167,8 @@ func _ready() -> void:
 	Net.noise_requested.connect(_on_network_noise_requested)
 	Net.sound_event_requested.connect(_on_network_sound_event_requested)
 	Net.sound_event_received.connect(_on_network_sound_event_received)
+Net.laser_shot_requested.connect(_on_network_laser_shot_requested)
+Net.laser_shot_received.connect(_on_network_laser_shot_received)
 	Net.tool_loop_received.connect(_on_network_tool_loop_received)
 	Net.player_hit_received.connect(_on_network_player_hit_received)
 	Net.base_chest_snapshot_received.connect(_on_network_base_chest_snapshot_received)
@@ -1830,6 +1832,36 @@ func _on_network_enemy_damaged_received(net_id: int, amount: float, direction: V
 
 func _on_network_sound_event_requested(peer_id: int, position: Vector3, sound_id: String) -> void:
 	_network_sound_events.sound_requested(self, peer_id, position, sound_id)
+
+
+func _on_network_laser_shot_requested(peer_id: int, origin: Vector3, direction: Vector3) -> void:
+	if Net.mode != Net.MODE_HOST or current_location != Location.MINE or world_manager == null:
+		return
+	if network_player_spawner == null:
+		return
+	var avatars: Dictionary = network_player_spawner.get("avatars_by_peer")
+	var avatar: Node3D = avatars.get(peer_id) as Node3D
+	if avatar == null or not is_instance_valid(avatar) or bool(avatar.get("is_network_dead")) 			or not bool(avatar.get("has_network_pose")):
+		return
+	var actor_position: Vector3 = avatar.get("target_position")
+	var actor_yaw: float = float(avatar.get("target_yaw"))
+	var equipped_tool: int = int(avatar.get("target_equipped_tool"))
+	if equipped_tool != PlayerModelRig.EquippedTool.PISTOL or not actor_position.is_finite() 			or not is_finite(actor_yaw) or origin.distance_to(actor_position) > 2.5:
+		return
+	var flat_direction := Vector3(direction.x, 0.0, direction.z).normalized()
+	var actor_forward := Vector3(-sin(actor_yaw), 0.0, -cos(actor_yaw)).normalized()
+	if flat_direction.length_squared() < 0.001 			or actor_forward.dot(flat_direction) < cos(deg_to_rad(85.0)):
+		return
+	Net.relay_laser_shot(origin, direction, peer_id)
+
+
+func _on_network_laser_shot_received(origin: Vector3, direction: Vector3) -> void:
+	if world_manager == null or not is_instance_valid(world_manager):
+		return
+	var bolt := LaserBolt.new()
+	bolt.damage_enabled = false
+	world_manager.add_child(bolt)
+	bolt.launch(origin, origin, direction)
 
 
 func _on_network_sound_event_received(position: Vector3, sound_id: String) -> void:
