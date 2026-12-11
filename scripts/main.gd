@@ -1405,6 +1405,9 @@ func _load_mine_level(level_num: int) -> void:
 	if atmosphere:
 		atmosphere.apply_level(level_num)
 
+	if Net.mode == Net.MODE_CLIENT:
+		Net.request_prop_snapshot()
+
 
 func _load_surface_world() -> void:
 	surface_world = SurfaceWorld.new()
