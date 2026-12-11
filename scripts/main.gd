@@ -579,34 +579,38 @@ func _on_network_corpse_item_commit_received(peer_id: int, corpse_key: String, r
 		Net.replay_corpse_transaction_result(peer_id, request_id)
 		return
 	var offer: Dictionary = _network_corpse_pending_offers[offer_key]
-	var reservation_key: String = "%s:%d" % [str(offer.get("corpse_key", "")), int(offer.get("slot", -1))]
-	_network_corpse_pending_offers.erase(offer_key)
-	_network_corpse_slot_reservations.erase(reservation_key)
-	var corpse: Node = _find_network_corpse(corpse_key)
-	if corpse == null or not is_instance_valid(corpse) or str(offer.get("corpse_key", "")) != corpse_key:
+	var offered_corpse_key: String = str(offer.get("corpse_key", ""))
+	var offered_count: int = int(offer.get("count", 0))
+	# Ignore malformed commits without releasing the valid offer/reservation.
+	if corpse_key != offered_corpse_key or accepted_count < 0 or accepted_count > offered_count:
 		return
-	var revision: int = int(_network_corpse_revisions.get(corpse_key, 0))
+	var corpse: Node = _find_network_corpse(offered_corpse_key)
+	if corpse == null or not is_instance_valid(corp):
+		return
+	var revision: int = int(_network_corpse_revisions.get(offered_corpse_key, 0))
 	var slot_idx: int = int(offer.get("slot", -1))
-	if slot_idx < 0 or slot_idx >= int(corpse.call("get_loot_slot_count")):
-		Net.send_corpse_transaction_result(peer_id, corpse_key, request_id, false, _serialize_corpse_loot(corpse), revision, "Corpse changed during transfer.")
+	if slot_idx < 0 or slot_idx >= int(corp.call("get_loot_slot_count")):
+		Net.send_corpse_transaction_result(peer_id, offered_corpse_key, request_id, false, _serialize_corpse_loot(corpse), revision, "Corpse changed during transfer.")
 		return
 	var slot: Dictionary = corpse.call("get_loot_slot", slot_idx).duplicate(true)
 	var item: ItemData = slot.get("item") as ItemData
-	var offered_count: int = int(offer.get("count", 0))
 	if item == null or item.id != str(offer.get("item_id", "")) or int(slot.get("count", 0)) < offered_count or (slot.get("meta", {}) as Dictionary) != (offer.get("meta", {}) as Dictionary):
-		Net.send_corpse_transaction_result(peer_id, corpse_key, request_id, false, _serialize_corpse_loot(corpse), revision, "Corpse slot changed during transfer.")
+		Net.send_corpse_transaction_result(peer_id, offered_corpse_key, request_id, false, _serialize_corpse_loot(corpse), revision, "Corpse slot changed during transfer.")
 		return
-	var committed_count: int = clampi(accepted_count, 0, offered_count)
-	if committed_count > 0:
-		var remaining: int = int(slot.get("count", 0)) - committed_count
+	# All commit identity and slot checks passed; release the reservation once.
+	var reservation_key: String = "%s:%d" % [offered_corpse_key, slot_idx]
+	_network_corpse_pending_offers.erase(offer_key)
+	_network_corpse_slot_reservations.erase(reservation_key)
+	if accepted_count > 0:
+		var remaining: int = int(slot.get("count", 0)) - accepted_count
 		if remaining <= 0:
 			corpse.call("set_loot_slot", slot_idx, {"item": null, "count": 0, "meta": {}})
 		else:
 			slot["count"] = remaining
 			corpse.call("set_loot_slot", slot_idx, slot)
-		revision = int(_network_corpse_revisions.get(corpse_key, revision + 1))
-	var reason: String = "ok" if committed_count > 0 else "Инвентарь заполнен — предмет остался у трупа."
-	Net.send_corpse_transaction_result(peer_id, corpse_key, request_id, committed_count > 0,
+		revision = int(_network_corpse_revisions.get(offered_corpse_key, revision + 1))
+	var reason: String = "ok" if accepted_count > 0 else "Инвентарь заполнен — предмет остался у трупа."
+	Net.send_corpse_transaction_result(peer_id, offered_corpse_key, request_id, accepted_count > 0,
 		_serialize_corpse_loot(corpse), revision, reason)
 
 
