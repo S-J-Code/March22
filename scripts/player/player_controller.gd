@@ -1481,8 +1481,13 @@ func _update_footsteps(delta: float) -> void:
 	var step_db: float = STEP_VOLUME_DB
 	if is_sneaking and not sprinting:
 		step_db += _sneak_footstep_db
+	var step_sound_id: String = GroundSurface.get_step_sound_id(surf)
 	SoundManager.instance.play_3d(
-		GroundSurface.get_step_sound_id(surf), global_position, step_db, 0.08, 120, world_manager != null)
+		step_sound_id, global_position, step_db, 0.08, 120, world_manager != null)
+	if NetUtil.is_client():
+		Net.request_sound_event(global_position, step_sound_id)
+	elif NetUtil.is_authority() and not NetUtil.is_offline():
+		Net.broadcast_sound_event(global_position, step_sound_id)
 	# Тот же событый шаг — в шину шума: бег на воде слышно с 12+ м, шаг по пыли — с 2 м.
 	if world_manager != null:
 		var noise_id: String = "step_walk"
