@@ -14,6 +14,7 @@ var _network_corpse_transactions = preload("res://scripts/networking/network_cor
 var _network_lifecycle = preload("res://scripts/networking/network_lifecycle.gd").new()
 var _network_base_chest = preload("res://scripts/networking/network_base_chest.gd").new()
 var _network_brush_commits = preload("res://scripts/networking/network_brush_commits.gd").new()
+var _network_session_events = preload("res://scripts/networking/network_session_events.gd").new()
 var _applying_network_transition: bool = false
 var _network_transition_token: int = 0
 var _raid_ready_dialog: ConfirmationDialog = null
@@ -2978,18 +2979,7 @@ func _on_network_brush_rejected(request_id: int, reason: String, _operation: Dic
 
 
 func _on_network_handshake_succeeded(peer_id: int) -> void:
-	if network_player_spawner == null or player == null:
-		return
-	# Пока создаём аватар в стартовой зоне рядом с локальным игроком.
-	# Точную позицию и движение подключим отдельным этапом репликации.
-	var spawn_pos: Vector3 = player.global_position + Vector3(2.0, 0.0, 0.0)
-	network_player_spawner.call("spawn_remote_avatar", peer_id, spawn_pos, 0.0)
-	# A peer may reconnect after the host has already entered the expedition.
-	# Send the current authoritative world state directly to that peer.
-	if Net.mode == Net.MODE_HOST and _session_active and save_manager != null:
-		var shared_data: Dictionary = save_manager.data.duplicate(true)
-		if not shared_data.is_empty():
-			Net.send_expedition_loaded_to_peer(peer_id, shared_data)
+	_network_session_events.handshake_succeeded(self, peer_id)
 
 
 
