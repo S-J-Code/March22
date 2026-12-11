@@ -103,5 +103,5 @@ func join_requested(main, address: String) -> void:
 		main.save_menu.show_network_status("Не удалось подключиться (код %d)" % result)
 
 func player_pose_received(main, peer_id: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int) -> void:
-	if main.network_player_spawner != null and peer_id != multiplayer.get_unique_id():
+	if main.network_player_spawner != null and peer_id != main.get_tree().get_multiplayer().get_unique_id():
 		main.network_player_spawner.call("update_remote_pose", peer_id, world_position, yaw, flashlight_on, moving, equipped_tool)
