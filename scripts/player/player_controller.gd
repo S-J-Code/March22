@@ -323,6 +323,8 @@ func _ready() -> void:
 	_ensure_input_actions()
 	if not Net.drop_result_received.is_connected(_on_network_drop_result_received):
 		Net.drop_result_received.connect(_on_network_drop_result_received)
+	if not Net.session_ended.is_connected(_on_network_drop_session_ended):
+		Net.session_ended.connect(_on_network_drop_session_ended)
 
 	_dig_particles = GPUParticles3D.new()
 	_dig_particles.name = "DigParticles"
@@ -675,6 +677,18 @@ func drop_specific_slot(container_id: String, idx: int) -> void:
 	else:
 		world_manager.spawn_pickup(extracted["item"], extracted["count"], spawn_pos, vel, extracted["meta"])
 	if _model_rig: _model_rig.play_throw_swing()
+
+
+func _on_network_drop_session_ended() -> void:
+	if _pending_network_drops.is_empty():
+		return
+	for extracted in _pending_network_drops.values():
+		if inventory == null:
+			continue
+		var item: ItemData = extracted.get("item") as ItemData
+		if item != null:
+			inventory.add_item(item, int(extracted.get("count", 1)), (extracted.get("meta", {}) as Dictionary).duplicate(true))
+	_pending_network_drops.clear()
 
 
 func _on_network_drop_result_received(request_id: int, accepted: bool) -> void:
