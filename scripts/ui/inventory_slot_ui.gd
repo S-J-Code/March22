@@ -409,7 +409,7 @@ func _drop_data(_at_position: Vector2, data: Variant) -> void:
 				"from": from_i,
 				"to": slot_index,
 			})
-		elif container_id == "loot" and from_c in ["backpack", "belt", "chest"] and loot_owner != null:
+		elif container_id == "loot" and from_c not in ["loot", "hotbar"] and loot_owner != null:
 			var player_slot: Dictionary = inventory.get_slot(from_c, from_i)
 			var player_item: ItemData = player_slot.get("item") as ItemData
 			if player_item != null and int(player_slot.get("count", 0)) > 0:
