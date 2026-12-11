@@ -96,6 +96,7 @@ signal tool_loop_received(peer_id: int, loop_id: String, active: bool)
 signal player_hit_received(integrity_damage: float, breach_chance: float, knockback: Vector3, hit_text: String, breach_text: String)
 var _last_noise_request_by_peer: Dictionary = {}
 var _last_sound_request_by_peer: Dictionary = {}
+var _last_tool_loop_request_by_peer: Dictionary = {}
 signal player_pose_received(peer_id: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int)
 signal player_death_report_received(peer_id: int, death_position: Vector3, location: int, level: int, inventory_snapshot: Dictionary)
 signal player_death_confirmed(peer_id: int, death_position: Vector3, location: int, level: int)
@@ -379,6 +380,7 @@ func leave_session() -> void:
 	_enemy_combat_result_order.clear()
 	_last_noise_request_by_peer.clear()
 	_last_sound_request_by_peer.clear()
+	_last_tool_loop_request_by_peer.clear()
 	pending_death_peers.clear()
 	confirmed_death_peers.clear()
 	authoritative_location = -1
@@ -425,6 +427,7 @@ func _on_peer_disconnected(peer_id: int) -> void:
 	_enemy_last_combat_request_erase_peer(peer_id)
 	_last_noise_request_by_peer.erase(peer_id)
 	_last_sound_request_by_peer.erase(peer_id)
+	_last_tool_loop_request_by_peer.erase(peer_id)
 	_brush_cache_erase_peer(peer_id)
 	pending_death_peers.erase(peer_id)
 	confirmed_death_peers.erase(peer_id)
@@ -836,6 +839,10 @@ func _rpc_request_tool_loop(loop_id: String, active: bool) -> void:
 	var sender_id: int = multiplayer.get_remote_sender_id()
 	if not _is_ready_sender(sender_id):
 		return
+	var now_ms: int = Time.get_ticks_msec()
+	if now_ms - int(_last_tool_loop_request_by_peer.get(sender_id, -1000000)) < 100:
+		return
+	_last_tool_loop_request_by_peer[sender_id] = now_ms
 	tool_loop_received.emit(sender_id, loop_id, active)
 	_broadcast_tool_loop(sender_id, loop_id, active, sender_id)
 
