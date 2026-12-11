@@ -770,7 +770,7 @@ func _rpc_request_noise(position: Vector3, noise_id: String, multiplier: float) 
 
 # T-55: one-shot positional sound events. The local peer plays its own sound;
 # the host relays it to every other ready peer.
-const NETWORK_SOUND_IDS: Array[String] = ["laser_shot"]
+const NETWORK_SOUND_IDS: Array[String] = ["laser_shot", "drop_rock", "drop_dirt", "drop_slime", "drop_water", "drop_lava"]
 
 
 func request_sound_event(position: Vector3, sound_id: String) -> void:
