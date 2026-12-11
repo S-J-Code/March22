@@ -24,9 +24,9 @@ func peer_left(main, peer_id: int) -> void:
 			main._network_corpse_slot_reservations.erase(reservation_key)
 			main._network_corpse_pending_offers.erase(offer_key)
 	var rate_prefix: String = "%d:" % peer_id
-	for raw_key in main._network_combat_rate_ms.keys():
+	for raw_key in main._network_combat_events._rate_ms.keys():
 		if str(raw_key).begins_with(rate_prefix):
-			main._network_combat_rate_ms.erase(raw_key)
+			main._network_combat_events._rate_ms.erase(raw_key)
 	for rate_key in main._network_brush_rate_ms.keys():
 		if str(rate_key).begins_with("%d:" % peer_id):
 			main._network_brush_rate_ms.erase(rate_key)
@@ -36,7 +36,7 @@ func peer_left(main, peer_id: int) -> void:
 func session_ended(main) -> void:
 	if main.save_manager != null:
 		main.save_manager.write_enabled = true
-	main._network_combat_rate_ms.clear()
+	main._network_combat_events._rate_ms.clear()
 	main._network_pickup_offers.clear()
 	main._network_pickup_prop_reservations.clear()
 	main._network_pickup_client_results.clear()
