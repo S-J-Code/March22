@@ -1579,6 +1579,9 @@ func _process(_delta: float) -> void:
 		var reserved_net_id: int = int(pending_offer.get("net_id", 0))
 		if str(_network_pickup_prop_reservations.get(reserved_net_id, "")) == str(offer_key):
 			_network_pickup_prop_reservations.erase(reserved_net_id)
+		var reserved_pickup: WorldPickup = _find_world_pickup_by_net_id(reserved_net_id)
+		if reserved_pickup != null:
+			reserved_pickup.network_reserved = false
 		_network_pickup_offers.erase(offer_key)
 	if _is_transitioning:
 		return
@@ -2098,6 +2101,15 @@ func _on_network_flare_drop_requested(peer_id: int, pos: Vector3, velocity: Vect
 	world_manager.spawn_flare(pos, velocity, burn_left, lit)
 
 
+func _find_world_pickup_by_net_id(net_id: int) -> WorldPickup:
+	if net_id <= 0:
+		return null
+	for node in get_tree().get_nodes_in_group("world_pickups"):
+		if node is WorldPickup and int(node.get("net_id")) == net_id:
+			return node as WorldPickup
+	return null
+
+
 func _on_network_pickup_requested(peer_id: int, net_id: int, request_id: int) -> void:
 	if Net.mode != Net.MODE_HOST or world_manager == null or not is_instance_valid(world_manager):
 		Net.complete_pickup_request(peer_id, request_id, false)
@@ -2129,6 +2141,7 @@ func _on_network_pickup_requested(peer_id: int, net_id: int, request_id: int) ->
 	_network_pickup_offers[offer_key] = {"net_id": net_id, "offered_count": pickup.count,
 		"created_ms": Time.get_ticks_msec(), "peer_id": peer_id}
 	_network_pickup_prop_reservations[net_id] = offer_key
+	pickup.network_reserved = true
 	Net.complete_pickup_request(peer_id, request_id, true, payload)
 
 
@@ -2145,11 +2158,9 @@ func _on_network_pickup_commit_received(peer_id: int, request_id: int, accepted_
 	var net_id: int = int(offer.get("net_id", 0))
 	if str(_network_pickup_prop_reservations.get(net_id, "")) == key:
 		_network_pickup_prop_reservations.erase(net_id)
-	var pickup: WorldPickup = null
-	for node in get_tree().get_nodes_in_group("world_pickups"):
-		if node is WorldPickup and int(node.get("net_id")) == net_id:
-			pickup = node as WorldPickup
-			break
+	var pickup: WorldPickup = _find_world_pickup_by_net_id(net_id)
+	if pickup != null:
+		pickup.network_reserved = false
 	if pickup == null or not is_instance_valid(pickup):
 		return
 	var accepted: int = clampi(accepted_count, 0, int(offer.get("offered_count", 0)))
