@@ -10,6 +10,8 @@ const COLLISION_MASK: int = 1 | 2 | 16
 const COLOR_CORE := Color(0.85, 0.95, 1.0)
 const COLOR_GLOW := Color(0.20, 0.55, 1.00)
 
+signal network_target_hit(net_id: int)
+
 var damage: float = 5.0   # урон лазерного пистолета по врагу
 var damage_enabled: bool = true
 var is_crit: bool = false # критический выстрел (Ловкость): врагу уходит метка крита
@@ -132,6 +134,10 @@ func _on_hit(pos: Vector3, normal: Vector3, collider: Object) -> void:
 		if collider is EnemyBase:
 			(collider as EnemyBase).last_attacker_peer_id = 1
 		collider.take_laser_hit(damage, _dir, pos, is_crit)
+	elif NetUtil.is_client() and collider is EnemyBase:
+		var enemy := collider as EnemyBase
+		if enemy.net_id > 0 and not enemy.is_dead():
+			network_target_hit.emit(enemy.net_id)
 	spawn_impact(get_parent(), pos + normal * 0.05, normal)
 	global_position = pos
 	_finish()
