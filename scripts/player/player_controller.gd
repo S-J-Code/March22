@@ -90,6 +90,7 @@ var _pickaxe_chip_proc: ParticleProcessMaterial = null
 var _flame_particles: GPUParticles3D
 var _flame_light: OmniLight3D
 var _network_flame_request_timer: float = 0.0
+var _network_tool_loop_state: Dictionary = {"drill": false, "flamer": false}
 var _network_dynamite_pending_id: int = 0
 var _network_dynamite_container: String = ""
 var _network_dynamite_index: int = -1
@@ -1397,6 +1398,8 @@ func _physics_process(delta: float) -> void:
 	if SoundManager.instance != null:
 		SoundManager.instance.set_loop_active("drill", is_digging, 1.0)
 		SoundManager.instance.set_loop_active("flamer", _flame_particles != null and _flame_particles.emitting, 1.0)
+	_sync_network_tool_loop("drill", is_digging)
+	_sync_network_tool_loop("flamer", _flame_particles != null and _flame_particles.emitting)
 
 
 func _setup_player_shadow_layers(node: Node) -> void:
@@ -2279,6 +2282,16 @@ func _set_flame_active(on: bool) -> void:
 		_flame_particles.emitting = on
 	if _flame_light != null:
 		_flame_light.light_energy = _flame_light_energy if on else 0.0
+	_sync_network_tool_loop("flamer", on)
+
+
+func _sync_network_tool_loop(loop_id: String, active: bool) -> void:
+	if bool(_network_tool_loop_state.get(loop_id, false)) == active:
+		return
+	_network_tool_loop_state[loop_id] = active
+	if NetUtil.is_offline():
+		return
+	Net.set_tool_loop(loop_id, active)
 
 
 func _flamethrower_slot() -> int:
@@ -2477,6 +2490,8 @@ func _on_player_died() -> void:
 	if SoundManager.instance != null:
 		SoundManager.instance.set_loop_active("drill", false)
 		SoundManager.instance.set_loop_active("flamer", false)
+	_sync_network_tool_loop("drill", false)
+	_sync_network_tool_loop("flamer", false)
 	if _model_rig:
 		_model_rig.set_suit_powered(false)
 		_model_rig.play_death_fall()
