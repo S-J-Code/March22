@@ -1328,6 +1328,8 @@ func _rpc_request_corpse_transaction(corpse_key: String, operation: Dictionary, 
 		return
 	var last_id: int = int(_last_corpse_transaction_request_by_peer.get(sender_id, 0))
 	if request_id <= last_id:
+		# Never leave a client transaction waiting forever when its sequence is stale.
+		_rpc_corpse_transaction_result.rpc_id(sender_id, corpse_key, request_id, false, [], -1, "stale_request")
 		return
 	_last_corpse_transaction_request_by_peer[sender_id] = request_id
 	corpse_transaction_requested.emit(sender_id, corpse_key, operation.duplicate(true), expected_revision, request_id)
