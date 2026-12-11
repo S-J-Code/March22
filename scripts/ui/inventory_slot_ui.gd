@@ -413,13 +413,15 @@ func _drop_data(_at_position: Vector2, data: Variant) -> void:
 			var player_slot: Dictionary = inventory.get_slot(from_c, from_i)
 			var player_item: ItemData = player_slot.get("item") as ItemData
 			if player_item != null and int(player_slot.get("count", 0)) > 0:
-				Net.request_base_chest_transaction({
+				var deposit_request_id: int = Net.request_base_chest_transaction({
 					"type": "chest_deposit",
 					"revision": Net.base_chest_revision,
 					"item_id": player_item.id,
 					"count": int(player_slot.get("count", 1)),
 					"meta": (player_slot.get("meta", {}) as Dictionary).duplicate(true),
 				})
+				if deposit_request_id > 0 and loot_owner.has_method("register_client_deposit"):
+					loot_owner.call("register_client_deposit", deposit_request_id, from_c, from_i, player_item.id, int(player_slot.get("count", 1)))
 		return
 
 	# 0. Батарея -> оружие
