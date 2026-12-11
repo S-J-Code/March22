@@ -113,6 +113,7 @@ signal prop_remove_received(net_id: int)
 signal dynamite_explosion_received(position: Vector3, radius: float, rock_color: Color, fx_tier: String)
 signal pickup_requested(peer_id: int, net_id: int, request_id: int)
 signal drop_requested(peer_id: int, item_id: String, count: int, meta: Dictionary, position: Vector3, velocity: Vector3)
+signal drop_result_received(request_id: int, accepted: bool)
 signal flare_drop_requested(peer_id: int, position: Vector3, velocity: Vector3, burn_left: float, lit: bool)
 signal pickup_result_received(request_id: int, accepted: bool, prop: Dictionary)
 signal pickup_commit_received(peer_id: int, request_id: int, accepted_count: int)
@@ -1206,8 +1207,22 @@ func _rpc_request_drop(item_id: String, count: int, meta: Dictionary, position: 
 	if request_id <= int(_last_drop_request_by_peer.get(sender_id, 0)):
 		return
 	_last_drop_request_by_peer[sender_id] = request_id
-	drop_requested.emit(sender_id, item_id, count, meta.duplicate(true), position, velocity)
+	drop_requested.emit(sender_id, item_id, count, meta.duplicate(true), position, velocity, request_id)
 
+
+func complete_drop_request(peer_id: int, request_id: int, accepted: bool) -> void:
+	if mode != MODE_HOST or peer_id <= 0 or request_id <= 0:
+		return
+	if peer_id == 1:
+		drop_result_received.emit(request_id, accepted)
+	elif connected_peers.has(peer_id):
+		_rpc_drop_result.rpc_id(peer_id, request_id, accepted)
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_drop_result(request_id: int, accepted: bool) -> void:
+	if mode != MODE_CLIENT or request_id <= 0:
+		return
+	drop_result_received.emit(request_id, accepted)
 
 func request_flare_drop(position: Vector3, velocity: Vector3, burn_left: float, lit: bool = true) -> int:
 	if mode != MODE_CLIENT or not handshake_complete or not position.is_finite() or not velocity.is_finite() \
