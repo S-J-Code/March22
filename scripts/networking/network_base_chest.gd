@@ -54,8 +54,6 @@ func transaction_requested(main, peer_id: int, operation: Dictionary, request_id
 			reason = "stale_revision"
 		elif item == null or deposit_count <= 0 or deposit_count > 999:
 			reason = "invalid_item_or_count"
-		elif item.item_type == ItemData.ItemType.TOOL_DRILL:
-			reason = "item_rejected"
 		else:
 			var target_slot: int = int(operation.get("target_slot", -1))
 			if target_slot < 0 or target_slot >= main.base_world.chest.get_loot_slot_count():
