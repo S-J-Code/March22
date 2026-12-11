@@ -902,7 +902,9 @@ func _rpc_request_tool_loop(loop_id: String, active: bool) -> void:
 	if not _is_ready_sender(sender_id):
 		return
 	var now_ms: int = Time.get_ticks_msec()
-	if now_ms - int(_last_tool_loop_request_by_peer.get(sender_id, -1000000)) < 100:
+	# A stop transition must never be throttled; otherwise a short tool use can
+	# leave the remote loop playing after the owner has stopped it.
+	if active and now_ms - int(_last_tool_loop_request_by_peer.get(sender_id, -1000000)) < 100:
 		return
 	_last_tool_loop_request_by_peer[sender_id] = now_ms
 	tool_loop_received.emit(sender_id, loop_id, active)
