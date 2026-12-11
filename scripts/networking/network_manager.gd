@@ -397,6 +397,12 @@ func _on_peer_disconnected(peer_id: int) -> void:
 	_handshake_deadline_by_peer.erase(peer_id)
 	_peer_uuid_by_id.erase(peer_id)
 	_last_chest_transaction_request_by_peer.erase(peer_id)
+	_last_corpse_transaction_request_by_peer.erase(peer_id)
+	var corpse_cache_prefix: String = "%d:" % peer_id
+	for corpse_cache_key in _corpse_transaction_result_cache.keys():
+		if str(corpse_cache_key).begins_with(corpse_cache_prefix):
+			_corpse_transaction_result_cache.erase(corpse_cache_key)
+			_corpse_transaction_result_order.erase(corpse_cache_key)
 	_last_drop_request_by_peer.erase(peer_id)
 	var drop_cache_prefix: String = "%d:" % peer_id
 	for drop_cache_key in _drop_result_cache.keys():
