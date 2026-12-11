@@ -2070,11 +2070,14 @@ func _get_network_actor_position(peer_id: int) -> Vector3:
 			return avatar.global_position
 	return Vector3.INF
 
-func _on_network_drop_requested(peer_id: int, item_id: String, count: int, meta: Dictionary, pos: Vector3, velocity: Vector3) -> void:
+func _on_network_drop_requested(peer_id: int, item_id: String, count: int, meta: Dictionary, pos: Vector3, velocity: Vector3, request_id: int) -> void:
+	var accepted: bool = false
 	if Net.mode != Net.MODE_HOST or world_manager == null or not is_instance_valid(world_manager):
+		Net.complete_drop_request(peer_id, request_id, false)
 		return
-	if item_id.is_empty() or count <= 0 or count > 9999 or meta.size() > 32 \
+	if item_id.is_empty() or count <= 0 or count > 9999 or meta.size() > 32 \\
 			or not pos.is_finite() or not velocity.is_finite() or velocity.length() > 20.0:
+		Net.complete_drop_request(peer_id, request_id, false)
 		return
 	var avatar: Node3D = null
 	if peer_id == 1:
@@ -2083,14 +2086,18 @@ func _on_network_drop_requested(peer_id: int, item_id: String, count: int, meta:
 		var avatars: Dictionary = network_player_spawner.get("avatars_by_peer")
 		avatar = avatars.get(peer_id) as Node3D
 	if avatar == null or not is_instance_valid(avatar) or _get_network_actor_position(peer_id).distance_to(pos) > 3.2:
+		Net.complete_drop_request(peer_id, request_id, false)
 		return
 	var db: Node = get_tree().root.get_node_or_null("GameDB")
 	if db == null or not db.has_method("make_item_data"):
+		Net.complete_drop_request(peer_id, request_id, false)
 		return
 	var item: ItemData = db.call("make_item_data", item_id) as ItemData
 	if item == null or not item.can_drop:
+		Net.complete_drop_request(peer_id, request_id, false)
 		return
 	world_manager.spawn_pickup(item, count, pos, velocity, meta)
+	Net.complete_drop_request(peer_id, request_id, true)
 
 
 func _on_network_flare_drop_requested(peer_id: int, pos: Vector3, velocity: Vector3, burn_left: float, lit: bool) -> void:
