@@ -92,10 +92,12 @@ signal enemy_damaged_received(net_id: int, amount: float, direction: Vector3, hi
 signal noise_requested(peer_id: int, position: Vector3, noise_id: String, multiplier: float)
 signal sound_event_requested(peer_id: int, position: Vector3, sound_id: String)
 signal sound_event_received(position: Vector3, sound_id: String)
+signal laser_shot_received(origin: Vector3, direction: Vector3)
 signal tool_loop_received(peer_id: int, loop_id: String, active: bool)
 signal player_hit_received(integrity_damage: float, breach_chance: float, knockback: Vector3, hit_text: String, breach_text: String)
 var _last_noise_request_by_peer: Dictionary = {}
 var _last_sound_request_by_peer: Dictionary = {}
+var _last_laser_shot_by_peer: Dictionary = {}
 var _last_tool_loop_request_by_peer: Dictionary = {}
 signal player_pose_received(peer_id: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int)
 signal player_death_report_received(peer_id: int, death_position: Vector3, location: int, level: int, inventory_snapshot: Dictionary)
@@ -380,6 +382,7 @@ func leave_session() -> void:
 	_enemy_combat_result_order.clear()
 	_last_noise_request_by_peer.clear()
 	_last_sound_request_by_peer.clear()
+	_last_laser_shot_by_peer.clear()
 	_last_tool_loop_request_by_peer.clear()
 	pending_death_peers.clear()
 	confirmed_death_peers.clear()
@@ -427,6 +430,7 @@ func _on_peer_disconnected(peer_id: int) -> void:
 	_enemy_last_combat_request_erase_peer(peer_id)
 	_last_noise_request_by_peer.erase(peer_id)
 	_last_sound_request_by_peer.erase(peer_id)
+	_last_laser_shot_by_peer.erase(peer_id)
 	_last_tool_loop_request_by_peer.erase(peer_id)
 	_brush_cache_erase_peer(peer_id)
 	pending_death_peers.erase(peer_id)
@@ -816,6 +820,69 @@ func _rpc_sound_event(position: Vector3, sound_id: String) -> void:
 	if not position.is_finite():
 		return
 	sound_event_received.emit(position, sound_id)
+
+
+# T-55: cosmetic laser projectile replication. Damage remains in the combat pipeline.
+func request_laser_shot(origin: Vector3, direction: Vector3) -> void:
+	if mode != MODE_CLIENT or not handshake_complete or not origin.is_finite() or not direction.is_finite():
+		return
+	if direction.length_squared() < 0.9 or direction.length_squared() > 1.1:
+		return
+	_rpc_request_laser_shot.rpc_id(1, origin, direction.normalized())
+
+
+func broadcast_laser_shot(origin: Vector3, direction: Vector3) -> void:
+	if mode != MODE_HOST or not handshake_complete or not origin.is_finite() or not direction.is_finite():
+		return
+	if direction.length_squared() < 0.9 or direction.length_squared() > 1.1:
+		return
+	for raw_peer_id in handshake_peers.keys():
+		var peer_id: int = int(raw_peer_id)
+		if _is_ready_sender(peer_id):
+			_rpc_laser_shot.rpc_id(peer_id, origin, direction.normalized())
+
+
+@rpc("any_peer", "call_remote", "unreliable", 3)
+func _rpc_request_laser_shot(origin: Vector3, direction: Vector3) -> void:
+	if mode != MODE_HOST or not handshake_complete or not origin.is_finite() or not direction.is_finite():
+		return
+	var sender_id: int = multiplayer.get_remote_sender_id()
+	if not _is_ready_sender(sender_id):
+		return
+	if direction.length_squared() < 0.9 or direction.length_squared() > 1.1:
+		return
+	var now_ms: int = Time.get_ticks_msec()
+	if now_ms - int(_last_laser_shot_by_peer.get(sender_id, -1000000)) < 100:
+		return
+	if network_player_spawner == null:
+		return
+	var avatars: Dictionary = network_player_spawner.get("avatars_by_peer")
+	var avatar: Node3D = avatars.get(sender_id) as Node3D
+	if avatar == null or not is_instance_valid(avatar) or bool(avatar.get("is_network_dead")):
+		return
+	var actor_position: Vector3 = avatar.get("target_position")
+	var actor_yaw: float = float(avatar.get("target_yaw"))
+	if not actor_position.is_finite() or not is_finite(actor_yaw) or origin.distance_to(actor_position) > 2.5:
+		return
+	var flat_direction := Vector3(direction.x, 0.0, direction.z).normalized()
+	var actor_forward := Vector3(-sin(actor_yaw), 0.0, -cos(actor_yaw)).normalized()
+	if flat_direction.length_squared() < 0.001 or actor_forward.dot(flat_direction) < cos(deg_to_rad(85.0)):
+		return
+	_last_laser_shot_by_peer[sender_id] = now_ms
+	laser_shot_received.emit(origin, direction.normalized())
+	for raw_peer_id in handshake_peers.keys():
+		var target_peer_id: int = int(raw_peer_id)
+		if target_peer_id != sender_id and _is_ready_sender(target_peer_id):
+			_rpc_laser_shot.rpc_id(target_peer_id, origin, direction.normalized())
+
+
+@rpc("authority", "call_remote", "unreliable", 3)
+func _rpc_laser_shot(origin: Vector3, direction: Vector3) -> void:
+	if mode != MODE_CLIENT or not handshake_complete or not origin.is_finite() or not direction.is_finite():
+		return
+	if direction.length_squared() < 0.9 or direction.length_squared() > 1.1:
+		return
+	laser_shot_received.emit(origin, direction.normalized())
 
 
 # T-55: remote positional loops for drill and flamethrower.
