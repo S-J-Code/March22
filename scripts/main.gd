@@ -161,6 +161,8 @@ func _ready() -> void:
 	Net.prop_state_received.connect(_on_network_prop_state_received)
 	Net.prop_settled_received.connect(_on_network_prop_settled_received)
 	Net.prop_remove_received.connect(_on_network_prop_remove_received)
+Net.prop_snapshot_requested.connect(_on_network_prop_snapshot_requested)
+Net.prop_snapshot_received.connect(_on_network_prop_snapshot_received)
 	Net.dynamite_explosion_received.connect(_on_network_dynamite_explosion_received)
 	Net.drop_requested.connect(_on_network_drop_requested)
 	Net.flare_drop_requested.connect(_on_network_flare_drop_requested)
@@ -1964,6 +1966,43 @@ func _apply_network_death_world_consequences(death_pos: Vector3, location: int, 
 		return true
 
 	return false
+
+
+func _on_network_prop_snapshot_requested(peer_id: int) -> void:
+	if Net.mode != Net.MODE_HOST or world_manager == null or not is_instance_valid(world_manager):
+		Net.send_prop_snapshot(peer_id, [])
+		return
+	var props: Array = []
+	for node in get_tree().get_nodes_in_group("world_pickups"):
+		if node is WorldPickup and is_instance_valid(node):
+			var pickup: WorldPickup = node as WorldPickup
+			if pickup.net_id <= 0 or pickup.item_data == null:
+				continue
+			props.append({"net_id": pickup.net_id, "item_id": pickup.item_data.id, "count": pickup.count, "meta": pickup.meta_data.duplicate(true), "position": pickup.global_position, "rotation": pickup.global_rotation})
+	for node in get_tree().get_nodes_in_group("flares"):
+		if node is FlareEntity and is_instance_valid(node):
+			var flare: FlareEntity = node as FlareEntity
+			if flare.net_id <= 0:
+				continue
+			props.append({"net_id": flare.net_id, "kind": "flare", "position": flare.global_position, "rotation": flare.global_rotation, "velocity": flare.linear_velocity, "burn_left": flare._time_left, "lit": flare.is_burning})
+	for node in get_tree().get_nodes_in_group("dynamite_entities"):
+		if node is DynamiteEntity and is_instance_valid(node):
+			var dynamite: DynamiteEntity = node as DynamiteEntity
+			if dynamite.net_id <= 0 or dynamite._exploded:
+				continue
+			props.append({"net_id": dynamite.net_id, "kind": "dynamite", "position": dynamite.global_position, "rotation": dynamite.global_rotation, "velocity": dynamite.linear_velocity, "fuse_time": maxf(dynamite._fuse_left, 0.1), "owner_peer_id": dynamite.owner_peer_id})
+	Net.send_prop_snapshot(peer_id, props)
+
+
+func _on_network_prop_snapshot_received(props: Array) -> void:
+	if not NetUtil.is_client() or world_manager == null or not is_instance_valid(world_manager):
+		return
+	for node in get_tree().get_nodes_in_group("world_pickups") + get_tree().get_nodes_in_group("flares") + get_tree().get_nodes_in_group("dynamite_entities"):
+		if is_instance_valid(node) and int(node.get("net_id")) > 0:
+			node.queue_free()
+	for prop in props:
+		if prop is Dictionary:
+			_on_network_prop_spawn_received(prop as Dictionary)
 
 
 func _on_network_prop_spawn_received(prop: Dictionary) -> void:
