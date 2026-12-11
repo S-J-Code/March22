@@ -1949,8 +1949,10 @@ func _try_swing_pickaxe() -> void:
 		if survival != null and network_brush_mode:
 			survival.consume_stamina(_pickaxe_stamina_cost)
 		inventory.damage_item_durability("hotbar", inventory.selected_index, 1.2)
+		var flesh_hit_pos: Vector3 = global_position + forward * 1.0
 		if SoundManager.instance != null:
-			SoundManager.instance.play_3d("pickaxe_hit_flesh", global_position + forward * 1.0, -3.0, 0.10, 120)
+			SoundManager.instance.play_3d("pickaxe_hit_flesh", flesh_hit_pos, -3.0, 0.10, 120)
+		_broadcast_pickaxe_sound(flesh_hit_pos, "pickaxe_hit_flesh")
 		NoiseBus.emit_noise(global_position, "pickaxe_hit", 1.0, self)
 		return
 
@@ -2199,16 +2201,25 @@ func apply_network_brush_commit(commit: Dictionary) -> void:
 				_emit_pickaxe_chips(pos, push_dir, int(commit.get("hit_material", ChunkData.MaterialType.ROCK)), false)
 				if SoundManager.instance != null:
 					SoundManager.instance.play_3d("pickaxe_hit_rock", pos, -4.0, 0.10, 120)
+				_broadcast_pickaxe_sound(pos, "pickaxe_hit_rock")
 				NoiseBus.emit_noise(pos, "pickaxe_hit", 1.0, self)
 			elif bool(commit.get("hit_hard_rock", false)):
 				var hard_rock_push_dir: Vector3 = commit.get("push_dir", Vector3.FORWARD)
 				_emit_pickaxe_chips(pos, hard_rock_push_dir, ChunkData.MaterialType.HARD_ROCK, true)
 				if SoundManager.instance != null:
 					SoundManager.instance.play_3d("pickaxe_clang", pos, -4.0, 0.08, 120)
+				_broadcast_pickaxe_sound(pos, "pickaxe_clang")
 				status_message.emit("Слишком твёрдая порода — улучшите кирку на Верстаке", 1.6)
 		"slag":
 			if inventory != null:
 				inventory.consume_slag(float(commit.get("slag_cost", 0.0)))
+
+
+func _broadcast_pickaxe_sound(sound_position: Vector3, sound_id: String) -> void:
+	if NetUtil.is_client():
+		Net.request_sound_event(sound_position, sound_id)
+	elif NetUtil.is_authority() and not NetUtil.is_offline():
+		Net.broadcast_sound_event(sound_position, sound_id)
 
 
 func reset_network_brush_session() -> void:
