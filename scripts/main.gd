@@ -3642,6 +3642,9 @@ func _on_network_session_ended() -> void:
 	_network_corpse_slot_reservations.clear()
 	_network_corpse_client_grants.clear()
 	_network_corpse_client_grant_order.clear()
+	_network_corpse_client_pending_items.clear()
+	_network_corpse_client_processed_results.clear()
+	_network_corpse_client_processed_order.clear()
 	_network_corpse_client_snapshots.clear()
 	if network_corpse_loot_window != null:
 		network_corpse_loot_window.close_window()
