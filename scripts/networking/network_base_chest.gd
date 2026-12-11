@@ -7,9 +7,9 @@ func transaction_result_received(main, _request_id: int, accepted: bool, snapsho
 
 
 func snapshot_received(main, snapshot: Dictionary) -> void:
-	if main.main.base_world == null or main.base_world.chest == null:
+	if main.base_world == null or main.base_world.chest == null:
 		return
-	main.main._applying_network_chest_snapshot = true
+	main._applying_network_chest_snapshot = true
 	main.base_world.chest.load_save_data(snapshot)
 	main._applying_network_chest_snapshot = false
 
@@ -24,7 +24,7 @@ func transaction_requested(main, peer_id: int, operation: Dictionary, request_id
 	if str(operation.get("type", "")) in ["chest_withdraw_one", "chest_withdraw"]:
 		var expected_revision := int(operation.get("revision", -1))
 		var slot_idx := int(operation.get("slot", -1))
-		if expected_revision != main.main._base_chest_revision:
+		if expected_revision != main._base_chest_revision:
 			reason = "stale_revision"
 		elif slot_idx < 0 or slot_idx >= 24:
 			reason = "slot_out_of_range"
