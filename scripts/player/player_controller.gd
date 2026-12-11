@@ -1770,6 +1770,10 @@ func _try_fire_laser() -> void:
 	inventory.damage_item_durability(tc, ti, 0.5)
 	if SoundManager.instance != null:
 		SoundManager.instance.play_3d("laser_shot", muzzle, -11.0)
+	if NetUtil.is_client():
+		Net.request_sound_event(muzzle, "laser_shot")
+	elif NetUtil.is_authority() and not NetUtil.is_offline():
+		Net.broadcast_sound_event(muzzle, "laser_shot")
 	NoiseBus.emit_noise(muzzle, "laser", 1.0, self)
 
 
