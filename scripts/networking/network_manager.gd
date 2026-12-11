@@ -833,7 +833,7 @@ func request_laser_shot(origin: Vector3, direction: Vector3) -> void:
 
 
 func broadcast_laser_shot(origin: Vector3, direction: Vector3) -> void:
-	relay_laser_shot(origin, direction)
+	_broadcast_laser_shot_to_peers(origin, direction, 0)
 
 
 func relay_laser_shot(origin: Vector3, direction: Vector3, exclude_peer_id: int = 0) -> void:
@@ -843,10 +843,16 @@ func relay_laser_shot(origin: Vector3, direction: Vector3, exclude_peer_id: int 
 		return
 	var normalized_direction: Vector3 = direction.normalized()
 	laser_shot_received.emit(origin, normalized_direction)
+	_broadcast_laser_shot_to_peers(origin, normalized_direction, exclude_peer_id)
+
+
+func _broadcast_laser_shot_to_peers(origin: Vector3, direction: Vector3, exclude_peer_id: int) -> void:
+	if mode != MODE_HOST or not handshake_complete:
+		return
 	for raw_peer_id in handshake_peers.keys():
 		var peer_id: int = int(raw_peer_id)
 		if peer_id != exclude_peer_id and _is_ready_sender(peer_id):
-			_rpc_laser_shot.rpc_id(peer_id, origin, normalized_direction)
+			_rpc_laser_shot.rpc_id(peer_id, origin, direction)
 
 
 @rpc("any_peer", "call_remote", "unreliable", 3)
