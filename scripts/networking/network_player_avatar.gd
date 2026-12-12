@@ -109,7 +109,7 @@ func _process(delta: float) -> void:
 		var move_velocity: Vector3 = (global_position - old_position) / maxf(delta, 0.001)
 		velocity = move_velocity
 		model_rig.set_equipped_tool(target_equipped_tool as PlayerModelRig.EquippedTool)
-		model_rig.update_animation_v2(delta, move_velocity, -visuals.global_transform.basis.z, false, target_sneaking, 0.0)
+		model_rig.update_animation_v2(delta, move_velocity, -visuals.global_transform.basis.z, false, true, 0.0, false, false, target_sneaking)
 	_update_network_loop_occlusion()
 
 func _update_network_loop_occlusion() -> void:
