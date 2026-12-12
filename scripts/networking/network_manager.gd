@@ -286,6 +286,7 @@ func _get_data_hash() -> String:
 func _ready() -> void:
 	_load_or_create_network_identity()
 	_load_base_chest_client_journal()
+	_load_base_chest_host_operation_status()
 	raid = load("res://scripts/networking/net_raid.gd").new()
 	raid.name = "Raid"
 	add_child(raid)
@@ -753,17 +754,50 @@ func _load_base_chest_host_operation_status() -> void:
 		if stored is Dictionary:
 			_base_chest_host_operation_status = stored.duplicate(true)
 
-func record_base_chest_operation_status(owner_id: String, operation_id: String, accepted: bool, reason: String, revision: int) -> bool:
-	if mode != MODE_HOST or not _is_valid_uuid(owner_id) or not _is_valid_uuid(operation_id):
-		return false
-	var owner_ops: Dictionary = _base_chest_host_operation_status.get(owner_id, {})
-	owner_ops[operation_id] = {"accepted": accepted, "reason": reason.substr(0, 64), "revision": revision, "resolved": true}
-	_base_chest_host_operation_status[owner_id] = owner_ops
+func _save_base_chest_host_operation_status() -> bool:
 	var config := ConfigFile.new()
 	config.set_value("operations", "status", _base_chest_host_operation_status.duplicate(true))
 	var err: Error = config.save(BASE_CHEST_HOST_STATUS_PATH)
 	if err != OK:
 		push_error("Net: host chest operation status save failed (%d)" % err)
+		return false
+	return true
+
+func prepare_base_chest_operation_status(owner_id: String, operation_id: String) -> bool:
+	if mode != MODE_HOST or not _is_valid_uuid(owner_id) or not _is_valid_uuid(operation_id):
+		return false
+	var owner_ops: Dictionary = _base_chest_host_operation_status.get(owner_id, {})
+	if owner_ops.has(operation_id):
+		return false
+	# Refuse new operations rather than pruning old IDs and losing deduplication.
+	if owner_ops.size() >= 10000:
+		push_error("Net: host chest operation journal reached per-owner safety limit")
+		return false
+	owner_ops[operation_id] = {"resolved": false, "state": "processing", "created_unix": int(Time.get_unix_time_from_system())}
+	_base_chest_host_operation_status[owner_id] = owner_ops
+	if not _save_base_chest_host_operation_status():
+		owner_ops.erase(operation_id)
+		if owner_ops.is_empty():
+			_base_chest_host_operation_status.erase(owner_id)
+		else:
+			_base_chest_host_operation_status[owner_id] = owner_ops
+		return false
+	return true
+
+func record_base_chest_operation_status(owner_id: String, operation_id: String, accepted: bool, reason: String, revision: int) -> bool:
+	if mode != MODE_HOST or not _is_valid_uuid(owner_id) or not _is_valid_uuid(operation_id):
+		return false
+	var owner_ops: Dictionary = _base_chest_host_operation_status.get(owner_id, {})
+	if not owner_ops.has(operation_id):
+		return false
+	var previous: Dictionary = owner_ops[operation_id]
+	if bool(previous.get("resolved", false)):
+		return bool(previous.get("accepted", false)) == accepted and str(previous.get("reason", "")) == reason
+	owner_ops[operation_id] = {"accepted": accepted, "reason": reason.substr(0, 64), "revision": revision, "resolved": true, "state": "committed" if accepted else "rejected", "created_unix": int(previous.get("created_unix", Time.get_unix_time_from_system()))}
+	_base_chest_host_operation_status[owner_id] = owner_ops
+	if not _save_base_chest_host_operation_status():
+		owner_ops[operation_id] = previous
+		_base_chest_host_operation_status[owner_id] = owner_ops
 		return false
 	return true
 
