@@ -162,3 +162,11 @@
 - В `handle_item_commit()` найден offer leak: если corpse удалён между offer и commit, обработчик возвращал без освобождения `_network_corpse_pending_offers` и `_network_corpse_slot_reservations`. Теперь offer/reservation очищаются, а peer получает rejected transaction result с revision `-1`.
 - Коммиты: `16e17dd` (snapshot rejection forwarding), `8c18b1d` (UI pending unlock), `730d610` (corpse removed offer cleanup).
 - Статический анализ по актуальному main; Godot parser/runtime и сетевые race/disconnect тесты не запускались.
+
+
+## T-54.11 — corpse slot invalidation offer cleanup (2026-12-13)
+
+- В актуальном `network_corpse_transactions.handle_item_commit()` обнаружены ещё два отказных пути с удержанием pending offer/reservation: слот стал недоступен по индексу либо item/count/meta изменились после выдачи offer. Handler отправлял rejection, но оставлял reservation до peer/session cleanup, блокируя дальнейший loot на этом слоте.
+- Исправлено: при подтверждённой host-side невозможности исполнить commit обе ветки удаляют pending offer и соответствующую slot reservation до отправки отказа. При malformed commit (неверный corpse key или accepted_count вне диапазона) offer по-прежнему сохраняется — некорректный пакет не должен иметь возможность отменить активную валидную транзакцию.
+- Commit: `cd122b7` — `fix corpse loot reservation cleanup on slot invalidation`.
+- Статический анализ по актуальному main; Godot parser/runtime и сетевые race/disconnect тесты не запускались.
