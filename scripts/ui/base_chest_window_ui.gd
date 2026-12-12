@@ -169,7 +169,7 @@ func _request_client_withdraw_slot(idx: int) -> void:
 		"count": amount,
 	})
 	if request_id > 0:
-		_pending_client_withdrawals[request_id] = {"item": item, "meta": meta, "count": amount}
+		_pending_client_withdrawals[request_id] = {"item": item, "meta": meta, "count": amount, "slot": idx}
 
 
 func _on_network_transaction_result(request_id: int, accepted: bool, _snapshot: Dictionary, _revision: int, _reason: String) -> void:
@@ -204,9 +204,22 @@ func _on_network_transaction_result(request_id: int, accepted: bool, _snapshot: 
 	var pending: Dictionary = _pending_client_withdrawals[request_id]
 	_pending_client_withdrawals.erase(request_id)
 	if accepted and _player_inventory != null:
-		var remaining: int = _player_inventory.add_item(pending.get("item") as ItemData, int(pending.get("count", 1)), pending.get("meta", {}) as Dictionary)
-		if remaining > 0:
-			push_error("Chest withdrawal reconciliation failed: %d item(s) did not fit" % remaining)
+		var withdrawn_item: ItemData = pending.get("item") as ItemData
+		var withdrawn_meta: Dictionary = pending.get("meta", {}) as Dictionary
+		var remaining: int = _player_inventory.add_item(withdrawn_item, int(pending.get("count", 1)), withdrawn_meta)
+		if remaining > 0 and withdrawn_item != null:
+			# Inventory changed while the RPC was in flight. Return the unaccepted
+			# remainder to the exact authoritative chest slot instead of dropping it.
+			var recovery_id := Net.request_base_chest_transaction({
+				"type": "chest_withdraw_recovery",
+				"revision": Net.base_chest_revision,
+				"slot": int(pending.get("slot", -1)),
+				"item_id": withdrawn_item.id,
+				"count": remaining,
+				"meta": withdrawn_meta.duplicate(true),
+			})
+			if recovery_id <= 0:
+				push_error("Chest withdrawal recovery request could not be queued; %d item(s) remain unplaced" % remaining)
 	if _client_take_all_active:
 		_client_take_all_next_slot += 1
 		_continue_client_take_all()
