@@ -157,6 +157,30 @@ func _initialize() -> void:
 	ck(int(chest3.get_loot_slot(0).get("count", 0)) == 0 and chest3.get_loot_slot(0).get("item") == null,
 		"сундук->рюкзак: исходный слот сундука опустел")
 
+	# ══════ F. Точное разделение стака в свободный слот ══════
+	var split_item := _make_item("ore_chunk", ItemData.ItemType.ORE_CHUNK, 16)
+	inv.backpack_slots[13] = {"item": split_item, "count": 12, "meta": {}}
+	var split_result: Dictionary = inv.split_stack("backpack", 13, 5)
+	ck(bool(split_result.get("ok", false)), "split: 12 руды разделены на 7+5")
+	ck(int(inv.backpack_slots[13].get("count", 0)) == 7, "split: исходный стак уменьшился на точное количество")
+	ck(int(inv.backpack_slots[int(split_result.get("destination_index", -1))].get("count", 0)) == 5,
+		"split: новый слот содержит ровно 5")
+	ck(not bool(inv.split_stack("backpack", 13, 7).get("ok", false)), "split: нельзя разделить весь остаток или нулевой стак")
+	ck(not bool(inv.split_stack("backpack", 13, 0).get("ok", false)), "split: нулевое количество отклоняется")
+	ck(not bool(inv.split_stack("backpack", 13, 99).get("ok", false)), "split: количество больше стака отклоняется")
+	inv.backpack_slots[14] = {"item": split_item, "count": 4, "meta": {"quality": 1}}
+	ck(not bool(inv.split_stack("backpack", 14, 2).get("ok", false)), "split: предметы с индивидуальной meta не дробятся")
+	inv.backpack_slots[15] = {"item": split_item, "count": 4, "meta": {}}
+	for i in range(inv.belt_slots.size()):
+		inv.belt_slots[i] = {"item": split_item, "count": 16, "meta": {}}
+	for i in range(inv.chest_slots.size()):
+		inv.chest_slots[i] = {"item": split_item, "count": 16, "meta": {}}
+	ck(not bool(inv.split_stack("backpack", 15, 2).get("ok", false)), "split: без свободного слота стак не меняется")
+	ck(int(inv.backpack_slots[15].get("count", 0)) == 4, "split: отказ из-за места оставляет исходный стак целым")
+	var single_item := _make_item("tool_drill", ItemData.ItemType.TOOL_DRILL, 1)
+	inv.backpack_slots[15] = {"item": single_item, "count": 1, "meta": {}}
+	ck(not bool(inv.split_stack("backpack", 15, 1).get("ok", false)), "split: нестакуемый предмет нельзя разделить")
+
 	print("Проверок: %d, провалов: %d" % [checks, fails])
 	print("RESULT checks=%d fails=%d" % [checks, fails])
 	quit()
