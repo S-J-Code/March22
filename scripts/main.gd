@@ -180,6 +180,7 @@ func _ready() -> void:
 	Net.base_chest_transaction_result_received.connect(_on_network_base_chest_transaction_result_received)
 	Net.base_chest_change_requested.connect(_on_network_base_chest_change_requested)
 	Net.base_chest_transaction_requested.connect(_on_network_base_chest_transaction_requested)
+	Net.base_chest_operation_status_requested.connect(_on_network_base_chest_operation_status_requested)
 	Net.elevator_action_requested.connect(_on_network_elevator_action_requested)
 	Net.elevator_state_received.connect(_on_network_elevator_state_received)
 	Net.prop_spawn_received.connect(_on_network_prop_spawn_received)
@@ -2787,6 +2788,14 @@ func _on_network_base_chest_snapshot_received(snapshot: Dictionary) -> void:
 
 func _on_network_base_chest_transaction_requested(peer_id: int, operation: Dictionary, request_id: int) -> void:
 	_network_base_chest.transaction_requested(self, peer_id, operation, request_id)
+
+func _on_network_base_chest_operation_status_requested(peer_id: int, owner_id: String, operation_ids: Array) -> void:
+	var owner_status: Dictionary = Net._base_chest_host_operation_status.get(owner_id, {})
+	var response: Dictionary = {}
+	for operation_id in operation_ids:
+		var key: String = str(operation_id)
+		response[key] = owner_status.get(key, {"resolved": false, "state": "unknown"})
+	Net.send_base_chest_operation_status(peer_id, owner_id, response, base_world.chest.get_save_data() if base_world != null and base_world.chest != null else {}, _base_chest_revision)
 
 func _on_network_base_chest_change_requested(_peer_id: int, _snapshot: Dictionary, _expected_revision: int, request_id: int) -> void:
 	_network_base_chest.legacy_change_requested(self, _peer_id, _snapshot, _expected_revision, request_id)
