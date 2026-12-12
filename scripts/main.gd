@@ -2468,15 +2468,20 @@ func _open_stack_split_dialog(container_id: String, slot_idx: int, slot_data: Di
 		return
 	var dialog := ConfirmationDialog.new()
 	dialog.title = "Разделить стак: %s" % item.display_name
-	dialog.dialog_text = "Сколько предметов перенести в новый слот? (1–%d)" % (stack_count - 1)
+	# Не используем dialog_text: встроенная подпись ConfirmationDialog конфликтует
+	# с добавленным SpinBox и раздувает окно по высоте.
+	dialog.dialog_text = ""
 	dialog.ok_button_text = "Разделить"
 	dialog.cancel_button_text = "Отмена"
+	dialog.custom_minimum_size = Vector2(300, 112)
 	var amount_input := SpinBox.new()
 	amount_input.min_value = 1
 	amount_input.max_value = stack_count - 1
 	amount_input.step = 1
 	amount_input.value = maxi(1, floori(stack_count / 2.0))
-	amount_input.custom_minimum_size = Vector2(260, 32)
+	amount_input.custom_minimum_size = Vector2(180, 34)
+	amount_input.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	amount_input.add_theme_constant_override("suffix", 0)
 	dialog.add_child(amount_input)
 	ui_layer.add_child(dialog)
 	dialog.confirmed.connect(func() -> void:
@@ -2493,7 +2498,7 @@ func _open_stack_split_dialog(container_id: String, slot_idx: int, slot_data: Di
 		dialog.queue_free()
 	)
 	dialog.canceled.connect(func() -> void: dialog.queue_free())
-	dialog.popup_centered()
+	dialog.popup_centered(Vector2i(320, 150))
 
 
 
