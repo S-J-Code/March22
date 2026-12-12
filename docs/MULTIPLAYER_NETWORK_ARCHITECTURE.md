@@ -293,7 +293,7 @@ static func compute_data_hash() -> String:
 
 При добавлении каналов проверить, что `create_server`/`create_client` не ограничивают число каналов (параметр `max_channels`) на версии Godot 4.7 проекта.
 
-### 6.4 Каталог сообщений (фактические RPC, protocol 17)
+### 6.4 Каталог сообщений (фактические RPC, protocol 22)
 
 Направления: C — клиент, H — хост. «все» = все peers с handshake (после T-33).
 
@@ -322,9 +322,10 @@ static func compute_data_hash() -> String:
 | `_rpc_request_flare_drop` | C→H | 0 reliable | позиция, скорость, оставшееся время горения, lit, request_id; хост валидирует peer/avatar/distance/скорость и создаёт flare с host-issued prop ID |
 | `_rpc_request_noise` | C→H | 3 `unreliable` | позиция, noise_id, множитель (rate limit 25 мс) |
 | `_rpc_request_brush` / `_rpc_brush_commit` / `_rpc_brush_rejected` | C→H / H→все / H→C | 2 reliable | операция, request_id / op_id, op_seed, параметры, `chunk_versions`, добыча и drops / request_id, причина |
+| `_rpc_request_chunk_snapshot` / `_rpc_chunk_snapshot` | C→H / H→C | 0 reliable | координата чанка; хост проверяет ready peer и выдаёт Dictionary snapshot (coord, seed/generator version, `chunk_version`, arrays, checksum) |
 | Raid: `_rpc_set_ready`, `_rpc_ready_state`, `_rpc_begin_loading`, `_rpc_load_result`, `_rpc_load_progress`, `_rpc_commit_transition`, `_rpc_abort_transition` | §7 | 0 reliable | token, состояние готовности, snapshot локации, spawn data / прогресс загрузки |
 
-**Запланированные (не реализованы):** `ping/pong` (T-37), `vitals` (P1), `chunk_audit/request_chunk/chunk_snapshot` (T-43), `liquid_diff` (T-42), `station_action`, `req_build/build_spawned` (T-62), `progression_state`.
+**Запланированные (не реализованы):** `ping/pong` (T-37), `vitals` (P1), `chunk_audit` и автоматическое восстановление mismatch (T-43; request/snapshot transport добавлен protocol 22), `liquid_diff` (T-42), `station_action`, `req_build/build_spawned` (T-62), `progression_state`.
 
 ### 6.5 История протокола
 
