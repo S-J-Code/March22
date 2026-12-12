@@ -16,6 +16,11 @@ func snapshot_received(main, snapshot: Dictionary) -> void:
 func transaction_requested(main, peer_id: int, operation: Dictionary, request_id: int) -> void:
 	if Net.mode != Net.MODE_HOST or main.base_world == null or main.base_world.chest == null:
 		return
+	# Return cached result for duplicate/replayed request IDs without reapplying.
+	if main._base_chest_processed_request_ids.has(peer_id) and (main._base_chest_processed_request_ids[peer_id] as Dictionary).has(request_id):
+		var cached: Dictionary = main._base_chest_processed_request_ids[peer_id][request_id]
+		Net.send_base_chest_transaction_result(peer_id, request_id, bool(cached.get("accepted", false)), main.base_world.chest.get_save_data(), main._base_chest_revision, str(cached.get("reason", "duplicate_request")))
+		return
 	var accepted := false
 	var reason := "invalid_operation"
 	# Suppress per-slot chest signals while applying one atomic host transaction.
@@ -163,6 +168,12 @@ func transaction_requested(main, peer_id: int, operation: Dictionary, request_id
 	var snapshot: Dictionary = main.base_world.chest.get_save_data()
 	if accepted:
 		Net.broadcast_base_chest_snapshot(snapshot, main._base_chest_revision)
+	if not main._base_chest_processed_request_ids.has(peer_id):
+		main._base_chest_processed_request_ids[peer_id] = {}
+	var peer_cache: Dictionary = main._base_chest_processed_request_ids[peer_id]
+	peer_cache[request_id] = {"accepted": accepted, "reason": "ok" if accepted else reason}
+	while peer_cache.size() > 128:
+		peer_cache.erase(peer_cache.keys()[0])
 	Net.send_base_chest_transaction_result(peer_id, request_id, accepted, snapshot, main._base_chest_revision, "ok" if accepted else reason)
 
 
