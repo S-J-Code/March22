@@ -110,3 +110,11 @@
 - **Flare client prediction присутствует.** Клиентский `FlareEntity._process()` уменьшает локальный `_time_left` и обновляет flicker, а host каждые 0.5 с корректирует burn_left/lit; по завершении host отправляет spent state. Runtime точность таймера и переход marker не проверены.
 
 Эти уточнения относятся к статическому состоянию текущего main и не отменяют runtime-проверки из раздела «Что не считать доказанным без запуска».
+
+
+## T-54.6 — prop snapshot validation (2026-12-13)
+
+- В `NetworkManager._rpc_prop_snapshot()` фильтруются записи с положительным `net_id`, но уникальность ID и корректность transform проверяются только при применении snapshot.
+- В `network_world_props.apply_snapshot()` добавлена client-side защита: записи с `net_id <= 0`, повторным ID, неизвестным `kind`, отсутствующим/не-Vector3 или не finite position/rotation пропускаются. Это предотвращает повторное создание replica по одному ID и некорректное размещение malformed prop в origin.
+- Это защитная валидация входящего snapshot, не подтверждение, что host в штатном режиме генерирует дубликаты или malformed records.
+- Статическая проверка. Godot parser/runtime, late join и двухпроцессная синхронизация не запускались.
