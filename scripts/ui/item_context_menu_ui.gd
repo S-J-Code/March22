@@ -10,6 +10,7 @@ enum ActionId {
 	DROP = 6,
 	CLEAR_HOTBAR = 7,
 	UNLOAD = 8,
+	SPLIT_STACK = 9,
 }
 
 signal action_selected(action_id: int, context: Dictionary)
@@ -36,6 +37,13 @@ func open_for_slot(context: Dictionary, screen_pos: Vector2) -> void:
 
 	# Всегда можно осмотреть
 	add_item("Осмотреть", ActionId.INSPECT)
+
+	# Split is only offered for ordinary stack slots; item metadata may encode unique state.
+	if not is_loot and container_id in ["backpack", "belt", "chest"] \
+		and item.max_stack > 1 and int(slot_data.get("count", 0)) > 1 \
+		and (slot_data.get("meta", {}) as Dictionary).is_empty():
+		add_separator()
+		add_item("Разделить стак…", ActionId.SPLIT_STACK)
 
 	if is_loot:
 		add_item("Забрать в инвентарь", ActionId.TAKE_LOOT)
