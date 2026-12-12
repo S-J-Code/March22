@@ -27,7 +27,7 @@ func apply_commit(main, commit: Dictionary) -> void:
 			var local_versions: Dictionary = local_result.get("chunk_versions", {}) as Dictionary
 			var host_versions: Dictionary = commit.get("chunk_versions", {}) as Dictionary
 			if not main._brush_chunk_versions_match(local_versions, host_versions):
-				push_warning("T-41: brush chunk_version mismatch for op_id=%d; chunk snapshot resync is T-43" % op_id)
+				print_debug("T-41: brush chunk_version mismatch for op_id=%d; chunk snapshot resync is T-43" % op_id)
 	
 		# The host creates and replicates ore pickups. Clients only apply the terrain
 		# commit; spawning these locally would create non-authoritative duplicate props.
