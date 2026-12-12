@@ -118,3 +118,11 @@
 - В `network_world_props.apply_snapshot()` добавлена client-side защита: записи с `net_id <= 0`, повторным ID, неизвестным `kind`, отсутствующим/не-Vector3 или не finite position/rotation пропускаются. Это предотвращает повторное создание replica по одному ID и некорректное размещение malformed prop в origin.
 - Это защитная валидация входящего snapshot, не подтверждение, что host в штатном режиме генерирует дубликаты или malformed records.
 - Статическая проверка. Godot parser/runtime, late join и двухпроцессная синхронизация не запускались.
+
+
+## T-54.6 — prop spawn/state idempotency follow-up (2026-12-13)
+
+- В client `network_world_props.spawn_prop()` добавлена защита от повторного reliable spawn с тем же положительным `net_id`: существующая replica получает state update вместо создания дубликата.
+- `apply_state()` пропускает nodes, уже помеченные `queue_free()`. Это важно при snapshot replace: старые replicas удаляются отложенно, а новые создаются в том же кадре; queued-for-deletion объект больше не перехватывает первое совпадение ID в группе.
+- Исправление снижает риск duplicate replicas при повторном spawn/snapshot и некорректного обновления удаляемого объекта. Транспортная доставка spawn остаётся reliable; это локальная идемпотентность на client.
+- Статическая проверка. Godot parser/runtime, повторные RPC в реальной сессии и reconnect не запускались.
