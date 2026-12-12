@@ -189,7 +189,11 @@ func handle_item_commit(main, peer_id: int, corpse_key: String, request_id: int,
 
 
 func apply_snapshot(main, corpse_key: String, snapshot: Array, revision: int) -> void:
-	if Net.mode != Net.MODE_CLIENT or corpse_key.is_empty() or revision < 0:
+	if Net.mode != Net.MODE_CLIENT or corpse_key.is_empty():
+		return
+	if revision < 0:
+		if main.network_corpse_loot_window != null:
+			main.network_corpse_loot_window.apply_snapshot_error(corpse_key)
 		return
 	var safe_snapshot: Array = []
 	for raw_slot in snapshot:
