@@ -2805,6 +2805,9 @@ func _on_network_player_pose_received(peer_id: int, world_position: Vector3, yaw
 	_network_session_events.player_pose_received(self, peer_id, world_position, yaw, flashlight_on, moving, equipped_tool)
 
 func _on_network_peer_left(peer_id: int) -> void:
+	# Chest request IDs are scoped to a connected peer. Drop that peer's
+	# deduplication history when its session ends; a later peer may reuse the ID.
+	_base_chest_processed_request_ids.erase(peer_id)
 	_network_lifecycle.peer_left(self, peer_id)
 
 func _on_network_session_ended() -> void:
