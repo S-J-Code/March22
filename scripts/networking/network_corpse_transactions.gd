@@ -160,6 +160,13 @@ func handle_item_commit(main, peer_id: int, corpse_key: String, request_id: int,
 		return
 	var corpse: Node = find_corpse(main, offered_corpse_key)
 	if corpse == null or not is_instance_valid(corpse):
+		# The corpse may be removed while a client is holding an offer.
+		# Release the slot reservation and resolve the request instead of
+		# leaking pending state until peer/session teardown.
+		var missing_reservation_key: String = "%s:%d" % [offered_corpse_key, int(offer.get("slot", -1))]
+		main._network_corpse_pending_offers.erase(offer_key)
+		main._network_corpse_slot_reservations.erase(missing_reservation_key)
+		Net.send_corpse_transaction_result(peer_id, offered_corpse_key, request_id, false, [], -1, "Corpse removed during transfer.")
 		return
 	var revision: int = int(main._network_corpse_revisions.get(offered_corpse_key, 0))
 	var slot_idx: int = int(offer.get("slot", -1))
