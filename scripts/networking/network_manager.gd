@@ -57,6 +57,9 @@ signal base_chest_revision_received(revision: int)
 # available until the inventory UI is migrated in the following commits.
 signal base_chest_transaction_requested(peer_id: int, operation: Dictionary, request_id: int)
 signal base_chest_transaction_result_received(request_id: int, accepted: bool, snapshot: Dictionary, revision: int, reason: String)
+signal base_chest_operation_status_requested(peer_id: int, owner_id: String, operation_ids: Array)
+const BASE_CHEST_HOST_STATUS_PATH: String = "user://base_chest_host_operation_status.cfg"
+var _base_chest_host_operation_status: Dictionary = {}
 var _base_chest_transaction_request_id: int = 0
 const BASE_CHEST_CLIENT_JOURNAL_PATH: String = "user://base_chest_transaction_journal.cfg"
 var base_chest_transaction_owner_id: String = ""
@@ -738,6 +741,64 @@ func reject_base_chest_transaction(request_id: int) -> void:
 func _rpc_base_chest_transaction_rejected(request_id: int, current_revision: int) -> void:
 	if mode == MODE_CLIENT:
 		base_chest_transaction_rejected.emit(request_id, current_revision)
+
+
+func _load_base_chest_host_operation_status() -> void:
+	var config := ConfigFile.new()
+	if config.load(BASE_CHEST_HOST_STATUS_PATH) == OK:
+		var stored: Variant = config.get_value("operations", "status", {})
+		if stored is Dictionary:
+			_base_chest_host_operation_status = stored.duplicate(true)
+
+func record_base_chest_operation_status(owner_id: String, operation_id: String, accepted: bool, reason: String, revision: int) -> bool:
+	if mode != MODE_HOST or not _is_valid_uuid(owner_id) or not _is_valid_uuid(operation_id):
+		return false
+	var owner_ops: Dictionary = _base_chest_host_operation_status.get(owner_id, {})
+	owner_ops[operation_id] = {"accepted": accepted, "reason": reason.substr(0, 64), "revision": revision, "resolved": true}
+	_base_chest_host_operation_status[owner_id] = owner_ops
+	var config := ConfigFile.new()
+	config.set_value("operations", "status", _base_chest_host_operation_status.duplicate(true))
+	var err: Error = config.save(BASE_CHEST_HOST_STATUS_PATH)
+	if err != OK:
+		push_error("Net: host chest operation status save failed (%d)" % err)
+		return false
+	return true
+
+func request_base_chest_operation_status(operation_ids: Array) -> void:
+	if mode != MODE_CLIENT or not handshake_complete or operation_ids.size() > 128:
+		return
+	_rpc_request_base_chest_operation_status.rpc_id(1, base_chest_transaction_owner_id, operation_ids)
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_base_chest_operation_status(owner_id: String, operation_ids: Array) -> void:
+	if mode != MODE_HOST or not handshake_complete or not _is_valid_uuid(owner_id) or operation_ids.size() > 128:
+		return
+	var sender_id: int = multiplayer.get_remote_sender_id()
+	if not _is_ready_sender(sender_id):
+		return
+	for value in operation_ids:
+		if not _is_valid_uuid(str(value)):
+			return
+	base_chest_operation_status_requested.emit(sender_id, owner_id, operation_ids)
+
+func send_base_chest_operation_status(peer_id: int, owner_id: String, statuses: Dictionary, snapshot: Dictionary, revision: int) -> void:
+	if mode != MODE_HOST or not _is_ready_sender(peer_id):
+		return
+	_rpc_base_chest_operation_status.rpc_id(peer_id, owner_id, statuses, snapshot, revision)
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_base_chest_operation_status(owner_id: String, statuses: Dictionary, snapshot: Dictionary, revision: int) -> void:
+	if mode != MODE_CLIENT or owner_id != base_chest_transaction_owner_id:
+		return
+	base_chest_revision = revision
+	base_chest_snapshot_received.emit(snapshot)
+	base_chest_revision_received.emit(revision)
+	# Only terminal records are returned; unresolved/unknown operations remain in local journal.
+	for operation_id in statuses:
+		var status: Dictionary = statuses[operation_id]
+		if bool(status.get("resolved", false)):
+			_base_chest_client_journal.erase(str(operation_id))
+	_save_base_chest_client_journal()
 
 func request_elevator_action(action: String, value: int = 0) -> void:
 	if mode != MODE_CLIENT or not handshake_complete:
