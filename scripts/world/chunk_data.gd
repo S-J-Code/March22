@@ -158,18 +158,23 @@ func set_floor_height(x: int, z: int, h: float) -> void:
 	floor_height[get_index(x, z)] = h
 
 
-# T-43: stable data snapshot (never includes mesh/RID state).
-func build_network_snapshot() -> Dictionary:
-	var payload := PackedByteArray()
-	payload.append_array(density)
-	payload.append_array(material_id)
-	payload.append_array(liquid_type)
-	payload.append_array(liquid_level)
+# T-43: hash canonical chunk arrays without copying them into a snapshot payload.
+func build_network_checksum() -> String:
 	var checksum_context := HashingContext.new()
 	if checksum_context.start(HashingContext.HASH_SHA256) != OK:
+		return ""
+	checksum_context.update(density)
+	checksum_context.update(material_id)
+	checksum_context.update(liquid_type)
+	checksum_context.update(liquid_level)
+	return checksum_context.finish().hex_encode()
+
+
+# T-43: stable data snapshot (never includes mesh/RID state).
+func build_network_snapshot() -> Dictionary:
+	var checksum: String = build_network_checksum()
+	if checksum.is_empty():
 		return {}
-	checksum_context.update(payload)
-	var checksum: String = checksum_context.finish().hex_encode()
 	return {
 		"coord_x": chunk_coord.x,
 		"coord_z": chunk_coord.y,
