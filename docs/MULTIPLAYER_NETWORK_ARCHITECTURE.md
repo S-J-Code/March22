@@ -816,6 +816,11 @@ Debug overlay в dev-сборке: режим, peer ID, peers (connected/handsha
 > Изучи `docs/MULTIPLAYER_NETWORK_ARCHITECTURE.md` (§5.2, §12.1, §14 фаза B+), `AGENT.txt`, `scripts/main.gd`, `scripts/save/save_manager.gd`, `scripts/networking/network_manager.gd`. Реализуй **только T-31**: в режиме CLIENT `SaveManager` не пишет на диск и не использует имя слота хоста; `save_game()` пишет атомарно (tmp → rename, `.bak`); при `server_disconnected` клиент выходит в меню с сообщением «Соединение с хостом потеряно» без сохранения мира; вместо `multiplayer_peer = null` используй `OfflineMultiplayerPeer`. Offline-поведение не меняется. Проверь сценарий E (§15.3) и одиночный checklist. Сообщи изменённые файлы и SHA коммита. Один коммит — одна задача.
 
 
+### T-60.6 — аудит WorldPickup API после requested_count (2026-12-13)
+- Проверен базовый `scripts/items/world_pickup.gd`: актуальная сигнатура `try_pickup(inv, requested_count = -1)` сохраняет старое поведение полного подбора при default/неположительном count и ограничивает сетевой/локальный запрос количеством prop.
+- Проверен override `WreckPickup` в `scripts/surface/surface_anomaly_spawner.gd`: сигнатура совпадает с базовой и параметр `requested_count` передаётся в `super.try_pickup(inv, requested_count)`; UID помечается завершённым только после успешного подбора.
+- По известным наследникам override mismatch, аналогичный ранее найденному parser error, не обнаружен. Godot parser/runtime не запускались; аудит статический.
+
 ### T-60.5 — аудит количества и recovery сетевого сундука (2026-12-13)
 
 Проверены текущие пути `base_chest_window_ui.gd` и `network_base_chest.gd`:
