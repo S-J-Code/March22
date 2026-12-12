@@ -34,6 +34,6 @@ func _play_sound(main, position: Vector3, sound_id: String, sneaking: bool = fal
 		return
 	var is_footstep: bool = sound_id.begins_with("step_")
 	var is_pickaxe: bool = sound_id.begins_with("pickaxe_")
-	var volume_db: float = (-12.0 if sneaking else -20.0) if is_footstep else (-4.0 if is_pickaxe else -11.0)
+	var volume_db: float = (-28.0 if sneaking else -20.0) if is_footstep else (-4.0 if is_pickaxe else -11.0)
 	var in_mine: bool = main.current_location == main.Location.MINE
 	main.sound_manager.play_3d(sound_id, position, volume_db, 0.08, 120, in_mine)
