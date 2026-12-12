@@ -34,7 +34,7 @@ var authoritative_level: int = -1
 var pending_death_peers: Dictionary = {}
 var confirmed_death_peers: Dictionary = {}
 
-const PROTOCOL_VERSION: int = 21
+const PROTOCOL_VERSION: int = 22
 var GAME_VERSION: String = str(ProjectSettings.get_setting("application/config/version", "0.0.1"))
 var handshake_complete: bool = false
 var remote_protocol_version: int = -1
@@ -112,6 +112,9 @@ signal elevator_state_received(selected_level: int, max_unlocked_level: int)
 signal brush_request_received(peer_id: int, request_id: int, operation: Dictionary)
 signal brush_commit_received(commit: Dictionary)
 signal liquid_cells_received(cells: Array)
+# T-43: chunk snapshot request/response transport.
+signal chunk_snapshot_requested(peer_id: int, coord: Vector2i)
+signal chunk_snapshot_received(snapshot: Dictionary)
 var _liquid_state_sequence: int = 0
 var _last_liquid_state_sequence: int = 0
 signal brush_rejected(request_id: int, reason: String, operation: Dictionary)
@@ -1772,3 +1775,33 @@ func _rpc_player_death_owner_committed(peer_id: int) -> void:
 func _rpc_player_death_report_rejected(reason: String) -> void:
 	if mode == MODE_CLIENT:
 		player_death_report_rejected.emit(multiplayer.get_unique_id(), reason)
+
+
+# T-43: clients request authoritative chunk state; host validates the ready peer.
+func request_network_chunk_snapshot(coord: Vector2i) -> void:
+	if mode != MODE_CLIENT or not handshake_complete:
+		return
+	_rpc_request_chunk_snapshot.rpc_id(1, coord)
+
+
+func send_network_chunk_snapshot(peer_id: int, snapshot: Dictionary) -> void:
+	if mode != MODE_HOST or not _is_ready_sender(peer_id) or snapshot.is_empty():
+		return
+	_rpc_chunk_snapshot.rpc_id(peer_id, snapshot)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_chunk_snapshot(coord: Vector2i) -> void:
+	if mode != MODE_HOST:
+		return
+	var sender_id: int = multiplayer.get_remote_sender_id()
+	if not _is_ready_sender(sender_id):
+		return
+	chunk_snapshot_requested.emit(sender_id, coord)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_chunk_snapshot(snapshot: Dictionary) -> void:
+	if mode != MODE_CLIENT or not handshake_complete or snapshot.size() > 16:
+		return
+	chunk_snapshot_received.emit(snapshot)
