@@ -13,6 +13,7 @@ var target_position: Vector3 = Vector3.ZERO
 var target_yaw: float = 0.0
 var target_flashlight_on: bool = true
 var target_equipped_tool: int = PlayerModelRig.EquippedTool.NONE
+var target_sneaking: bool = false
 var has_network_pose: bool = false
 var is_network_dead: bool = false
 var _network_audio_loops: Dictionary = {}
@@ -44,7 +45,7 @@ func set_network_audio_loop(loop_id: String, active: bool) -> void:
 	player.name = "RemoteLoop_" + loop_id
 	player.stream = stream
 	player.bus = "CaveSFX"
-	player.volume_db = -12.0 if loop_id == "drill" else -11.0
+	player.volume_db = -8.0 if loop_id == "drill" else -7.0
 	player.max_distance = 24.0
 	player.unit_size = 8.0
 	player.position = Vector3(0.0, 0.45, -0.35)
@@ -81,13 +82,14 @@ func _ready() -> void:
 	visuals.add_child(model_rig)
 	model_rig.set_suit_powered(true)
 
-func apply_network_pose(world_position: Vector3, yaw: float, flashlight_on: bool = true, moving: bool = false, equipped_tool: int = PlayerModelRig.EquippedTool.NONE) -> void:
+func apply_network_pose(world_position: Vector3, yaw: float, flashlight_on: bool = true, moving: bool = false, equipped_tool: int = PlayerModelRig.EquippedTool.NONE, sneaking: bool = false) -> void:
 	if is_network_dead:
 		return
 	target_position = world_position
 	target_yaw = yaw
 	target_flashlight_on = flashlight_on
 	target_equipped_tool = equipped_tool
+	target_sneaking = sneaking
 	flashlight.visible = flashlight_on
 	flashlight_spill.visible = flashlight_on
 	if model_rig != null:
@@ -107,7 +109,7 @@ func _process(delta: float) -> void:
 		var move_velocity: Vector3 = (global_position - old_position) / maxf(delta, 0.001)
 		velocity = move_velocity
 		model_rig.set_equipped_tool(target_equipped_tool as PlayerModelRig.EquippedTool)
-		model_rig.update_animation_v2(delta, move_velocity, -visuals.global_transform.basis.z, false, true, 0.0)
+		model_rig.update_animation_v2(delta, move_velocity, -visuals.global_transform.basis.z, false, target_sneaking, 0.0)
 
 func apply_network_death(death_position: Vector3) -> void:
 	_stop_network_audio_loops()
