@@ -27,6 +27,7 @@ var _raid_ready_dialog: ConfirmationDialog = null
 var _raid_pending_token: int = 0
 var _applying_network_chest_snapshot: bool = false
 var _base_chest_revision: int = 0
+var _base_chest_processed_request_ids: Dictionary = {}
 var _network_brush_rate_ms: Dictionary = {}
 var _network_brush_applied_ops: Dictionary = {}
 var _network_brush_applied_order: Array[int] = []
