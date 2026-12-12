@@ -326,7 +326,7 @@ static func compute_data_hash() -> String:
 | `_rpc_request_chunk_snapshot` / `_rpc_chunk_snapshot` | C→H / H→C | 0 reliable | координата чанка; хост проверяет ready peer и выдаёт Dictionary snapshot (coord, seed/generator version, `chunk_version`, arrays, SHA-256 checksum по последовательной конкатенации density/material/liquid type/liquid level) |
 | Raid: `_rpc_set_ready`, `_rpc_ready_state`, `_rpc_begin_loading`, `_rpc_load_result`, `_rpc_load_progress`, `_rpc_commit_transition`, `_rpc_abort_transition` | §7 | 0 reliable | token, состояние готовности, snapshot локации, spawn data / прогресс загрузки |
 
-**Запланированные (не реализованы):** `ping/pong` (T-37), `vitals` (P1), `chunk_audit` и автоматическое восстановление mismatch (T-43; protocol 23 checksum audit RPC добавлен: host отвечает canonical checksum/version, client при mismatch запрашивает snapshot; периодический scheduler и повторная проверка после snapshot ещё не реализованы), `liquid_diff` (T-42), `station_action`, `req_build/build_spawned` (T-62), `progression_state`.
+**Запланированные (не реализованы):** `ping/pong` (T-37), `vitals` (P1), `chunk_audit` и автоматическое восстановление mismatch (T-43; protocol 23 checksum audit RPC добавлен: host отвечает canonical checksum/version, client при mismatch запрашивает snapshot; periodic audit scheduler подключён (до 4 активных чанков каждые 8 секунд), повторная проверка идёт следующим циклом audit), `liquid_diff` (T-42), `station_action`, `req_build/build_spawned` (T-62), `progression_state`.
 
 ### 6.5 История протокола
 
