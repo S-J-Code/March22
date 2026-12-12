@@ -868,3 +868,34 @@ Debug overlay в dev-сборке: режим, peer ID, peers (connected/handsha
 - Не добавлял автоматическую компенсацию: без сохранения pending операции и авторитетной проверки client inventory это может породить дублирование/потерю предметов. Recovery требует отдельного протокола с session-independent operation identity и явным состоянием «committed / rejected / unknown», а не простого resend.
 - Ручной regression сценарий для T-60.5: (1) deposit предмет, разорвать связь до ACK, reconnect и проверить source+chest; (2) withdraw, разорвать связь после host commit до ACK, reconnect и проверить chest+inventory; (3) disconnect до host receive, затем reconnect; (4) повторить request ID в той же сессии; (5) stale revision/full chest при recovery. Для каждого случая фиксировать, что предмет существует ровно в одном ожидаемом месте.
 - Аудит статический; Godot parser/runtime и сетевые fault-injection тесты не запускались. T-60.5 recovery при disconnect остаётся открытым.
+
+
+### T-60.5.9 — проект безопасного reconnect reconciliation (2026-12-13)
+
+**Решение: не делать blind resend и не считать snapshot сундука доказательством завершения личной транзакции.** Текущие request ID и host cache привязаны к peer/runtime; после reconnect старый результат может быть неизвестен клиенту.
+
+#### Идентичность операции и журнал
+- Каждому клиентскому профилю назначается стабильный `client_transaction_owner_id` (UUID, сохраняется в локальном профиле; не использовать ENet peer ID).
+- Каждая операция получает уникальный `operation_id` (UUID) и типизированный payload: `chest_deposit` / `chest_withdraw`, source slot + item ID/count/meta для deposit либо chest slot + count для withdraw, плюс исходная chest revision.
+- Клиент записывает операцию в локальный journal **до отправки RPC**. Запись хранит состояние `prepared`, `host_committed`, `owner_applied`, `resolved` и исходный слот/содержимое для сверки. Journal не очищается при обычном disconnect; удаляется только после reconciliation.
+- Хост dedupe/status store индексируется `(client_transaction_owner_id, operation_id)`, а не peer ID. Для повторного operation ID хост возвращает сохранённый результат, не исполняя операцию повторно. Для гарантии после host restart нужен persistent store; простой runtime cache на 128 записей недостаточен.
+
+#### Статусы и reconnect
+- Протокол должен отвечать `unknown`, `prepared`, `committed` или `rejected` и включать operation ID, тип, фактическое количество, chest revision и snapshot/дельту authoritative сундука.
+- После reconnect клиент сначала отправляет список unresolved operation ID и свой журналируемый исходный inventory state/идентификатор профиля; хост отвечает статусами. Только после этого UI разрешает повторные операции.
+- `unknown` не означает «безопасно повторить»: клиент сверяет source slot и authoritative chest; если доказать исход невозможно, операция остаётся unresolved и показывается явный recovery prompt, а не автоматический transfer.
+
+#### Предлагаемая транзакционная последовательность
+1. `prepare`: клиент фиксирует operation ID и блокирует локальный source slot (deposit) либо выбранную вместимость (withdraw); хост проверяет revision/предмет/количество и резервирует chest slot/count, не меняя окончательное содержимое.
+2. `prepared` ACK содержит token, фактическое количество и lease/deadline. Операция не принимается повторно под другим ID.
+3. `commit`: клиент применяет локальную сторону идемпотентно по operation ID и подтверждает `owner_applied`; для deposit локальный source удаляется только после подтверждения host commit и повторной проверки/резерва источника.
+4. Хост завершает операцию, снимает reservation, фиксирует terminal result и рассылает новый chest snapshot/revision. На reconnect журнал/статус позволяет завершить или отменить reservation без двойного перемещения.
+5. Timeout/disconnect освобождает только неподтверждённый prepare; committed операция не отменяется автоматически. Её статус возвращается через reconciliation.
+
+#### Инварианты и критерии приёмки
+- Одна операция с тем же owner ID + operation ID меняет состояние максимум один раз, включая повтор RPC и reconnect.
+- Предмет не списывается с одной стороны до гарантированного результата на другой; все переходы между `prepared` и terminal state восстанавливаемы по журналу.
+- Reservation имеет TTL и cleanup при peer leave/timeout, но committed journal остаётся доступен для reconnect.
+- Проверить fault injection на каждой границе prepare/ACK/commit/owner apply/final ACK, reconnect с новым peer ID, повтор операции, host restart, stale revision, полный инвентарь/сундук, изменение source slot и duplicate messages. Проверка — предмет ровно в одном ожидаемом месте либо операция явно unresolved без автоматического дубля.
+
+Это архитектурный план, не реализация. До внедрения T-60.5 остаётся открытой; нельзя заявлять exactly-once/reconnect recovery.
