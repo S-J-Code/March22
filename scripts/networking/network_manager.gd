@@ -34,7 +34,7 @@ var authoritative_level: int = -1
 var pending_death_peers: Dictionary = {}
 var confirmed_death_peers: Dictionary = {}
 
-const PROTOCOL_VERSION: int = 23
+const PROTOCOL_VERSION: int = 24
 var GAME_VERSION: String = str(ProjectSettings.get_setting("application/config/version", "0.0.1"))
 var handshake_complete: bool = false
 var remote_protocol_version: int = -1
@@ -1440,11 +1440,11 @@ func commit_corpse_item(corpse_key: String, request_id: int, accepted_count: int
 	_rpc_corpse_item_commit.rpc_id(1, corpse_key, request_id, accepted_count)
 
 
-func request_pickup(net_id: int) -> int:
-	if mode != MODE_CLIENT or not handshake_complete or net_id <= 0:
+func request_pickup(net_id: int, requested_count: int = 9999) -> int:
+	if mode != MODE_CLIENT or not handshake_complete or net_id <= 0 or requested_count <= 0 or requested_count > 9999:
 		return -1
 	_pickup_request_id += 1
-	_rpc_request_pickup.rpc_id(1, net_id, _pickup_request_id)
+	_rpc_request_pickup.rpc_id(1, net_id, requested_count, _pickup_request_id)
 	return _pickup_request_id
 
 func commit_pickup(request_id: int, accepted_count: int) -> void:
@@ -1542,8 +1542,8 @@ func complete_pickup_request(peer_id: int, request_id: int, accepted: bool, prop
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func _rpc_request_pickup(net_id: int, request_id: int) -> void:
-	if mode != MODE_HOST or not handshake_complete or net_id <= 0 or request_id <= 0:
+func _rpc_request_pickup(net_id: int, requested_count: int, request_id: int) -> void:
+	if mode != MODE_HOST or not handshake_complete or net_id <= 0 or requested_count <= 0 or requested_count > 9999 or request_id <= 0:
 		return
 	var sender_id: int = multiplayer.get_remote_sender_id()
 	if not _is_ready_sender(sender_id):
