@@ -137,21 +137,27 @@ func _has_any_item() -> bool:
 
 
 
-func take_single_slot(slot_idx: int) -> void:
+func take_single_slot(slot_idx: int, requested_amount: int = -1) -> void:
 	if current_corpse == null or not is_instance_valid(current_corpse) or _player_inventory == null:
 		return
 	var sd: Dictionary = current_corpse.get_loot_slot(slot_idx)
 	var item: ItemData = sd.get("item") as ItemData
 	if item == null:
 		return
-	var count: int = int(sd.get("count", 1))
+	var available: int = int(sd.get("count", 1))
+	var count: int = available if requested_amount <= 0 else mini(requested_amount, available)
+	if count <= 0:
+		return
 	var meta: Dictionary = (sd.get("meta", {}) as Dictionary).duplicate(true)
 	var leftover: int = _player_inventory.add_item(item, count, meta)
-	if leftover <= 0:
-		current_corpse.set_loot_slot(slot_idx, _player_inventory._empty_slot())
-	elif leftover < count:
-		sd["count"] = leftover
-		current_corpse.set_loot_slot(slot_idx, sd)
+	var moved: int = count - leftover
+	if moved > 0:
+		var remaining: int = available - moved
+		if remaining <= 0:
+			current_corpse.set_loot_slot(slot_idx, _player_inventory._empty_slot())
+		else:
+			sd["count"] = remaining
+			current_corpse.set_loot_slot(slot_idx, sd)
 	refresh()
 
 
