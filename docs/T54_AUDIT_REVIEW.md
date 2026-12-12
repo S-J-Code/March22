@@ -92,3 +92,12 @@
 - **Lifecycle pickup cleanup подтверждён в текущих файлах.** `network_lifecycle.gd::peer_left()` освобождает offers/reservations отключившегося peer; `session_ended()` очищает pickup offers, reservations и клиентский result cache/order. `network_manager.gd` сбрасывает request counters и result cache при leave session и удаляет peer-scoped cache при disconnect.
 
 **Решение по T-54.2:** статически подтверждены reservation против host-local pickup, ограничение commit по offered_count, cache/replay guard и очистка по lifecycle. Неподтверждённые риски — зависший offer при потере commit, reconnect/late-result поведение и реальная атомарность при одновременных действиях. До runtime проверки не считать T-54.2 полностью закрытой.
+
+
+## T-54.5 — prop state traffic, статический follow-up (2026-12-13)
+
+- В `WorldPickup._process()` подтверждён постоянный unreliable prop_state каждые 0.20 с у любого host pickup с net_id, пока объект жив. До этой правки `_network_settled` объявлялся, но не устанавливался в true ни в одном найденном callsite; settled RPC существовал в NetworkManager, но не вызывался.
+- В `scripts/items/world_pickup.gd` добавлен settle gate: при линейной скорости ≤ 0.08 и угловой ≤ 0.12 в течение 1.25 с host отправляет reliable settled pose и прекращает регулярные state update для этого pickup. При движении quiet timer сбрасывается. Обычная частота обновления движущихся props остаётся 5 Hz.
+- Это снижает бесконечный state traffic неподвижных pickups; для каждого объекта при settle остаётся один reliable пакет вместо постоянных 5 state-пакетов в секунду. Измерение общего сетевого эффекта требует runtime/profiling.
+- Flare продолжает синхронизировать burn_left/lit раз в 0.5 с во время горения; Dynamite state каждые 0.1 с до взрыва. Их частоты не менялись, чтобы не ухудшить позиционную коррекцию/визуальный fuse без runtime замеров.
+- Проверка только статическая. Godot parser/runtime, двухпроцессная физика и reconnect snapshot не запускались. Не считать T-54.5 закрытой до проверки settle RPC, позднего snapshot и корректности неподвижных/медленно движущихся pickup.
