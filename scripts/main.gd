@@ -2420,6 +2420,8 @@ func _on_context_menu_action(action_id: int, ctx: Dictionary) -> void:
 	match action_id:
 		ItemContextMenuUI.ActionId.INSPECT:
 			_open_inspect(slot_data)
+		ItemContextMenuUI.ActionId.SPLIT_STACK:
+			_open_stack_split_dialog(container_id, slot_idx, slot_data)
 		ItemContextMenuUI.ActionId.TAKE_LOOT:
 			var loot_owner: Node = ctx.get("loot_owner") as Node
 			if humanoid_loot_window != null and humanoid_loot_window.visible \
@@ -2457,6 +2459,43 @@ func _on_context_menu_action(action_id: int, ctx: Dictionary) -> void:
 			if not uc.is_empty():
 				var res: Dictionary = player.inventory.unload_weapon_ref(uc, ui)
 				player.status_message.emit(str(res.get("msg", "")), 1.6)
+
+
+func _open_stack_split_dialog(container_id: String, slot_idx: int, slot_data: Dictionary) -> void:
+	var item: ItemData = slot_data.get("item") as ItemData
+	var stack_count: int = int(slot_data.get("count", 0))
+	if item == null or item.max_stack <= 1 or stack_count <= 1:
+		return
+	var dialog := ConfirmationDialog.new()
+	dialog.title = "Разделить стак: %s" % item.display_name
+	dialog.dialog_text = "Сколько предметов перенести в новый слот? (1–%d)" % (stack_count - 1)
+	dialog.ok_button_text = "Разделить"
+	dialog.cancel_button_text = "Отмена"
+	dialog.min_size = Vector2(300, 120)
+	var amount_input := SpinBox.new()
+	amount_input.min_value = 1
+	amount_input.max_value = stack_count - 1
+	amount_input.step = 1
+	amount_input.value = maxi(1, floori(stack_count / 2.0))
+	amount_input.custom_minimum_size = Vector2(260, 32)
+	dialog.add_child(amount_input)
+	ui_layer.add_child(dialog)
+	dialog.confirmed.connect(func() -> void:
+		var result: Dictionary = player.inventory.split_stack(container_id, slot_idx, int(amount_input.value))
+		if bool(result.get("ok", false)):
+			player.status_message.emit("Разделено: %d шт. Осталось: %d шт." % [
+				int(result.get("moved", 0)), int(result.get("remaining", 0))], 2.0)
+		else:
+			var reason: String = str(result.get("reason", ""))
+			var message: String = "Не удалось разделить стак"
+			if reason == "no_space":
+				message = "Нет свободного слота для разделения"
+			player.status_message.emit(message, 2.0)
+		dialog.queue_free()
+	)
+	dialog.canceled.connect(func() -> void: dialog.queue_free())
+	dialog.popup_centered()
+
 
 
 func _reset_network_brush_session_state() -> void:
