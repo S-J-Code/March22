@@ -2779,6 +2779,7 @@ func _on_network_chunk_checksum_requested(peer_id: int, coord: Vector2i) -> void
 func _on_network_chunk_checksum_received(coord: Vector2i, _host_chunk_version: int, host_checksum: String) -> void:
 	if Net.mode != Net.MODE_CLIENT or world_manager == null or not is_instance_valid(world_manager):
 		return
+	world_manager.mark_network_chunk_checksum_received(coord)
 	var local_audit: Dictionary = world_manager.build_network_chunk_checksum(coord)
 	if local_audit.is_empty() or str(local_audit.get("checksum", "")) != host_checksum:
 		Net.request_network_chunk_snapshot(coord)
