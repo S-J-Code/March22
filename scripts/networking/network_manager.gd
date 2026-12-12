@@ -611,7 +611,7 @@ func _rpc_submit_player_pose(world_position: Vector3, yaw: float, flashlight_on:
 		return
 	# Host also needs to apply the client pose locally; rpc() only sends to remote peers.
 	player_pose_received.emit(sender_id, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking)
-	_send_to_ready_peers(_rpc_replicate_player_pose, [sender_id, world_position, yaw, flashlight_on, moving, equipped_tool])
+	_send_to_ready_peers(_rpc_replicate_player_pose, [sender_id, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking])
 
 @rpc("authority", "call_remote", "unreliable")
 func _rpc_replicate_player_pose(peer_id: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool) -> void:
