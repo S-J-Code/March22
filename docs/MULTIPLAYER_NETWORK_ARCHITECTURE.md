@@ -527,7 +527,7 @@ Seed и `GENERATOR_VERSION` фиксируются в сессии и сверя
 - Для координаты не создаётся второй checksum request, пока первый не завершился ответом; pending marker снимается по ответу, unload или смене мира.
 - HOST проверяет готовность peer и отвечает checksum/version. CLIENT сравнивает checksum; mismatch вызывает запрос полного snapshot.
 - Snapshot apply валидирует level/seed/generator version, координату, форму массивов и SHA-256; успешное применение обновляет chunk data/version и пересобирает активный чанк. Отказ не применяется частично.
-- `chunk_version` передаётся в snapshot, но пока не сохраняется вместе с `world_deltas`; mismatch версий в `brush_commit` остаётся debug-логом (D-06 полностью не закрыт persistence-частью).
+- `chunk_version` передаётся в snapshot и сохраняется per-level в `world_chunk_versions` вместе с `world_deltas`; после replay дельт сохранённая версия восстанавливается при создании ChunkData. `brush_commit` mismatch остаётся debug-логом: version ledger сохраняется локально на стороне authority/save owner, но не передаётся отдельным commit-полем.
 - Runtime критерий T-43: mismatch исправляется и подтверждается повторным audit; нужны проверки копания, базальта, жидкостей, unload/reload и длительной сессии. Godot runtime здесь не запускался; крупный payload и reliable RPC лимиты требуют отдельной проверки.
 
 ### 9.4 Жидкости и шум
