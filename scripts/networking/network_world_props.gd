@@ -33,9 +33,25 @@ func apply_snapshot(main, props: Array) -> void:
 	for node in main.get_tree().get_nodes_in_group("world_pickups") + main.get_tree().get_nodes_in_group("flares") + main.get_tree().get_nodes_in_group("dynamite_entities"):
 		if is_instance_valid(node) and int(node.get("net_id")) > 0:
 			node.queue_free()
-	for prop in props:
-		if prop is Dictionary:
-			spawn_prop(main, prop as Dictionary)
+	var seen_net_ids: Dictionary = {}
+	for raw_prop in props:
+		if not (raw_prop is Dictionary):
+			continue
+		var prop: Dictionary = raw_prop as Dictionary
+		var net_id: int = int(prop.get("net_id", 0))
+		var position: Variant = prop.get("position", null)
+		var rotation: Variant = prop.get("rotation", null)
+		var kind: String = str(prop.get("kind", "pickup"))
+		if net_id <= 0 or seen_net_ids.has(net_id):
+			continue
+		if not (position is Vector3) or not (rotation is Vector3):
+			continue
+		if not (position as Vector3).is_finite() or not (rotation as Vector3).is_finite():
+			continue
+		if kind not in ["pickup", "flare", "dynamite"]:
+			continue
+		seen_net_ids[net_id] = true
+		spawn_prop(main, prop)
 
 
 func spawn_prop(main, prop: Dictionary) -> void:
