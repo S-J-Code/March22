@@ -2679,6 +2679,11 @@ func mark_network_chunk_checksum_received(coord: Vector2i) -> void:
 	_network_chunk_audit_pending.erase(coord)
 
 
+# T-43: allow the next checksum audit to retry after a rejected snapshot.
+func mark_network_chunk_snapshot_rejected(coord: Vector2i) -> void:
+	_network_snapshot_requested_chunks.erase(coord)
+
+
 func build_network_chunk_snapshot(coord: Vector2i) -> Dictionary:
 	var data: ChunkData = _get_or_create_data(coord)
 	if data == null:
