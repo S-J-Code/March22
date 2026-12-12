@@ -617,6 +617,64 @@ func get_add_capacity(item: ItemData, amount: int, meta_data: Dictionary = {}) -
 	return amount - rem
 
 
+# T-60.1: split a plain stack into a new free inventory slot.
+# Only stackable, metadata-free items can be split; equipped/container slots are excluded.
+func split_stack(container_id: String, idx: int, amount: int) -> Dictionary:
+	var source_container: String = container_id
+	var source_idx: int = idx
+	if source_container == "hotbar":
+		var target: Dictionary = get_hotbar_target(source_idx)
+		source_container = str(target.get("container", ""))
+		source_idx = int(target.get("index", -1))
+	if source_container not in ["backpack", "belt", "chest"] or source_idx < 0:
+		return {"ok": false, "reason": "invalid_source"}
+
+	var source: Dictionary = get_slot(source_container, source_idx)
+	var item: ItemData = source.get("item") as ItemData
+	var count: int = int(source.get("count", 0))
+	var meta: Dictionary = source.get("meta", {}) as Dictionary
+	if item == null or item.max_stack <= 1 or count <= 1 or not meta.is_empty():
+		return {"ok": false, "reason": "not_splittable"}
+	if amount <= 0 or amount >= count:
+		return {"ok": false, "reason": "invalid_amount"}
+
+	# Prefer an empty slot in the same container, then other regular inventory areas.
+	var destination_container: String = ""
+	var destination_idx: int = -1
+	for c_id in [source_container, "backpack", "belt", "chest"]:
+		if destination_container != "":
+			break
+		var slots: Array[Dictionary] = _get_array_for_container(c_id)
+		for i in range(slots.size()):
+			if c_id == source_container and i == source_idx:
+				continue
+			if slots[i].get("item") == null:
+				destination_container = c_id
+				destination_idx = i
+				break
+	if destination_container.is_empty():
+		return {"ok": false, "reason": "no_space"}
+
+	# All validation is complete; commit both slot changes together.
+	var destination: Dictionary = _empty_slot()
+	destination["item"] = item
+	destination["count"] = amount
+	destination["meta"] = meta.duplicate(true)
+	source["count"] = count - amount
+	set_slot_direct(destination_container, destination_idx, destination)
+	inventory_changed.emit()
+	return {
+		"ok": true,
+		"item_id": item.id,
+		"moved": amount,
+		"remaining": count - amount,
+		"source_container": source_container,
+		"source_index": source_idx,
+		"destination_container": destination_container,
+		"destination_index": destination_idx,
+	}
+
+
 func add_item(item, amount: int, meta_data: Dictionary = {}) -> int:
 	if item == null or amount <= 0:
 		return 0
