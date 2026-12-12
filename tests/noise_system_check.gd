@@ -221,7 +221,7 @@ class ListenerStub extends Node:
 	var sensitivity: float = 1.0
 	var heard_count: int = 0
 	var last_pos: Vector3 = Vector3.ZERO
-	func on_noise_heard(pos: Vector3, _strength: float, _noise_id: String) -> void:
+	func on_noise_heard(pos: Vector3, _strength: float, _noise_id: String, _source_peer_id: int = 0) -> void:
 		heard_count += 1
 		last_pos = pos
 
