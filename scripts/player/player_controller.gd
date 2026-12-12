@@ -932,7 +932,7 @@ func _open_pickup_amount_dialog(pickup: WorldPickup) -> void:
 	amount_input.value = pickup.count
 	amount_input.custom_minimum_size = Vector2(260, 32)
 	dialog.add_child(amount_input)
-	add_child(dialog)
+	get_tree().root.add_child(dialog)
 	dialog.confirmed.connect(func() -> void:
 		if not is_instance_valid(pickup):
 			status_message.emit("Предмет уже исчез", 1.5)
