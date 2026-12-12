@@ -171,11 +171,15 @@ func handle_item_commit(main, peer_id: int, corpse_key: String, request_id: int,
 	var revision: int = int(main._network_corpse_revisions.get(offered_corpse_key, 0))
 	var slot_idx: int = int(offer.get("slot", -1))
 	if slot_idx < 0 or slot_idx >= int(corpse.call("get_loot_slot_count")):
+		main._network_corpse_pending_offers.erase(offer_key)
+		main._network_corpse_slot_reservations.erase("%s:%d" % [offered_corpse_key, slot_idx])
 		Net.send_corpse_transaction_result(peer_id, offered_corpse_key, request_id, false, serialize_loot(main, corpse), revision, "Corpse changed during transfer.")
 		return
 	var slot: Dictionary = corpse.call("get_loot_slot", slot_idx).duplicate(true)
 	var item: ItemData = slot.get("item") as ItemData
 	if item == null or item.id != str(offer.get("item_id", "")) or int(slot.get("count", 0)) < offered_count or (slot.get("meta", {}) as Dictionary) != (offer.get("meta", {}) as Dictionary):
+		main._network_corpse_pending_offers.erase(offer_key)
+		main._network_corpse_slot_reservations.erase("%s:%d" % [offered_corpse_key, slot_idx])
 		Net.send_corpse_transaction_result(peer_id, offered_corpse_key, request_id, false, serialize_loot(main, corpse), revision, "Corpse slot changed during transfer.")
 		return
 	# All commit identity and slot checks passed; release the reservation once.
