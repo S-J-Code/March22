@@ -42,6 +42,39 @@ func transaction_requested(main, peer_id: int, operation: Dictionary, request_id
 					withdraw_sd["count"] = withdraw_count
 					main.base_world.chest.set_loot_slot(slot_idx, {"item": null, "count": 0, "meta": {}} if withdraw_count <= 0 else withdraw_sd)
 					accepted = true
+	# Client returns the portion of an accepted withdrawal that did not fit
+	# locally. Host validates item/count and restores it to the original slot.
+	elif str(operation.get("type", "")) == "chest_withdraw_recovery":
+		var expected_revision := int(operation.get("revision", -1))
+		var slot_idx := int(operation.get("slot", -1))
+		var item_id := str(operation.get("item_id", ""))
+		var recovery_count := int(operation.get("count", 0))
+		var meta: Dictionary = operation.get("meta", {}) as Dictionary
+		var db: Node = main.get_tree().root.get_node_or_null("GameDB")
+		var item: ItemData = db.call("make_item_data", item_id) as ItemData if db != null else null
+		if expected_revision != main._base_chest_revision:
+			reason = "stale_revision"
+		elif slot_idx < 0 or slot_idx >= main.base_world.chest.get_loot_slot_count():
+			reason = "slot_out_of_range"
+		elif item == null or recovery_count <= 0 or recovery_count > 999:
+			reason = "invalid_item_or_count"
+		else:
+			var target: Dictionary = main.base_world.chest.get_loot_slot(slot_idx)
+			var target_item: ItemData = target.get("item") as ItemData
+			var target_count := int(target.get("count", 0))
+			var target_meta: Dictionary = target.get("meta", {}) as Dictionary
+			if target_item == null:
+				main.base_world.chest.set_loot_slot(slot_idx, {"item": item, "count": recovery_count, "meta": meta.duplicate(true)})
+				accepted = true
+			elif target_item.id == item.id and target_meta == meta and item.max_stack > 1 and target_count + recovery_count <= item.max_stack:
+				target["count"] = target_count + recovery_count
+				main.base_world.chest.set_loot_slot(slot_idx, target)
+				accepted = true
+			else:
+				reason = "recovery_slot_conflict"
+		if accepted:
+			main.base_world.chest._update_label()
+			main.base_world.chest.loot_changed.emit()
 	# Client deposit: host validates item definition/count and inserts into canonical chest.
 	elif str(operation.get("type", "")) == "chest_deposit":
 		var expected_revision := int(operation.get("revision", -1))
