@@ -223,9 +223,22 @@ func get_level_delta_count(level_num: int) -> int:
 func apply_saved_deltas_to_world(level_num: int, world_mgr: WorldManager) -> void:
 	if level_num <= 0 or world_mgr == null or not is_instance_valid(world_mgr):
 		return
+	var lkey: String = str(clampi(level_num, 1, MAX_MINE_LEVEL))
 	var deltas: Dictionary = data.get("world_deltas", {})
-	var list: Array = deltas.get(str(clampi(level_num, 1, MAX_MINE_LEVEL)), [])
+	var list: Array = deltas.get(lkey, [])
 	world_mgr.set_level_deltas(list)
+	var all_versions: Dictionary = data.get("world_chunk_versions", {})
+	var saved_versions: Variant = all_versions.get(lkey, {})
+	world_mgr.set_saved_chunk_versions(saved_versions if saved_versions is Dictionary else {})
+
+
+# T-43/D-06: persist the world's known per-chunk versions alongside its dig deltas.
+func capture_level_chunk_versions(level_num: int, world_mgr: WorldManager) -> void:
+	if level_num <= 0 or world_mgr == null or not is_instance_valid(world_mgr):
+		return
+	var all_versions: Dictionary = data.get("world_chunk_versions", {})
+	all_versions[str(clampi(level_num, 1, MAX_MINE_LEVEL))] = world_mgr.get_saved_chunk_versions()
+	data["world_chunk_versions"] = all_versions
 
 
 # ── Маркеры файеров по уровням ───────────────────────────────
