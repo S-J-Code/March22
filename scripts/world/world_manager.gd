@@ -2605,3 +2605,36 @@ func find_path(from_pos: Vector3, to_pos: Vector3, flying: bool = false) -> Pack
 	for pt in astar.get_point_path(s, t):
 		result.append(Vector3(pt.x, 0.0, pt.y))
 	return result
+
+
+# T-43: expose canonical chunk state for the network snapshot pipeline.
+func build_network_chunk_snapshot(coord: Vector2i) -> Dictionary:
+	var data: ChunkData = _get_or_create_data(coord)
+	if data == null:
+		return {}
+	var snapshot: Dictionary = data.build_network_snapshot()
+	snapshot["level"] = current_level
+	snapshot["seed"] = world_seed
+	snapshot["generator_version"] = GENERATOR_VERSION
+	return snapshot
+
+
+func apply_network_chunk_snapshot(snapshot: Dictionary) -> bool:
+	if int(snapshot.get("level", -1)) != current_level or \
+	   int(snapshot.get("seed", -1)) != world_seed or \
+	   int(snapshot.get("generator_version", -1)) != GENERATOR_VERSION:
+		return false
+	var coord := Vector2i(int(snapshot.get("coord_x", 2147483647)), int(snapshot.get("coord_z", 2147483647)))
+	if abs(coord.x) > 1000000 or abs(coord.y) > 1000000:
+		return false
+	var data: ChunkData = _get_or_create_data(coord)
+	if data == null or not data.apply_network_snapshot(snapshot):
+		return false
+	chunk_data_map[coord] = data
+	if active_chunks.has(coord):
+		var node: ChunkNode = active_chunks.get(coord) as ChunkNode
+		if node != null and is_instance_valid(node):
+			node.rebuild(data, _cave_noise, wall_material, liquid_material, biome, _floor_mat)
+			data.is_dirty = false
+			data.is_liquid_dirty = false
+	return true
