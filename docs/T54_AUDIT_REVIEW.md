@@ -101,3 +101,12 @@
 - Это снижает бесконечный state traffic неподвижных pickups; для каждого объекта при settle остаётся один reliable пакет вместо постоянных 5 state-пакетов в секунду. Измерение общего сетевого эффекта требует runtime/profiling.
 - Flare продолжает синхронизировать burn_left/lit раз в 0.5 с во время горения; Dynamite state каждые 0.1 с до взрыва. Их частоты не менялись, чтобы не ухудшить позиционную коррекцию/визуальный fuse без runtime замеров.
 - Проверка только статическая. Godot parser/runtime, двухпроцессная физика и reconnect snapshot не запускались. Не считать T-54.5 закрытой до проверки settle RPC, позднего snapshot и корректности неподвижных/медленно движущихся pickup.
+
+
+## Повторная сверка P-04/P-07 — актуальное состояние (2026-12-13)
+
+- **P-04 drop ACK/refund уже реализован в текущем main.** `NetworkManager` принимает request_id, валидирует ready peer, возвращает cached result при повторном request, отправляет result на host-local или client. `PlayerController.drop_specific_slot()` сохраняет extracted slot в `_pending_network_drops`; отказ host возвращает предмет через `InventoryComponent.add_item()`, session end также возвращает pending drops. Поэтому исходный P-04 нельзя считать текущим отсутствием ACK/refund. Остаётся проверить runtime-сценарии capacity изменившегося инвентаря, повторного результата и disconnect.
+- **P-07 частично закрыт визуальной репликацией.** Клиентская `DynamiteEntity._process()` не запускает gameplay fuse/explode; это сохраняет authority. Host после взрыва вызывает `Net.broadcast_dynamite_explosion()`, а client получает событие и `network_world_props.show_dynamite_explosion()` запускает ExplosionFX без gameplay damage/terrain. Следовательно, FX broadcast в коде есть; исходное утверждение аудита, что клиенты не получают визуальный взрыв, устарело. Остаётся визуально проверить fuse/particles и корректность late-join/snapshot; explosion event сам по себе не является историческим snapshot.
+- **Flare client prediction присутствует.** Клиентский `FlareEntity._process()` уменьшает локальный `_time_left` и обновляет flicker, а host каждые 0.5 с корректирует burn_left/lit; по завершении host отправляет spent state. Runtime точность таймера и переход marker не проверены.
+
+Эти уточнения относятся к статическому состоянию текущего main и не отменяют runtime-проверки из раздела «Что не считать доказанным без запуска».
