@@ -928,10 +928,11 @@ func _rpc_request_noise(position: Vector3, noise_id: String, multiplier: float) 
 	if not position.is_finite() or not is_finite(multiplier) or multiplier < 0.0 or multiplier > 2.0:
 		return
 	var now_ms: int = Time.get_ticks_msec()
-	var previous_ms: int = int(_last_noise_request_by_peer.get(sender_id, -1000000))
-	if now_ms - previous_ms < 25:
+	var peer_times: Dictionary = _last_noise_request_by_peer.get(sender_id, {}) as Dictionary
+	if now_ms - int(peer_times.get(noise_id, -1000000)) < 25:
 		return
-	_last_noise_request_by_peer[sender_id] = now_ms
+	peer_times[noise_id] = now_ms
+	_last_noise_request_by_peer[sender_id] = peer_times
 	noise_requested.emit(sender_id, position, noise_id, multiplier)
 
 
@@ -957,9 +958,11 @@ func _rpc_request_sound_event(position: Vector3, sound_id: String) -> void:
 	if not _is_ready_sender(sender_id) or not position.is_finite():
 		return
 	var now_ms: int = Time.get_ticks_msec()
-	if now_ms - int(_last_sound_request_by_peer.get(sender_id, -1000000)) < 80:
+	var peer_times: Dictionary = _last_sound_request_by_peer.get(sender_id, {}) as Dictionary
+	if now_ms - int(peer_times.get(sound_id, -1000000)) < 80:
 		return
-	_last_sound_request_by_peer[sender_id] = now_ms
+	peer_times[sound_id] = now_ms
+	_last_sound_request_by_peer[sender_id] = peer_times
 	sound_event_requested.emit(sender_id, position, sound_id)
 
 
