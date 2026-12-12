@@ -293,7 +293,7 @@ static func compute_data_hash() -> String:
 
 При добавлении каналов проверить, что `create_server`/`create_client` не ограничивают число каналов (параметр `max_channels`) на версии Godot 4.7 проекта.
 
-### 6.4 Каталог сообщений (фактические RPC, protocol 23)
+### 6.4 Каталог сообщений (фактические RPC, protocol 26)
 
 Направления: C — клиент, H — хост. «все» = все peers с handshake (после T-33).
 
@@ -301,7 +301,7 @@ static func compute_data_hash() -> String:
 |---|---|---|---|
 | `_rpc_handshake_request` / `_rpc_handshake_response` | C→H / H→C | 0 reliable | версия / accepted, версия, причина |
 | `_rpc_shared_expedition_start` | H→все | 0 reliable | slot, seed (**см. D-01**) |
-| `_rpc_submit_player_pose` / `_rpc_replicate_player_pose` | C→H / H→все | 0 `unreliable` (**D-09**) | позиция, yaw, фонарь, moving, `equipped_tool` |
+| `_rpc_submit_player_pose` / `_rpc_replicate_player_pose` | C→H / H→все | 0 `unreliable` (**D-09**) | позиция, yaw, фонарь, moving, `equipped_tool`, `sneaking` |
 | `_rpc_report_player_death` | C→H | 0 reliable | позиция, location, level, сериализованный инвентарь |
 | `_rpc_player_death_confirmed` / `_rpc_player_death_owner_committed` / `_rpc_player_death_report_rejected` | H→все / H→owner / H→owner | 0 reliable | peer_id, позиция, location, level / peer_id / причина |
 | `_rpc_player_hit` | H→owner | 0 reliable | урон целостности, шанс пробоины, отталкивание, тексты |
@@ -320,7 +320,8 @@ static func compute_data_hash() -> String:
 | `_rpc_request_corpse_transaction` / `_rpc_corpse_item_offer` / `_rpc_corpse_item_commit` / `_rpc_corpse_transaction_result` | C→H / H→C / C→H / H→C | 0 reliable | take_slot + revision + request_id / предложение item_id/count/meta / accepted_count / итоговый snapshot, revision, причина |
 | `_rpc_request_drop` | C→H | 0 reliable | item_id, count, meta, позиция, скорость, request_id; хост валидирует peer/avatar/distance/item и создаёт host-issued prop |
 | `_rpc_request_flare_drop` | C→H | 0 reliable | позиция, скорость, оставшееся время горения, lit, request_id; хост валидирует peer/avatar/distance/скорость и создаёт flare с host-issued prop ID |
-| `_rpc_request_noise` | C→H | 3 `unreliable` | позиция, noise_id, множитель (rate limit 25 мс) |
+| `_rpc_request_noise` | C→H | 3 `unreliable` | позиция, noise_id, множитель (rate limit 25 мс per noise type) |
+| `_rpc_request_sound_event` / `_rpc_sound_event` | C→H / H→все (кроме инициатора) | 3 `unreliable` | позиция, whitelist sound_id, sneaking; per-peer/per-sound throttle |
 | `_rpc_request_brush` / `_rpc_brush_commit` / `_rpc_brush_rejected` | C→H / H→все / H→C | 2 reliable | операция, request_id / op_id, op_seed, параметры, `chunk_versions`, добыча и drops / request_id, причина |
 | `_rpc_request_chunk_checksum` / `_rpc_chunk_checksum` | C→H / H→C | 0 reliable | координата; хост отвечает `chunk_version` и SHA-256 checksum canonical arrays; при mismatch клиент запрашивает snapshot |
 | `_rpc_request_chunk_snapshot` / `_rpc_chunk_snapshot` | C→H / H→C | 0 reliable | координата чанка; хост проверяет ready peer и выдаёт Dictionary snapshot (coord, seed/generator version, `chunk_version`, arrays, SHA-256 checksum по последовательной конкатенации density/material/liquid type/liquid level) |
@@ -484,7 +485,7 @@ static func in_barrier() -> bool:
 
 ### 8.3 Поза
 
-**Как есть:** `world_position`, `yaw`, `flashlight_on`, `moving`, `equipped_tool`; `unreliable`, канал 0, частота — по вызову `send_player_pose`; без sequence и времени.
+**Как есть:** `world_position`, `yaw`, `flashlight_on`, `moving`, `equipped_tool`, `sneaking`; `unreliable`, канал 0, частота — по вызову `send_player_pose`; без sequence и времени.
 
 **Цель (T-37):** `seq`, `t = Net.server_time()`, `teleport_epoch`, позиция, yaw, velocity, флаги (фонарь, moving, grounded, spectator), `equipped_tool`; `unreliable_ordered`, канал 1, 15–20 Гц; аватар использует `SnapshotBuffer` (общий с врагами) с задержкой 100 мс и экстраполяцией ≤150 мс.
 
