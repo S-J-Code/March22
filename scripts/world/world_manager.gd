@@ -17,6 +17,11 @@ var chunk_data_map: Dictionary = {}
 var active_chunks: Dictionary = {}
 # T-43: avoid repeated snapshot requests while a client chunk remains loaded.
 var _network_snapshot_requested_chunks: Dictionary = {}
+# T-43: throttle periodic checksum audits; audit loaded chunks only.
+var _network_chunk_audit_time: float = 0.0
+var _network_chunk_audit_cursor: int = 0
+const NETWORK_CHUNK_AUDIT_INTERVAL: float = 8.0
+const NETWORK_CHUNK_AUDIT_BATCH: int = 4
 
 var _cave_noise: FastNoiseLite
 var _region_noise: FastNoiseLite
@@ -183,6 +188,8 @@ func _ensure_audio_layer() -> void:
 
 func set_level_and_seed(lvl: int, seed_val: int) -> void:
 	_network_snapshot_requested_chunks.clear()
+	_network_chunk_audit_time = 0.0
+	_network_chunk_audit_cursor = 0
 	_load_queue.clear()
 	_load_queue_set.clear()
 	_brush_queue.clear()
@@ -371,6 +378,20 @@ func _process(delta: float) -> void:
 		if not active_chunks.has(next_coord):
 			_load_chunk(next_coord)
 			loaded_this_frame += 1
+
+
+	# Periodic CLIENT audit is throttled and spreads requests across frames.
+	if NetUtil.is_client():
+		_network_chunk_audit_time += delta
+		if _network_chunk_audit_time >= NETWORK_CHUNK_AUDIT_INTERVAL and not active_chunks.is_empty():
+			_network_chunk_audit_time = 0.0
+			var audit_coords: Array = active_chunks.keys()
+			audit_coords.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.x < b.x or (a.x == b.x and a.y < b.y))
+			var audit_count: int = mini(NETWORK_CHUNK_AUDIT_BATCH, audit_coords.size())
+			for audit_i in range(audit_count):
+				var audit_index: int = (_network_chunk_audit_cursor + audit_i) % audit_coords.size()
+				Net.request_network_chunk_checksum(audit_coords[audit_index])
+			_network_chunk_audit_cursor = (_network_chunk_audit_cursor + audit_count) % audit_coords.size()
 
 	# Шаговое применение накопленных изменений кисти по таймеру/порогу.
 	if not _brush_queue.is_empty():
