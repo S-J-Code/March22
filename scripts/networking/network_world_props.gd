@@ -57,6 +57,16 @@ func apply_snapshot(main, props: Array) -> void:
 func spawn_prop(main, prop: Dictionary) -> void:
 	if not NetUtil.is_client() or main.world_manager == null or not is_instance_valid(main.world_manager):
 		return
+	var net_id: int = int(prop.get("net_id", 0))
+	if net_id <= 0:
+		return
+	for group_name in ["world_pickups", "dynamite_entities", "flares"]:
+		for existing in main.get_tree().get_nodes_in_group(group_name):
+			if not is_instance_valid(existing) or existing.is_queued_for_deletion():
+				continue
+			if int(existing.get("net_id")) == net_id:
+				apply_state(main, prop)
+				return
 	var kind: String = str(prop.get("kind", "pickup"))
 	if kind == "dynamite":
 		var dyn := DynamiteEntity.new()
@@ -101,6 +111,8 @@ func apply_state(main, prop: Dictionary) -> void:
 		return
 	var net_id: int = int(prop.get("net_id", 0))
 	for node in main.get_tree().get_nodes_in_group("world_pickups") + main.get_tree().get_nodes_in_group("dynamite_entities") + main.get_tree().get_nodes_in_group("flares"):
+		if not is_instance_valid(node) or node.is_queued_for_deletion():
+			continue
 		if int(node.get("net_id")) == net_id and node is Node3D:
 			var pickup := node as Node3D
 			pickup.global_position = prop.get("position", pickup.global_position) as Vector3
