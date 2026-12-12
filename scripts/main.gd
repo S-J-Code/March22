@@ -145,6 +145,8 @@ func _ready() -> void:
 	_raid_ready_dialog.canceled.connect(_on_raid_ready_declined)
 	add_child(_raid_ready_dialog)
 	Net.player_pose_received.connect(_on_network_player_pose_received)
+	Net.chunk_snapshot_requested.connect(_on_network_chunk_snapshot_requested)
+	Net.chunk_snapshot_received.connect(_on_network_chunk_snapshot_received)
 	Net.brush_request_received.connect(_on_network_brush_request_received)
 	Net.brush_commit_received.connect(_on_network_brush_commit_received)
 	Net.brush_rejected.connect(_on_network_brush_rejected)
@@ -2752,3 +2754,19 @@ func _on_network_peer_left(peer_id: int) -> void:
 
 func _on_network_session_ended() -> void:
 	_network_lifecycle.session_ended(self)
+
+
+# T-43: route authoritative chunk snapshot transport through the active mine world.
+func _on_network_chunk_snapshot_requested(peer_id: int, coord: Vector2i) -> void:
+	if Net.mode != Net.MODE_HOST or world_manager == null or not is_instance_valid(world_manager):
+		return
+	var snapshot: Dictionary = world_manager.build_network_chunk_snapshot(coord)
+	if not snapshot.is_empty():
+		Net.send_network_chunk_snapshot(peer_id, snapshot)
+
+
+func _on_network_chunk_snapshot_received(snapshot: Dictionary) -> void:
+	if Net.mode != Net.MODE_CLIENT or world_manager == null or not is_instance_valid(world_manager):
+		return
+	if not world_manager.apply_network_chunk_snapshot(snapshot):
+		print_debug("T-43: rejected chunk snapshot for active world")
