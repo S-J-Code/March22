@@ -148,7 +148,7 @@ func get_hover_title() -> String:
 	return item_data.display_name
 
 
-func try_pickup(inv: InventoryComponent) -> bool:
+func try_pickup(inv: InventoryComponent, requested_count: int = -1) -> bool:
 	if item_data == null or inv == null:
 		return false
 	if Net.mode == Net.MODE_CLIENT:
@@ -156,14 +156,18 @@ func try_pickup(inv: InventoryComponent) -> bool:
 		# Locally restored/generated props (net_id == 0) are not authoritative.
 		if net_id <= 0 or pickup_request_pending:
 			return false
-		pickup_request_id = Net.request_pickup(net_id)
+		var request_count: int = count if requested_count <= 0 else mini(requested_count, count)
+		pickup_request_id = Net.request_pickup(net_id, request_count)
 		pickup_request_pending = pickup_request_id > 0
 		return false
 	# A host-local pickup must not consume a prop while a client has an
 	# outstanding offer for the same stack.
 	if Net.mode == Net.MODE_HOST and network_reserved:
 		return false
-	var leftover: int = inv.add_item(item_data, count, meta_data.duplicate(true))
+	var amount: int = count if requested_count <= 0 else mini(requested_count, count)
+	if amount <= 0:
+		return false
+	var leftover: int = inv.add_item(item_data, amount, meta_data.duplicate(true))
 	if leftover <= 0:
 		if Net.mode == Net.MODE_HOST and net_id > 0:
 			Net.broadcast_prop_remove(net_id)
@@ -171,7 +175,10 @@ func try_pickup(inv: InventoryComponent) -> bool:
 			SoundManager.instance.play_2d("pickup", -6.0, 0.08, 90)
 		queue_free()
 		return true
-	elif leftover < count:
-		count = leftover
+	elif leftover < amount:
+		count -= amount - leftover
+		return true
+	elif amount < count:
+		count -= amount
 		return true
 	return false
