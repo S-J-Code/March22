@@ -662,6 +662,8 @@ func split_stack(container_id: String, idx: int, amount: int) -> Dictionary:
 	destination["meta"] = meta.duplicate(true)
 	source["count"] = count - amount
 	set_slot_direct(destination_container, destination_idx, destination)
+	if source_container == "backpack" or destination_container == "backpack":
+		sync_backpack_meta()
 	inventory_changed.emit()
 	return {
 		"ok": true,
