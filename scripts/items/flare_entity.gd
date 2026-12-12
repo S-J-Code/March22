@@ -88,11 +88,16 @@ func _process(delta: float) -> void:
 			return
 		# Clients predict the countdown locally; host snapshots periodically correct drift.
 		_time_left = maxf(0.0, _time_left - delta)
+		if _time_left <= 0.0:
+			# Predict local extinguishing; the host remains authoritative for gameplay and persistence.
+			_become_spent_marker(false)
+			return
 		_update_flicker()
 		return
 	if Net.mode == Net.MODE_HOST and net_id > 0 and is_burning:
 		_network_sync_elapsed += delta
-		if _network_sync_elapsed >= 0.50:
+		var sync_interval: float = 0.1 if linear_velocity.length_squared() > 0.01 else 0.5
+		if _network_sync_elapsed >= sync_interval:
 			_network_sync_elapsed = 0.0
 			Net.broadcast_prop_state({"net_id": net_id, "position": global_position, "rotation": global_rotation, "velocity": linear_velocity, "burn_left": _time_left, "lit": true})
 	if not is_burning:
