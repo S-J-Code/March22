@@ -846,8 +846,8 @@ class WreckPickup extends WorldPickup:
 	var uid: String = ""
 	var saves: SaveManager = null
 
-	func try_pickup(inv: InventoryComponent) -> bool:
-		var ok: bool = super.try_pickup(inv)
+	func try_pickup(inv: InventoryComponent, requested_count: int = -1) -> bool:
+		var ok: bool = super.try_pickup(inv, requested_count)
 		if ok and saves != null and not uid.is_empty():
 			saves.mark_surface_uid_done("loot", uid)
 		return ok
