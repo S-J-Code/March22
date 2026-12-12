@@ -9,7 +9,12 @@ var pickup_request_pending: bool = false
 var pickup_request_id: int = 0
 var network_reserved: bool = false
 var _network_sync_elapsed: float = 0.0
+var _network_quiet_elapsed: float = 0.0
 var _network_settled: bool = false
+const NETWORK_SYNC_INTERVAL: float = 0.20
+const NETWORK_SETTLE_LINEAR_SPEED: float = 0.08
+const NETWORK_SETTLE_ANGULAR_SPEED: float = 0.12
+const NETWORK_SETTLE_DELAY: float = 1.25
 var meta_data: Dictionary = {}
 
 # Звук первого касания поверхности после броска (не трещит при перекатывании)
@@ -110,9 +115,19 @@ func set_hover_state(hovered: bool, in_range: bool) -> void:
 func _process(delta: float) -> void:
 	if Net.mode == Net.MODE_HOST and net_id > 0 and not _network_settled:
 		_network_sync_elapsed += delta
-		if _network_sync_elapsed >= 0.20:
+		if _network_sync_elapsed >= NETWORK_SYNC_INTERVAL:
 			_network_sync_elapsed = 0.0
 			Net.broadcast_prop_state({"net_id": net_id, "position": global_position, "rotation": global_rotation, "velocity": linear_velocity})
+
+		if linear_velocity.length() <= NETWORK_SETTLE_LINEAR_SPEED \
+				and angular_velocity.length() <= NETWORK_SETTLE_ANGULAR_SPEED:
+			_network_quiet_elapsed += delta
+			if _network_quiet_elapsed >= NETWORK_SETTLE_DELAY:
+				_network_settled = true
+				Net.broadcast_prop_settled(net_id, global_position, global_rotation, linear_velocity)
+		else:
+			_network_quiet_elapsed = 0.0
+
 	if not _landing_done and absf(linear_velocity.y) > 1.2:
 		_was_airborne = true
 
