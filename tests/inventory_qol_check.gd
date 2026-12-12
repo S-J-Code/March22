@@ -175,6 +175,9 @@ func _initialize() -> void:
 		inv.belt_slots[i] = {"item": split_item, "count": 16, "meta": {}}
 	for i in range(inv.chest_slots.size()):
 		inv.chest_slots[i] = {"item": split_item, "count": 16, "meta": {}}
+	for i in range(inv.backpack_slots.size()):
+		if i != 15:
+			inv.backpack_slots[i] = {"item": split_item, "count": 16, "meta": {}}
 	ck(not bool(inv.split_stack("backpack", 15, 2).get("ok", false)), "split: без свободного слота стак не меняется")
 	ck(int(inv.backpack_slots[15].get("count", 0)) == 4, "split: отказ из-за места оставляет исходный стак целым")
 	var single_item := _make_item("tool_drill", ItemData.ItemType.TOOL_DRILL, 1)
