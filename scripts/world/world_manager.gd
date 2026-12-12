@@ -2648,15 +2648,18 @@ func build_network_chunk_snapshot(coord: Vector2i) -> Dictionary:
 	return snapshot
 
 
-# T-43: expose only the canonical hash/version for periodic audits.
+# T-43: expose canonical hash/version without duplicating snapshot arrays.
 func build_network_chunk_checksum(coord: Vector2i) -> Dictionary:
-	var snapshot: Dictionary = build_network_chunk_snapshot(coord)
-	if snapshot.is_empty():
+	var data: ChunkData = _get_or_create_data(coord)
+	if data == null:
+		return {}
+	var checksum: String = data.build_network_checksum()
+	if checksum.is_empty():
 		return {}
 	return {
 		"coord": coord,
-		"chunk_version": int(snapshot.get("chunk_version", 0)),
-		"checksum": str(snapshot.get("checksum", "")),
+		"chunk_version": data.chunk_version,
+		"checksum": checksum,
 	}
 
 
