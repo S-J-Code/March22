@@ -1914,8 +1914,7 @@ func _throw_dynamite(container_id: String = "", idx: int = -1) -> void:
 	if inventory.consume_from_slot(c_id, c_idx, 1):
 		world_manager.spawn_dynamite(spawn_pos, vel)
 		if _model_rig: _model_rig.play_throw_swing()
-		if SoundManager.instance != null:
-			SoundManager.instance.play_3d("dynamite_fuse", spawn_pos, -4.0)
+		# DynamiteEntity owns the spatial fuse loop; avoid a thrower-only duplicate.
 		status_message.emit("Динамит брошен!", 1.3)
 
 
