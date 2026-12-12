@@ -59,19 +59,33 @@ func transaction_requested(main, peer_id: int, operation: Dictionary, request_id
 		elif item == null or recovery_count <= 0 or recovery_count > item.max_stack:
 			reason = "invalid_item_or_count"
 		else:
-			var target: Dictionary = main.base_world.chest.get_loot_slot(slot_idx)
-			var target_item: ItemData = target.get("item") as ItemData
-			var target_count := int(target.get("count", 0))
-			var target_meta: Dictionary = target.get("meta", {}) as Dictionary
-			if target_item == null:
-				main.base_world.chest.set_loot_slot(slot_idx, {"item": item, "count": recovery_count, "meta": meta.duplicate(true)})
-				accepted = true
-			elif target_item.id == item.id and target_meta == meta and item.max_stack > 1 and target_count + recovery_count <= item.max_stack:
-				target["count"] = target_count + recovery_count
-				main.base_world.chest.set_loot_slot(slot_idx, target)
+			# Prefer the original slot, but recover into another compatible/free
+			# chest slot if it was changed while the client request was in flight.
+			var recovery_target := -1
+			for candidate_idx in range(main.base_world.chest.get_loot_slot_count()):
+				var candidate: Dictionary = main.base_world.chest.get_loot_slot(candidate_idx)
+				var candidate_item: ItemData = candidate.get("item") as ItemData
+				var candidate_count := int(candidate.get("count", 0))
+				var candidate_meta: Dictionary = candidate.get("meta", {}) as Dictionary
+				if candidate_idx == slot_idx and candidate_item == null:
+					recovery_target = candidate_idx
+					break
+				if candidate_item != null and candidate_item.id == item.id and candidate_meta == meta and item.max_stack > 1 and candidate_count + recovery_count <= item.max_stack:
+					recovery_target = candidate_idx
+					break
+				if candidate_item == null and recovery_target < 0:
+					recovery_target = candidate_idx
+			if recovery_target >= 0:
+				var target: Dictionary = main.base_world.chest.get_loot_slot(recovery_target)
+				var target_item: ItemData = target.get("item") as ItemData
+				if target_item == null:
+					main.base_world.chest.set_loot_slot(recovery_target, {"item": item, "count": recovery_count, "meta": meta.duplicate(true)})
+				else:
+					target["count"] = int(target.get("count", 0)) + recovery_count
+					main.base_world.chest.set_loot_slot(recovery_target, target)
 				accepted = true
 			else:
-				reason = "recovery_slot_conflict"
+				reason = "recovery_chest_full_or_conflict"
 		if accepted:
 			main.base_world.chest._update_label()
 			main.base_world.chest.loot_changed.emit()
