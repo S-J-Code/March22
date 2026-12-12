@@ -156,3 +156,22 @@ func get_floor_height(x: int, z: int) -> float:
 
 func set_floor_height(x: int, z: int, h: float) -> void:
 	floor_height[get_index(x, z)] = h
+
+
+# T-43: stable data snapshot (never includes mesh/RID state).
+func build_network_snapshot() -> Dictionary:
+	var payload := PackedByteArray()
+	payload.append_array(density)
+	payload.append_array(material_id)
+	payload.append_array(liquid_type)
+	payload.append_array(liquid_level)
+	return {
+		"coord_x": chunk_coord.x,
+		"coord_z": chunk_coord.y,
+		"chunk_version": chunk_version,
+		"density": density.duplicate(),
+		"material_id": material_id.duplicate(),
+		"liquid_type": liquid_type.duplicate(),
+		"liquid_level": liquid_level.duplicate(),
+		"checksum": hash(payload),
+	}
