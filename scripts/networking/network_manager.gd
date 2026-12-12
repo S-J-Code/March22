@@ -552,6 +552,9 @@ func _rpc_handshake_response(accepted: bool, server_version: int, reason: String
 	_handshake_started_ms = 0
 	handshake_complete = accepted and server_version == PROTOCOL_VERSION
 	if handshake_complete:
+		var unresolved_ids: Array = _base_chest_client_journal.keys()
+		if not unresolved_ids.is_empty():
+			request_base_chest_operation_status(unresolved_ids)
 		_set_status("handshake_ok")
 		handshake_succeeded.emit(1)
 	else:
