@@ -21,6 +21,22 @@ func transaction_requested(main, peer_id: int, operation: Dictionary, request_id
 		var cached: Dictionary = main._base_chest_processed_request_ids[peer_id][request_id]
 		Net.send_base_chest_transaction_result(peer_id, request_id, bool(cached.get("accepted", false)), main.base_world.chest.get_save_data(), main._base_chest_revision, str(cached.get("reason", "duplicate_request")))
 		return
+	var owner_id: String = str(operation.get("owner_id", ""))
+	var operation_id: String = str(operation.get("operation_id", ""))
+	if not Net._is_valid_uuid(owner_id) or not Net._is_valid_uuid(operation_id):
+		push_warning("Net chest: transaction missing stable owner/operation UUID; refusing mutation")
+		return
+	var known_owner_ops: Dictionary = Net._base_chest_host_operation_status.get(owner_id, {})
+	if known_owner_ops.has(operation_id):
+		var known_status: Dictionary = known_owner_ops[operation_id]
+		if bool(known_status.get("resolved", false)):
+			Net.send_base_chest_transaction_result(peer_id, request_id, bool(known_status.get("accepted", false)), main.base_world.chest.get_save_data(), int(known_status.get("revision", main._base_chest_revision)), str(known_status.get("reason", "duplicate_operation")))
+		else:
+			push_warning("Net chest: operation %s remains processing; not executing again" % operation_id)
+		return
+	if not Net.prepare_base_chest_operation_status(owner_id, operation_id):
+		push_warning("Net chest: could not persist operation intent; refusing transaction")
+		return
 	var accepted := false
 	var reason := "invalid_operation"
 	# Suppress per-slot chest signals while applying one atomic host transaction.
@@ -174,10 +190,11 @@ func transaction_requested(main, peer_id: int, operation: Dictionary, request_id
 	peer_cache[request_id] = {"accepted": accepted, "reason": "ok" if accepted else reason}
 	while peer_cache.size() > 128:
 		peer_cache.erase(peer_cache.keys()[0])
-	var owner_id: String = str(operation.get("owner_id", ""))
-	var operation_id: String = str(operation.get("operation_id", ""))
-	if not owner_id.is_empty() and not operation_id.is_empty():
-		Net.record_base_chest_operation_status(owner_id, operation_id, accepted, "ok" if accepted else reason, main._base_chest_revision)
+	# Persist terminal outcome before ACK. If this fails, the durable intent remains
+	# unresolved and the client must query status rather than assume completion.
+	if not Net.record_base_chest_operation_status(owner_id, operation_id, accepted, "ok" if accepted else reason, main._base_chest_revision):
+		push_error("Net chest: terminal status not durable; suppressing transaction ACK")
+		return
 	Net.send_base_chest_transaction_result(peer_id, request_id, accepted, snapshot, main._base_chest_revision, "ok" if accepted else reason)
 
 
