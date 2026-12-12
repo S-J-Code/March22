@@ -907,3 +907,11 @@ Debug overlay в dev-сборке: режим, peer ID, peers (connected/handsha
 - При получении результата по локальному request ID запись удаляется и journal сохраняется; при disconnect без ACK запись остаётся на диске и доступна через `get_unresolved_base_chest_transactions()`.
 - Это первый слой восстановления, **не завершённый reconnect reconciliation**: host пока не хранит status по owner ID + operation ID, не отвечает на journal query, и локальный journal нельзя автоматически разрешать/повторять. Результат с потерянным ACK может остаться unresolved; blind resend запрещён. Следующий шаг — host-side durable operation status и RPC status query.
 - Godot parser/runtime и fault-injection multiplayer tests не запускались.
+
+
+### T-60.5.11 — host-side terminal operation journal and reconnect status query (2026-12-13)
+- Хост сохраняет terminal outcome сундуковой операции в `user://base_chest_host_operation_status.cfg`, ключ — стабильная пара `owner_id + operation_id`; запись содержит accepted/rejected, reason и revision. Это отдельный persistent ConfigFile, не атомарный с сохранением мира/сундука.
+- Добавлен status-query RPC: после успешного handshake клиент отправляет IDs из своего unresolved journal. Хост возвращает сохранённые статусы и актуальный snapshot сундука; неизвестные операции возвращаются как `resolved=false/state=unknown`. Клиент удаляет из локального journal только terminal записи.
+- При обычной обработке новой транзакции host записывает результат в статусный файл. При повторном запросе status старый результат доступен независимо от ENet peer ID.
+- **Ограничения:** status-store не имеет автоматического TTL/лимита, нет двухфазного prepare/commit, личный inventory клиента не сверяется с authoritative inventory, а host chest save и operation journal не образуют атомарную транзакцию. Поэтому потеря предмета/дубль при аварийном завершении между изменением сундука и записью статуса остаётся возможным; unknown не разрешается автоматически и не повторяется. Нельзя заявлять exactly-once.
+- Код статически внесён в `network_manager.gd`, `network_base_chest.gd`, `main.gd`; Godot 4.7 parser/runtime и disconnect/reconnect fault-injection тесты не запускались. Перед закрытием T-60.5 требуется тестирование и следующий этап — атомарный transaction journal/prepare-commit плюс owner inventory reconciliation.
