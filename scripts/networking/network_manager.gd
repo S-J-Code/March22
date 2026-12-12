@@ -97,8 +97,8 @@ signal enemy_combat_request_received(peer_id: int, request_id: int, attack_type:
 signal enemy_combat_result_received(request_id: int, accepted: bool, reason: String)
 signal enemy_damaged_received(net_id: int, amount: float, direction: Vector3, hit_position: Vector3, damage_type: int, crit: bool, current_health: float, max_health: float)
 signal noise_requested(peer_id: int, position: Vector3, noise_id: String, multiplier: float)
-signal sound_event_requested(peer_id: int, position: Vector3, sound_id: String)
-signal sound_event_received(position: Vector3, sound_id: String)
+signal sound_event_requested(peer_id: int, position: Vector3, sound_id: String, sneaking: bool)
+signal sound_event_received(position: Vector3, sound_id: String, sneaking: bool)
 signal laser_shot_requested(peer_id: int, origin: Vector3, direction: Vector3)
 signal laser_shot_received(origin: Vector3, direction: Vector3)
 signal tool_loop_received(peer_id: int, loop_id: String, active: bool)
@@ -942,16 +942,16 @@ func _rpc_request_noise(position: Vector3, noise_id: String, multiplier: float) 
 const NETWORK_SOUND_IDS: Array[String] = ["laser_shot", "drop_rock", "drop_dirt", "drop_slime", "drop_water", "drop_lava", "step_rock", "step_dirt", "step_slime", "step_water", "step_lava", "pickaxe_swing", "pickaxe_hit_flesh", "pickaxe_hit_rock", "pickaxe_clang", "flare_land"]
 
 
-func request_sound_event(position: Vector3, sound_id: String) -> void:
+func request_sound_event(position: Vector3, sound_id: String, sneaking: bool = false) -> void:
 	if mode != MODE_CLIENT or not handshake_complete or not NETWORK_SOUND_IDS.has(sound_id):
 		return
 	if not position.is_finite():
 		return
-	_rpc_request_sound_event.rpc_id(1, position, sound_id)
+	_rpc_request_sound_event.rpc_id(1, position, sound_id, sneaking)
 
 
 @rpc("any_peer", "call_remote", "unreliable", 3)
-func _rpc_request_sound_event(position: Vector3, sound_id: String) -> void:
+func _rpc_request_sound_event(position: Vector3, sound_id: String, sneaking: bool) -> void:
 	if mode != MODE_HOST or not handshake_complete or not NETWORK_SOUND_IDS.has(sound_id):
 		return
 	var sender_id: int = multiplayer.get_remote_sender_id()
@@ -963,26 +963,26 @@ func _rpc_request_sound_event(position: Vector3, sound_id: String) -> void:
 		return
 	peer_times[sound_id] = now_ms
 	_last_sound_request_by_peer[sender_id] = peer_times
-	sound_event_requested.emit(sender_id, position, sound_id)
+	sound_event_requested.emit(sender_id, position, sound_id, sneaking)
 
 
-func broadcast_sound_event(position: Vector3, sound_id: String, exclude_peer_id: int = 0) -> void:
+func broadcast_sound_event(position: Vector3, sound_id: String, exclude_peer_id: int = 0, sneaking: bool = false) -> void:
 	if mode != MODE_HOST or not handshake_complete or not NETWORK_SOUND_IDS.has(sound_id) \
 			or not position.is_finite():
 		return
 	for raw_peer_id in handshake_peers.keys():
 		var peer_id: int = int(raw_peer_id)
 		if peer_id != exclude_peer_id and _is_ready_sender(peer_id):
-			_rpc_sound_event.rpc_id(peer_id, position, sound_id)
+			_rpc_sound_event.rpc_id(peer_id, position, sound_id, sneaking)
 
 
 @rpc("authority", "call_remote", "unreliable", 3)
-func _rpc_sound_event(position: Vector3, sound_id: String) -> void:
+func _rpc_sound_event(position: Vector3, sound_id: String, sneaking: bool) -> void:
 	if mode != MODE_CLIENT or not handshake_complete or not NETWORK_SOUND_IDS.has(sound_id):
 		return
 	if not position.is_finite():
 		return
-	sound_event_received.emit(position, sound_id)
+	sound_event_received.emit(position, sound_id, sneaking)
 
 
 # T-55: cosmetic laser projectile replication. Damage remains in the combat pipeline.
