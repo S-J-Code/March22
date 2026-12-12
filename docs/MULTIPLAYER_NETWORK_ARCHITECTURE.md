@@ -293,7 +293,7 @@ static func compute_data_hash() -> String:
 
 При добавлении каналов проверить, что `create_server`/`create_client` не ограничивают число каналов (параметр `max_channels`) на версии Godot 4.7 проекта.
 
-### 6.4 Каталог сообщений (фактические RPC, protocol 22)
+### 6.4 Каталог сообщений (фактические RPC, protocol 23)
 
 Направления: C — клиент, H — хост. «все» = все peers с handshake (после T-33).
 
@@ -322,10 +322,11 @@ static func compute_data_hash() -> String:
 | `_rpc_request_flare_drop` | C→H | 0 reliable | позиция, скорость, оставшееся время горения, lit, request_id; хост валидирует peer/avatar/distance/скорость и создаёт flare с host-issued prop ID |
 | `_rpc_request_noise` | C→H | 3 `unreliable` | позиция, noise_id, множитель (rate limit 25 мс) |
 | `_rpc_request_brush` / `_rpc_brush_commit` / `_rpc_brush_rejected` | C→H / H→все / H→C | 2 reliable | операция, request_id / op_id, op_seed, параметры, `chunk_versions`, добыча и drops / request_id, причина |
+| `_rpc_request_chunk_checksum` / `_rpc_chunk_checksum` | C→H / H→C | 0 reliable | координата; хост отвечает `chunk_version` и SHA-256 checksum canonical arrays; при mismatch клиент запрашивает snapshot |
 | `_rpc_request_chunk_snapshot` / `_rpc_chunk_snapshot` | C→H / H→C | 0 reliable | координата чанка; хост проверяет ready peer и выдаёт Dictionary snapshot (coord, seed/generator version, `chunk_version`, arrays, SHA-256 checksum по последовательной конкатенации density/material/liquid type/liquid level) |
 | Raid: `_rpc_set_ready`, `_rpc_ready_state`, `_rpc_begin_loading`, `_rpc_load_result`, `_rpc_load_progress`, `_rpc_commit_transition`, `_rpc_abort_transition` | §7 | 0 reliable | token, состояние готовности, snapshot локации, spawn data / прогресс загрузки |
 
-**Запланированные (не реализованы):** `ping/pong` (T-37), `vitals` (P1), `chunk_audit` и автоматическое восстановление mismatch (T-43; protocol 22 request/snapshot transport подключён к WorldManager; CLIENT запрашивает snapshot один раз при загрузке чанка, pending-метка снимается при выгрузке/смене seed; периодический audit и повторная проверка mismatch ещё не реализованы), `liquid_diff` (T-42), `station_action`, `req_build/build_spawned` (T-62), `progression_state`.
+**Запланированные (не реализованы):** `ping/pong` (T-37), `vitals` (P1), `chunk_audit` и автоматическое восстановление mismatch (T-43; protocol 23 checksum audit RPC добавлен: host отвечает canonical checksum/version, client при mismatch запрашивает snapshot; периодический scheduler и повторная проверка после snapshot ещё не реализованы), `liquid_diff` (T-42), `station_action`, `req_build/build_spawned` (T-62), `progression_state`.
 
 ### 6.5 История протокола
 
@@ -347,6 +348,8 @@ static func compute_data_hash() -> String:
 | 18–19 | T-54.9 | Промежуточные версии протокола, уже отражённые в `PROTOCOL_VERSION`; отдельные записи истории отсутствовали в документе |
 | 20 | T-55 | Репликация визуального лазерного болта: клиентский запрос проходит host validation и ретранслируется всем, кроме инициатора; выстрел хоста рассылается клиентам. Урон остаётся в T-52 host-authoritative combat |
 | 21 | T-42 | Reliable ordered `liquid_cells` stream: host-authoritative cell state carries density, material, liquid type and level; clients apply without running liquid simulation. Dedicated channel 3. |
+| 22 | T-43 | Snapshot RPC transport и запрос snapshot при первичной загрузке CLIENT чанка. |
+| 23 | T-43 | Добавлен lightweight checksum/version audit RPC; mismatch инициирует запрос полного snapshot. |
 
 ### 6.6 Синхронизация часов (T-37, не реализована)
 
