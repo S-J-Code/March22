@@ -171,7 +171,7 @@ func try_pickup(inv: InventoryComponent, requested_count: int = -1) -> bool:
 	var accepted_count: int = amount - leftover
 	if accepted_count <= 0:
 		return false
-	if amount >= count and leftover <= 0:
+	if amount == count and leftover <= 0:
 		if Net.mode == Net.MODE_HOST and net_id > 0:
 			Net.broadcast_prop_remove(net_id)
 		if SoundManager.instance != null:
@@ -180,10 +180,3 @@ func try_pickup(inv: InventoryComponent, requested_count: int = -1) -> bool:
 		return true
 	count -= accepted_count
 	return true
-	elif leftover < amount:
-		count -= amount - leftover
-		return true
-	elif amount < count:
-		count -= amount
-		return true
-	return false
