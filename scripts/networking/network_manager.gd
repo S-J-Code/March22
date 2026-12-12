@@ -1820,6 +1820,11 @@ func _rpc_request_chunk_checksum(coord: Vector2i) -> void:
 func _rpc_chunk_checksum(coord: Vector2i, chunk_version: int, checksum: String) -> void:
 	if mode != MODE_CLIENT or not handshake_complete or checksum.length() != 64:
 		return
+	for byte_value: int in checksum.to_utf8_buffer():
+		if not ((byte_value >= 48 and byte_value <= 57) or (byte_value >= 97 and byte_value <= 102)):
+			return
+	if abs(coord.x) > 1000000 or abs(coord.y) > 1000000 or chunk_version < 0:
+		return
 	chunk_checksum_received.emit(coord, chunk_version, checksum)
 
 
