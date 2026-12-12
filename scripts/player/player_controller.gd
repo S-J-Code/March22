@@ -2061,7 +2061,8 @@ func _try_swing_pickaxe() -> void:
 		_emit_pickaxe_chips(dig_pos, -forward, int(res.get("hit_material", ChunkData.MaterialType.ROCK)), false)
 		if SoundManager.instance != null:
 			SoundManager.instance.play_3d("pickaxe_hit_rock", dig_pos, -4.0, 0.10, 120)
-			NoiseBus.emit_noise(dig_pos, "pickaxe_hit", 1.0, self)
+		# AI hearing must not depend on the audio singleton being present (headless/offline).
+		NoiseBus.emit_noise(dig_pos, "pickaxe_hit", 1.0, self)
 		for raw_mat_id in ore_collected.keys():
 			var mat_id: int = int(raw_mat_id)
 			var acc: float = float(_pickaxe_ore_accum.get(mat_id, 0.0)) + float(ore_collected[raw_mat_id])
