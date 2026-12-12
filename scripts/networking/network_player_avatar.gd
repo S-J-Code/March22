@@ -110,6 +110,25 @@ func _process(delta: float) -> void:
 		velocity = move_velocity
 		model_rig.set_equipped_tool(target_equipped_tool as PlayerModelRig.EquippedTool)
 		model_rig.update_animation_v2(delta, move_velocity, -visuals.global_transform.basis.z, false, target_sneaking, 0.0)
+	_update_network_loop_occlusion()
+
+func _update_network_loop_occlusion() -> void:
+	if _network_audio_loops.is_empty() or SoundManager.instance == null:
+		return
+	var sm: SoundManager = SoundManager.instance
+	var listener: Node3D = sm.listener_node
+	var occluded: bool = false
+	if sm.world_manager != null and is_instance_valid(sm.world_manager) \
+			and listener != null and is_instance_valid(listener):
+		occluded = not sm.world_manager.has_grid_los(listener.global_position, global_position)
+	for loop_id in _network_audio_loops.keys():
+		var audio: AudioStreamPlayer3D = _network_audio_loops[loop_id] as AudioStreamPlayer3D
+		if audio == null or not is_instance_valid(audio):
+			continue
+		audio.bus = "OccludedSFX" if occluded else "CaveSFX"
+		var base_db: float = -8.0 if loop_id == "drill" else -7.0
+		audio.volume_db = base_db - (6.0 if occluded else 0.0)
+
 
 func apply_network_death(death_position: Vector3) -> void:
 	_stop_network_audio_loops()
