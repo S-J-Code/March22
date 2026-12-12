@@ -129,7 +129,7 @@ signal prop_remove_received(net_id: int)
 signal prop_snapshot_requested(peer_id: int)
 signal prop_snapshot_received(props: Array)
 signal dynamite_explosion_received(position: Vector3, radius: float, rock_color: Color, fx_tier: String)
-signal pickup_requested(peer_id: int, net_id: int, request_id: int)
+signal pickup_requested(peer_id: int, net_id: int, requested_count: int, request_id: int)
 signal drop_requested(peer_id: int, item_id: String, count: int, meta: Dictionary, position: Vector3, velocity: Vector3)
 signal drop_result_received(request_id: int, accepted: bool)
 signal flare_drop_requested(peer_id: int, position: Vector3, velocity: Vector3, burn_left: float, lit: bool)
@@ -1557,7 +1557,7 @@ func _rpc_request_pickup(net_id: int, requested_count: int, request_id: int) -> 
 		complete_pickup_request(sender_id, request_id, false)
 		return
 	_last_pickup_request_by_peer[sender_id] = request_id
-	pickup_requested.emit(sender_id, net_id, request_id)
+	pickup_requested.emit(sender_id, net_id, requested_count, request_id)
 
 
 @rpc("authority", "call_remote", "reliable")
