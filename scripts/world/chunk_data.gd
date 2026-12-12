@@ -165,6 +165,11 @@ func build_network_snapshot() -> Dictionary:
 	payload.append_array(material_id)
 	payload.append_array(liquid_type)
 	payload.append_array(liquid_level)
+	var checksum_context := HashingContext.new()
+	if checksum_context.start(HashingContext.HASH_SHA256) != OK:
+		return {}
+	checksum_context.update(payload)
+	var checksum: String = checksum_context.finish().hex_encode()
 	return {
 		"coord_x": chunk_coord.x,
 		"coord_z": chunk_coord.y,
@@ -173,7 +178,7 @@ func build_network_snapshot() -> Dictionary:
 		"material_id": material_id.duplicate(),
 		"liquid_type": liquid_type.duplicate(),
 		"liquid_level": liquid_level.duplicate(),
-		"checksum": hash(payload),
+		"checksum": checksum,
 	}
 
 
@@ -195,7 +200,12 @@ func apply_network_snapshot(snapshot: Dictionary) -> bool:
 	payload.append_array(snap_material)
 	payload.append_array(snap_liquid_type)
 	payload.append_array(snap_liquid_level)
-	if int(snapshot.get("checksum", -1)) != hash(payload):
+	var checksum_context := HashingContext.new()
+	if checksum_context.start(HashingContext.HASH_SHA256) != OK:
+		return false
+	checksum_context.update(payload)
+	var checksum: String = checksum_context.finish().hex_encode()
+	if str(snapshot.get("checksum", "")) != checksum:
 		return false
 	density = snap_density.duplicate()
 	material_id = snap_material.duplicate()
