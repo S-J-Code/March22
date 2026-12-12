@@ -1838,8 +1838,8 @@ func _on_network_enemy_damaged_received(net_id: int, amount: float, direction: V
 		hit_position, damage_type, crit, current_health, max_health)
 
 
-func _on_network_sound_event_requested(peer_id: int, position: Vector3, sound_id: String) -> void:
-	_network_sound_events.sound_requested(self, peer_id, position, sound_id)
+func _on_network_sound_event_requested(peer_id: int, position: Vector3, sound_id: String, sneaking: bool) -> void:
+	_network_sound_events.sound_requested(self, peer_id, position, sound_id, sneaking)
 
 
 func _on_network_laser_shot_requested(peer_id: int, origin: Vector3, direction: Vector3) -> void:
@@ -1878,8 +1878,8 @@ func _on_network_laser_shot_received(origin: Vector3, direction: Vector3) -> voi
 	bolt.launch(origin, origin, direction)
 
 
-func _on_network_sound_event_received(position: Vector3, sound_id: String) -> void:
-	_network_sound_events.sound_received(self, position, sound_id)
+func _on_network_sound_event_received(position: Vector3, sound_id: String, sneaking: bool) -> void:
+	_network_sound_events.sound_received(self, position, sound_id, sneaking)
 
 
 func _on_network_tool_loop_received(peer_id: int, loop_id: String, active: bool) -> void:
