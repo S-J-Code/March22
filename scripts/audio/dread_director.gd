@@ -254,7 +254,8 @@ func fire_event(event_id: Variant = null) -> String:
 	silence_elapsed = 0.0
 
 	# «Реальная вспышка»: фантом иногда приманивает настоящего моба в эту точку.
-	if rng.randf() < float(cfg.get("real_trigger_chance", 0.3)):
+	# Only authority may affect AI or spawn world entities; client phantom audio stays local.
+	if NetUtil.is_authority() and rng.randf() < float(cfg.get("real_trigger_chance", 0.3)):
 		if not lure_idle_enemy(pos, cfg):
 			_maybe_spawn(pos, cfg)
 		real_triggers += 1
@@ -299,6 +300,7 @@ func _maybe_spawn(pos: Vector3, cfg: Dictionary) -> void:
 	var enemy: EnemyBase = world_manager.spawn_enemy_at(pos, "", "cave_mite")
 	if enemy != null:
 		spawned_enemies += 1
+		world_manager._publish_enemy_spawn(enemy)
 
 
 func _pick_event(events: Dictionary) -> String:
