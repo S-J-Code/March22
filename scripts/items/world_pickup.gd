@@ -168,13 +168,18 @@ func try_pickup(inv: InventoryComponent, requested_count: int = -1) -> bool:
 	if amount <= 0:
 		return false
 	var leftover: int = inv.add_item(item_data, amount, meta_data.duplicate(true))
-	if leftover <= 0:
+	var accepted_count: int = amount - leftover
+	if accepted_count <= 0:
+		return false
+	if amount >= count and leftover <= 0:
 		if Net.mode == Net.MODE_HOST and net_id > 0:
 			Net.broadcast_prop_remove(net_id)
 		if SoundManager.instance != null:
 			SoundManager.instance.play_2d("pickup", -6.0, 0.08, 90)
 		queue_free()
 		return true
+	count -= accepted_count
+	return true
 	elif leftover < amount:
 		count -= amount - leftover
 		return true
