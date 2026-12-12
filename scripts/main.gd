@@ -1056,6 +1056,7 @@ func _unload_current_location() -> void:
 	mine_return_pad = null
 	world_manager = null
 	if sound_manager:
+		sound_manager.stop_all_3d()
 		sound_manager.bind_context(null, player)
 		sound_manager.set_loop_active("ambient", false)
 		sound_manager.set_loop_active("drill", false)
@@ -1175,6 +1176,7 @@ func _load_mine_level(level_num: int) -> void:
 	_spawn_doppelgangers(level_num)
 
 	if sound_manager:
+		sound_manager.stop_all_3d()
 		sound_manager.bind_context(world_manager, player)
 		sound_manager.set_loop_active("ambient", true, 1.0)
 
