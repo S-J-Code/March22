@@ -170,3 +170,11 @@
 - Исправлено: при подтверждённой host-side невозможности исполнить commit обе ветки удаляют pending offer и соответствующую slot reservation до отправки отказа. При malformed commit (неверный corpse key или accepted_count вне диапазона) offer по-прежнему сохраняется — некорректный пакет не должен иметь возможность отменить активную валидную транзакцию.
 - Commit: `cd122b7` — `fix corpse loot reservation cleanup on slot invalidation`.
 - Статический анализ по актуальному main; Godot parser/runtime и сетевые race/disconnect тесты не запускались.
+
+
+## T-54.12 — inventory capacity changes during network grant/refund (risk; no protocol change)
+
+- Проверен текущий `InventoryComponent.get_add_capacity()` / `add_item()` и client corpse grant flow. Клиент вычисляет accepted_count при получении item_offer, но фактически добавляет предмет только после host transaction result. Между offer и result локальный инвентарь может измениться; если `add_item()` возвращает remainder, corpse уже списан host по accepted_count, а клиент лишь выводит warning. Возможна потеря подтверждённой части предмета при конкурентном локальном заполнении инвентаря.
+- Аналогичный recovery риск у client drop ACK/refund: отказ или session end возвращает extracted item через `add_item()`, но capacity могла измениться после drop request; остаток `add_item()` в текущем обработчике не сохраняется в pending recovery. Это не доказанная runtime потеря, а статически выявленный failure path при изменившейся capacity.
+- Не менял protocol/UI в рамках этой проверки: безопасное решение требует локального capacity reservation/locking либо явного host refund/recovery механизма с idempotency, а не ad hoc повторного добавления. Рекомендуется отдельная задача и runtime tests для capacity shift, disconnect и delayed/replayed result.
+- Проверка статическая по актуальному main; Godot runtime и multiplayer tests не запускались.
