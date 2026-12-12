@@ -1109,6 +1109,7 @@ func _load_base_world() -> void:
 		selected_mine_level = clampi(base_world.elevator_pad.selected_level, 1, SaveManager.MAX_MINE_LEVEL)
 
 	if sound_manager:
+		sound_manager.stop_all_3d()
 		sound_manager.bind_context(null, player)
 		sound_manager.set_loop_active("ambient", false)
 		sound_manager.set_loop_active("hiss", false)
