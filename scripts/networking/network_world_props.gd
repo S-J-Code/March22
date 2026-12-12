@@ -115,8 +115,12 @@ func apply_state(main, prop: Dictionary) -> void:
 			continue
 		if int(node.get("net_id")) == net_id and node is Node3D:
 			var pickup := node as Node3D
-			pickup.global_position = prop.get("position", pickup.global_position) as Vector3
-			pickup.global_rotation = prop.get("rotation", pickup.global_rotation) as Vector3
+			var smoother: Node = pickup.get_node_or_null("Smoother")
+			if smoother == null:
+				smoother = preload("res://scripts/networking/net_prop_smoother.gd").new()
+				smoother.name = "Smoother"
+				pickup.add_child(smoother)
+			smoother.call("push", prop.get("position", pickup.global_position), prop.get("rotation", pickup.global_rotation))
 			if pickup is WorldPickup and prop.has("count"):
 				(pickup as WorldPickup).count = clampi(int(prop.get("count", 1)), 1, 9999)
 			if pickup is RigidBody3D:
@@ -133,10 +137,6 @@ func apply_state(main, prop: Dictionary) -> void:
 					flare._become_spent_marker(false)
 					if main.world_manager != null and is_instance_valid(main.world_manager):
 						main.world_manager.register_network_spent_flare(flare)
-				else:
-					flare.is_burning = true
-					FlareVisual.apply_state(flare._flare_rig, true, false, flare._time_left, flare.fade_duration)
-					flare._update_flicker()
 			return
 
 
