@@ -2479,10 +2479,17 @@ func _open_stack_split_dialog(container_id: String, slot_idx: int, slot_data: Di
 	amount_input.step = 1
 	amount_input.value = maxi(1, floori(stack_count / 2.0))
 	amount_input.custom_minimum_size = Vector2(100, 32)
+	amount_input.custom_maximum_size = Vector2(120, 36)
 	amount_input.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	amount_input.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	amount_input.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	amount_input.add_theme_constant_override("suffix", 0)
-	dialog.add_child(amount_input)
+	# Ограничиваем высоту самого SpinBox: ConfirmationDialog в Godot 4.7
+	# растягивает прямого дочернего Control в доступную высоту содержимого.
+	var amount_row := CenterContainer.new()
+	amount_row.custom_minimum_size = Vector2(120, 36)
+	amount_row.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	amount_row.add_child(amount_input)
+	dialog.add_child(amount_row)
 	ui_layer.add_child(dialog)
 	dialog.confirmed.connect(func() -> void:
 		var result: Dictionary = player.inventory.split_stack(container_id, slot_idx, int(amount_input.value))
