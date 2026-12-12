@@ -17,6 +17,8 @@ var chunk_data_map: Dictionary = {}
 var active_chunks: Dictionary = {}
 # T-43: avoid repeated snapshot requests while a client chunk remains loaded.
 var _network_snapshot_requested_chunks: Dictionary = {}
+# T-43: one outstanding checksum request per loaded chunk.
+var _network_chunk_audit_pending: Dictionary = {}
 # T-43: throttle periodic checksum audits; audit loaded chunks only.
 var _network_chunk_audit_time: float = 0.0
 var _network_chunk_audit_cursor: int = 0
@@ -188,6 +190,7 @@ func _ensure_audio_layer() -> void:
 
 func set_level_and_seed(lvl: int, seed_val: int) -> void:
 	_network_snapshot_requested_chunks.clear()
+	_network_chunk_audit_pending.clear()
 	_network_chunk_audit_time = 0.0
 	_network_chunk_audit_cursor = 0
 	_load_queue.clear()
@@ -390,7 +393,10 @@ func _process(delta: float) -> void:
 			var audit_count: int = mini(NETWORK_CHUNK_AUDIT_BATCH, audit_coords.size())
 			for audit_i in range(audit_count):
 				var audit_index: int = (_network_chunk_audit_cursor + audit_i) % audit_coords.size()
-				Net.request_network_chunk_checksum(audit_coords[audit_index])
+				var audit_coord: Vector2i = audit_coords[audit_index]
+				if not _network_chunk_audit_pending.has(audit_coord):
+					_network_chunk_audit_pending[audit_coord] = true
+					Net.request_network_chunk_checksum(audit_coord)
 			_network_chunk_audit_cursor = (_network_chunk_audit_cursor + audit_count) % audit_coords.size()
 
 	# Шаговое применение накопленных изменений кисти по таймеру/порогу.
@@ -735,6 +741,7 @@ func _load_chunk(coord: Vector2i) -> void:
 
 func _unload_chunk(coord: Vector2i) -> void:
 	_network_snapshot_requested_chunks.erase(coord)
+	_network_chunk_audit_pending.erase(coord)
 	_despawn_chunk_enemies(coord)
 	_dirty_wall_set.erase(coord)
 	_dirty_liquid_set.erase(coord)
@@ -2637,6 +2644,10 @@ func find_path(from_pos: Vector3, to_pos: Vector3, flying: bool = false) -> Pack
 
 
 # T-43: expose canonical chunk state for the network snapshot pipeline.
+func mark_network_chunk_checksum_received(coord: Vector2i) -> void:
+	_network_chunk_audit_pending.erase(coord)
+
+
 func build_network_chunk_snapshot(coord: Vector2i) -> Dictionary:
 	var data: ChunkData = _get_or_create_data(coord)
 	if data == null:
