@@ -99,8 +99,8 @@ func transaction_requested(main, peer_id: int, operation: Dictionary, request_id
 		var item: ItemData = db.call("make_item_data", item_id) as ItemData if db != null else null
 		if expected_revision != main._base_chest_revision:
 			reason = "stale_revision"
-		elif item == null or deposit_count <= 0 or deposit_count > 999:
-			reason = "invalid_item_or_count"
+		elif item == null or deposit_count <= 0 or deposit_count > item.max_stack or (item.max_stack <= 1 and deposit_count != 1) or (item.max_stack > 1 and not meta.is_empty() and deposit_count != 1):
+			reason = "invalid_item_or_count_or_metadata_stack"
 		else:
 			var target_slot: int = int(operation.get("target_slot", -1))
 			if target_slot < 0 or target_slot >= main.base_world.chest.get_loot_slot_count():
