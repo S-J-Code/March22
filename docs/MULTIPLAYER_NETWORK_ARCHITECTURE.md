@@ -915,3 +915,13 @@ Debug overlay в dev-сборке: режим, peer ID, peers (connected/handsha
 - При обычной обработке новой транзакции host записывает результат в статусный файл. При повторном запросе status старый результат доступен независимо от ENet peer ID.
 - **Ограничения:** status-store не имеет автоматического TTL/лимита, нет двухфазного prepare/commit, личный inventory клиента не сверяется с authoritative inventory, а host chest save и operation journal не образуют атомарную транзакцию. Поэтому потеря предмета/дубль при аварийном завершении между изменением сундука и записью статуса остаётся возможным; unknown не разрешается автоматически и не повторяется. Нельзя заявлять exactly-once.
 - Код статически внесён в `network_manager.gd`, `network_base_chest.gd`, `main.gd`; Godot 4.7 parser/runtime и disconnect/reconnect fault-injection тесты не запускались. Перед закрытием T-60.5 требуется тестирование и следующий этап — атомарный transaction journal/prepare-commit плюс owner inventory reconciliation.
+
+
+### T-60.5.12 — durable host intent, startup load и fail-closed ACK (2026-12-13)
+- Исправлена пропущенная загрузка host operation status journal: `_load_base_chest_host_operation_status()` теперь вызывается при запуске `NetworkManager`, так что записи действительно переживают обычный restart хоста.
+- Перед применением chest transaction хост валидирует стабильные UUID owner/operation и сохраняет запись `state=processing`, `resolved=false`. Если intent не записан, операция не мутирует сундук.
+- Повторный owner+operation ID больше не выполняется второй раз: terminal запись возвращает прежний outcome/snapshot; незавершённый `processing` остаётся unresolved и не переисполняется автоматически.
+- Terminal outcome записывается до ACK. При ошибке записи ACK подавляется, а durable intent остаётся unresolved для status query; это fail-closed относительно подтверждения клиенту.
+- Host journal ограничен 10 000 operation IDs на owner. Новые операции отклоняются при достижении лимита вместо удаления старых idempotency records, что не позволяет повторно выполнить старый operation ID из-за pruning.
+- **Оставшийся crash gap:** игровой chest/save state и ConfigFile journal всё ещё не являются одной атомарной транзакцией. Авария между мутацией chest и terminal write оставит durable `processing`, но не докажет, применена ли мутация. Такой ID не переисполняется и не авто-очищается; требуется ручная/будущая reconciliation или атомарный storage transaction. Это safer unresolved, но не exactly-once.
+- Godot parser/runtime, host restart и multiplayer fault-injection tests не запускались; задача остаётся статически улучшенной, не runtime-verified.
