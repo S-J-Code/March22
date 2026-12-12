@@ -175,3 +175,33 @@ func build_network_snapshot() -> Dictionary:
 		"liquid_level": liquid_level.duplicate(),
 		"checksum": hash(payload),
 	}
+
+
+# T-43: apply a canonical snapshot only after validating its shape and checksum.
+func apply_network_snapshot(snapshot: Dictionary) -> bool:
+	if int(snapshot.get("coord_x", 2147483647)) != chunk_coord.x or \
+	   int(snapshot.get("coord_z", 2147483647)) != chunk_coord.y:
+		return false
+	var snap_density: PackedByteArray = snapshot.get("density", PackedByteArray())
+	var snap_material: PackedByteArray = snapshot.get("material_id", PackedByteArray())
+	var snap_liquid_type: PackedByteArray = snapshot.get("liquid_type", PackedByteArray())
+	var snap_liquid_level: PackedByteArray = snapshot.get("liquid_level", PackedByteArray())
+	var expected_size: int = GRID_SIZE * GRID_SIZE
+	if snap_density.size() != expected_size or snap_material.size() != expected_size or \
+	   snap_liquid_type.size() != expected_size or snap_liquid_level.size() != expected_size:
+		return false
+	var payload := PackedByteArray()
+	payload.append_array(snap_density)
+	payload.append_array(snap_material)
+	payload.append_array(snap_liquid_type)
+	payload.append_array(snap_liquid_level)
+	if int(snapshot.get("checksum", -1)) != hash(payload):
+		return false
+	density = snap_density.duplicate()
+	material_id = snap_material.duplicate()
+	liquid_type = snap_liquid_type.duplicate()
+	liquid_level = snap_liquid_level.duplicate()
+	chunk_version = maxi(int(snapshot.get("chunk_version", 0)), 0)
+	is_dirty = true
+	is_liquid_dirty = true
+	return true
