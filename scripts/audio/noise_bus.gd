@@ -122,11 +122,11 @@ static func emit_noise(pos: Vector3, noise_id: String, mult: float = 1.0, source
 	var base: float = base_radius(noise_id)
 	if base <= 0.0:
 		return 0.0
-	var total_mult: float = maxf(0.0, mult) * dampener_mult(source_node) * zone_mult(pos, source_node)
+	var total_mult: float = clampf(maxf(0.0, mult) * dampener_mult(source_node) * zone_mult(pos, source_node), 0.0, 2.0)
 	var radius: float = base * total_mult
 	if NetUtil.is_client():
 		# Puppet clients have no active AI listeners: send the event to the host instead.
-		Net.request_noise(pos, noise_id, clampf(total_mult, 0.0, 2.0))
+		Net.request_noise(pos, noise_id, total_mult)
 		return radius
 	var source_peer_id: int = 1 if NetUtil.is_authority() and not NetUtil.is_offline() \
 			and source_node is PlayerController else 0
