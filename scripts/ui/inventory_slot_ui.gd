@@ -429,7 +429,6 @@ func _drop_data(_at_position: Vector2, data: Variant) -> void:
 				"target_slot": slot_index,
 				})
 				if deposit_request_id > 0:
-					var chest_window: Variant = loot_owner.get_meta("chest_window_ui", null)
 					if chest_window != null and chest_window.has_method("register_client_deposit"):
 						chest_window.call("register_client_deposit", deposit_request_id, from_c, from_i, player_item.id, source_count, source_meta)
 		return
