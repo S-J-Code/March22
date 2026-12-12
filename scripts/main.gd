@@ -147,6 +147,8 @@ func _ready() -> void:
 	Net.player_pose_received.connect(_on_network_player_pose_received)
 	Net.chunk_snapshot_requested.connect(_on_network_chunk_snapshot_requested)
 	Net.chunk_snapshot_received.connect(_on_network_chunk_snapshot_received)
+	Net.chunk_checksum_requested.connect(_on_network_chunk_checksum_requested)
+	Net.chunk_checksum_received.connect(_on_network_chunk_checksum_received)
 	Net.brush_request_received.connect(_on_network_brush_request_received)
 	Net.brush_commit_received.connect(_on_network_brush_commit_received)
 	Net.brush_rejected.connect(_on_network_brush_rejected)
@@ -2763,6 +2765,23 @@ func _on_network_chunk_snapshot_requested(peer_id: int, coord: Vector2i) -> void
 	var snapshot: Dictionary = world_manager.build_network_chunk_snapshot(coord)
 	if not snapshot.is_empty():
 		Net.send_network_chunk_snapshot(peer_id, snapshot)
+
+
+# T-43: answer lightweight audits and recover only on checksum mismatch.
+func _on_network_chunk_checksum_requested(peer_id: int, coord: Vector2i) -> void:
+	if Net.mode != Net.MODE_HOST or world_manager == null or not is_instance_valid(world_manager):
+		return
+	var audit: Dictionary = world_manager.build_network_chunk_checksum(coord)
+	if not audit.is_empty():
+		Net.send_network_chunk_checksum(peer_id, coord, int(audit.get("chunk_version", 0)), str(audit.get("checksum", "")))
+
+
+func _on_network_chunk_checksum_received(coord: Vector2i, _host_chunk_version: int, host_checksum: String) -> void:
+	if Net.mode != Net.MODE_CLIENT or world_manager == null or not is_instance_valid(world_manager):
+		return
+	var local_audit: Dictionary = world_manager.build_network_chunk_checksum(coord)
+	if local_audit.is_empty() or str(local_audit.get("checksum", "")) != host_checksum:
+		Net.request_network_chunk_snapshot(coord)
 
 
 func _on_network_chunk_snapshot_received(snapshot: Dictionary) -> void:
