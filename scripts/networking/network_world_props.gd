@@ -147,8 +147,10 @@ func apply_settled(main, net_id: int, pos: Vector3, rot: Vector3, vel: Vector3) 
 func show_dynamite_explosion(main, pos: Vector3, radius: float, rock_color: Color, fx_tier: String) -> void:
 	if not NetUtil.is_client() or main.world_manager == null or not is_instance_valid(main.world_manager):
 		return
-	# Clients render only the replicated blast FX; gameplay damage and terrain remain host-authoritative.
+	# Clients render the replicated blast FX and its positional sound; gameplay damage and terrain remain host-authoritative.
 	ExplosionFX.spawn(main.get_parent(), pos, radius, rock_color, Color(1.0, 0.55, 0.15), main.world_manager, {}, fx_tier)
+	if main.sound_manager != null:
+		main.sound_manager.play_3d("dynamite_boom", pos, 2.0, 0.0, 0, true)
 
 func remove_prop(main, net_id: int) -> void:
 	for group_name in ["world_pickups", "dynamite_entities", "flares"]:
