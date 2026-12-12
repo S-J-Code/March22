@@ -146,3 +146,11 @@
 - Corpse pending offer/reservation очищаются при disconnect peer и session end в `network_lifecycle.gd`; request/cache lifecycle также peer/session-scoped в `network_manager.gd`. Не выявил подтверждённого нового статического дефекта в этой узкой проверке.
 - Решение: закрыть статические findings P-08 и P-10 как исправленные/устаревшие, не объявляя runtime edge cases закрытыми. Не менял gameplay/RPC код без воспроизводимого дефекта.
 - Статический анализ по актуальному main. Godot parser/runtime, потеря/повтор пакетов, disconnect во время corpse offer и reconnect не запускались.
+
+
+## T-54.9 — stale corpse transaction UI recovery (2026-12-13)
+
+- Проверен путь stale response end-to-end: `NetworkManager._rpc_request_corpse_transaction()` выдаёт `stale_request` с пустым snapshot и revision `-1`; `NetworkCorpseLootWindowUI.apply_transaction_result()` сбрасывал `request_pending`, оставлял старую revision и снова разрешал отправить транзакцию на той же revision. Поэтому ответ транспорта устранял вечное ожидание, но UI мог застрять в цикле повторных stale запросов.
+- Исправлено: окно после `stale_request` запрашивает актуальный corpse snapshot и блокирует повторные операции до его получения. При неудаче отправки показывает явную ошибку, а не оставляет пользователя с бесконечно устаревшей revision.
+- Коммиты исправления UI: `c908a8b`, `c669230` (последний уточняет сохранение статуса refresh в интерфейсе).
+- Статический анализ по актуальному main; Godot parser/runtime, задержки/потери RPC и двухпроцессный тест не запускались.
