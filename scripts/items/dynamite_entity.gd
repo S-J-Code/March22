@@ -38,9 +38,8 @@ func _init() -> void:
 func _ready() -> void:
 	_fuse_left = fuse_time
 	add_to_group("dynamite_entities")
-	# Positional fuse sound belongs to the entity, so every nearby peer hears it.
-	if SoundManager.instance != null:
-		SoundManager.instance.play_3d("dynamite_fuse", global_position, -6.0, 0.02, 0, true)
+	# Defer until spawn/replica code has assigned the authoritative transform.
+	call_deferred("_play_fuse_audio")
 
 	contact_monitor = true
 	max_contacts_reported = 2
@@ -74,6 +73,12 @@ func _ready() -> void:
 
 
 # Искры фитиля на верхней грани шашки (только на ПК, в headless — без частиц).
+func _play_fuse_audio() -> void:
+	if not is_inside_tree() or _exploded or SoundManager.instance == null:
+		return
+	SoundManager.instance.play_3d("dynamite_fuse", global_position, -6.0, 0.02, 0, true)
+
+
 func _spawn_fuse_particles() -> void:
 	var gp := GPUParticles3D.new()
 	gp.position = Vector3(0.0, 0.22, 0.0)
