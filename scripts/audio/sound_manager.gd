@@ -404,7 +404,7 @@ func play_3d_ex(sound_id: String, world_pos: Vector3, opts: Dictionary = {}) -> 
 		return null
 	var cooldown_ms: int = int(opts.get("cooldown_ms", 0))
 	if cooldown_ms > 0:
-		var source_key: String = str(opts.get("source_key", "%0.1f,%0.1f,%0.1f" % [world_pos.x, world_pos.y, world_pos.z]))
+		var source_key: String = str(opts.get("source_key", str(world_pos)))
 		var key: String = "ex|%s|%s|%s" % [sound_id, str(opts.get("bus", "")), source_key]
 		var now: int = Time.get_ticks_msec()
 		if now - int(_bus_cooldowns.get(key, -999999)) < cooldown_ms:
@@ -521,7 +521,7 @@ func _ambient_duck_weight() -> float:
 func _check_cooldown(sound_id: String, min_ms: int, source_pos: Vector3 = Vector3.ZERO) -> bool:
 	var now: int = Time.get_ticks_msec()
 	# Per-source cooldown: two players performing the same sound at once must not mute each other.
-	var source_key: String = "%0.1f,%0.1f,%0.1f" % [source_pos.x, source_pos.y, source_pos.z]
+	var source_key: String = str(source_pos)
 	var key: String = "%s|%s" % [sound_id, source_key]
 	var prev: int = int(_last_played.get(key, -9999))
 	if now - prev < min_ms:
