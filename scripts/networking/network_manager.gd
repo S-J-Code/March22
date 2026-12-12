@@ -34,7 +34,7 @@ var authoritative_level: int = -1
 var pending_death_peers: Dictionary = {}
 var confirmed_death_peers: Dictionary = {}
 
-const PROTOCOL_VERSION: int = 22
+const PROTOCOL_VERSION: int = 23
 var GAME_VERSION: String = str(ProjectSettings.get_setting("application/config/version", "0.0.1"))
 var handshake_complete: bool = false
 var remote_protocol_version: int = -1
@@ -115,6 +115,8 @@ signal liquid_cells_received(cells: Array)
 # T-43: chunk snapshot request/response transport.
 signal chunk_snapshot_requested(peer_id: int, coord: Vector2i)
 signal chunk_snapshot_received(snapshot: Dictionary)
+signal chunk_checksum_requested(peer_id: int, coord: Vector2i)
+signal chunk_checksum_received(coord: Vector2i, chunk_version: int, checksum: String)
 var _liquid_state_sequence: int = 0
 var _last_liquid_state_sequence: int = 0
 signal brush_rejected(request_id: int, reason: String, operation: Dictionary)
@@ -1788,6 +1790,37 @@ func send_network_chunk_snapshot(peer_id: int, snapshot: Dictionary) -> void:
 	if mode != MODE_HOST or not _is_ready_sender(peer_id) or snapshot.is_empty():
 		return
 	_rpc_chunk_snapshot.rpc_id(peer_id, snapshot)
+
+
+
+# T-43: lightweight checksum audit transport.
+func request_network_chunk_checksum(coord: Vector2i) -> void:
+	if mode != MODE_CLIENT or not handshake_complete:
+		return
+	_rpc_request_chunk_checksum.rpc_id(1, coord)
+
+
+func send_network_chunk_checksum(peer_id: int, coord: Vector2i, chunk_version: int, checksum: String) -> void:
+	if mode != MODE_HOST or not _is_ready_sender(peer_id) or checksum.is_empty():
+		return
+	_rpc_chunk_checksum.rpc_id(peer_id, coord, chunk_version, checksum)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_chunk_checksum(coord: Vector2i) -> void:
+	if mode != MODE_HOST:
+		return
+	var sender_id: int = multiplayer.get_remote_sender_id()
+	if not _is_ready_sender(sender_id):
+		return
+	chunk_checksum_requested.emit(sender_id, coord)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_chunk_checksum(coord: Vector2i, chunk_version: int, checksum: String) -> void:
+	if mode != MODE_CLIENT or not handshake_complete or checksum.length() != 64:
+		return
+	chunk_checksum_received.emit(coord, chunk_version, checksum)
 
 
 @rpc("any_peer", "call_remote", "reliable")
