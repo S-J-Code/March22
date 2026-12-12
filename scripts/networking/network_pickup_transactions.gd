@@ -46,7 +46,7 @@ func handle_flare_drop_requested(main, peer_id: int, pos: Vector3, velocity: Vec
 	main.world_manager.spawn_flare(pos, velocity, burn_left, lit)
 
 
-func handle_pickup_requested(main, peer_id: int, net_id: int, request_id: int) -> void:
+func handle_pickup_requested(main, peer_id: int, net_id: int, requested_count: int, request_id: int) -> void:
 	if Net.mode != Net.MODE_HOST or main.world_manager == null or not is_instance_valid(main.world_manager):
 		Net.complete_pickup_request(peer_id, request_id, false)
 		return
@@ -72,9 +72,9 @@ func handle_pickup_requested(main, peer_id: int, net_id: int, request_id: int) -
 	# Offer the current stack first. The client reports the accepted amount via
 	# pickup_commit; the host remains authoritative and only consumes that amount.
 	var payload: Dictionary = {"net_id": net_id, "item_id": pickup.item_data.id,
-		"count": pickup.count, "meta": pickup.meta_data.duplicate(true)}
+		"count": mini(pickup.count, requested_count), "meta": pickup.meta_data.duplicate(true)}
 	var offer_key: String = "%d:%d" % [peer_id, request_id]
-	main._network_pickup_offers[offer_key] = {"net_id": net_id, "offered_count": pickup.count,
+	main._network_pickup_offers[offer_key] = {"net_id": net_id, "offered_count": mini(pickup.count, requested_count),
 		"created_ms": Time.get_ticks_msec(), "peer_id": peer_id}
 	main._network_pickup_prop_reservations[net_id] = offer_key
 	pickup.network_reserved = true
