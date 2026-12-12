@@ -56,7 +56,7 @@ func transaction_requested(main, peer_id: int, operation: Dictionary, request_id
 			reason = "stale_revision"
 		elif slot_idx < 0 or slot_idx >= main.base_world.chest.get_loot_slot_count():
 			reason = "slot_out_of_range"
-		elif item == null or recovery_count <= 0 or recovery_count > 999:
+		elif item == null or recovery_count <= 0 or recovery_count > item.max_stack:
 			reason = "invalid_item_or_count"
 		else:
 			var target: Dictionary = main.base_world.chest.get_loot_slot(slot_idx)
