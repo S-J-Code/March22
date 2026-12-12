@@ -899,3 +899,11 @@ Debug overlay в dev-сборке: режим, peer ID, peers (connected/handsha
 - Проверить fault injection на каждой границе prepare/ACK/commit/owner apply/final ACK, reconnect с новым peer ID, повтор операции, host restart, stale revision, полный инвентарь/сундук, изменение source slot и duplicate messages. Проверка — предмет ровно в одном ожидаемом месте либо операция явно unresolved без автоматического дубля.
 
 Это архитектурный план, не реализация. До внедрения T-60.5 остаётся открытой; нельзя заявлять exactly-once/reconnect recovery.
+
+
+### T-60.5.10 — client-side persistent transaction journal foundation (2026-12-13)
+- `network_manager.gd` получает stable client transaction owner UUID и сохраняет unresolved chest transaction journal в `user://base_chest_transaction_journal.cfg`.
+- Перед отправкой клиент копирует operation payload, назначает UUID `operation_id` и `owner_id`, записывает состояние `sent` с локальным request ID и timestamp в ConfigFile, затем отправляет RPC. Если запись на диск не удалась, RPC не отправляется.
+- При получении результата по локальному request ID запись удаляется и journal сохраняется; при disconnect без ACK запись остаётся на диске и доступна через `get_unresolved_base_chest_transactions()`.
+- Это первый слой восстановления, **не завершённый reconnect reconciliation**: host пока не хранит status по owner ID + operation ID, не отвечает на journal query, и локальный journal нельзя автоматически разрешать/повторять. Результат с потерянным ACK может остаться unresolved; blind resend запрещён. Следующий шаг — host-side durable operation status и RPC status query.
+- Godot parser/runtime и fault-injection multiplayer tests не запускались.
