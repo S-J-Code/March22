@@ -2627,6 +2627,18 @@ func build_network_chunk_snapshot(coord: Vector2i) -> Dictionary:
 	return snapshot
 
 
+# T-43: expose only the canonical hash/version for periodic audits.
+func build_network_chunk_checksum(coord: Vector2i) -> Dictionary:
+	var snapshot: Dictionary = build_network_chunk_snapshot(coord)
+	if snapshot.is_empty():
+		return {}
+	return {
+		"coord": coord,
+		"chunk_version": int(snapshot.get("chunk_version", 0)),
+		"checksum": str(snapshot.get("checksum", "")),
+	}
+
+
 func apply_network_chunk_snapshot(snapshot: Dictionary) -> bool:
 	if int(snapshot.get("level", -1)) != current_level or \
 	   int(snapshot.get("seed", -1)) != world_seed or \
