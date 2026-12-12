@@ -2791,4 +2791,7 @@ func _on_network_chunk_snapshot_received(snapshot: Dictionary) -> void:
 	if Net.mode != Net.MODE_CLIENT or world_manager == null or not is_instance_valid(world_manager):
 		return
 	if not world_manager.apply_network_chunk_snapshot(snapshot):
-		print_debug("T-43: rejected chunk snapshot for active world")
+		var coord := Vector2i(int(snapshot.get("coord_x", 2147483647)), int(snapshot.get("coord_z", 2147483647)))
+		if abs(coord.x) <= 1000000 and abs(coord.y) <= 1000000:
+			world_manager.mark_network_chunk_snapshot_rejected(coord)
+		print_debug("T-43: rejected chunk snapshot; checksum audit may retry")
