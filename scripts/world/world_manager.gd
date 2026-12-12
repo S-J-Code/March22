@@ -15,6 +15,8 @@ var biome: BiomeConfig = null
 
 var chunk_data_map: Dictionary = {}
 var active_chunks: Dictionary = {}
+# T-43: avoid repeated snapshot requests while a client chunk remains loaded.
+var _network_snapshot_requested_chunks: Dictionary = {}
 
 var _cave_noise: FastNoiseLite
 var _region_noise: FastNoiseLite
@@ -180,6 +182,7 @@ func _ensure_audio_layer() -> void:
 
 
 func set_level_and_seed(lvl: int, seed_val: int) -> void:
+	_network_snapshot_requested_chunks.clear()
 	_load_queue.clear()
 	_load_queue_set.clear()
 	_brush_queue.clear()
@@ -703,9 +706,14 @@ func _load_chunk(coord: Vector2i) -> void:
 	add_child(node)
 	active_chunks[coord] = node
 	_spawn_chunk_enemies(coord)
+	if NetUtil.is_client() and not _network_snapshot_requested_chunks.has(coord):
+		_network_snapshot_requested_chunks[coord] = true
+		Net.request_network_chunk_snapshot(coord)
+
 
 
 func _unload_chunk(coord: Vector2i) -> void:
+	_network_snapshot_requested_chunks.erase(coord)
 	_despawn_chunk_enemies(coord)
 	_dirty_wall_set.erase(coord)
 	_dirty_liquid_set.erase(coord)
