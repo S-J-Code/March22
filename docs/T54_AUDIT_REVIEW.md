@@ -80,3 +80,15 @@
 9. T-54.9 — модульный рефакторинг после функциональных исправлений.
 
 Каждая задача — отдельный коммит, regression OFFLINE и двухпроцессный тест. Не принимать T-54 по одному лишь статическому аудиту.
+
+
+## Повторная сверка T-54.2 — 2026-12-13
+
+Проверено повторно по актуальному `main` (статически; Godot runtime и двухпроцессные тесты не запускались). Этот раздел уточняет выводы аудита выше, не заменяя его первоначальный снимок от 2026-12-11.
+
+- **P-02: исходное утверждение устарело для текущего кода.** `WorldPickup.try_pickup()` на HOST проверяет `network_reserved` и запрещает локальное списание, пока клиентский offer активен. `handle_pickup_commit()` снимает reservation перед списанием подтверждённого количества. Проверка конкурентного сценария всё ещё требует runtime.
+- **P-03: таймаутное освобождение offer в текущем коде отсутствует.** `main.gd::_process()` больше не удаляет pickup offers по таймеру. Reservation живёт до commit либо peer/session cleanup. Это исключает описанный в P-03 путь с освобождением reservation после 8 секунд, но оставляет риск зависшего offer при потерянном commit до disconnect.
+- **Pickup flow остаётся client-grant-before-host-consume.** Клиент добавляет предложенный stack через `InventoryComponent.add_item()`, вычисляет фактически принятый count по leftover и отправляет commit; HOST ограничивает count предложенным количеством и списывает stack. Не менять порядок на host-consumes-first без отдельного протокола capacity/ack: инвентарь имеет правила стакания, meta и экипируемого backpack, а потеря результата после host-side consume требует явной recovery-политики.
+- **Lifecycle pickup cleanup подтверждён в текущих файлах.** `network_lifecycle.gd::peer_left()` освобождает offers/reservations отключившегося peer; `session_ended()` очищает pickup offers, reservations и клиентский result cache/order. `network_manager.gd` сбрасывает request counters и result cache при leave session и удаляет peer-scoped cache при disconnect.
+
+**Решение по T-54.2:** статически подтверждены reservation против host-local pickup, ограничение commit по offered_count, cache/replay guard и очистка по lifecycle. Неподтверждённые риски — зависший offer при потере commit, reconnect/late-result поведение и реальная атомарность при одновременных действиях. До runtime проверки не считать T-54.2 полностью закрытой.
