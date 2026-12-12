@@ -154,3 +154,11 @@
 - Исправлено: окно после `stale_request` запрашивает актуальный corpse snapshot и блокирует повторные операции до его получения. При неудаче отправки показывает явную ошибку, а не оставляет пользователя с бесконечно устаревшей revision.
 - Коммиты исправления UI: `c908a8b`, `c669230` (последний уточняет сохранение статуса refresh в интерфейсе).
 - Статический анализ по актуальному main; Godot parser/runtime, задержки/потери RPC и двухпроцессный тест не запускались.
+
+
+## T-54.10 — corpse snapshot rejection and offer lifecycle (2026-12-13)
+
+- Проверен отказной путь после stale transaction recovery: host snapshot request может вернуть revision `-1` при исчезнувшем трупе или отсутствии допустимой дистанции. `network_corpse_transactions.apply_snapshot()` раньше безусловно отбрасывал такой ответ, а UI не сбрасывал `request_pending`; окно оставалось заблокированным. Теперь отказ передаётся `NetworkCorpseLootWindowUI.apply_snapshot_error()` и сбрасывает pending с сообщением о невозможности обновить снимок.
+- В `handle_item_commit()` найден offer leak: если corpse удалён между offer и commit, обработчик возвращал без освобождения `_network_corpse_pending_offers` и `_network_corpse_slot_reservations`. Теперь offer/reservation очищаются, а peer получает rejected transaction result с revision `-1`.
+- Коммиты: `16e17dd` (snapshot rejection forwarding), `8c18b1d` (UI pending unlock), `730d610` (corpse removed offer cleanup).
+- Статический анализ по актуальному main; Godot parser/runtime и сетевые race/disconnect тесты не запускались.
