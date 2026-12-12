@@ -261,6 +261,16 @@ func _test_occlusion_routing() -> void:
 	var idx_before: int = sm._idx_2d
 	sm.play_2d("ui_click", -4.0, 0.0, 5000)
 	ck(sm._idx_2d == idx_before, "антиспам-кулдаун блокирует повторный звук")
+	# Один sound_id от разных пространственных источников не должен взаимно глушиться.
+	sm._last_played.clear()
+	var first_source: Vector3 = Vector3(12.0, 0.0, 4.0)
+	var second_source: Vector3 = Vector3(18.0, 0.0, 4.0)
+	var first_idx: int = sm._idx_3d
+	sm.play_3d("pickup", first_source, -2.0, 0.0, 5000)
+	var second_idx: int = sm._idx_3d
+	sm.play_3d("pickup", second_source, -2.0, 0.0, 5000)
+	ck(second_idx != first_idx and sm._idx_3d != second_idx,
+		"один sound_id от двух источников проходит раздельный cooldown")
 	# Неизвестный sound_id молча игнорируется (headless без файла не падает)
 	sm.play_2d("no_such_sound", -4.0, 0.0, 0)
 	ck(true, "неизвестный sound_id не падает")
