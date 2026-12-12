@@ -193,6 +193,7 @@ func _ensure_audio_layer() -> void:
 func set_level_and_seed(lvl: int, seed_val: int) -> void:
 	_network_snapshot_requested_chunks.clear()
 	_network_chunk_audit_pending.clear()
+	_saved_chunk_versions.clear()
 	_network_chunk_audit_time = 0.0
 	_network_chunk_audit_cursor = 0
 	_load_queue.clear()
