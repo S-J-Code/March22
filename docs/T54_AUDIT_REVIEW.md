@@ -137,3 +137,12 @@
 - Snapshot generation не включает props без положительного host net_id; это ожидаемо для authority-owned сетевых объектов. Исторический explosion FX не входит в snapshot.
 - Не менял лимит и формат RPC: произвольный chunking/partial response потребовал бы отдельного протокола, sequence/complete marker и recovery semantics. Рекомендуется определить и протестировать безопасную политику до роста сетевого мира.
 - Статический анализ. Godot runtime, reconnect двух клиентов, late join и сценарий более 2000 props не запускались.
+
+
+## T-54.8 — authoritative actor position и stale corpse transaction (2026-12-13)
+
+- Повторная сверка P-08: исходное утверждение о сравнении с `avatar.global_position` устарело для текущего main. `main.gd::_get_network_actor_position(peer_id)` возвращает host player global position для peer 1 и `target_position` remote avatar, если это конечный `Vector3`; fallback — avatar global position, при отсутствии avatar — `Vector3.INF`. Drop, pickup и corpse transaction handlers используют этот helper. Общая authoritative-позиция уже внедрена; остаются вопросы доверия к target_position/скоростной валидации и runtime точности сглаживания, но не заявленный stale-global-position defect.
+- Повторная сверка P-10: stale corpse transaction больше не игнорируется без ответа. `NetworkManager._rpc_request_corpse_transaction()` при request_id <= last_id и отсутствии cache отправляет reliable rejected result с reason `stale_request`, snapshot `[]`, revision `-1`. Это снимает исходный путь вечного ожидания на стороне транспортного обработчика; UI/recovery поведение при пустом snapshot и -1 revision всё ещё следует проверить в runtime.
+- Corpse pending offer/reservation очищаются при disconnect peer и session end в `network_lifecycle.gd`; request/cache lifecycle также peer/session-scoped в `network_manager.gd`. Не выявил подтверждённого нового статического дефекта в этой узкой проверке.
+- Решение: закрыть статические findings P-08 и P-10 как исправленные/устаревшие, не объявляя runtime edge cases закрытыми. Не менял gameplay/RPC код без воспроизводимого дефекта.
+- Статический анализ по актуальному main. Godot parser/runtime, потеря/повтор пакетов, disconnect во время corpse offer и reconnect не запускались.
