@@ -103,19 +103,30 @@ func _render_snapshot() -> void:
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(label)
 		if not item_id.is_empty() and count > 0:
+			var amount := SpinBox.new()
+			amount.min_value = 1
+			amount.max_value = count
+			amount.step = 1
+			amount.value = count
+			amount.custom_minimum_size = Vector2(72, 0)
+			amount.editable = not request_pending
+			row.add_child(amount)
 			var take := Button.new()
 			take.text = "Забрать"
 			take.disabled = request_pending
-			take.pressed.connect(_request_take_slot.bind(i, count))
+			take.pressed.connect(_request_take_slot.bind(i, amount))
 			row.add_child(take)
 		_rows.add_child(row)
 	_status.text = ("Revision %d — запрос переноса отправлен…" % corpse_revision) if request_pending else ("Revision %d — труп пуст" % corpse_revision if not any_item else "Содержимое получено от хоста. Выберите предмет для переноса в свой инвентарь.")
 	
-func _request_take_slot(slot_idx: int, count: int) -> void:
+func _request_take_slot(slot_idx: int, amount_input: SpinBox) -> void:
 	if request_pending or corpse_revision < 0 or corpse_key.is_empty():
 		return
+	var amount: int = int(amount_input.value)
+	if amount <= 0:
+		return
 	var request_id: int = Net.request_corpse_transaction(corpse_key,
-		{"type": "take_slot", "slot": slot_idx, "count": count}, corpse_revision)
+		{"type": "take_slot", "slot": slot_idx, "count": amount}, corpse_revision)
 	if request_id <= 0:
 		_status.text = "Не удалось отправить запрос хосту."
 		return
