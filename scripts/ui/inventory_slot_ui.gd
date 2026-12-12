@@ -424,8 +424,8 @@ func _drop_data(_at_position: Vector2, data: Variant) -> void:
 					"type": "chest_deposit",
 					"revision": Net.base_chest_revision,
 					"item_id": player_item.id,
-					"count": int(player_slot.get("count", 1)),
-					"meta": (player_slot.get("meta", {}) as Dictionary).duplicate(true),
+					"count": source_count,
+					"meta": source_meta.duplicate(true),
 				"target_slot": slot_index,
 				})
 				if deposit_request_id > 0:
