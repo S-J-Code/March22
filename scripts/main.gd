@@ -559,6 +559,8 @@ func _on_terrain_modified(pos: Vector3, radius: float, strength: float, mat_id: 
 	if current_level <= 0 or Net.mode == Net.MODE_CLIENT:
 		return
 	save_manager.record_dig_event(current_level, pos, radius, strength, mat_id, op_seed)
+	if world_manager != null and is_instance_valid(world_manager):
+		save_manager.capture_level_chunk_versions(current_level, world_manager)
 
 
 # ─── Escape: база знаний -> пауза -> снятие паузы ─────────────
