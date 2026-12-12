@@ -58,6 +58,10 @@ signal base_chest_revision_received(revision: int)
 signal base_chest_transaction_requested(peer_id: int, operation: Dictionary, request_id: int)
 signal base_chest_transaction_result_received(request_id: int, accepted: bool, snapshot: Dictionary, revision: int, reason: String)
 var _base_chest_transaction_request_id: int = 0
+const BASE_CHEST_CLIENT_JOURNAL_PATH: String = "user://base_chest_transaction_journal.cfg"
+var base_chest_transaction_owner_id: String = ""
+var _base_chest_client_journal: Dictionary = {}
+var _base_chest_journal_request_map: Dictionary = {}
 # Monotonic request sequence per peer prevents replaying an already processed
 # reliable transaction packet after reconnect/resend.
 var _last_chest_transaction_request_by_peer: Dictionary = {}
@@ -278,6 +282,7 @@ func _get_data_hash() -> String:
 
 func _ready() -> void:
 	_load_or_create_network_identity()
+	_load_base_chest_client_journal()
 	raid = load("res://scripts/networking/net_raid.gd").new()
 	raid.name = "Raid"
 	add_child(raid)
@@ -638,12 +643,53 @@ func _rpc_base_chest_snapshot(snapshot: Dictionary, revision: int) -> void:
 		base_chest_revision_received.emit(revision)
 
 # Client submits an operation, never a client-authored chest snapshot.
+func _load_base_chest_client_journal() -> void:
+	var config := ConfigFile.new()
+	if config.load(BASE_CHEST_CLIENT_JOURNAL_PATH) == OK:
+		base_chest_transaction_owner_id = str(config.get_value("identity", "owner_id", ""))
+		var stored: Variant = config.get_value("journal", "pending", {})
+		if stored is Dictionary:
+			_base_chest_client_journal = stored.duplicate(true)
+	if not _is_valid_uuid(base_chest_transaction_owner_id):
+		var bytes: PackedByteArray = Crypto.new().generate_random_bytes(16)
+		var hex: String = bytes.hex_encode()
+		base_chest_transaction_owner_id = "%s-%s-%s-%s-%s" % [hex.substr(0, 8), hex.substr(8, 4), hex.substr(12, 4), hex.substr(16, 4), hex.substr(20, 12)]
+	_save_base_chest_client_journal()
+
+func _save_base_chest_client_journal() -> bool:
+	var config := ConfigFile.new()
+	config.set_value("identity", "owner_id", base_chest_transaction_owner_id)
+	config.set_value("journal", "pending", _base_chest_client_journal.duplicate(true))
+	var error: Error = config.save(BASE_CHEST_CLIENT_JOURNAL_PATH)
+	if error != OK:
+		push_error("Net: chest journal save failed (%d)" % error)
+		return false
+	return true
+
+func get_unresolved_base_chest_transactions() -> Dictionary:
+	return _base_chest_client_journal.duplicate(true)
+
 func request_base_chest_transaction(operation: Dictionary) -> int:
 	if mode != MODE_CLIENT or not handshake_complete:
 		return -1
+	var payload: Dictionary = operation.duplicate(true)
+	var operation_id: String = str(payload.get("operation_id", ""))
+	if not _is_valid_uuid(operation_id):
+		var bytes: PackedByteArray = Crypto.new().generate_random_bytes(16)
+		var hex: String = bytes.hex_encode()
+		operation_id = "%s-%s-%s-%s-%s" % [hex.substr(0, 8), hex.substr(8, 4), hex.substr(12, 4), hex.substr(16, 4), hex.substr(20, 12)]
+	payload["operation_id"] = operation_id
+	payload["owner_id"] = base_chest_transaction_owner_id
 	_base_chest_transaction_request_id += 1
-	_rpc_request_base_chest_transaction.rpc_id(1, operation, _base_chest_transaction_request_id)
-	return _base_chest_transaction_request_id
+	var request_id: int = _base_chest_transaction_request_id
+	_base_chest_client_journal[operation_id] = {"operation": payload, "request_id": request_id, "state": "sent", "created_unix": int(Time.get_unix_time_from_system())}
+	_base_chest_journal_request_map[request_id] = operation_id
+	if not _save_base_chest_client_journal():
+		_base_chest_client_journal.erase(operation_id)
+		_base_chest_journal_request_map.erase(request_id)
+		return -1
+	_rpc_request_base_chest_transaction.rpc_id(1, payload, request_id)
+	return request_id
 
 @rpc("any_peer", "call_remote", "reliable")
 func _rpc_request_base_chest_transaction(operation: Dictionary, request_id: int) -> void:
@@ -673,6 +719,11 @@ func _rpc_base_chest_transaction_result(request_id: int, accepted: bool, snapsho
 	if mode != MODE_CLIENT:
 		return
 	base_chest_revision = revision
+	if _base_chest_journal_request_map.has(request_id):
+		var operation_id: String = str(_base_chest_journal_request_map[request_id])
+		_base_chest_journal_request_map.erase(request_id)
+		_base_chest_client_journal.erase(operation_id)
+		_save_base_chest_client_journal()
 	base_chest_transaction_result_received.emit(request_id, accepted, snapshot, revision, reason)
 	if not accepted:
 		base_chest_snapshot_received.emit(snapshot)
