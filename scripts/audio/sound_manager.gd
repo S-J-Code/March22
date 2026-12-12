@@ -36,7 +36,7 @@ var world_manager: WorldManager = null
 var listener_node: Node3D = null
 
 var _streams: Dictionary = {}        # sound_id: String -> AudioStream (оба варианта/рандомайзер)
-var _last_played: Dictionary = {}    # sound_id: String -> int (msec)
+var _last_played: Dictionary = {}    # sound/source key -> int (msec)
 var _bus_cooldowns: Dictionary = {}  # ключ play_3d_ex -> int (msec)
 var _pool_3d: Array[AudioStreamPlayer3D] = []
 var _pool_2d: Array[AudioStreamPlayer] = []
@@ -373,7 +373,7 @@ func play_3d(
 	in_mine: bool = true
 ) -> void:
 	var st: AudioStream = _streams.get(sound_id) as AudioStream
-	if st == null or not _check_cooldown(sound_id, min_interval_ms):
+	if st == null or not _check_cooldown(sound_id, min_interval_ms, world_pos):
 		return
 
 	var occluded: bool = false
@@ -404,7 +404,8 @@ func play_3d_ex(sound_id: String, world_pos: Vector3, opts: Dictionary = {}) -> 
 		return null
 	var cooldown_ms: int = int(opts.get("cooldown_ms", 0))
 	if cooldown_ms > 0:
-		var key: String = "ex|%s|%s" % [sound_id, str(opts.get("bus", ""))]
+		var source_key: String = str(opts.get("source_key", "%0.1f,%0.1f,%0.1f" % [world_pos.x, world_pos.y, world_pos.z]))
+		var key: String = "ex|%s|%s|%s" % [sound_id, str(opts.get("bus", "")), source_key]
 		var now: int = Time.get_ticks_msec()
 		if now - int(_bus_cooldowns.get(key, -999999)) < cooldown_ms:
 			return null
@@ -517,10 +518,13 @@ func _ambient_duck_weight() -> float:
 	return clampf(remain / 600.0, 0.0, 1.0)
 
 
-func _check_cooldown(sound_id: String, min_ms: int) -> bool:
+func _check_cooldown(sound_id: String, min_ms: int, source_pos: Vector3 = Vector3.ZERO) -> bool:
 	var now: int = Time.get_ticks_msec()
-	var prev: int = int(_last_played.get(sound_id, -9999))
+	# Per-source cooldown: two players performing the same sound at once must not mute each other.
+	var source_key: String = "%0.1f,%0.1f,%0.1f" % [source_pos.x, source_pos.y, source_pos.z]
+	var key: String = "%s|%s" % [sound_id, source_key]
+	var prev: int = int(_last_played.get(key, -9999))
 	if now - prev < min_ms:
 		return false
-	_last_played[sound_id] = now
+	_last_played[key] = now
 	return true
