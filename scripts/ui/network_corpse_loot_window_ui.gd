@@ -62,13 +62,14 @@ func apply_transaction_result(key: String, snapshot: Array, revision: int, reaso
 		# The transaction sequence is stale and the host supplied no usable
 		# snapshot. Refresh inventory/revision before enabling another transfer.
 		request_pending = true
+		_render_snapshot()
 		_status.text = "Запрос устарел — обновляю содержимое трупа…"
 		if Net.request_corpse_snapshot(corpse_key) <= 0:
 			request_pending = false
+			_render_snapshot()
 			_status.text = "Запрос устарел. Не удалось обновить снимок хоста."
 	elif not reason.is_empty() and reason != "ok":
 		_status.text = reason
-	_render_snapshot()
 
 func _render_snapshot() -> void:
 	for child in _rows.get_children():
