@@ -1789,8 +1789,8 @@ func _find_world_pickup_by_net_id(net_id: int) -> WorldPickup:
 	return null
 
 
-func _on_network_pickup_requested(peer_id: int, net_id: int, request_id: int) -> void:
-	_network_pickup_transactions.handle_pickup_requested(self, peer_id, net_id, request_id)
+func _on_network_pickup_requested(peer_id: int, net_id: int, requested_count: int, request_id: int) -> void:
+	_network_pickup_transactions.handle_pickup_requested(self, peer_id, net_id, requested_count, request_id)
 
 
 func _on_network_pickup_commit_received(peer_id: int, request_id: int, accepted_count: int) -> void:
