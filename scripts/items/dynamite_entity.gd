@@ -38,6 +38,9 @@ func _init() -> void:
 func _ready() -> void:
 	_fuse_left = fuse_time
 	add_to_group("dynamite_entities")
+	# Positional fuse sound belongs to the entity, so every nearby peer hears it.
+	if SoundManager.instance != null:
+		SoundManager.instance.play_3d("dynamite_fuse", global_position, -6.0, 0.02, 0, true)
 
 	contact_monitor = true
 	max_contacts_reported = 2
@@ -182,6 +185,16 @@ func explode() -> void:
 			e.call("apply_knockback", dir * knockback)
 
 	var player := Net.local_player as Node3D
+	if Net.mode == Net.MODE_HOST:
+		for raw_player in get_tree().get_nodes_in_group("player"):
+			var avatar := raw_player as NetworkPlayerAvatar
+			if avatar == null or not is_instance_valid(avatar) or avatar.is_network_dead:
+				continue
+			var avatar_offset: Vector3 = avatar.target_position - blast_pos
+			if avatar_offset.length() <= self_radius:
+				var avatar_dir: Vector3 = avatar_offset.normalized() if avatar_offset.length_squared() > 0.001 else Vector3.UP
+				Net.send_player_hit(avatar.peer_id, self_damage, self_breach_chance,
+					avatar_dir * knockback, "Игрок получил урон от взрыва", "Костюм пробит взрывом")
 	if player != null and is_instance_valid(player):
 		var to_p: Vector3 = player.global_position - blast_pos
 		if to_p.length() <= self_radius:
