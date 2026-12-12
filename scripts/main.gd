@@ -2471,7 +2471,6 @@ func _open_stack_split_dialog(container_id: String, slot_idx: int, slot_data: Di
 	dialog.dialog_text = "Сколько предметов перенести в новый слот? (1–%d)" % (stack_count - 1)
 	dialog.ok_button_text = "Разделить"
 	dialog.cancel_button_text = "Отмена"
-	dialog.min_size = Vector2(300, 120)
 	var amount_input := SpinBox.new()
 	amount_input.min_value = 1
 	amount_input.max_value = stack_count - 1
