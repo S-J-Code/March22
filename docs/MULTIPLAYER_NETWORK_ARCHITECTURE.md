@@ -715,7 +715,7 @@ Debug overlay в dev-сборке: режим, peer ID, peers (connected/handsha
 
 | ID | Задача | Критерий готовности |
 |---|---|---|
-| T-60 | Inventory transaction layer (deposit, split, merge) | Нет частичных транзакций |
+| T-60 | Inventory transaction layer (deposit, split, merge) | Нет частичных транзакций; T-60.1/60.2: local atomic split + exact amount context menu; network transaction layer remains next |
 | T-61 | Крафт и `ResourcePayment` | Ресурс не расходуется дважды |
 | T-62 | Станки и постройки | Одинаковая прогрессия |
 | T-70 | `WorldSave` + `PlayerProfile` | Хост восстанавливает мир и профили |
