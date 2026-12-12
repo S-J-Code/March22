@@ -46,6 +46,8 @@ var _floor_mesh_node: MeshInstance3D = null
 
 var _level_deltas: Array = []
 var _deltas_by_chunk: Dictionary = {}
+# T-43/D-06: persisted chunk versions keyed by stable "x,z" coordinates.
+var _saved_chunk_versions: Dictionary = {}
 
 # Накопление «грязных» чанков без полного обхода active_chunks каждый кадр.
 var _dirty_wall_set: Dictionary = {}
@@ -1793,6 +1795,9 @@ func _get_or_create_data(coord: Vector2i) -> ChunkData:
 	var data: ChunkData = _generate_chunk_data(coord)
 	chunk_data_map[coord] = data
 	_apply_pending_deltas_for_chunk(coord)
+	var version_key: String = "%d,%d" % [coord.x, coord.y]
+	if _saved_chunk_versions.has(version_key):
+		data.chunk_version = maxi(0, int(_saved_chunk_versions[version_key]))
 	return data
 
 
@@ -1820,6 +1825,31 @@ func set_level_deltas(deltas: Array) -> void:
 					_deltas_by_chunk[key] = []
 				(_deltas_by_chunk[key] as Array).append(d)
 		_mark_delta_cells(pos, rad)
+
+
+
+
+# T-43/D-06: restore persisted per-chunk versions after replaying world deltas.
+func set_saved_chunk_versions(versions: Dictionary) -> void:
+	_saved_chunk_versions = versions.duplicate(true)
+	for raw_coord in chunk_data_map.keys():
+		var coord: Vector2i = raw_coord as Vector2i
+		var version_key: String = "%d,%d" % [coord.x, coord.y]
+		if _saved_chunk_versions.has(version_key):
+			var data: ChunkData = chunk_data_map[coord] as ChunkData
+			if data != null:
+				data.chunk_version = maxi(0, int(_saved_chunk_versions[version_key]))
+
+
+# T-43/D-06: export known versions for save data; omit untouched chunks.
+func get_saved_chunk_versions() -> Dictionary:
+	var versions: Dictionary = _saved_chunk_versions.duplicate(true)
+	for raw_coord in chunk_data_map.keys():
+		var coord: Vector2i = raw_coord as Vector2i
+		var data: ChunkData = chunk_data_map[coord] as ChunkData
+		if data != null and data.chunk_version > 0:
+			versions["%d,%d" % [coord.x, coord.y]] = data.chunk_version
+	return versions
 
 
 func get_level_delta_count() -> int:
