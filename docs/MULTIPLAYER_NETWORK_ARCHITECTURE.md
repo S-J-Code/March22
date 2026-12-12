@@ -854,3 +854,9 @@ Debug overlay в dev-сборке: режим, peer ID, peers (connected/handsha
 ### T-60.5.6 — idempotency cache для сундуковых транзакций (2026-12-13)
 - Хост хранит обработанные request ID отдельно для каждого peer, возвращает cached outcome при повторном ID и не применяет операцию второй раз. Кэш ограничен последними 128 записями на peer.
 - `_base_chest_processed_request_ids` инициализирован в main; кеширование происходит после завершения транзакции и перед отправкой результата. Это защита от повторного RPC в рамках текущего runtime. После рестарта хоста кэш сбрасывается; длительная exactly-once гарантия и проверка peer lifecycle остаются отдельными задачами. Godot 4.7 parser/runtime не запускались.
+
+
+### T-60.5.7 — host chest request-cache lifecycle (2026-12-13)
+- `_base_chest_processed_request_ids` теперь очищает запись peer при `Net.peer_left`, вместе с окончанием сетевого соединения. Cache остаётся per-peer и bounded (128 request IDs), но не хранит устаревшие ключи отключившихся клиентов до рестарта хоста.
+- Это cleanup deduplication cache, не разрешение in-flight транзакций: при disconnect после host commit и до ACK клиент не получает результат/состояние своего личного инвентаря. Reconnect snapshot покажет authoritative сундук, но клиентский UI не имеет durable pending-operation journal и автоматической компенсации депозитов/withdrawals. Этот сценарий остаётся отдельным recovery gap.
+- Статическая проверка обработчика `peer_left` и host cache выполнена. Godot 4.7 parser/runtime и disconnect/reconnect multiplayer test не запускались.
