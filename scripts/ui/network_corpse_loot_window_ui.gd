@@ -41,6 +41,15 @@ func apply_snapshot(key: String, snapshot: Array, revision: int) -> void:
 	if not _has_any_item():
 		close_window()
 
+func apply_snapshot_error(key: String) -> void:
+	if key != corpse_key:
+		return
+	request_pending = false
+	if not visible:
+		return
+	_render_snapshot()
+	_status.text = "Host не смог обновить содержимое трупа. Проверьте расстояние или состояние трупа и повторите открытие."
+
 func _has_any_item() -> bool:
 	for raw_slot in corpse_slots:
 		if typeof(raw_slot) == TYPE_DICTIONARY:
