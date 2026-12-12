@@ -174,6 +174,10 @@ func transaction_requested(main, peer_id: int, operation: Dictionary, request_id
 	peer_cache[request_id] = {"accepted": accepted, "reason": "ok" if accepted else reason}
 	while peer_cache.size() > 128:
 		peer_cache.erase(peer_cache.keys()[0])
+	var owner_id: String = str(operation.get("owner_id", ""))
+	var operation_id: String = str(operation.get("operation_id", ""))
+	if not owner_id.is_empty() and not operation_id.is_empty():
+		Net.record_base_chest_operation_status(owner_id, operation_id, accepted, "ok" if accepted else reason, main._base_chest_revision)
 	Net.send_base_chest_transaction_result(peer_id, request_id, accepted, snapshot, main._base_chest_revision, "ok" if accepted else reason)
 
 
