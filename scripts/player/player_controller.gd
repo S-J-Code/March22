@@ -916,6 +916,40 @@ func use_slot_item(container_id: String, idx: int, from_hotbar: bool = false) ->
 func use_backpack_item(bp_idx: int) -> void:
 	use_slot_item("backpack", bp_idx)
 
+
+func _open_pickup_amount_dialog(pickup: WorldPickup) -> void:
+	if pickup == null or not is_instance_valid(pickup) or pickup.count <= 1:
+		return
+	var dialog := ConfirmationDialog.new()
+	dialog.title = "Подобрать: %s" % pickup.item_data.display_name
+	dialog.dialog_text = "Сколько предметов забрать? (1–%d)" % pickup.count
+	dialog.ok_button_text = "Подобрать"
+	dialog.cancel_button_text = "Отмена"
+	var amount_input := SpinBox.new()
+	amount_input.min_value = 1
+	amount_input.max_value = pickup.count
+	amount_input.step = 1
+	amount_input.value = pickup.count
+	amount_input.custom_minimum_size = Vector2(260, 32)
+	dialog.add_child(amount_input)
+	add_child(dialog)
+	dialog.confirmed.connect(func() -> void:
+		if not is_instance_valid(pickup):
+			status_message.emit("Предмет уже исчез", 1.5)
+		elif pickup.try_pickup(inventory, int(amount_input.value)):
+			status_message.emit("Предмет подобран", 1.2)
+		elif NetUtil.is_client():
+			if not pickup.pickup_request_pending:
+				status_message.emit("Подбор недоступен", 1.5)
+		else:
+			status_message.emit("Нет места в рюкзаке!", 1.5)
+		dialog.queue_free()
+	)
+	dialog.canceled.connect(func() -> void: dialog.queue_free())
+	dialog.popup_centered()
+
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if is_dead:
 		return
@@ -932,13 +966,16 @@ func _unhandled_input(event: InputEvent) -> void:
 						get_viewport().set_input_as_handled()
 						return
 					elif _hovered_world_target.is_in_group("world_pickups"):
-						if _hovered_world_target.try_pickup(inventory):
-							status_message.emit("Предмет подобран", 1.2)
-						elif NetUtil.is_client() and _hovered_world_target is WorldPickup:
-							if not (_hovered_world_target as WorldPickup).pickup_request_pending:
+						var pickup := _hovered_world_target as WorldPickup
+						if pickup != null and pickup.count > 1:
+							_open_pickup_amount_dialog(pickup)
+						elif pickup != null:
+							if pickup.try_pickup(inventory):
+								status_message.emit("Предмет подобран", 1.2)
+							elif NetUtil.is_client() and not pickup.pickup_request_pending:
 								status_message.emit("Подбор недоступен", 1.5)
-						else:
-							status_message.emit("Нет места в рюкзаке!", 1.5)
+							elif not NetUtil.is_client():
+								status_message.emit("Нет места в рюкзаке!", 1.5)
 						get_viewport().set_input_as_handled()
 						return
 					elif _hovered_world_target.is_in_group("lootable_corpses"):
