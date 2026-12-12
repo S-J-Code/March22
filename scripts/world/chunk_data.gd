@@ -200,15 +200,14 @@ func apply_network_snapshot(snapshot: Dictionary) -> bool:
 	if snap_density.size() != expected_size or snap_material.size() != expected_size or \
 	   snap_liquid_type.size() != expected_size or snap_liquid_level.size() != expected_size:
 		return false
-	var payload := PackedByteArray()
-	payload.append_array(snap_density)
-	payload.append_array(snap_material)
-	payload.append_array(snap_liquid_type)
-	payload.append_array(snap_liquid_level)
+	# Hash the canonical arrays in order without allocating a combined payload copy.
 	var checksum_context := HashingContext.new()
 	if checksum_context.start(HashingContext.HASH_SHA256) != OK:
 		return false
-	checksum_context.update(payload)
+	checksum_context.update(snap_density)
+	checksum_context.update(snap_material)
+	checksum_context.update(snap_liquid_type)
+	checksum_context.update(snap_liquid_level)
 	var checksum: String = checksum_context.finish().hex_encode()
 	if str(snapshot.get("checksum", "")) != checksum:
 		return false
