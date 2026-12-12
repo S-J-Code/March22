@@ -126,3 +126,14 @@
 - `apply_state()` пропускает nodes, уже помеченные `queue_free()`. Это важно при snapshot replace: старые replicas удаляются отложенно, а новые создаются в том же кадре; queued-for-deletion объект больше не перехватывает первое совпадение ID в группе.
 - Исправление снижает риск duplicate replicas при повторном spawn/snapshot и некорректного обновления удаляемого объекта. Транспортная доставка spawn остаётся reliable; это локальная идемпотентность на client.
 - Статическая проверка. Godot parser/runtime, повторные RPC в реальной сессии и reconnect не запускались.
+
+
+## T-54.7 — reconnect и prop snapshot limits (2026-12-13)
+
+- Повторно сверены `NetworkManager`, `network_session_events.gd`, `main.gd` и `network_world_props.gd` на актуальном `main`.
+- Reconnect после handshake: host отправляет текущий expedition save клиенту, если рейд активен; при загрузке mine client вызывает `Net.request_prop_snapshot()`. Host принимает запрос только от ready peer и формирует snapshot из живых host-owned pickups, flares и не exploded dynamite. Это предусмотренный путь восстановления, а не доказанная потеря `prop_spawn` при reconnect.
+- Snapshot ограничен `props.size() <= 2000` на отправке и при приёме. Если host world превышает лимит, `send_prop_snapshot()` молча отбрасывает передачу; клиент не получает отказ/частичный snapshot и не может отличить «пустой мир» от превышения лимита. Лимит не подкреплён измерением или UX/error path. Это статически подтверждённый scalability/recovery gap, но фактическое достижение 2000 props не установлено.
+- RPC payload дополнительно ограничивает размер каждого prop dictionary 20 полями, а клиент фильтрует положительные net_id и применяет более строгую проверку kind/transform в `apply_snapshot()`.
+- Snapshot generation не включает props без положительного host net_id; это ожидаемо для authority-owned сетевых объектов. Исторический explosion FX не входит в snapshot.
+- Не менял лимит и формат RPC: произвольный chunking/partial response потребовал бы отдельного протокола, sequence/complete marker и recovery semantics. Рекомендуется определить и протестировать безопасную политику до роста сетевого мира.
+- Статический анализ. Godot runtime, reconnect двух клиентов, late join и сценарий более 2000 props не запускались.
