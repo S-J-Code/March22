@@ -192,13 +192,14 @@ func explode() -> void:
 	var player := Net.local_player as Node3D
 	if Net.mode == Net.MODE_HOST:
 		for raw_player in get_tree().get_nodes_in_group("player"):
-			var avatar := raw_player as NetworkPlayerAvatar
-			if avatar == null or not is_instance_valid(avatar) or avatar.is_network_dead:
+			var avatar := raw_player as Node3D
+			if avatar == null or not is_instance_valid(avatar) or not ("peer_id" in avatar) \
+					or bool(avatar.get("is_network_dead")):
 				continue
-			var avatar_offset: Vector3 = avatar.target_position - blast_pos
+			var avatar_offset: Vector3 = (avatar.get("target_position") as Vector3) - blast_pos
 			if avatar_offset.length() <= self_radius:
 				var avatar_dir: Vector3 = avatar_offset.normalized() if avatar_offset.length_squared() > 0.001 else Vector3.UP
-				Net.send_player_hit(avatar.peer_id, self_damage, self_breach_chance,
+				Net.send_player_hit(int(avatar.get("peer_id")), self_damage, self_breach_chance,
 					avatar_dir * knockback, "Игрок получил урон от взрыва", "Костюм пробит взрывом")
 	if player != null and is_instance_valid(player):
 		var to_p: Vector3 = player.global_position - blast_pos
