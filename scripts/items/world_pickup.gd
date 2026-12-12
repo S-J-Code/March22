@@ -136,8 +136,10 @@ func get_hover_title() -> String:
 func try_pickup(inv: InventoryComponent) -> bool:
 	if item_data == null or inv == null:
 		return false
-	if Net.mode == Net.MODE_CLIENT and net_id > 0:
-		if pickup_request_pending:
+	if Net.mode == Net.MODE_CLIENT:
+		# Client replicas may only be picked up through a host-issued prop ID.
+		# Locally restored/generated props (net_id == 0) are not authoritative.
+		if net_id <= 0 or pickup_request_pending:
 			return false
 		pickup_request_id = Net.request_pickup(net_id)
 		pickup_request_pending = pickup_request_id > 0
