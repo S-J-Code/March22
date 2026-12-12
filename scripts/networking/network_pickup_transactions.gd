@@ -54,30 +54,29 @@ func handle_pickup_requested(main, peer_id: int, net_id: int, request_id: int) -
 	if peer_id != 1 and main.network_player_spawner != null:
 		var avatars: Dictionary = main.network_player_spawner.get("avatars_by_peer")
 		avatar = avatars.get(peer_id) as Node3D
-	var pickup: WorldPickup = null
-	for node in main.get_tree().get_nodes_in_group("world_pickups"):
-		if int(node.get("net_id")) == net_id and node is WorldPickup:
-			pickup = node as WorldPickup
-			break
+	var pickup: WorldPickup = main._find_world_pickup_by_net_id(net_id)
 	if avatar == null or not is_instance_valid(avatar) or pickup == null or not is_instance_valid(pickup):
 		Net.complete_pickup_request(peer_id, request_id, false)
 		return
 	if main._get_network_actor_position(peer_id).distance_to(pickup.global_position) > 3.2:
 		Net.complete_pickup_request(peer_id, request_id, false)
 		return
-	# One live offer per prop prevents two clients from receiving the same stack.
-	if main._network_pickup_prop_reservations.has(net_id):
+	if pickup.item_data == null or pickup.count <= 0 or pickup.network_reserved:
 		Net.complete_pickup_request(peer_id, request_id, false)
 		return
-	# Offer the current stack first. The client reports the accepted amount via
-	# pickup_commit; the host remains authoritative and only consumes that amount.
+	# Consume on the host before acknowledging. The client can only grant the
+	# exact amount already removed from the authoritative prop.
+	var offered_count: int = pickup.count
 	var payload: Dictionary = {"net_id": net_id, "item_id": pickup.item_data.id,
-		"count": pickup.count, "meta": pickup.meta_data.duplicate(true)}
+		"count": offered_count, "meta": pickup.meta_data.duplicate(true)}
 	var offer_key: String = "%d:%d" % [peer_id, request_id]
-	main._network_pickup_offers[offer_key] = {"net_id": net_id, "offered_count": pickup.count,
+	main._network_pickup_offers[offer_key] = {"net_id": net_id, "offered_count": offered_count,
 		"created_ms": Time.get_ticks_msec(), "peer_id": peer_id}
 	main._network_pickup_prop_reservations[net_id] = offer_key
 	pickup.network_reserved = true
+	pickup.count = 0
+	pickup.queue_free()
+	Net.broadcast_prop_remove(net_id)
 	Net.complete_pickup_request(peer_id, request_id, true, payload)
 
 
