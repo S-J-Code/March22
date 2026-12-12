@@ -108,6 +108,12 @@ func register_client_deposit(request_id: int, container: String, slot_index: int
 	if request_id > 0:
 		_pending_client_deposits[request_id] = {"container": container, "index": slot_index, "item_id": item_id, "count": count, "meta": meta.duplicate(true)}
 
+func is_client_deposit_source_pending(container: String, slot_index: int) -> bool:
+	for pending in _pending_client_deposits.values():
+		if str(pending.get("container", "")) == container and int(pending.get("index", -1)) == slot_index:
+			return true
+	return false
+
 func _on_slot_double_clicked(idx: int) -> void:
 	if current_chest == null or _player_inventory == null:
 		return
