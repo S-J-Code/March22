@@ -402,8 +402,13 @@ func _apply_network_visual_state(state_value: State, attack_winding: bool) -> vo
 		_on_state_changed_fx(old_state, state)
 		if state == State.ATTACK:
 			_play_windup_fx(attack.windup_time if attack != null else 0.25)
-	if attack_winding and not _network_attack_winding_up and state != State.ATTACK:
+		if voice != null and is_instance_valid(voice) \
+				and (state == State.INVESTIGATE or (old_state == State.INVESTIGATE and state == State.CHASE)):
+			voice.on_alert()
+	if attack_winding and not _network_attack_winding_up:
 		_play_windup_fx(attack.windup_time if attack != null else 0.25)
+		if voice != null and is_instance_valid(voice):
+			voice.on_windup()
 	elif not attack_winding and _network_attack_winding_up:
 		_play_strike_fx(true)
 	_network_attack_winding_up = attack_winding
@@ -492,6 +497,8 @@ func apply_network_hit_feedback(amount: float, direction: Vector3, hit_position:
 		health.apply_network_state(current_health, max_health)
 	_spawn_damage_number(amount, hit_position, damage_type, crit)
 	_play_hit_fx()
+	if voice != null and is_instance_valid(voice):
+		voice.on_pain()
 
 
 func apply_knockback(impulse: Vector3) -> void:
@@ -1110,6 +1117,8 @@ func restore_as_corpse(pos: Vector3, yaw: float, saved_slots: Array[Dictionary])
 func apply_network_death(death_position: Vector3, yaw: float, dismembered: bool) -> void:
 	if not is_network_puppet or state == State.DEAD:
 		return
+	if not _network_snapshot_buffer.is_empty() and voice != null and is_instance_valid(voice):
+		voice.on_death()
 	_network_snapshot_buffer.clear()
 	_network_attack_winding_up = false
 	is_dismembered = dismembered
