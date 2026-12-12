@@ -2473,7 +2473,6 @@ func _open_stack_split_dialog(container_id: String, slot_idx: int, slot_data: Di
 	dialog.dialog_text = ""
 	dialog.ok_button_text = "Разделить"
 	dialog.cancel_button_text = "Отмена"
-	dialog.custom_minimum_size = Vector2(300, 112)
 	var amount_input := SpinBox.new()
 	amount_input.min_value = 1
 	amount_input.max_value = stack_count - 1
