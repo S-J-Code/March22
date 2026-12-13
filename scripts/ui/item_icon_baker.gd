@@ -164,6 +164,10 @@ static func _equipment_item_model(item_id: String, meta: Dictionary = {}) -> Nod
 			size = 0.55
 			yaw = -PI / 2.0
 		"laser_pistol":
+			# В репозитории есть только GLB пистолета с установленной батарейкой.
+			# Без батарейки оставляем процедурную модель ниже.
+			if not InventoryComponent.has_weapon_battery({"meta": meta}):
+				return null
 			path = "res://project_6f8ab0b4-8d4f-47d0-977a-c5f118601c1c/models/laser-pistol-battery-preview.glb"
 			size = 0.55
 			yaw = -PI / 2.0
