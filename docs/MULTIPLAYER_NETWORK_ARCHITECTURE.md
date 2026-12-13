@@ -946,3 +946,36 @@ Debug overlay в dev-сборке: режим, peer ID, peers (connected/handsha
 - Выбор слота выводит карточку выбранного предмета, SpinBox количества и единую кнопку «Забрать». Пустые слоты отображаются приглушёнными и неактивными.
 - Сетевая модель не менялась: запрос по-прежнему отправляется хосту с corpse key, slot, count и текущей revision; UI блокирует повторные действия до ответа.
 - Проверка выполнена статически по коду. Запуск Godot/проверка внешнего вида в клиент-серверной сессии не выполнялись.
+
+
+### Inventory interaction reference and stack split expansion (2026-12-13)
+
+#### Stack splitting
+- Context menu now offers «Разделить стак…» for eligible plain stacks in player backpack/belt/chest, local loot containers and base chest.
+- Local loot splitting uses the loot owner's own slot API and requires a free destination slot in the same loot container. Both source and destination are updated only after all checks pass.
+- Base chest on a network client sends chest_split_stack with slot, count and current revision. Host validates revision, source slot, stackability, metadata, amount and free destination; then mutates canonical chest and broadcasts the new snapshot. Protocol version is now 26.
+- Split remains unavailable for metadata-bearing stacks and unique/non-stackable items.
+
+#### Mouse and modifier controls (verified in code)
+- Inventory slot, right mouse button: open context menu for a non-empty slot.
+- Inventory slot, left double-click: quick action. In player backpack/belt/chest, equipment/hand weapons are quick-swapped; in loot windows, the slot's double-click handler takes the loot item. In base chest, double-click requests a withdrawal (client path is host-authoritative).
+- Inventory slot, Shift + left-click: quick transfer to/from the currently active external container, only in non-client mode in the shared slot widget. Client chest operations use their dedicated transaction path and do not use this shortcut.
+- Drag and drop: move/swap/merge items between compatible inventory and loot slots; network chest moves go through host revision validation.
+- World controls: left mouse is the dig/action input; when aiming at an in-range station, pickup or lootable corpse it interacts/picks up/opens loot instead. A stack pickup opens an amount dialog.
+- Right mouse is camera rotation while held; middle mouse or V activates slag dumping. Mouse wheel zooms camera in/out.
+
+#### Keyboard controls (verified runtime bindings)
+- W/A/S/D — movement.
+- Shift — sprint; Ctrl — sneak; Space — jump.
+- Tab — toggle inventory.
+- 1–5 — hotbar slots; 6–9 — select hotbar slots 6–9.
+- F — flashlight toggle.
+- R — reload weapon.
+- V or middle mouse — slag dump.
+- Q — drop selected item; E — pick up a nearby world item. When a flare is selected, E lights the held flare instead of pickup where applicable; left-click throws/uses the flare.
+- Z/C — rotate camera left/right in runtime overrides (project.godot also contains Q/E defaults, but runtime player overrides replace these bindings).
+- L — expand/collapse notification feed.
+- B — toggle build mode (only at base).
+- J/U/K — debug enemy spawn / suit-damage test keys; development-only behavior in current source, not normal gameplay controls.
+- No Shift+right-click, Ctrl+click or Alt+click inventory action was found in the audited slot widget. Shift+left-click is the only implemented modifier-click shortcut there.
+- This is a source audit, not an in-game keybinding screen; user remapping or platform input differences are not covered.
