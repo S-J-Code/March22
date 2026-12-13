@@ -4,6 +4,7 @@ extends Node3D
 
 const BASE_SCENE: PackedScene = preload("res://scenes/base.tscn")
 const MINE_SCENE: PackedScene = preload("res://scenes/mine_level.tscn")
+const CLIENT_CHEST_RECOVERY = preload("res://scripts/save/client_chest_inventory_recovery.gd")
 
 var players: Dictionary = {}
 var network_player_spawner: Node = null
@@ -723,9 +724,15 @@ func _start_loaded_game(restore_player_profile: bool) -> void:
 		if player and player.stats:
 			save_manager.restore_player_stats(player.stats)
 	else:
-		# Guests start with their own character state; host profile data stays host-only.
+		# Guest profile stays local and never overwrites the host's shared world save.
 		if player and player.inventory:
 			player.inventory.reset_to_starter()
+			if Net.mode == Net.MODE_CLIENT:
+				var checkpoint: Dictionary = CLIENT_CHEST_RECOVERY.load_checkpoint()
+				var saved_inventory: Dictionary = checkpoint.get("player_inventory", {}) as Dictionary
+				if not saved_inventory.is_empty():
+					save_manager.data["player_inventory"] = saved_inventory.duplicate(true)
+					save_manager.restore_player_inventory(player.inventory)
 		if player and player.stats:
 			player.stats.load_save_data({})
 	if progression:
@@ -2901,19 +2908,52 @@ func _on_network_base_chest_transaction_result_received(_request_id: int, accept
 	_network_base_chest.transaction_result_received(self, _request_id, accepted, snapshot, _revision, _reason)
 
 func _on_network_base_chest_operations_reconciled(owner_id: String, resolved_operations: Dictionary, unresolved_ids: Array, _revision: int) -> void:
-	if Net.mode != Net.MODE_CLIENT or owner_id != Net.base_chest_transaction_owner_id:
+	if Net.mode != Net.MODE_CLIENT or owner_id != Net.base_chest_transaction_owner_id or player == null or player.inventory == null:
 		return
-	var pending_inventory_count: int = resolved_operations.size()
-	if pending_inventory_count > 0:
-		player.status_message.emit(
-			"Сундук: %d подтверждённая операция требует сверки инвентаря. Журнал сохранён." % pending_inventory_count,
-			6.0
-		)
+	var safely_reconciled: Array = []
+	var manual_count: int = 0
+	var checkpoint: Dictionary = CLIENT_CHEST_RECOVERY.load_checkpoint()
+	for raw_operation_id in resolved_operations.keys():
+		var operation_id: String = str(raw_operation_id)
+		var recovery: Dictionary = resolved_operations[operation_id] as Dictionary
+		var operation: Dictionary = recovery.get("operation", {}) as Dictionary
+		var status: Dictionary = recovery.get("status", {}) as Dictionary
+		var op_type: String = str(operation.get("type", ""))
+		if op_type != "chest_withdraw" or not bool(status.get("accepted", false)):
+			manual_count += 1
+			continue
+		if CLIENT_CHEST_RECOVERY.has_applied(checkpoint, operation_id):
+			safely_reconciled.append(operation_id)
+			continue
+		var item_id: String = str(operation.get("item_id", ""))
+		var item_db: Node = get_tree().root.get_node_or_null("GameDB")
+		var item: ItemData = item_db.call("make_item_data", item_id) as ItemData if item_db != null else null
+		var amount: int = int(operation.get("count", 0))
+		if item == null or amount <= 0:
+			manual_count += 1
+			continue
+		save_manager.capture_player_inventory(player.inventory)
+		var previous_inventory: Dictionary = (save_manager.data.get("player_inventory", {}) as Dictionary).duplicate(true)
+		var meta: Dictionary = operation.get("meta", {}) as Dictionary
+		var remaining: int = player.inventory.add_item(item, amount, meta)
+		if remaining > 0:
+			save_manager.data["player_inventory"] = previous_inventory
+			save_manager.restore_player_inventory(player.inventory)
+			manual_count += 1
+			continue
+		if CLIENT_CHEST_RECOVERY.commit_inventory(save_manager, player.inventory, operation_id):
+			safely_reconciled.append(operation_id)
+			checkpoint = CLIENT_CHEST_RECOVERY.load_checkpoint()
+		else:
+			save_manager.data["player_inventory"] = previous_inventory
+			save_manager.restore_player_inventory(player.inventory)
+			manual_count += 1
+	if not safely_reconciled.is_empty() and not Net.acknowledge_base_chest_inventory_reconciled(safely_reconciled):
+		player.status_message.emit("Сундук: локальный журнал не удалось подтвердить; сохранено для повторной сверки.", 6.0)
+	if manual_count > 0:
+		player.status_message.emit("Сундук: %d операция(и) требуют ручной сверки (тип операции, нехватка места или ошибка сохранения)." % manual_count, 6.0)
 	if not unresolved_ids.is_empty():
-		player.status_message.emit(
-			"Сундук: %d операция(и) не подтверждены хостом; автоматический повтор отключён." % unresolved_ids.size(),
-			6.0
-		)
+		player.status_message.emit("Сундук: %d операция(и) не подтверждены хостом; автоматический повтор отключён." % unresolved_ids.size(), 6.0)
 
 func _on_network_base_chest_snapshot_received(snapshot: Dictionary) -> void:
 	_network_base_chest.snapshot_received(self, snapshot)
