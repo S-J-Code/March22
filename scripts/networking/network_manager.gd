@@ -870,8 +870,11 @@ func _rpc_base_chest_operation_status(owner_id: String, statuses: Dictionary, sn
 	# remain durable locally and are marked for manual inventory reconciliation;
 	# never resend them automatically because their original mutation may have committed.
 	for operation_id in statuses:
+		var operation_key: String = str(operation_id)
+		if not _base_chest_client_journal.has(operation_key):
+			continue
 		var status: Dictionary = statuses[operation_id]
-		var journal_record: Dictionary = _base_chest_client_journal.get(str(operation_id), {}) as Dictionary
+		var journal_record: Dictionary = _base_chest_client_journal[operation_key] as Dictionary
 		if bool(status.get("resolved", false)):
 			# Keep the local intent until gameplay explicitly confirms that the
 			# inventory side has been reconciled and saved. A terminal host result
