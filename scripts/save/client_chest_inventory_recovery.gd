@@ -6,26 +6,29 @@ const PATH: String = "user://client_chest_inventory_recovery.json"
 const TEMP_PATH: String = PATH + ".tmp"
 const BACKUP_PATH: String = PATH + ".bak"
 
-static func load_checkpoint() -> Dictionary:
+static func load_checkpoint(world_id: String = "") -> Dictionary:
 	var parsed := _read_json(PATH)
 	if parsed.is_empty():
 		parsed = _read_json(BACKUP_PATH)
+	if not world_id.is_empty() and str(parsed.get("world_id", "")) != world_id:
+		return {}
 	return parsed
 
 static func has_applied(checkpoint: Dictionary, operation_id: String) -> bool:
 	var applied: Array = checkpoint.get("applied_operations", [])
 	return operation_id in applied
 
-static func commit_inventory(save_manager: SaveManager, inventory: InventoryComponent, operation_id: String) -> bool:
+static func commit_inventory(save_manager: SaveManager, inventory: InventoryComponent, operation_id: String, world_id: String) -> bool:
 	if save_manager == null or inventory == null or operation_id.is_empty():
 		return false
 	save_manager.capture_player_inventory(inventory)
-	var checkpoint := load_checkpoint()
+	var checkpoint := load_checkpoint(world_id)
 	var applied: Array = checkpoint.get("applied_operations", []).duplicate()
 	if operation_id not in applied:
 		applied.append(operation_id)
 	checkpoint = {
 		"schema": 1,
+		"world_id": world_id,
 		"player_inventory": (save_manager.data.get("player_inventory", {}) as Dictionary).duplicate(true),
 		"applied_operations": applied,
 		"updated_unix": int(Time.get_unix_time_from_system())
