@@ -705,6 +705,8 @@ func _on_start_new_game(slot: String, shared_seed: int = 0, broadcast_start: boo
 		Net.broadcast_expedition_start(slot, int(save_manager.data.get("master_seed", 0)))
 	if player and player.inventory:
 		player.inventory.reset_to_starter()
+		if Net.mode == Net.MODE_CLIENT and not player.inventory.inventory_changed.is_connected(_on_client_inventory_changed):
+			player.inventory.inventory_changed.connect(_on_client_inventory_changed)
 	if player and player.stats:
 		player.stats.load_save_data({})
 	if progression:
