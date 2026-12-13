@@ -2989,20 +2989,30 @@ func _on_network_base_chest_operations_reconciled(owner_id: String, resolved_ope
 			# without this identity remain manual to avoid removing a different stack.
 			var source_container: String = str(operation.get("source_container", ""))
 			var source_index: int = int(operation.get("source_index", -1))
-			if not source_container.is_empty() and source_index >= 0:
+			var source_count_before: int = int(operation.get("source_count_before", -1))
+			if not source_container.is_empty() and source_index >= 0 and source_count_before >= amount:
 				var source_slot: Dictionary = player.inventory.get_slot(source_container, source_index)
 				var source_item: ItemData = source_slot.get("item") as ItemData
 				var source_count: int = int(source_slot.get("count", 0))
 				if source_count <= 0 and source_item != null and source_container in ["battery", "o2_tank", "ore_canister", "slag_canister", "backpack_equip", "hand_right", "hand_left"]:
 					source_count = 1
-				if source_item != null and source_item.id == item_id and source_count >= amount and (source_slot.get("meta", {}) as Dictionary) == meta:
-					var left: int = source_count - amount
-					if left <= 0:
-						player.inventory.set_slot_direct(source_container, source_index, player.inventory._empty_slot())
-						player.inventory._relink_or_clear_empty_ref(source_container, source_index, item_id)
-					else:
-						source_slot["count"] = left
-					player.inventory.inventory_changed.emit()
+				var source_meta: Dictionary = source_slot.get("meta", {}) as Dictionary
+				var expected_left: int = source_count_before - amount
+				var source_matches: bool = source_item != null and source_item.id == item_id and source_meta == meta
+				# Reconnect can restore a checkpoint already reflecting the deposit,
+				# while its operation ID is still awaiting acknowledgement. Stamp the
+				# exact post-state without subtracting the stack a second time.
+				var already_deposited: bool = (expected_left == 0 and source_item == null and source_count == 0) \\
+					or (expected_left > 0 and source_matches and source_count == expected_left)
+				if already_deposited:
+					mutation_ok = true
+				elif source_matches and source_count == source_count_before:
+					if expected_left <= 0:
+					player.inventory.set_slot_direct(source_container, source_index, player.inventory._empty_slot())
+					player.inventory._relink_or_clear_empty_ref(source_container, source_index, item_id)
+				else:
+						source_slot["count"] = expected_left
+						player.inventory.inventory_changed.emit()
 					mutation_ok = true
 		if not mutation_ok:
 			save_manager.data["player_inventory"] = previous_inventory
