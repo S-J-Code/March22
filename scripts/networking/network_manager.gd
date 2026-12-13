@@ -863,6 +863,7 @@ func _rpc_base_chest_operation_status(owner_id: String, statuses: Dictionary, sn
 	base_chest_revision = revision
 	base_chest_snapshot_received.emit(snapshot)
 	base_chest_revision_received.emit(revision)
+	var previous_journal: Dictionary = _base_chest_client_journal.duplicate(true)
 	var unresolved_ids: Array = []
 	var resolved_operations: Dictionary = {}
 	# Remove only authoritative terminal records. Unknown/processing operations
@@ -889,7 +890,11 @@ func _rpc_base_chest_operation_status(owner_id: String, statuses: Dictionary, sn
 			journal_record["last_reconciled_unix"] = int(Time.get_unix_time_from_system())
 			_base_chest_client_journal[str(operation_id)] = journal_record
 			unresolved_ids.append(str(operation_id))
-	_save_base_chest_client_journal()
+	if not _save_base_chest_client_journal():
+		# Do not tell gameplay that recovery is durable when the journal write failed.
+		_base_chest_client_journal = previous_journal
+		push_error("Net: chest operation reconciliation could not be persisted; keeping previous journal")
+		return
 	base_chest_operations_reconciled.emit(owner_id, resolved_operations, unresolved_ids, revision)
 
 func request_elevator_action(action: String, value: int = 0) -> void:
