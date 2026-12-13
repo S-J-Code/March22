@@ -175,29 +175,7 @@ static func _equipment_item_model(item_id: String, meta: Dictionary = {}) -> Nod
 			size = 0.35
 		_:
 			return null
-	if not ResourceLoader.exists(path):
-		return null
-	var packed := load(path) as PackedScene
-	if packed == null:
-		return null
-	var model := packed.instantiate() as Node3D
-	if model == null:
-		return null
-	var holder := Node3D.new()
-	model.rotation.y = yaw
-	model.scale = Vector3.ONE * size
-	holder.add_child(model)
-	if item_id == "laser_pistol" and InventoryComponent.has_weapon_battery({"meta": meta}):
-		var battery_path := "res://assets/models/equipment/battery.glb"
-		if ResourceLoader.exists(battery_path):
-			var battery_scene := load(battery_path) as PackedScene
-			if battery_scene != null:
-				var battery := battery_scene.instantiate() as Node3D
-				if battery != null:
-					battery.name = "PistolBattery"
-					battery.position = Vector3(-0.15, 0.0275756, 0.0)
-					battery.scale = Vector3.ONE * 0.14
-					model.add_child(battery)
+
 	return holder
 
 
