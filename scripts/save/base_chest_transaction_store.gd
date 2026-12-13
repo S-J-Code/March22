@@ -116,3 +116,16 @@ static func _is_valid_envelope(raw: Dictionary, expected_world_id: String) -> bo
 	if not (raw.get("operation_journal", null) is Dictionary):
 		return false
 	return true
+
+
+static func save_state(world_id: String, chest_revision: int, chest_snapshot: Dictionary, operation_journal: Dictionary) -> bool:
+	if not SaveManager.is_valid_world_id(world_id) or chest_revision < 0:
+		return false
+	var previous: Dictionary = load_latest(world_id)
+	var next_generation: int = int(previous.get("generation", 0)) + 1
+	var envelope: Dictionary = make_envelope(world_id, next_generation, chest_revision, chest_snapshot, operation_journal)
+	return write_generation(envelope)
+
+
+static func has_valid_state(world_id: String) -> bool:
+	return not load_latest(world_id).is_empty()
