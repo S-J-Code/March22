@@ -444,7 +444,6 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.092, -0.405)
 
 [node name="Grip_Pistol" type="Node3D" parent="HandSpace" unique_id=866729877]
 transform = Transform3D(-0.95655334, 0.110006824, -0.2700019, 0.26593038, -0.050414473, -0.9626729, -0.11951268, -0.9926502, 0.01897028, -0.17046672, -0.69277155, 0.021419838)
-visible = false
 
 [node name="Preview" type="Node3D" parent="HandSpace/Grip_Pistol" unique_id=488322106]
 

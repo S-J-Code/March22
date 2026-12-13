@@ -160,7 +160,7 @@ static func _equipment_item_model(item_id: String, meta: Dictionary = {}) -> Nod
 	var yaw := 0.0
 	match item_id:
 		"tool_drill":
-			path = "res://project_6f8ab0b4-8d4f-47d0-977a-c5f118601c1c/models/disintegrator.glb"
+			path = "res://assets/models/equipment/disintegrator.glb"
 			size = 0.55
 			yaw = -PI / 2.0
 		"laser_pistol":
@@ -168,14 +168,14 @@ static func _equipment_item_model(item_id: String, meta: Dictionary = {}) -> Nod
 			# Без батарейки оставляем процедурную модель ниже.
 			if not InventoryComponent.has_weapon_battery({"meta": meta}):
 				return null
-			path = "res://project_6f8ab0b4-8d4f-47d0-977a-c5f118601c1c/models/laser-pistol-battery-preview.glb"
+			path = "res://assets/models/equipment/laser-pistol-battery-preview.glb"
 			size = 0.55
 			yaw = -PI / 2.0
 		"battery":
-			path = "res://project_6f8ab0b4-8d4f-47d0-977a-c5f118601c1c/models/battery.glb"
+			path = "res://assets/models/equipment/battery.glb"
 			size = 0.32
 		"backpack_basic":
-			path = "res://project_6f8ab0b4-8d4f-47d0-977a-c5f118601c1c/models/backpack.glb"
+			path = "res://assets/models/equipment/backpack.glb"
 			size = 0.35
 		_:
 			return null
