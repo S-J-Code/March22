@@ -1461,7 +1461,10 @@ func _process(_delta: float) -> void:
 		_network_pose_timer += _delta
 		if _network_pose_timer >= 0.05:
 			_network_pose_timer = 0.0
-			var inv = player.inventory\n\t\t\tvar ore_fill: Vector2 = inv.get_ore_fill() if inv != null else Vector2.ZERO\n\t\t\tvar slag_fill: Vector2 = inv.get_slag_fill() if inv != null else Vector2.ZERO\n\t\t\tNet.send_player_pose(player.global_position, player.get_visual_yaw(), player.is_flashlight_on, player.velocity.length() > 0.15, int(player.call("_resolve_equipped_tool")), player.is_sneaking and not (player.survival != null and player.survival.is_sprinting), player.has_selected_pistol_battery(), inv != null and inv.ore_canister_slot.get("item") != null, ore_fill.x / maxf(ore_fill.y, 1.0), inv != null and inv.slag_canister_slot.get("item") != null, slag_fill.x / maxf(slag_fill.y, 1.0), inv != null and inv.backpack_equip_slot.get("item") != null)
+			var inv = player.inventory
+\t\t\tvar ore_fill: Vector2 = inv.get_ore_fill() if inv != null else Vector2.ZERO
+\t\t\tvar slag_fill: Vector2 = inv.get_slag_fill() if inv != null else Vector2.ZERO
+\t\t\tNet.send_player_pose(player.global_position, player.get_visual_yaw(), player.is_flashlight_on, player.velocity.length() > 0.15, int(player.call("_resolve_equipped_tool")), player.is_sneaking and not (player.survival != null and player.survival.is_sprinting), player.has_selected_pistol_battery(), inv != null and inv.ore_canister_slot.get("item") != null, ore_fill.x / maxf(ore_fill.y, 1.0), inv != null and inv.slag_canister_slot.get("item") != null, slag_fill.x / maxf(slag_fill.y, 1.0), inv != null and inv.backpack_equip_slot.get("item") != null)
 
 	if player and world_manager and current_level > 0:
 		var world_focus_positions: Array[Vector3] = [player.global_position]
