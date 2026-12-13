@@ -805,7 +805,7 @@ func record_base_chest_operation_status(owner_id: String, operation_id: String, 
 	return true
 
 func request_base_chest_operation_status(operation_ids: Array) -> void:
-	if mode != MODE_CLIENT or not handshake_complete or operation_ids.size() > 128:
+	if mode != MODE_CLIENT or not handshake_complete or operation_ids.size() > BASE_CHEST_OPERATION_STATUS_BATCH_SIZE:
 		return
 	_rpc_request_base_chest_operation_status.rpc_id(1, base_chest_transaction_owner_id, operation_ids)
 
