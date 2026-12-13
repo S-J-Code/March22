@@ -96,7 +96,8 @@ func apply_network_pose(world_position: Vector3, yaw: float, flashlight_on: bool
 	flashlight_spill.visible = flashlight_on
 	if model_rig != null:
 		model_rig.set_equipped_tool(equipped_tool as PlayerModelRig.EquippedTool)
-		model_rig.set_pistol_battery_visible(pistol_battery_present)\n\t\tmodel_rig.set_back_containers(has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack)
+		model_rig.set_pistol_battery_visible(pistol_battery_present)
+\t\tmodel_rig.set_back_containers(has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack)
 	if not has_network_pose:
 		global_position = world_position
 		visuals.rotation.y = yaw
