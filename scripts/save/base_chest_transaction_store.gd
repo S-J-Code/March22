@@ -59,7 +59,7 @@ static func write_generation(envelope: Dictionary) -> bool:
 	if file == null:
 		push_error("BaseChestTransactionStore: cannot open temporary generation")
 		return false
-	file.store_string(JSON.stringify(envelope, "\\t"))
+	file.store_string(JSON.stringify(envelope, "\t"))
 	file.flush()
 	var write_error: Error = file.get_error()
 	file.close()
