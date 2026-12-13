@@ -1095,6 +1095,18 @@ func _load_base_world() -> void:
 		_on_base_station_spawned(st)
 
 	save_manager.restore_base_stations(base_world)
+	# T-60.5.13: recover the latest durable host chest snapshot and its operation
+	# journal for this save-world identity before enabling normal chest signals.
+	if base_world.chest != null:
+		var durable_chest_state: Dictionary = BaseChestTransactionStore.load_latest(str(save_manager.data.get("world_id", "")))
+		if not durable_chest_state.is_empty():
+			_applying_network_chest_snapshot = true
+			base_world.chest.load_save_data(durable_chest_state.get("chest_snapshot", {}))
+			_applying_network_chest_snapshot = false
+			_base_chest_revision = int(durable_chest_state.get("chest_revision", 0))
+			var recovered_journal: Variant = durable_chest_state.get("operation_journal", {})
+			if recovered_journal is Dictionary:
+				Net._base_chest_host_operation_status = (recovered_journal as Dictionary).duplicate(true)
 	if base_world.chest != null and not base_world.chest.loot_changed.is_connected(_on_base_chest_changed):
 		base_world.chest.loot_changed.connect(_on_base_chest_changed)
 	_spawn_base_corpses()
