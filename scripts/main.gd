@@ -2919,7 +2919,7 @@ func _on_network_base_chest_operations_reconciled(owner_id: String, resolved_ope
 		var operation: Dictionary = recovery.get("operation", {}) as Dictionary
 		var status: Dictionary = recovery.get("status", {}) as Dictionary
 		var op_type: String = str(operation.get("type", ""))
-		if op_type != "chest_withdraw" or not bool(status.get("accepted", false)):
+		if not bool(status.get("accepted", false)) or op_type not in ["chest_withdraw", "chest_deposit"]:
 			manual_count += 1
 			continue
 		if CLIENT_CHEST_RECOVERY.has_applied(checkpoint, operation_id):
@@ -2935,8 +2935,30 @@ func _on_network_base_chest_operations_reconciled(owner_id: String, resolved_ope
 		save_manager.capture_player_inventory(player.inventory)
 		var previous_inventory: Dictionary = (save_manager.data.get("player_inventory", {}) as Dictionary).duplicate(true)
 		var meta: Dictionary = operation.get("meta", {}) as Dictionary
-		var remaining: int = player.inventory.add_item(item, amount, meta)
-		if remaining > 0:
+		var mutation_ok: bool = false
+		if op_type == "chest_withdraw":
+			mutation_ok = player.inventory.add_item(item, amount, meta) == 0
+		else:
+			# New deposit intents identify the exact source slot. Legacy intents
+			# without this identity remain manual to avoid removing a different stack.
+			var source_container: String = str(operation.get("source_container", ""))
+			var source_index: int = int(operation.get("source_index", -1))
+			if not source_container.is_empty() and source_index >= 0:
+				var source_slot: Dictionary = player.inventory.get_slot(source_container, source_index)
+				var source_item: ItemData = source_slot.get("item") as ItemData
+				var source_count: int = int(source_slot.get("count", 0))
+				if source_count <= 0 and source_item != null and source_container in ["battery", "o2_tank", "ore_canister", "slag_canister", "backpack_equip", "hand_right", "hand_left"]:
+					source_count = 1
+				if source_item != null and source_item.id == item_id and source_count >= amount and (source_slot.get("meta", {}) as Dictionary) == meta:
+					var left: int = source_count - amount
+					if left <= 0:
+						player.inventory.set_slot_direct(source_container, source_index, player.inventory._empty_slot())
+						player.inventory._relink_or_clear_empty_ref(source_container, source_index, item_id)
+					else:
+						source_slot["count"] = left
+					player.inventory.inventory_changed.emit()
+					mutation_ok = true
+		if not mutation_ok:
 			save_manager.data["player_inventory"] = previous_inventory
 			save_manager.restore_player_inventory(player.inventory)
 			manual_count += 1
