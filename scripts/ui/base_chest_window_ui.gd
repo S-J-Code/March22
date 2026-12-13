@@ -173,6 +173,10 @@ func _request_client_withdraw_slot(idx: int) -> void:
 		"revision": Net.base_chest_revision,
 		"slot": idx,
 		"count": amount,
+		# Keep item identity in the durable client operation record so a
+		# committed withdrawal can be reconstructed after client restart.
+		"item_id": item.id,
+		"meta": meta.duplicate(true),
 	})
 	if request_id > 0:
 		_pending_client_withdrawals[request_id] = {"item": item, "meta": meta, "count": amount, "slot": idx}
