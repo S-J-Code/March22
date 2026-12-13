@@ -10,9 +10,9 @@ static var idle_animation_path: String = "res://animations/player_idle.tres"
 static var walk_animation_path: String = "res://animations/player_walk.tres"
 
 const LIMB_CUTTER = preload("res://scripts/player/skinned_limb_cutter.gd")
-const BACKPACK_MODEL_PATH := "res://assets/models/equipment/backpack.glb"
-const DRILL_MODEL_PATH := "res://assets/models/equipment/disintegrator.glb"
-const BATTERY_MODEL_PATH := "res://assets/models/equipment/battery.glb"
+const BACKPACK_MODEL_PATH := "res://project_6f8ab0b4-8d4f-47d0-977a-c5f118601c1c/models/backpack.glb"
+const DRILL_MODEL_PATH := "res://project_6f8ab0b4-8d4f-47d0-977a-c5f118601c1c/models/disintegrator.glb"
+const BATTERY_MODEL_PATH := "res://project_6f8ab0b4-8d4f-47d0-977a-c5f118601c1c/models/battery.glb"
 const MODEL_YAW: float = PI            # glTF смотрит в +Z, проект — в -Z
 const WALK_REF_SPEED: float = 2.5      # подобрать, чтобы ноги не скользили
 const RUN_REF_SPEED: float = 5.0
