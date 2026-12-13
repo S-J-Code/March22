@@ -592,7 +592,7 @@ func _attach_pistol_model() -> void:
 			(child as MeshInstance3D).visible = false
 	var holder := Node3D.new()
 	holder.name = "PistolVisual"
-	holder.rotation.y = -PI / 2.0
+	#holder.rotation.y = -PI / 2.0
 	holder.scale = Vector3.ONE * 0.5
 	holder.position = Vector3(0.0, 0.05, -0.165)
 	_pistol_node.add_child(holder)

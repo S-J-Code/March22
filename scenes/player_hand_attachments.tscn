@@ -2,7 +2,7 @@
 
 [ext_resource type="PackedScene" uid="uid://bm0quc0wkv26f" path="res://assets/models/player/player.glb" id="1_h33pg"]
 [ext_resource type="PackedScene" uid="uid://cyt8360ibfspu" path="res://assets/models/equipment/disintegrator.glb" id="2_equip_drill"]
-[ext_resource type="PackedScene" uid="uid://ogermkuar8yk" path="res://assets/models/equipment/battery.glb" id="3_equip_battery"]
+[ext_resource type="PackedScene" uid="uid://ogermkuar8yk" path="res://project_6f8ab0b4-8d4f-47d0-977a-c5f118601c1c/models/battery.glb" id="3_equip_battery"]
 [ext_resource type="PackedScene" uid="uid://dqccrggcfl1el" path="res://assets/models/equipment/backpack.glb" id="4_backpack"]
 [ext_resource type="PackedScene" uid="uid://cuuqifkrytn5w" path="res://assets/models/equipment/laser-pistol.glb" id="5_equip_pistol"]
 
