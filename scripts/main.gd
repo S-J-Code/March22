@@ -1097,7 +1097,7 @@ func _load_base_world() -> void:
 	save_manager.restore_base_stations(base_world)
 	# T-60.5.13: recover the latest durable host chest snapshot and its operation
 	# journal for this save-world identity before enabling normal chest signals.
-	if base_world.chest != null:
+	if base_world.chest != null and Net.mode != Net.MODE_CLIENT:
 		var durable_chest_state: Dictionary = BaseChestTransactionStore.load_latest(str(save_manager.data.get("world_id", "")))
 		if not durable_chest_state.is_empty():
 			_applying_network_chest_snapshot = true
