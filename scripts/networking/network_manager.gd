@@ -59,6 +59,8 @@ signal base_chest_transaction_requested(peer_id: int, operation: Dictionary, req
 signal base_chest_transaction_result_received(request_id: int, accepted: bool, snapshot: Dictionary, revision: int, reason: String)
 signal base_chest_operation_status_requested(peer_id: int, owner_id: String, operation_ids: Array)
 signal base_chest_operations_reconciled(owner_id: String, resolved_operations: Dictionary, unresolved_ids: Array, revision: int)
+signal base_chest_inventory_transaction_applied(operation_id: String)
+var _resolved_chest_request_operations: Dictionary = {}
 const BASE_CHEST_OPERATION_STATUS_BATCH_SIZE: int = 128
 const BASE_CHEST_HOST_STATUS_PATH: String = "user://base_chest_host_operation_status.cfg"
 var _base_chest_host_operation_status: Dictionary = {}
@@ -783,6 +785,7 @@ func _rpc_base_chest_transaction_result(request_id: int, accepted: bool, snapsho
 	base_chest_revision = revision
 	if _base_chest_journal_request_map.has(request_id):
 		var operation_id: String = str(_base_chest_journal_request_map[request_id])
+		_resolved_chest_request_operations[request_id] = operation_id
 		_base_chest_journal_request_map.erase(request_id)
 		var previous_record: Dictionary = _base_chest_client_journal.get(operation_id, {}) as Dictionary
 		if not previous_record.is_empty():
@@ -803,6 +806,16 @@ func _rpc_base_chest_transaction_result(request_id: int, accepted: bool, snapsho
 	if not accepted:
 		base_chest_snapshot_received.emit(snapshot)
 		base_chest_revision_received.emit(revision)
+
+func notify_base_chest_inventory_transaction_applied(request_id: int) -> void:
+	if mode != MODE_CLIENT or request_id <= 0:
+		return
+	var operation_id: String = str(_resolved_chest_request_operations.get(request_id, ""))
+	if operation_id.is_empty():
+		return
+	base_chest_inventory_transaction_applied.emit(operation_id)
+	_resolved_chest_request_operations.erase(request_id)
+
 
 func reject_base_chest_transaction(request_id: int) -> void:
 	if mode != MODE_HOST:
