@@ -1316,21 +1316,19 @@ func _animate_action_hands(_delta: float, blend: float) -> void:
 	var t: float = _action_anim_t
 	match _action_anim:
 		ActionAnim.PATCH_SUIT:
-			# Цикл полевого ремонта костюма (углы подобраны по кинематике рук):
-			# правая держит лоскут у груди → левая тянется к нему → обе прижимают
-			# заплатку к животу → левая разглаживает, правая идёт за новой.
+			# Спокойная полевая обработка пробоины: руки работают перед корпусом,
+			# без экстремального разворота плеч и кистей. Лоскут держит правая рука,
+			# левая помогает приложить и коротко разглаживает его.
 			var p: float = fmod(t, PATCH_CYCLE) / PATCH_CYCLE
-			# [p, arm_rx, arm_rz, fore_rx, arm_lx, arm_lz, fore_lx, head_rx, torso_rx]
-			# Углы сняты из кинематического подбора: в позах hold/reach/press кисти
-			# сходятся в одной точке перед торсом (проверка — tests/patch_anim_check.gd).
+			# [phase, arm_r_x, arm_r_z, fore_r_x, arm_l_x, arm_l_z, fore_l_x, head_x, torso_x]
 			var keys: Array = [
 				[0.00, 0.00,  0.08, 0.14, 0.00, -0.08, 0.14,  0.00,  0.00],
-				[0.12, 0.52, -0.87, 1.13, 0.08,  0.12, 0.25, -0.16, -0.02],
-				[0.30, 0.52, -0.87, 1.13, 0.52,  1.05, 0.87, -0.24, -0.06],
-				[0.44, 0.52, -0.79, 0.26, 0.52,  0.87, 0.26, -0.30, -0.16],
-				[0.52, 0.52, -0.79, 0.26, 0.52,  0.96, 0.26, -0.30, -0.16],
-				[0.72, 0.62, -0.52, 0.60, 0.52,  0.96, 0.26, -0.26, -0.10],
-				[0.88, 0.35, -0.28, 0.55, 0.18,  0.14, 0.40, -0.12, -0.02],
+				[0.16, 0.28,  0.18, 0.62, 0.12,  0.02, 0.30, -0.08,  0.00],
+				[0.34, 0.34,  0.16, 0.70, 0.28,  0.24, 0.58, -0.14, -0.02],
+				[0.48, 0.36,  0.14, 0.72, 0.30,  0.28, 0.62, -0.16, -0.03],
+				[0.62, 0.36,  0.14, 0.72, 0.30,  0.28, 0.62, -0.16, -0.03],
+				[0.78, 0.30,  0.12, 0.60, 0.24,  0.22, 0.52, -0.12, -0.02],
+				[0.90, 0.16,  0.10, 0.38, 0.10,  0.04, 0.28, -0.06,  0.00],
 				[1.00, 0.00,  0.08, 0.14, 0.00, -0.08, 0.14,  0.00,  0.00],
 			]
 			var a: Array = keys[0]
@@ -1353,11 +1351,11 @@ func _animate_action_hands(_delta: float, blend: float) -> void:
 			var head_rx: float = lerpf(float(a[7]), float(b[7]), e)
 			var torso_rx: float = lerpf(float(a[8]), float(b[8]), e)
 
-			# В фазе разглаживания левая ладонь скользит по заплатке
-			if p >= 0.50 and p <= 0.72:
-				var sk: float = (p - 0.50) / 0.22
-				arm_lz += sin(sk * TAU) * 0.07
-				fore_lx += sin(sk * TAU * 2.0) * 0.06
+			# Два небольших движения ладонью по поверхности заплатки.
+			if p >= 0.48 and p <= 0.78:
+				var sk: float = (p - 0.48) / 0.30
+				arm_lz += sin(sk * TAU) * 0.035
+				fore_lx += sin(sk * TAU * 2.0) * 0.025
 
 			_arm_r.rotation.x = lerpf(_arm_r.rotation.x, arm_rx, blend)
 			_arm_r.rotation.z = lerpf(_arm_r.rotation.z, arm_rz, blend)
@@ -1368,23 +1366,20 @@ func _animate_action_hands(_delta: float, blend: float) -> void:
 			_head.rotation.x = lerpf(_head.rotation.x, head_rx, blend)
 			_torso.rotation.x = lerpf(_torso.rotation.x, torso_rx, blend)
 
-			# Лоскут в правой руке виден до прижатия и снова в конце цикла
-			var in_hand: bool = p < 0.44 or p >= 0.90
+			# Лоскут виден в руке до приложения; после этого остаётся на костюме.
+			var in_hand: bool = p < 0.48 or p >= 0.90
 			if _patch_node != null:
 				_patch_node.visible = in_hand
-				# Ближе к моменту прижатия лоскут разворачивается плашмя к животу
-				var flat: float = clampf((p - 0.24) / 0.20, 0.0, 1.0)
+				var flat: float = clampf((p - 0.28) / 0.20, 0.0, 1.0)
 				_patch_node.rotation_degrees = Vector3(
-					lerpf(-18.0, 42.0, flat), 0.0, lerpf(0.0, -10.0, flat))
+					lerpf(-18.0, 12.0, flat), 0.0, lerpf(0.0, -4.0, flat))
 				_patch_node.position = Vector3(
-					0.0, lerpf(-0.27, -0.235, flat), lerpf(-0.09, -0.045, flat))
-			# Прилепленная заплатка появляется в момент прижатия и остаётся до конца
-			# действия; в каждом следующем цикле она «доводится» с тем же шлепком.
+					0.0, lerpf(-0.27, -0.255, flat), lerpf(-0.09, -0.065, flat))
 			if _patch_stuck != null:
-				if p >= 0.44:
+				if p >= 0.48:
 					_patch_stuck.visible = true
-					var pop: float = clampf((p - 0.44) / 0.06, 0.0, 1.0)
-					_patch_stuck.scale = Vector3.ONE * lerpf(1.35, 1.0, pop * pop * (3.0 - 2.0 * pop))
+					var pop: float = clampf((p - 0.48) / 0.08, 0.0, 1.0)
+				_patch_stuck.scale = Vector3.ONE * lerpf(1.08, 1.0, pop * pop * (3.0 - 2.0 * pop))
 
 		ActionAnim.FIST_BUMP:
 			# Весёлый стук кулак об кулак (левая держит, правая бодро постукивает сверху)
