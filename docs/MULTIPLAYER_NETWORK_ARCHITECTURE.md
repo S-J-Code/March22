@@ -1050,3 +1050,11 @@ Required invariants: a selected store generation always contains both its chest 
 - Follow-up static review corrected the store's JSON indentation argument to a real tab escape. The store remains codec-only: no host startup overlay or transaction commit path has been connected, and no Godot 4.7.2 validation has run.
 
 - `BaseChestTransactionStore.save_state(...)` now chooses the next generation from the newest valid A/B envelope and writes the chest snapshot + journal together. This is a codec convenience API only; callers still need to integrate it into host transaction processing and world load before claiming crash-safe atomicity.
+
+
+#### T-60.5.13 integration follow-up (2026-12-14)
+
+- Host base-world load now overlays the latest valid A/B chest snapshot and restores its revision + operation journal before normal chest interaction. If no generation exists, HOST seeds the store from the ordinary save; recovered unresolved intents are marked rejected and are never replayed.
+- Host transaction flow persists a `processing` intent into the A/B generation store (with the last committed chest snapshot/revision) before mutating live chest state. The terminal generation then stores the resulting snapshot + terminal operation outcome before broadcast/ACK. If terminal persistence fails, live chest state is rolled back and ACK/broadcast are suppressed.
+- Code commits: startup recovery/bootstrap was present in `main.gd`; transaction terminal ordering in `network_base_chest.gd`; this follow-up adds the missing A/B durable-intent write before mutation (`51de321`).
+- Static source review only. Godot 4.7.2 parser/runtime, host restart, world-slot isolation, and multiplayer crash/fault-injection scenarios remain unverified. Client personal-inventory reconciliation is still a separate open risk; this does not establish end-to-end exactly-once item movement.
