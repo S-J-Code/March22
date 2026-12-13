@@ -206,6 +206,7 @@ func _on_network_transaction_result(request_id: int, accepted: bool, _snapshot: 
 				else:
 					source_slot["count"] = remaining_count
 				_player_inventory.inventory_changed.emit()
+				Net.notify_base_chest_inventory_transaction_applied(request_id)
 			else:
 				push_error("Client chest deposit result could not reconcile source slot; item state changed while request was pending.")
 		return
@@ -217,6 +218,9 @@ func _on_network_transaction_result(request_id: int, accepted: bool, _snapshot: 
 		var withdrawn_item: ItemData = pending.get("item") as ItemData
 		var withdrawn_meta: Dictionary = pending.get("meta", {}) as Dictionary
 		var remaining: int = _player_inventory.add_item(withdrawn_item, int(pending.get("count", 1)), withdrawn_meta)
+		# Commit inventory and operation ID together before any recovery request
+		# returns overflow to the authoritative chest.
+		Net.notify_base_chest_inventory_transaction_applied(request_id)
 		if remaining > 0 and withdrawn_item != null:
 			# Inventory changed while the RPC was in flight. Return the unaccepted
 			# remainder to the exact authoritative chest slot instead of dropping it.
