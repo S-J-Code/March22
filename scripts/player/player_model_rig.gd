@@ -578,7 +578,7 @@ func _build_pistol() -> void:
 
 
 func _attach_pistol_model() -> void:
-	var path := "res://assets/models/equipment/laser-pistol.glb"
+	var path := "res://project_6f8ab0b4-8d4f-47d0-977a-c5f118601c1c/models/laser-pistol.glb"
 	if not ResourceLoader.exists(path):
 		return  # Сохраняем процедурный пистолет, если модель отсутствует.
 	var packed := load(path) as PackedScene
@@ -598,7 +598,7 @@ func _attach_pistol_model() -> void:
 	_pistol_node.add_child(holder)
 	model.name = "PistolModel"
 	holder.add_child(model)
-	var battery_path := "res://assets/models/equipment/battery.glb"
+	var battery_path := "res://project_6f8ab0b4-8d4f-47d0-977a-c5f118601c1c/models/battery.glb"
 	if ResourceLoader.exists(battery_path):
 		var battery_scene := load(battery_path) as PackedScene
 		if battery_scene != null:
