@@ -3008,9 +3008,9 @@ func _on_network_base_chest_operations_reconciled(owner_id: String, resolved_ope
 					mutation_ok = true
 				elif source_matches and source_count == source_count_before:
 					if expected_left <= 0:
-					player.inventory.set_slot_direct(source_container, source_index, player.inventory._empty_slot())
-					player.inventory._relink_or_clear_empty_ref(source_container, source_index, item_id)
-				else:
+						player.inventory.set_slot_direct(source_container, source_index, player.inventory._empty_slot())
+						player.inventory._relink_or_clear_empty_ref(source_container, source_index, item_id)
+					else:
 						source_slot["count"] = expected_left
 						player.inventory.inventory_changed.emit()
 					mutation_ok = true
