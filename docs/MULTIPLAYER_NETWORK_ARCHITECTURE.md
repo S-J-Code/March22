@@ -987,3 +987,9 @@ Debug overlay в dev-сборке: режим, peer ID, peers (connected/handsha
 - Двойной ЛКМ по заполненному слоту отправляет host-authoritative `take_slot` для всего количества в слоте.
 - «Забрать всё» реализовано последовательностью обычных revision-bound `take_slot` запросов — протокол `take_all` не добавлялся. Следующий слот запрашивается только после успешного подтверждения предыдущего.
 - Визуальный код приведён к host UI; сетевой transaction/offer/commit pipeline не обходится. Godot и визуальная проверка не запускались.
+
+
+### Fix: client base chest stack split routing (2026-12-13)
+- Root cause: `BaseChestWindowUI` builds chest cells with the generic `InventorySlotUI.container_id = "loot"`. The split dialog checked generic loot first and mutated the client's local chest replica; its local `loot_changed` path then submitted the legacy snapshot endpoint, so the authoritative host snapshot immediately restored the unsplit stack (visible as a brief flicker).
+- `main.gd` now detects `BaseStationsImpl.BaseChest` on the client before the generic loot branch and sends `chest_split_stack` through the authoritative transaction API. Generic local loot containers retain local splitting.
+- Godot parser and live multiplayer reproduction not run; validate split on client, then confirm both host and client show two separate stacks and that reconnect preserves them.
