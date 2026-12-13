@@ -38,6 +38,15 @@ func transaction_requested(main, peer_id: int, operation: Dictionary, request_id
 		push_warning("Net chest: could not persist operation intent; refusing transaction")
 		return
 	var previous_snapshot: Dictionary = main.base_world.chest.get_save_data()
+	# T-60.5.13: persist the processing intent in the same A/B store as the
+	# committed chest snapshot before touching live inventory state. The legacy
+	# CFG intent remains for compatibility/status recovery, but is not the commit
+	# boundary by itself.
+	var world_id: String = str(main.save_manager.data.get("world_id", "")) if main.save_manager != null else ""
+	var intent_journal: Dictionary = Net._base_chest_host_operation_status.duplicate(true)
+	if not BaseChestTransactionStore.save_state(world_id, main._base_chest_revision, previous_snapshot, intent_journal):
+		push_error("Net chest: durable processing intent failed; refusing transaction")
+		return
 	var accepted := false
 	var reason := "invalid_operation"
 	# Suppress per-slot chest signals while applying one atomic host transaction.
