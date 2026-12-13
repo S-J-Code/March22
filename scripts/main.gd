@@ -3002,7 +3002,7 @@ func _on_network_base_chest_operations_reconciled(owner_id: String, resolved_ope
 				# Reconnect can restore a checkpoint already reflecting the deposit,
 				# while its operation ID is still awaiting acknowledgement. Stamp the
 				# exact post-state without subtracting the stack a second time.
-				var already_deposited: bool = (expected_left == 0 and source_item == null and source_count == 0) \\
+				var already_deposited: bool = (expected_left == 0 and source_item == null and source_count == 0) \
 					or (expected_left > 0 and source_matches and source_count == expected_left)
 				if already_deposited:
 					mutation_ok = true
