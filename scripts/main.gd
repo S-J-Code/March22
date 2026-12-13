@@ -1122,16 +1122,16 @@ func _load_base_world() -> void:
 				for owner_key in merged_journal.keys():
 					var owner_ops: Dictionary = merged_journal.get(owner_key, {}).duplicate(true)
 					for operation_key in owner_ops.keys():
-					var operation_status: Dictionary = owner_ops.get(operation_key, {})
-					if not bool(operation_status.get("resolved", false)):
-						operation_status["accepted"] = false
-					operation_status["reason"] = "crash_recovery_uncommitted"
-					operation_status["revision"] = _base_chest_revision
-					operation_status["resolved"] = true
-					operation_status["state"] = "rejected"
-					owner_ops[operation_key] = operation_status
-					recovered_processing = true
-					push_warning("Chest recovery: unresolved operation %s marked rejected; not replayed" % operation_key)
+						var operation_status: Dictionary = owner_ops.get(operation_key, {})
+						if not bool(operation_status.get("resolved", false)):
+							operation_status["accepted"] = false
+							operation_status["reason"] = "crash_recovery_uncommitted"
+							operation_status["revision"] = _base_chest_revision
+							operation_status["resolved"] = true
+							operation_status["state"] = "rejected"
+							owner_ops[operation_key] = operation_status
+							recovered_processing = true
+							push_warning("Chest recovery: unresolved operation %s marked rejected; not replayed" % operation_key)
 					merged_journal[owner_key] = owner_ops
 				Net._base_chest_host_operation_status = merged_journal
 				if recovered_processing and Net.mode == Net.MODE_HOST:
