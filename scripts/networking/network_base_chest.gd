@@ -143,6 +143,44 @@ func transaction_requested(main, peer_id: int, operation: Dictionary, request_id
 				if accepted:
 					main.base_world.chest._update_label()
 					main.base_world.chest.loot_changed.emit()
+	# Split a plain stack into an empty authoritative chest slot.
+	elif str(operation.get("type", "")) == "chest_split_stack":
+		var expected_revision := int(operation.get("revision", -1))
+		var slot_idx := int(operation.get("slot", -1))
+		var amount := int(operation.get("count", 0))
+		if expected_revision != main._base_chest_revision:
+			reason = "stale_revision"
+		elif slot_idx < 0 or slot_idx >= main.base_world.chest.get_loot_slot_count():
+			reason = "slot_out_of_range"
+		else:
+			var source: Dictionary = main.base_world.chest.get_loot_slot(slot_idx)
+			var item: ItemData = source.get("item") as ItemData
+			var count := int(source.get("count", 0))
+			var meta: Dictionary = source.get("meta", {}) as Dictionary
+			if item == null or item.max_stack <= 1 or count <= 1 or not meta.is_empty():
+				reason = "not_splittable"
+			elif amount <= 0 or amount >= count:
+				reason = "invalid_count"
+			else:
+				var destination_idx := -1
+				for i in range(main.base_world.chest.get_loot_slot_count()):
+					if i == slot_idx:
+						continue
+					var candidate: Dictionary = main.base_world.chest.get_loot_slot(i)
+					if candidate.get("item") == null or int(candidate.get("count", 0)) <= 0:
+						destination_idx = i
+						break
+				if destination_idx < 0:
+					reason = "no_space"
+				else:
+					var remaining := count - amount
+					var next_source := source.duplicate(true)
+					next_source["count"] = remaining
+					main.base_world.chest.set_loot_slot(slot_idx, next_source)
+					main.base_world.chest.set_loot_slot(destination_idx, {"item": item, "count": amount, "meta": {}})
+					main.base_world.chest._update_label()
+					main.base_world.chest.loot_changed.emit()
+					accepted = true
 	# Initial supported operation: move/swap/merge between two authoritative
 	# slots in the shared chest. Client submits indices, never item contents.
 	elif str(operation.get("type", "")) == "chest_slot_move":
