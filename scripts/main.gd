@@ -1113,8 +1113,8 @@ func _load_base_world() -> void:
 					var legacy_owner_ops: Dictionary = Net._base_chest_host_operation_status.get(owner_key, {})
 					var merged_owner_ops: Dictionary = merged_journal.get(owner_key, {}).duplicate(true)
 					for operation_key in legacy_owner_ops.keys():
-					if not merged_owner_ops.has(operation_key):
-						merged_owner_ops[operation_key] = (legacy_owner_ops[operation_key] as Dictionary).duplicate(true)
+						if not merged_owner_ops.has(operation_key):
+							merged_owner_ops[operation_key] = (legacy_owner_ops[operation_key] as Dictionary).duplicate(true)
 					merged_journal[owner_key] = merged_owner_ops
 				Net._base_chest_host_operation_status = merged_journal
 	if base_world.chest != null and not base_world.chest.loot_changed.is_connected(_on_base_chest_changed):
