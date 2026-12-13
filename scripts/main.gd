@@ -178,6 +178,7 @@ func _ready() -> void:
 	Net.player_hit_received.connect(_on_network_player_hit_received)
 	Net.base_chest_snapshot_received.connect(_on_network_base_chest_snapshot_received)
 	Net.base_chest_transaction_result_received.connect(_on_network_base_chest_transaction_result_received)
+	Net.base_chest_operations_reconciled.connect(_on_network_base_chest_operations_reconciled)
 	Net.base_chest_change_requested.connect(_on_network_base_chest_change_requested)
 	Net.base_chest_transaction_requested.connect(_on_network_base_chest_transaction_requested)
 	Net.base_chest_operation_status_requested.connect(_on_network_base_chest_operation_status_requested)
@@ -2898,6 +2899,21 @@ func _on_network_elevator_state_received(selected_level: int, max_unlocked_level
 
 func _on_network_base_chest_transaction_result_received(_request_id: int, accepted: bool, snapshot: Dictionary, _revision: int, _reason: String) -> void:
 	_network_base_chest.transaction_result_received(self, _request_id, accepted, snapshot, _revision, _reason)
+
+func _on_network_base_chest_operations_reconciled(owner_id: String, resolved_operations: Dictionary, unresolved_ids: Array, _revision: int) -> void:
+	if Net.mode != Net.MODE_CLIENT or owner_id != Net.base_chest_transaction_owner_id:
+		return
+	var pending_inventory_count: int = resolved_operations.size()
+	if pending_inventory_count > 0:
+		player.status_message.emit(
+			"Сундук: %d подтверждённая операция требует сверки инвентаря. Журнал сохранён." % pending_inventory_count,
+			6.0
+		)
+	if not unresolved_ids.is_empty():
+		player.status_message.emit(
+			"Сундук: %d операция(и) не подтверждены хостом; автоматический повтор отключён." % unresolved_ids.size(),
+			6.0
+		)
 
 func _on_network_base_chest_snapshot_received(snapshot: Dictionary) -> void:
 	_network_base_chest.snapshot_received(self, snapshot)
