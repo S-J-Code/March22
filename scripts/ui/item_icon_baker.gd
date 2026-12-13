@@ -173,9 +173,9 @@ static func _equipment_item_model(item_id: String, meta: Dictionary = {}) -> Nod
 			yaw = -PI / 2.0
 		"battery":
 			path = "res://assets/models/equipment/battery.glb"
-			# Held battery scale is 0.16; world pickup applies 0.85.
-			# 0.216 makes the dropped model about 15% larger.
-			size = 0.216
+			# Held model scale is 0.16. WorldPickup applies another 0.85,
+			# so use 0.1882 here to match the held battery size on the ground.
+			size = 0.1882
 		"backpack_basic":
 			path = "res://assets/models/equipment/backpack.glb"
 			size = 0.35
