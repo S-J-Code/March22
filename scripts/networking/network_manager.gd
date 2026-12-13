@@ -670,9 +670,35 @@ func _save_base_chest_client_journal() -> bool:
 	var config := ConfigFile.new()
 	config.set_value("identity", "owner_id", base_chest_transaction_owner_id)
 	config.set_value("journal", "pending", _base_chest_client_journal.duplicate(true))
-	var error: Error = config.save(BASE_CHEST_CLIENT_JOURNAL_PATH)
+
+	# Write a complete new journal first. Keep the previous durable copy until
+	# the temporary file has been promoted successfully.
+	var temp_path: String = BASE_CHEST_CLIENT_JOURNAL_PATH + ".tmp"
+	var backup_path: String = BASE_CHEST_CLIENT_JOURNAL_PATH + ".bak"
+	var error: Error = config.save(temp_path)
 	if error != OK:
-		push_error("Net: chest journal save failed (%d)" % error)
+		push_error("Net: chest journal temporary save failed (%d)" % error)
+		return false
+
+	var target_absolute: String = ProjectSettings.globalize_path(BASE_CHEST_CLIENT_JOURNAL_PATH)
+	var temp_absolute: String = ProjectSettings.globalize_path(temp_path)
+	var backup_absolute: String = ProjectSettings.globalize_path(backup_path)
+	var target_exists: bool = FileAccess.file_exists(BASE_CHEST_CLIENT_JOURNAL_PATH)
+	if target_exists:
+		if FileAccess.file_exists(backup_path):
+			DirAccess.remove_absolute(backup_absolute)
+		error = DirAccess.rename_absolute(target_absolute, backup_absolute)
+		if error != OK:
+			DirAccess.remove_absolute(temp_absolute)
+			push_error("Net: chest journal backup rename failed (%d)" % error)
+			return false
+
+	error = DirAccess.rename_absolute(temp_absolute, target_absolute)
+	if error != OK:
+		if target_exists and FileAccess.file_exists(backup_path):
+			DirAccess.rename_absolute(backup_absolute, target_absolute)
+		DirAccess.remove_absolute(temp_absolute)
+		push_error("Net: chest journal replacement failed (%d)" % error)
 		return false
 	return true
 
