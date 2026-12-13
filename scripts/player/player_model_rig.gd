@@ -1205,7 +1205,8 @@ func update_animation_v2(
 
 	# ── 3. Стойки рук: приоритет у анимации применения предмета ──
 	var arm_blend: float = clampf(20.0 * delta, 0.0, 1.0)
-	var sway: float = sin(_walk_phase) * 0.04 if horiz_speed > 0.25 else sin(_idle_phase) * 0.015
+	var sway_scale: float = 0.30 if _equipped_tool != EquippedTool.NONE else 1.0
+	var sway: float = (sin(_walk_phase) * 0.04 if horiz_speed > 0.25 else sin(_idle_phase) * 0.015) * sway_scale
 
 	# Наклон головы «вниз, на руки» нужен только во время возни предметами
 	if _action_anim == ActionAnim.NONE:
@@ -1287,10 +1288,10 @@ func update_animation_v2(
 
 func _animate_free_left_arm(horiz_speed: float, is_sprinting: bool, blend: float) -> void:
 	if horiz_speed > 0.25:
-		var amp: float = 0.72 if is_sprinting else 0.38
+		var amp: float = (0.28 if is_sprinting else 0.16) if _equipped_tool != EquippedTool.NONE else (0.72 if is_sprinting else 0.38)
 		_arm_l.rotation.x = lerpf(_arm_l.rotation.x, -sin(_walk_phase) * amp, blend)
 		_arm_l.rotation.z = lerpf(_arm_l.rotation.z, -0.10, blend)
-		_forearm_l.rotation.x = lerpf(_forearm_l.rotation.x, 0.55 if is_sprinting else 0.25, blend)
+		_forearm_l.rotation.x = lerpf(_forearm_l.rotation.x, (0.38 if is_sprinting else 0.20) if _equipped_tool != EquippedTool.NONE else (0.55 if is_sprinting else 0.25), blend)
 	else:
 		_arm_l.rotation.x = lerpf(_arm_l.rotation.x, 0.0, blend)
 		_arm_l.rotation.z = lerpf(_arm_l.rotation.z, -0.08, blend)
@@ -1299,10 +1300,10 @@ func _animate_free_left_arm(horiz_speed: float, is_sprinting: bool, blend: float
 
 func _animate_free_right_arm(horiz_speed: float, is_sprinting: bool, blend: float) -> void:
 	if horiz_speed > 0.25:
-		var amp: float = 0.72 if is_sprinting else 0.38
+		var amp: float = (0.28 if is_sprinting else 0.16) if _equipped_tool != EquippedTool.NONE else (0.72 if is_sprinting else 0.38)
 		_arm_r.rotation.x = lerpf(_arm_r.rotation.x, sin(_walk_phase) * amp, blend)
 		_arm_r.rotation.z = lerpf(_arm_r.rotation.z, 0.10, blend)
-		_forearm_r.rotation.x = lerpf(_forearm_r.rotation.x, 0.55 if is_sprinting else 0.25, blend)
+		_forearm_r.rotation.x = lerpf(_forearm_r.rotation.x, (0.38 if is_sprinting else 0.20) if _equipped_tool != EquippedTool.NONE else (0.55 if is_sprinting else 0.25), blend)
 	else:
 		_arm_r.rotation.x = lerpf(_arm_r.rotation.x, 0.0, blend)
 		_arm_r.rotation.z = lerpf(_arm_r.rotation.z, 0.08, blend)
