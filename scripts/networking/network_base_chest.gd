@@ -221,8 +221,6 @@ func transaction_requested(main, peer_id: int, operation: Dictionary, request_id
 	if accepted:
 		main._base_chest_revision += 1
 	var snapshot: Dictionary = main.base_world.chest.get_save_data()
-	if accepted:
-		Net.broadcast_base_chest_snapshot(snapshot, main._base_chest_revision)
 	if not main._base_chest_processed_request_ids.has(peer_id):
 		main._base_chest_processed_request_ids[peer_id] = {}
 	var peer_cache: Dictionary = main._base_chest_processed_request_ids[peer_id]
@@ -254,6 +252,9 @@ func transaction_requested(main, peer_id: int, operation: Dictionary, request_id
 		reason = "durable_store_failed"
 		push_error("Net chest: durable snapshot+journal commit failed; mutation rolled back")
 		return
+	# Broadcast only after the combined durable snapshot+journal generation exists.
+	if accepted:
+		Net.broadcast_base_chest_snapshot(snapshot, main._base_chest_revision)
 	# Legacy host journal is kept in sync for status RPC compatibility.
 	# Its write is secondary: startup recovery will prefer the committed A/B store.
 	if not Net.record_base_chest_operation_status(owner_id, operation_id, accepted, "ok" if accepted else reason, main._base_chest_revision):
