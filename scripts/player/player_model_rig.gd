@@ -1291,7 +1291,7 @@ func _animate_free_left_arm(horiz_speed: float, is_sprinting: bool, blend: float
 		var amp: float = (0.28 if is_sprinting else 0.16) if _equipped_tool != EquippedTool.NONE else (0.72 if is_sprinting else 0.38)
 		_arm_l.rotation.x = lerpf(_arm_l.rotation.x, -sin(_walk_phase) * amp, blend)
 		_arm_l.rotation.z = lerpf(_arm_l.rotation.z, -0.10, blend)
-		_forearm_l.rotation.x = lerpf(_forearm_l.rotation.x, (0.38 if is_sprinting else 0.20) if _equipped_tool != EquippedTool.NONE else (0.55 if is_sprinting else 0.25), blend)
+		_forearm_l.rotation.x = lerpf(_forearm_l.rotation.x, (0.22 if is_sprinting else 0.12) if _equipped_tool != EquippedTool.NONE else (0.55 if is_sprinting else 0.25), blend)
 	else:
 		_arm_l.rotation.x = lerpf(_arm_l.rotation.x, 0.0, blend)
 		_arm_l.rotation.z = lerpf(_arm_l.rotation.z, -0.08, blend)
