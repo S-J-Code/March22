@@ -58,6 +58,8 @@ signal base_chest_revision_received(revision: int)
 signal base_chest_transaction_requested(peer_id: int, operation: Dictionary, request_id: int)
 signal base_chest_transaction_result_received(request_id: int, accepted: bool, snapshot: Dictionary, revision: int, reason: String)
 signal base_chest_operation_status_requested(peer_id: int, owner_id: String, operation_ids: Array)
+signal base_chest_operations_reconciled(owner_id: String, statuses: Dictionary, unresolved_ids: Array, revision: int)
+const BASE_CHEST_OPERATION_STATUS_BATCH_SIZE: int = 128
 const BASE_CHEST_HOST_STATUS_PATH: String = "user://base_chest_host_operation_status.cfg"
 var _base_chest_host_operation_status: Dictionary = {}
 var _base_chest_transaction_request_id: int = 0
@@ -554,8 +556,9 @@ func _rpc_handshake_response(accepted: bool, server_version: int, reason: String
 	handshake_complete = accepted and server_version == PROTOCOL_VERSION
 	if handshake_complete:
 		var unresolved_ids: Array = _base_chest_client_journal.keys()
-		if not unresolved_ids.is_empty():
-			request_base_chest_operation_status(unresolved_ids)
+		for batch_start in range(0, unresolved_ids.size(), BASE_CHEST_OPERATION_STATUS_BATCH_SIZE):
+			var batch: Array = unresolved_ids.slice(batch_start, batch_start + BASE_CHEST_OPERATION_STATUS_BATCH_SIZE)
+			request_base_chest_operation_status(batch)
 		_set_status("handshake_ok")
 		handshake_succeeded.emit(1)
 	else:
@@ -830,12 +833,23 @@ func _rpc_base_chest_operation_status(owner_id: String, statuses: Dictionary, sn
 	base_chest_revision = revision
 	base_chest_snapshot_received.emit(snapshot)
 	base_chest_revision_received.emit(revision)
-	# Only terminal records are returned; unresolved/unknown operations remain in local journal.
+	var unresolved_ids: Array = []
+	# Remove only authoritative terminal records. Unknown/processing operations
+	# remain durable locally and are marked for manual inventory reconciliation;
+	# never resend them automatically because their original mutation may have committed.
 	for operation_id in statuses:
 		var status: Dictionary = statuses[operation_id]
+		var journal_record: Dictionary = _base_chest_client_journal.get(str(operation_id), {}) as Dictionary
 		if bool(status.get("resolved", false)):
 			_base_chest_client_journal.erase(str(operation_id))
+		else:
+			journal_record["state"] = "reconciliation_required"
+			journal_record["host_state"] = str(status.get("state", "unknown"))
+			journal_record["last_reconciled_unix"] = int(Time.get_unix_time_from_system())
+			_base_chest_client_journal[str(operation_id)] = journal_record
+			unresolved_ids.append(str(operation_id))
 	_save_base_chest_client_journal()
+	base_chest_operations_reconciled.emit(owner_id, statuses.duplicate(true), unresolved_ids, revision)
 
 func request_elevator_action(action: String, value: int = 0) -> void:
 	if mode != MODE_CLIENT or not handshake_complete:
