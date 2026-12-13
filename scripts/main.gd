@@ -2498,7 +2498,15 @@ func _open_stack_split_dialog(container_id: String, slot_idx: int, slot_data: Di
 	ui_layer.add_child(dialog)
 	dialog.confirmed.connect(func() -> void:
 		var result: Dictionary = {}
-		if container_id == "loot" and loot_owner != null and is_instance_valid(loot_owner):
+		if Net.mode == Net.MODE_CLIENT and loot_owner is BaseStationsImpl.BaseChest:
+			# BaseChestWindowUI exposes chest slots through the generic "loot" slot widget.
+			# Route this before the local loot path so the client never mutates its replica.
+			var request_id: int = Net.request_base_chest_transaction({
+				"type": "chest_split_stack", "revision": Net.base_chest_revision,
+				"slot": slot_idx, "count": int(amount_input.value)
+			})
+			result = {"ok": request_id > 0, "reason": "request_sent" if request_id > 0 else "request_failed"}
+		elif container_id == "loot" and loot_owner != null and is_instance_valid(loot_owner):
 			result = _split_external_loot_stack(loot_owner, slot_idx, int(amount_input.value))
 		elif container_id == "chest" and Net.mode == Net.MODE_CLIENT:
 			var request_id: int = Net.request_base_chest_transaction({
