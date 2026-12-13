@@ -938,3 +938,11 @@ Debug overlay в dev-сборке: режим, peer ID, peers (connected/handsha
 - Host journal ограничен 10 000 operation IDs на owner. Новые операции отклоняются при достижении лимита вместо удаления старых idempotency records, что не позволяет повторно выполнить старый operation ID из-за pruning.
 - **Оставшийся crash gap:** игровой chest/save state и ConfigFile journal всё ещё не являются одной атомарной транзакцией. Авария между мутацией chest и terminal write оставит durable `processing`, но не докажет, применена ли мутация. Такой ID не переисполняется и не авто-очищается; требуется ручная/будущая reconciliation или атомарный storage transaction. Это safer unresolved, но не exactly-once.
 - Godot parser/runtime, host restart и multiplayer fault-injection tests не запускались; задача остаётся статически улучшенной, не runtime-verified.
+
+
+### Network corpse loot window UI parity (2026-12-13)
+- `NetworkCorpseLootWindowUI` переведено с вертикального списка строк на компактную сетку слотов 4 колонки, визуально согласованную с локальным `LootWindowUI`.
+- Предметные слоты показывают короткую метку и количество, цвет берётся из `ItemData.icon_color`; полное имя и количество доступны в tooltip.
+- Выбор слота выводит карточку выбранного предмета, SpinBox количества и единую кнопку «Забрать». Пустые слоты отображаются приглушёнными и неактивными.
+- Сетевая модель не менялась: запрос по-прежнему отправляется хосту с corpse key, slot, count и текущей revision; UI блокирует повторные действия до ответа.
+- Проверка выполнена статически по коду. Запуск Godot/проверка внешнего вида в клиент-серверной сессии не выполнялись.
