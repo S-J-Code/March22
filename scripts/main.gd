@@ -1461,7 +1461,7 @@ func _process(_delta: float) -> void:
 		_network_pose_timer += _delta
 		if _network_pose_timer >= 0.05:
 			_network_pose_timer = 0.0
-			Net.send_player_pose(player.global_position, player.get_visual_yaw(), player.is_flashlight_on, player.velocity.length() > 0.15, int(player.call("_resolve_equipped_tool")), player.is_sneaking and not (player.survival != null and player.survival.is_sprinting), player.has_selected_pistol_battery())
+			var inv = player.inventory\n\t\t\tvar ore_fill: Vector2 = inv.get_ore_fill() if inv != null else Vector2.ZERO\n\t\t\tvar slag_fill: Vector2 = inv.get_slag_fill() if inv != null else Vector2.ZERO\n\t\t\tNet.send_player_pose(player.global_position, player.get_visual_yaw(), player.is_flashlight_on, player.velocity.length() > 0.15, int(player.call("_resolve_equipped_tool")), player.is_sneaking and not (player.survival != null and player.survival.is_sprinting), player.has_selected_pistol_battery(), inv != null and inv.ore_canister_slot.get("item") != null, ore_fill.x / maxf(ore_fill.y, 1.0), inv != null and inv.slag_canister_slot.get("item") != null, slag_fill.x / maxf(slag_fill.y, 1.0), inv != null and inv.backpack_equip_slot.get("item") != null)
 
 	if player and world_manager and current_level > 0:
 		var world_focus_positions: Array[Vector3] = [player.global_position]
@@ -3059,8 +3059,8 @@ func _on_base_chest_changed() -> void:
 	elif Net.mode == Net.MODE_CLIENT:
 		Net.request_base_chest_change(snapshot, _base_chest_revision)
 
-func _on_network_player_pose_received(peer_id: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool, pistol_battery_present: bool = false) -> void:
-	_network_session_events.player_pose_received(self, peer_id, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present)
+func _on_network_player_pose_received(peer_id: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool, pistol_battery_present: bool, has_ore_canister: bool, ore_fill_ratio: float, has_slag_canister: bool, slag_fill_ratio: float, has_backpack: bool) -> void:
+	_network_session_events.player_pose_received(self, peer_id, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack)
 
 func _on_network_peer_left(peer_id: int) -> void:
 	# Chest request IDs are scoped to a connected peer. Drop that peer's
