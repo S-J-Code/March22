@@ -176,6 +176,19 @@ static func _equipment_item_model(item_id: String, meta: Dictionary = {}) -> Nod
 		_:
 			return null
 
+	if not ResourceLoader.exists(path):
+		return null
+	var packed := load(path) as PackedScene
+	if packed == null:
+		return null
+	var holder := Node3D.new()
+	var model := packed.instantiate() as Node3D
+	if model == null:
+		holder.free()
+		return null
+	holder.add_child(model)
+	holder.scale = Vector3.ONE * size
+	holder.rotation.y = yaw
 	return holder
 
 
