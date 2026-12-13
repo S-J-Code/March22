@@ -2,9 +2,9 @@
 
 [ext_resource type="PackedScene" uid="uid://bm0quc0wkv26f" path="res://assets/models/player/player.glb" id="1_h33pg"]
 [ext_resource type="PackedScene" uid="uid://cyt8360ibfspu" path="res://assets/models/equipment/disintegrator.glb" id="2_equip_drill"]
-[ext_resource type="PackedScene" uid="uid://bh1asjgxtuigu" path="res://assets/models/equipment/battery.glb" id="3_equip_battery"]
+[ext_resource type="PackedScene" uid="uid://ogermkuar8yk" path="res://assets/models/equipment/battery.glb" id="3_equip_battery"]
 [ext_resource type="PackedScene" uid="uid://dqccrggcfl1el" path="res://assets/models/equipment/backpack.glb" id="4_backpack"]
-[ext_resource type="PackedScene" path="res://assets/models/equipment/laser-pistol.glb" id="5_equip_pistol"]
+[ext_resource type="PackedScene" uid="uid://cuuqifkrytn5w" path="res://assets/models/equipment/laser-pistol.glb" id="5_equip_pistol"]
 
 [sub_resource type="StandardMaterial3D" id="back_canister_metal"]
 albedo_color = Color(0.4, 0.43, 0.47, 1)
@@ -116,36 +116,12 @@ size = Vector3(0.12, 0.022, 0.16)
 [sub_resource type="BoxMesh" id="BoxMesh_3xj30"]
 size = Vector3(0.022, 0.12, 0.16)
 
-[sub_resource type="BoxMesh" id="BoxMesh_40iie"]
-size = Vector3(0.055, 0.13, 0.07)
-
-[sub_resource type="BoxMesh" id="BoxMesh_ckift"]
-size = Vector3(0.075, 0.095, 0.28)
-
-[sub_resource type="BoxMesh" id="BoxMesh_47jsd"]
-size = Vector3(0.055, 0.025, 0.24)
-
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_wax4m"]
 albedo_color = Color(0.35, 0.95, 1, 1)
 roughness = 0.2
 emission_enabled = true
 emission = Color(0.25, 0.9, 1, 1)
 emission_energy_multiplier = 2.2
-
-[sub_resource type="BoxMesh" id="BoxMesh_rqigs"]
-size = Vector3(0.082, 0.032, 0.14)
-
-[sub_resource type="CylinderMesh" id="CylinderMesh_f2e0v"]
-top_radius = 0.026
-bottom_radius = 0.028
-height = 0.14
-radial_segments = 12
-
-[sub_resource type="CylinderMesh" id="CylinderMesh_wy1lu"]
-top_radius = 0.034
-bottom_radius = 0.034
-height = 0.035
-radial_segments = 12
 
 [sub_resource type="SphereMesh" id="SphereMesh_umu27"]
 radius = 0.065
@@ -337,6 +313,7 @@ transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, 0, 0
 
 [node name="BackEquipment" type="Node3D" parent="." unique_id=438342114]
 transform = Transform3D(1.178365, 0, 0, 0, 1.1506537, 0, 0, 0, 1.4478897, -0.03599811, 1.1785899, 0.10573602)
+visible = false
 
 [node name="BackpackModel" parent="BackEquipment" unique_id=376261052 instance=ExtResource("4_backpack")]
 transform = Transform3D(0.5, 0, 0, 0, 0.5, 0, 0, 0, 0.5, 0, 0, 0)
@@ -466,18 +443,18 @@ mesh = SubResource("BoxMesh_3xj30")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.092, -0.405)
 
 [node name="Grip_Pistol" type="Node3D" parent="HandSpace" unique_id=866729877]
-transform = Transform3D(0.9999999, 2.8941894e-08, 2.4812095e-08, -4.9902282e-09, -2.9802322e-08, 1, 8.604282e-10, -0.9999999, -5.9604645e-08, -0.051321566, -0.37948763, -0.0055224746)
+transform = Transform3D(-0.95655334, 0.110006824, -0.2700019, 0.26593038, -0.050414473, -0.9626729, -0.11951268, -0.9926502, 0.01897028, -0.17046672, -0.69277155, 0.021419838)
 visible = false
 
 [node name="Preview" type="Node3D" parent="HandSpace/Grip_Pistol" unique_id=488322106]
 
-[node name="PistolVisual" type="Node3D" parent="HandSpace/Grip_Pistol/Preview"]
+[node name="PistolVisual" type="Node3D" parent="HandSpace/Grip_Pistol/Preview" unique_id=468869403]
 transform = Transform3D(0, 0, 0.5, 0, 0.5, 0, -0.5, 0, 0, 0, 0.05, -0.165)
 
-[node name="PistolModel" parent="HandSpace/Grip_Pistol/Preview/PistolVisual" instance=ExtResource("5_equip_pistol")]
+[node name="PistolModel" parent="HandSpace/Grip_Pistol/Preview/PistolVisual" unique_id=897533489 instance=ExtResource("5_equip_pistol")]
 
-[node name="PistolBattery" parent="HandSpace/Grip_Pistol/Preview/PistolVisual" instance=ExtResource("3_equip_battery")]
-transform = Transform3D(0.14, 0, 0, 0, 0.14, 0, 0, 0, 0.14, -0.15, 0.0275756, 0)
+[node name="PistolBattery" parent="HandSpace/Grip_Pistol/Preview/PistolVisual" unique_id=513137281 instance=ExtResource("3_equip_battery")]
+transform = Transform3D(0.2235522, 4.4703484e-08, 5.2386895e-09, -4.4703484e-08, 0.25219914, 1.2572855e-08, -4.749745e-08, -2.2351742e-08, 0.20608978, -0.12284315, 0.03073597, 0.034212947)
 
 [node name="MuzzlePoint" type="Marker3D" parent="HandSpace/Grip_Pistol/Preview" unique_id=85859972]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.125, -0.405)

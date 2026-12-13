@@ -164,11 +164,11 @@ static func _equipment_item_model(item_id: String, meta: Dictionary = {}) -> Nod
 			size = 0.55
 			yaw = -PI / 2.0
 		"laser_pistol":
-			path = "res://project_6f8ab0b4-8d4f-47d0-977a-c5f118601c1c/models/laser-pistol.glb"
+			path = "res://assets/models/laser-pistol.glb"
 			size = 0.55
 			yaw = -PI / 2.0
 		"battery":
-			path = "res://project_6f8ab0b4-8d4f-47d0-977a-c5f118601c1c/models/battery.glb"
+			path = "res://assets/models/battery.glb"
 			size = 0.32
 		"backpack_basic":
 			path = "res://assets/models/equipment/backpack.glb"
