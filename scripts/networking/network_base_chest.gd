@@ -37,6 +37,7 @@ func transaction_requested(main, peer_id: int, operation: Dictionary, request_id
 	if not Net.prepare_base_chest_operation_status(owner_id, operation_id):
 		push_warning("Net chest: could not persist operation intent; refusing transaction")
 		return
+	var previous_snapshot: Dictionary = main.base_world.chest.get_save_data()
 	var accepted := false
 	var reason := "invalid_operation"
 	# Suppress per-slot chest signals while applying one atomic host transaction.
@@ -228,8 +229,33 @@ func transaction_requested(main, peer_id: int, operation: Dictionary, request_id
 	peer_cache[request_id] = {"accepted": accepted, "reason": "ok" if accepted else reason}
 	while peer_cache.size() > 128:
 		peer_cache.erase(peer_cache.keys()[0])
-	# Persist terminal outcome before ACK. If this fails, the durable intent remains
-	# unresolved and the client must query status rather than assume completion.
+	# Commit chest snapshot and terminal operation record together in the A/B store.
+	# The old generation remains recoverable if writing the new generation fails.
+	var world_id: String = str(main.save_manager.data.get("world_id", "")) if main.save_manager != null else ""
+	var durable_journal: Dictionary = Net._base_chest_host_operation_status.duplicate(true)
+	var durable_owner_ops: Dictionary = durable_journal.get(owner_id, {}).duplicate(true)
+	var previous_intent: Dictionary = durable_owner_ops.get(operation_id, {}).duplicate(true)
+	durable_owner_ops[operation_id] = {
+		"accepted": accepted, "reason": ("ok" if accepted else reason).substr(0, 64),
+		"revision": main._base_chest_revision, "resolved": true,
+		"state": "committed" if accepted else "rejected",
+		"created_unix": int(previous_intent.get("created_unix", Time.get_unix_time_from_system()))
+	}
+	durable_journal[owner_id] = durable_owner_ops
+	if not BaseChestTransactionStore.save_state(world_id, main._base_chest_revision, snapshot, durable_journal):
+		# Store failure must not leave an unjournaled in-memory chest mutation.
+		main._applying_network_chest_snapshot = true
+		main.base_world.chest.load_save_data(previous_snapshot)
+		main._applying_network_chest_snapshot = false
+		if accepted:
+			main._base_chest_revision = maxi(0, main._base_chest_revision - 1)
+		snapshot = previous_snapshot
+		accepted = false
+		reason = "durable_store_failed"
+		push_error("Net chest: durable snapshot+journal commit failed; mutation rolled back")
+		return
+	# Legacy host journal is kept in sync for status RPC compatibility.
+	# Its write is secondary: startup recovery will prefer the committed A/B store.
 	if not Net.record_base_chest_operation_status(owner_id, operation_id, accepted, "ok" if accepted else reason, main._base_chest_revision):
 		push_error("Net chest: terminal status not durable; suppressing transaction ACK")
 		return
