@@ -1379,7 +1379,7 @@ func _animate_action_hands(_delta: float, blend: float) -> void:
 				if p >= 0.48:
 					_patch_stuck.visible = true
 					var pop: float = clampf((p - 0.48) / 0.08, 0.0, 1.0)
-				_patch_stuck.scale = Vector3.ONE * lerpf(1.08, 1.0, pop * pop * (3.0 - 2.0 * pop))
+					_patch_stuck.scale = Vector3.ONE * lerpf(1.08, 1.0, pop * pop * (3.0 - 2.0 * pop))
 
 		ActionAnim.FIST_BUMP:
 			# Весёлый стук кулак об кулак (левая держит, правая бодро постукивает сверху)
