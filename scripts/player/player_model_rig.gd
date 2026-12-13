@@ -556,7 +556,7 @@ func _build_pistol() -> void:
 	_pistol_node = Node3D.new()
 	_pistol_node.name = "LaserPistol"
 	_pistol_node.position = Vector3(0.0, -0.26, -0.02)
-	_pistol_node.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+	_pistol_node.rotation_degrees = Vector3(0.0, 0.0, 0.0)
 	_pistol_node.visible = false
 	_forearm_r.add_child(_pistol_node)
 
