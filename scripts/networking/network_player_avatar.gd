@@ -14,6 +14,7 @@ var target_yaw: float = 0.0
 var target_flashlight_on: bool = true
 var target_equipped_tool: int = PlayerModelRig.EquippedTool.NONE
 var target_sneaking: bool = false
+var target_pistol_battery_present: bool = false
 var has_network_pose: bool = false
 var is_network_dead: bool = false
 var _network_audio_loops: Dictionary = {}
@@ -75,14 +76,14 @@ func get_stealth_close_sense_mult() -> float:
 
 
 func _ready() -> void:
-	model_rig = PlayerModelRig.new()
+	model_rig = PlayerModelRigGLB.new()
 	model_rig.name = "RemoteModelRig"
 	# Match the local PlayerModelRig origin: CharacterBody3D is centered on its capsule.
 	model_rig.position = Vector3(0.0, -0.8, 0.0)
 	visuals.add_child(model_rig)
 	model_rig.set_suit_powered(true)
 
-func apply_network_pose(world_position: Vector3, yaw: float, flashlight_on: bool = true, moving: bool = false, equipped_tool: int = PlayerModelRig.EquippedTool.NONE, sneaking: bool = false) -> void:
+func apply_network_pose(world_position: Vector3, yaw: float, flashlight_on: bool = true, moving: bool = false, equipped_tool: int = PlayerModelRig.EquippedTool.NONE, sneaking: bool = false, pistol_battery_present: bool = false) -> void:
 	if is_network_dead:
 		return
 	target_position = world_position
@@ -90,10 +91,12 @@ func apply_network_pose(world_position: Vector3, yaw: float, flashlight_on: bool
 	target_flashlight_on = flashlight_on
 	target_equipped_tool = equipped_tool
 	target_sneaking = sneaking
+	target_pistol_battery_present = pistol_battery_present
 	flashlight.visible = flashlight_on
 	flashlight_spill.visible = flashlight_on
 	if model_rig != null:
 		model_rig.set_equipped_tool(equipped_tool as PlayerModelRig.EquippedTool)
+		model_rig.set_pistol_battery_visible(pistol_battery_present)
 	if not has_network_pose:
 		global_position = world_position
 		visuals.rotation.y = yaw
@@ -155,5 +158,6 @@ func apply_network_revive(world_position: Vector3, yaw: float = 0.0) -> void:
 		model_rig.reset_death_pose()
 		model_rig.set_suit_powered(true)
 		model_rig.set_equipped_tool(target_equipped_tool as PlayerModelRig.EquippedTool)
+		model_rig.set_pistol_battery_visible(target_pistol_battery_present)
 	flashlight.visible = target_flashlight_on
 	flashlight_spill.visible = target_flashlight_on

@@ -39,6 +39,8 @@ var _shin_r: Node3D
 # Инструменты / оружие в правой руке
 var _equipped_tool: EquippedTool = EquippedTool.NONE
 var _pistol_node: Node3D
+var _pistol_battery_node: Node3D
+var _pistol_has_battery: bool = false
 var _muzzle_point: Marker3D
 var _muzzle_flash: MeshInstance3D
 
@@ -572,6 +574,49 @@ func _build_pistol() -> void:
 
 	_muzzle_flash = _add_sphere(_pistol_node, 0.065, Vector3(1.0, 1.0, 1.6), Vector3(0.0, 0.068, -0.38), _mat_screen_cyan)
 	_muzzle_flash.visible = false
+	_attach_pistol_model()
+
+
+func _attach_pistol_model() -> void:
+	var path := "res://assets/models/equipment/laser-pistol.glb"
+	if not ResourceLoader.exists(path):
+		return  # Сохраняем процедурный пистолет, если модель отсутствует.
+	var packed := load(path) as PackedScene
+	if packed == null:
+		return
+	var model := packed.instantiate() as Node3D
+	if model == null:
+		return
+	for child in _pistol_node.get_children():
+		if child is MeshInstance3D and child != _muzzle_flash:
+			(child as MeshInstance3D).visible = false
+	var holder := Node3D.new()
+	holder.name = "PistolVisual"
+	holder.rotation.y = -PI / 2.0
+	holder.scale = Vector3.ONE * 0.5
+	holder.position = Vector3(0.0, 0.05, -0.165)
+	_pistol_node.add_child(holder)
+	model.name = "PistolModel"
+	holder.add_child(model)
+	var battery_path := "res://assets/models/equipment/battery.glb"
+	if ResourceLoader.exists(battery_path):
+		var battery_scene := load(battery_path) as PackedScene
+		if battery_scene != null:
+			_pistol_battery_node = battery_scene.instantiate() as Node3D
+			if _pistol_battery_node != null:
+				_pistol_battery_node.name = "PistolBattery"
+				_pistol_battery_node.position = Vector3(-0.15, 0.0275756, 0.0)
+				_pistol_battery_node.scale = Vector3.ONE * 0.14
+				_pistol_battery_node.visible = _pistol_has_battery
+				holder.add_child(_pistol_battery_node)
+	_muzzle_point.position = Vector3(0.0, 0.125, -0.405)
+	_muzzle_flash.position = Vector3(0.0, 0.125, -0.415)
+
+
+func set_pistol_battery_visible(present: bool) -> void:
+	_pistol_has_battery = present
+	if is_instance_valid(_pistol_battery_node):
+		_pistol_battery_node.visible = present
 
 
 func _build_drill() -> void:

@@ -499,7 +499,7 @@ func _ready() -> void:
 	if old_drill:
 		old_drill.visible = false
 
-	_model_rig = PlayerModelRig.new()
+	_model_rig = PlayerModelRigGLB.new()
 	_model_rig.name = "PlayerModelRig"
 	_model_rig.position = Vector3(0.0, -_get_half_height(), 0.0)
 	_visuals.add_child(_model_rig)
@@ -1403,6 +1403,7 @@ func _physics_process(delta: float) -> void:
 	if _model_rig:
 		_model_rig.set_action_anim(_action_anim if _action_timer > 0.0 else PlayerModelRig.ActionAnim.NONE)
 		_model_rig.set_equipped_tool(_resolve_equipped_tool())
+		_model_rig.set_pistol_battery_visible(has_selected_pistol_battery())
 		_model_rig.update_animation_v2(
 			delta,
 			anim_vel,
@@ -1748,6 +1749,12 @@ func _is_laser_selected() -> bool:
 	var slot = inventory.get_selected_slot()
 	var it = slot.get("item")
 	return it != null and it.item_type == ItemData.ItemType.LASER_PISTOL
+
+
+func has_selected_pistol_battery() -> bool:
+	if not _is_laser_selected():
+		return false
+	return InventoryComponent.has_weapon_battery(inventory.get_selected_slot())
 
 
 func _try_fire_laser() -> void:

@@ -89,7 +89,7 @@ func _initialize() -> void:
 	fresh.free()
 	ok(z.cut_limb(z._arm_r) == null, "повторно не режется")
 	var head := z.cut_limb(z._head)
-	ok(head != null and head.get_child_count() >= 4, "голова с наростами и фонарями: %d узлов" % (head.get_child_count() if head else 0))
+	ok(head != null and head.get_child_count() >= 4, "голова с наростами: %d узлов" % (head.get_child_count() if head else 0))
 	root.add_child(gib); gib.global_transform = gib.get_meta("world_xform"); root.add_child(head)
 	for p in z.get_dismemberable_parts(): p.visible = false
 	await process_frame; z.freeze_corpse()

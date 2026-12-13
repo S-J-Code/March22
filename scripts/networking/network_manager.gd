@@ -111,7 +111,7 @@ var _last_noise_request_by_peer: Dictionary = {}
 var _last_sound_request_by_peer: Dictionary = {}
 var _last_laser_shot_by_peer: Dictionary = {}
 var _last_tool_loop_request_by_peer: Dictionary = {}
-signal player_pose_received(peer_id: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool)
+signal player_pose_received(peer_id: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool, pistol_battery_present: bool)
 signal player_death_report_received(peer_id: int, death_position: Vector3, location: int, level: int, inventory_snapshot: Dictionary)
 signal player_death_confirmed(peer_id: int, death_position: Vector3, location: int, level: int)
 signal player_death_owner_committed(peer_id: int)
@@ -599,30 +599,30 @@ func _rpc_shared_expedition_loaded(save_data: Dictionary) -> void:
 	shared_expedition_loaded.emit(save_data)
 
 
-func send_player_pose(world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool = false) -> void:
+func send_player_pose(world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool = false, pistol_battery_present: bool = false) -> void:
 	if mode == MODE_OFFLINE or not handshake_complete:
 		return
 	if mode == MODE_HOST:
-		_send_to_ready_peers(_rpc_replicate_player_pose, [1, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking])
+		_send_to_ready_peers(_rpc_replicate_player_pose, [1, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present])
 	elif mode == MODE_CLIENT:
-		_rpc_submit_player_pose.rpc_id(1, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking)
+		_rpc_submit_player_pose.rpc_id(1, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present)
 
 @rpc("any_peer", "call_remote", "unreliable")
-func _rpc_submit_player_pose(world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool) -> void:
+func _rpc_submit_player_pose(world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool, pistol_battery_present: bool = false) -> void:
 	if mode != MODE_HOST:
 		return
 	var sender_id: int = multiplayer.get_remote_sender_id()
 	if not _is_ready_sender(sender_id):
 		return
 	# Host also needs to apply the client pose locally; rpc() only sends to remote peers.
-	player_pose_received.emit(sender_id, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking)
-	_send_to_ready_peers(_rpc_replicate_player_pose, [sender_id, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking])
+	player_pose_received.emit(sender_id, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present)
+	_send_to_ready_peers(_rpc_replicate_player_pose, [sender_id, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present])
 
 @rpc("authority", "call_remote", "unreliable")
-func _rpc_replicate_player_pose(peer_id: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool) -> void:
+func _rpc_replicate_player_pose(peer_id: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool, pistol_battery_present: bool = false) -> void:
 	if mode == MODE_OFFLINE:
 		return
-	player_pose_received.emit(peer_id, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking)
+	player_pose_received.emit(peer_id, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present)
 
 
 

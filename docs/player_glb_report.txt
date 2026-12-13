@@ -1,0 +1,43 @@
+Инспекция assets/models/player/player.glb
+Godot 4.7.2, импорт в отдельной рабочей копии проекта. Данные ниже — из импортированной сцены до изменений анимаций в адаптере.
+
+Дерево: player (Node3D) / Armature (Node3D) / Skeleton3D / model (MeshInstance3D); AnimationPlayer под player.
+Трансформы узлов player, Armature, Skeleton3D и model — единичные.
+Габариты меша в исходной позе: X 1.060529, Y 1.7, Z 0.37953 м. Поверхностей: 1.
+
+Скелет, индекс: имя (родитель):
+0: mixamorig_Hips (-1)
+1: mixamorig_Spine (0)
+2: mixamorig_Spine1 (1)
+3: mixamorig_Spine2 (2)
+4: mixamorig_Neck (3)
+5: mixamorig_Head (4)
+6: mixamorig_HeadTop_End (5)
+7: headfront (5)
+8: mixamorig_LeftShoulder (3)
+9: mixamorig_LeftArm (8)
+10: mixamorig_LeftForeArm (9)
+11: mixamorig_LeftHand (10)
+12: mixamorig_LeftHandMiddle4 (11)
+13: mixamorig_RightShoulder (3)
+14: mixamorig_RightArm (13)
+15: mixamorig_RightForeArm (14)
+16: mixamorig_RightHand (15)
+17: mixamorig_RightHandMiddle4 (16)
+18: mixamorig_LeftUpLeg (0)
+19: mixamorig_LeftLeg (18)
+20: mixamorig_LeftFoot (19)
+21: mixamorig_LeftToeBase (20)
+22: mixamorig_LeftToe_End (21)
+23: mixamorig_RightUpLeg (0)
+24: mixamorig_RightLeg (23)
+25: mixamorig_RightFoot (24)
+26: mixamorig_RightToeBase (25)
+27: mixamorig_RightToe_End (26)
+
+Анимации: Dead 2.967 с, Running 0.633 с, Unsteady_Walk 2.967 с, Walking 1.033 с; у всех исходный loop=0. Idle и отдельные клипы скрытного движения отсутствуют.
+Диапазон перемещения Hips по X/Y/Z (м): Dead 0.170/0.676/0.922, Running 0.018/0.070/0.073, Unsteady_Walk 0.192/0.065/0.010, Walking 0.058/0.070/0.049.
+
+Адаптер использует Walking и Running; локально дублирует библиотеки, включает цикл и фиксирует X/Z таза в клипах движения. Dead не фиксируется. Вместо Idle применяется неподвижная исходная поза.
+Повторная инспекция: godot --headless --path <папка проекта> --script res://tools/inspect_glb.gd
+Визуальная приёмка в игре, точная подгонка шага и проверка всех предметов ещё требуются.

@@ -152,7 +152,59 @@ static func _ore_chunk_color(item_id: String) -> Color:
 	return Color.WHITE
 
 
-static func build_item_model(item_id: String) -> Node3D:
+# Модели для иконки, осмотра и предмета на земле; при отсутствии GLB
+# ниже остаётся старая процедурная визуализация.
+static func _equipment_item_model(item_id: String, meta: Dictionary = {}) -> Node3D:
+	var path := ""
+	var size := 1.0
+	var yaw := 0.0
+	match item_id:
+		"tool_drill":
+			path = "res://assets/models/equipment/disintegrator.glb"
+			size = 0.55
+			yaw = -PI / 2.0
+		"laser_pistol":
+			path = "res://assets/models/equipment/laser-pistol.glb"
+			size = 0.55
+			yaw = -PI / 2.0
+		"battery":
+			path = "res://assets/models/equipment/battery.glb"
+			size = 0.32
+		"backpack_basic":
+			path = "res://assets/models/equipment/backpack.glb"
+			size = 0.35
+		_:
+			return null
+	if not ResourceLoader.exists(path):
+		return null
+	var packed := load(path) as PackedScene
+	if packed == null:
+		return null
+	var model := packed.instantiate() as Node3D
+	if model == null:
+		return null
+	var holder := Node3D.new()
+	model.rotation.y = yaw
+	model.scale = Vector3.ONE * size
+	holder.add_child(model)
+	if item_id == "laser_pistol" and InventoryComponent.has_weapon_battery({"meta": meta}):
+		var battery_path := "res://assets/models/equipment/battery.glb"
+		if ResourceLoader.exists(battery_path):
+			var battery_scene := load(battery_path) as PackedScene
+			if battery_scene != null:
+				var battery := battery_scene.instantiate() as Node3D
+				if battery != null:
+					battery.name = "PistolBattery"
+					battery.position = Vector3(-0.15, 0.0275756, 0.0)
+					battery.scale = Vector3.ONE * 0.14
+					model.add_child(battery)
+	return holder
+
+
+static func build_item_model(item_id: String, meta: Dictionary = {}) -> Node3D:
+	var equipment := _equipment_item_model(item_id, meta)
+	if equipment != null:
+		return equipment
 	if _is_ore_chunk_id(item_id):
 		return build_ore_chunk_model(item_id, _ore_chunk_color(item_id))
 	var r := Node3D.new()

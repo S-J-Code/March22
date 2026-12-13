@@ -1461,7 +1461,7 @@ func _process(_delta: float) -> void:
 		_network_pose_timer += _delta
 		if _network_pose_timer >= 0.05:
 			_network_pose_timer = 0.0
-			Net.send_player_pose(player.global_position, player.get_visual_yaw(), player.is_flashlight_on, player.velocity.length() > 0.15, int(player.call("_resolve_equipped_tool")), player.is_sneaking and not (player.survival != null and player.survival.is_sprinting))
+			Net.send_player_pose(player.global_position, player.get_visual_yaw(), player.is_flashlight_on, player.velocity.length() > 0.15, int(player.call("_resolve_equipped_tool")), player.is_sneaking and not (player.survival != null and player.survival.is_sprinting), player.has_selected_pistol_battery())
 
 	if player and world_manager and current_level > 0:
 		var world_focus_positions: Array[Vector3] = [player.global_position]
@@ -3059,8 +3059,8 @@ func _on_base_chest_changed() -> void:
 	elif Net.mode == Net.MODE_CLIENT:
 		Net.request_base_chest_change(snapshot, _base_chest_revision)
 
-func _on_network_player_pose_received(peer_id: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool) -> void:
-	_network_session_events.player_pose_received(self, peer_id, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking)
+func _on_network_player_pose_received(peer_id: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool, pistol_battery_present: bool = false) -> void:
+	_network_session_events.player_pose_received(self, peer_id, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present)
 
 func _on_network_peer_left(peer_id: int) -> void:
 	# Chest request IDs are scoped to a connected peer. Drop that peer's

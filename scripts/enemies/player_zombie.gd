@@ -96,7 +96,9 @@ func _build_collision() -> void:
 
 
 func _build_model(root: Node3D) -> void:
-	_rig = PlayerModelRig.new()
+	_rig = PlayerModelRigGLB.new()
+	(_rig as PlayerModelRigGLB).use_custom_idle = false
+	(_rig as PlayerModelRigGLB).use_custom_walk = false
 	root.add_child(_rig)
 	call_deferred("_apply_zombie_visuals")
 
@@ -522,13 +524,20 @@ func detach_limbs_for_gib(is_crit: bool) -> Array[Node3D]:
 	if is_crit and not heads.is_empty():
 		picks.append(heads[0])
 	for part in picks:
-		if not part.visible:
+		# Нарост мог уже уехать вместе с отрезанной рукой или головой.
+		if not is_instance_valid(part) or not part.is_inside_tree() or not part.visible:
 			continue
-		var copy := part.duplicate() as Node3D
-		copy.visible = true
-		copy.set_meta("world_xform", part.global_transform)
+		var copy: Node3D
+		if _rig is PlayerModelRigGLB and (_rig as PlayerModelRigGLB).is_glb \
+				and (part == _rig._arm_l or part == _rig._arm_r or part == _rig._head):
+			copy = (_rig as PlayerModelRigGLB).cut_limb(part)
+		else:
+			copy = part.duplicate() as Node3D
+			copy.visible = true
+			copy.set_meta("world_xform", part.global_transform)
 		part.visible = false
-		out.append(copy)
+		if copy != null:
+			out.append(copy)
 	_sync_back_gear_visuals()
 	return out
 
@@ -564,6 +573,8 @@ func restore_as_corpse(pos: Vector3, yaw: float, slots: Array[Dictionary]) -> vo
 	set_carried_loot(slots)
 	super.restore_as_corpse(snapped_pos, yaw, loot_slots)
 	_sync_back_gear_visuals()
+	if _rig is PlayerModelRigGLB:
+		(_rig as PlayerModelRigGLB).freeze_corpse()
 
 
 func _on_died() -> void:
@@ -580,4 +591,6 @@ func _on_died() -> void:
 		_ambient_glow.light_energy = 0.55
 		_ambient_glow.omni_range = 3.0
 	super._on_died()
+	if _rig is PlayerModelRigGLB:
+		(_rig as PlayerModelRigGLB).freeze_corpse()
 	doppelganger_killed.emit(world_manager.current_level if world_manager else 1)

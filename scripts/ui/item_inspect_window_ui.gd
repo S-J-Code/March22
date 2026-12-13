@@ -239,7 +239,7 @@ func inspect_slot(slot_data: Dictionary) -> void:
 	_body_rich.text = text
 	_current_item = item
 	_refresh_icon_card()
-	_rebuild_preview_model(item)
+	_rebuild_preview_model(item, meta)
 	_fit_body_height()
 	open_window()
 
@@ -299,7 +299,7 @@ func _refresh_all() -> void:
 	_refresh_icon_card()
 
 
-func _rebuild_preview_model(item: ItemData) -> void:
+func _rebuild_preview_model(item: ItemData, meta: Dictionary = {}) -> void:
 	for ch in _model_pivot.get_children():
 		ch.queue_free()
 	_model_pivot.rotation = Vector3(0.25, 0.5, 0.0)
@@ -313,7 +313,7 @@ func _rebuild_preview_model(item: ItemData) -> void:
 		return
 
 	# Процедурная 3D-модель из ItemIconBaker (та же, что запекается в иконку)
-	var proc_model: Node3D = ItemIconBaker.build_item_model(item.id)
+	var proc_model: Node3D = ItemIconBaker.build_item_model(item.id, meta)
 	if proc_model != null:
 		proc_model.scale = Vector3.ONE * 2.4
 		_model_pivot.add_child(proc_model)

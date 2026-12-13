@@ -1,0 +1,685 @@
+[gd_scene format=3 uid="uid://y27jybbw5slw"]
+
+[ext_resource type="PackedScene" uid="uid://bm0quc0wkv26f" path="res://assets/models/player/player.glb" id="1_h33pg"]
+[ext_resource type="PackedScene" uid="uid://cyt8360ibfspu" path="res://assets/models/equipment/disintegrator.glb" id="2_equip_drill"]
+[ext_resource type="PackedScene" uid="uid://bh1asjgxtuigu" path="res://assets/models/equipment/battery.glb" id="3_equip_battery"]
+[ext_resource type="PackedScene" uid="uid://dqccrggcfl1el" path="res://assets/models/equipment/backpack.glb" id="4_backpack"]
+[ext_resource type="PackedScene" path="res://assets/models/equipment/laser-pistol.glb" id="5_equip_pistol"]
+
+[sub_resource type="StandardMaterial3D" id="back_canister_metal"]
+albedo_color = Color(0.4, 0.43, 0.47, 1)
+metallic = 0.55
+roughness = 0.42
+
+[sub_resource type="CylinderMesh" id="back_cap_mesh"]
+top_radius = 0.068
+bottom_radius = 0.068
+height = 0.032
+radial_segments = 12
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_jnxq0"]
+albedo_color = Color(0.18, 0.19, 0.21, 1)
+metallic = 0.15
+roughness = 0.8
+
+[sub_resource type="BoxMesh" id="back_bracket_mesh"]
+size = Vector3(0.14, 0.03, 0.04)
+
+[sub_resource type="StandardMaterial3D" id="back_canister_glass"]
+transparency = 1
+albedo_color = Color(0.75, 0.88, 0.96, 0.26)
+metallic = 0.1
+roughness = 0.12
+
+[sub_resource type="CylinderMesh" id="back_glass_mesh"]
+top_radius = 0.06
+bottom_radius = 0.06
+height = 0.165
+radial_segments = 12
+
+[sub_resource type="StandardMaterial3D" id="back_ore"]
+albedo_color = Color(0.22, 0.86, 1, 1)
+metallic = 0.2
+roughness = 0.35
+emission_enabled = true
+emission = Color(0.22, 0.86, 1, 1)
+emission_energy_multiplier = 1.4
+
+[sub_resource type="CylinderMesh" id="back_fill_mesh"]
+top_radius = 0.052
+bottom_radius = 0.052
+height = 0.15
+radial_segments = 12
+
+[sub_resource type="StandardMaterial3D" id="back_slag"]
+albedo_color = Color(0.95, 0.46, 0.12, 1)
+metallic = 0.05
+roughness = 0.35
+emission_enabled = true
+emission = Color(0.95, 0.46, 0.12, 1)
+emission_energy_multiplier = 0.75
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_tm1um"]
+albedo_color = Color(0.28, 0.23, 0.18, 1)
+metallic = 0.05
+roughness = 0.85
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_l8af5"]
+top_radius = 0.022
+bottom_radius = 0.025
+height = 0.48
+radial_segments = 12
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_wf8c5"]
+top_radius = 0.028
+bottom_radius = 0.028
+height = 0.09
+radial_segments = 12
+
+[sub_resource type="BoxMesh" id="BoxMesh_i3cfa"]
+size = Vector3(0.055, 0.075, 0.1)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_se0sr"]
+albedo_color = Color(0.4, 0.43, 0.47, 1)
+metallic = 0.55
+roughness = 0.42
+
+[sub_resource type="BoxMesh" id="BoxMesh_7w5rl"]
+size = Vector3(0.028, 0.032, 0.18)
+
+[sub_resource type="BoxMesh" id="BoxMesh_6fwyf"]
+size = Vector3(0.018, 0.11, 0.12)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_88756"]
+albedo_color = Color(0.95, 0.62, 0.14, 1)
+metallic = 0.2
+roughness = 0.3
+emission_enabled = true
+emission = Color(1, 0.55, 0.1, 1)
+emission_energy_multiplier = 0.6
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_fvp3i"]
+top_radius = 0.082
+bottom_radius = 0.082
+height = 0.04
+radial_segments = 12
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_cpus5"]
+top_radius = 0.015
+bottom_radius = 0.072
+height = 0.26
+radial_segments = 12
+
+[sub_resource type="BoxMesh" id="BoxMesh_n7xh0"]
+size = Vector3(0.12, 0.022, 0.16)
+
+[sub_resource type="BoxMesh" id="BoxMesh_3xj30"]
+size = Vector3(0.022, 0.12, 0.16)
+
+[sub_resource type="BoxMesh" id="BoxMesh_40iie"]
+size = Vector3(0.055, 0.13, 0.07)
+
+[sub_resource type="BoxMesh" id="BoxMesh_ckift"]
+size = Vector3(0.075, 0.095, 0.28)
+
+[sub_resource type="BoxMesh" id="BoxMesh_47jsd"]
+size = Vector3(0.055, 0.025, 0.24)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_wax4m"]
+albedo_color = Color(0.35, 0.95, 1, 1)
+roughness = 0.2
+emission_enabled = true
+emission = Color(0.25, 0.9, 1, 1)
+emission_energy_multiplier = 2.2
+
+[sub_resource type="BoxMesh" id="BoxMesh_rqigs"]
+size = Vector3(0.082, 0.032, 0.14)
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_f2e0v"]
+top_radius = 0.026
+bottom_radius = 0.028
+height = 0.14
+radial_segments = 12
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_wy1lu"]
+top_radius = 0.034
+bottom_radius = 0.034
+height = 0.035
+radial_segments = 12
+
+[sub_resource type="SphereMesh" id="SphereMesh_umu27"]
+radius = 0.065
+height = 0.13
+radial_segments = 14
+rings = 8
+
+[sub_resource type="BoxMesh" id="BoxMesh_hvgam"]
+size = Vector3(0.06, 0.14, 0.08)
+
+[sub_resource type="BoxMesh" id="BoxMesh_v70sa"]
+size = Vector3(0.11, 0.11, 0.34)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_oxhgx"]
+albedo_color = Color(0.84, 0.36, 0.1, 1)
+metallic = 0.05
+roughness = 0.75
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_efo8m"]
+top_radius = 0.058
+bottom_radius = 0.058
+height = 0.26
+radial_segments = 12
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_ds4ss"]
+top_radius = 0.032
+bottom_radius = 0.036
+height = 0.34
+radial_segments = 12
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_nbbbm"]
+top_radius = 0.044
+bottom_radius = 0.044
+height = 0.14
+radial_segments = 12
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_pctpm"]
+albedo_color = Color(1, 0.52, 0.12, 1)
+roughness = 0.25
+emission_enabled = true
+emission = Color(1, 0.42, 0.08, 1)
+emission_energy_multiplier = 2.8
+
+[sub_resource type="SphereMesh" id="SphereMesh_jfrxg"]
+radius = 0.035
+height = 0.07
+radial_segments = 14
+rings = 8
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_htbpg"]
+albedo_color = Color(0.75, 0.14, 0.1, 1)
+roughness = 0.65
+emission = Color(1, 0.25, 0.1, 1)
+emission_energy_multiplier = 0.0
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_f0wmv"]
+top_radius = 0.075
+bottom_radius = 0.075
+height = 0.3
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_5nkya"]
+albedo_color = Color(0.95, 0.45, 0.18, 1)
+roughness = 0.45
+emission = Color(0.85, 0.32, 0.12, 1)
+emission_energy_multiplier = 0.0
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_lbfjq"]
+top_radius = 0.082
+bottom_radius = 0.082
+height = 0.06
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_goeh4"]
+albedo_color = Color(0.8, 0.15, 0.1, 1)
+roughness = 0.7
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_dh3ng"]
+top_radius = 0.032
+bottom_radius = 0.032
+height = 0.2
+radial_segments = 12
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_5gqr0"]
+top_radius = 0.006
+bottom_radius = 0.006
+height = 0.07
+radial_segments = 12
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_xop6y"]
+albedo_color = Color(0.3019608, 0.6, 0.9019608, 1)
+metallic = 0.1
+roughness = 0.6
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_hx75l"]
+top_radius = 0.045
+bottom_radius = 0.045
+height = 0.14
+radial_segments = 12
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_v8dmy"]
+albedo_color = Color(0.3019608, 0.8509804, 1, 1)
+metallic = 0.1
+roughness = 0.6
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_8sivl"]
+top_radius = 0.04
+bottom_radius = 0.04
+height = 0.22
+radial_segments = 12
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_myydf"]
+top_radius = 0.02
+bottom_radius = 0.02
+height = 0.03
+radial_segments = 12
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_8n8xp"]
+top_radius = 0.017
+bottom_radius = 0.017
+height = 0.14
+radial_segments = 12
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_ofbn4"]
+albedo_color = Color(1, 0.2, 0.14901961, 1)
+metallic = 0.1
+roughness = 0.6
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_a0nw0"]
+top_radius = 0.019
+bottom_radius = 0.019
+height = 0.07
+radial_segments = 12
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_ubts5"]
+top_radius = 0.004
+bottom_radius = 0.004
+height = 0.05
+radial_segments = 12
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_1jt2j"]
+top_radius = 0.017
+bottom_radius = 0.017
+height = 0.14
+radial_segments = 12
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_7kksg"]
+albedo_color = Color(0.2, 0.8509804, 0.7019608, 1)
+metallic = 0.1
+roughness = 0.6
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_yv55e"]
+top_radius = 0.019
+bottom_radius = 0.019
+height = 0.07
+radial_segments = 12
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_8r50f"]
+top_radius = 0.004
+bottom_radius = 0.004
+height = 0.05
+radial_segments = 12
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_2ldrt"]
+albedo_color = Color(0.7019608, 0.5019608, 0.2, 1)
+metallic = 0.1
+roughness = 0.6
+
+[sub_resource type="BoxMesh" id="BoxMesh_1bq8h"]
+size = Vector3(0.1, 0.05, 0.14)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_gaars"]
+albedo_color = Color(0.3019608, 0.8, 0.3019608, 1)
+metallic = 0.1
+roughness = 0.6
+
+[sub_resource type="BoxMesh" id="BoxMesh_mopqf"]
+size = Vector3(0.1, 0.05, 0.14)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_0twmy"]
+metallic = 0.1
+roughness = 0.6
+
+[sub_resource type="BoxMesh" id="BoxMesh_b15p6"]
+size = Vector3(0.09, 0.09, 0.09)
+
+[node name="PlayerHandAttachments" type="Node3D" unique_id=1516003749]
+
+[node name="CharacterReference" parent="." unique_id=1066519837 instance=ExtResource("1_h33pg")]
+transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, 0, 0, 0)
+
+[node name="BackEquipment" type="Node3D" parent="." unique_id=438342114]
+transform = Transform3D(1.178365, 0, 0, 0, 1.1506537, 0, 0, 0, 1.4478897, -0.03599811, 1.1785899, 0.10573602)
+
+[node name="BackpackModel" parent="BackEquipment" unique_id=376261052 instance=ExtResource("4_backpack")]
+transform = Transform3D(0.5, 0, 0, 0, 0.5, 0, 0, 0, 0.5, 0, 0, 0)
+
+[node name="OreCanister" type="Node3D" parent="BackEquipment" unique_id=1914383218]
+transform = Transform3D(0.65, 0, 0, 0, 0.65, 0, 0, 0, 0.65, -0.1545, 0.08875, 0.15)
+
+[node name="Top" type="MeshInstance3D" parent="BackEquipment/OreCanister" unique_id=823001971]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.095, 0)
+material_override = SubResource("back_canister_metal")
+mesh = SubResource("back_cap_mesh")
+
+[node name="Bottom" type="MeshInstance3D" parent="BackEquipment/OreCanister" unique_id=2096003648]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.095, 0)
+material_override = SubResource("back_canister_metal")
+mesh = SubResource("back_cap_mesh")
+
+[node name="Bracket" type="MeshInstance3D" parent="BackEquipment/OreCanister" unique_id=165084648]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.06, 0, 0)
+material_override = SubResource("StandardMaterial3D_jnxq0")
+mesh = SubResource("back_bracket_mesh")
+
+[node name="Glass" type="MeshInstance3D" parent="BackEquipment/OreCanister" unique_id=1780406785]
+material_override = SubResource("back_canister_glass")
+mesh = SubResource("back_glass_mesh")
+
+[node name="FillPreview" type="MeshInstance3D" parent="BackEquipment/OreCanister" unique_id=781729183]
+transform = Transform3D(1, 0, 0, 0, 0.5, 0, 0, 0, 1, 0, -0.0375, 0)
+material_override = SubResource("back_ore")
+mesh = SubResource("back_fill_mesh")
+
+[node name="SlagCanister" type="Node3D" parent="BackEquipment" unique_id=1854677711]
+transform = Transform3D(0.65, 0, 0, 0, 0.65, 0, 0, 0, 0.65, -0.1545, -0.09875, 0.15)
+
+[node name="Top" type="MeshInstance3D" parent="BackEquipment/SlagCanister" unique_id=1938569874]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.095, 0)
+material_override = SubResource("back_canister_metal")
+mesh = SubResource("back_cap_mesh")
+
+[node name="Bottom" type="MeshInstance3D" parent="BackEquipment/SlagCanister" unique_id=1835352714]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.095, 0)
+material_override = SubResource("back_canister_metal")
+mesh = SubResource("back_cap_mesh")
+
+[node name="Bracket" type="MeshInstance3D" parent="BackEquipment/SlagCanister" unique_id=831002093]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.06, 0, 0)
+material_override = SubResource("StandardMaterial3D_jnxq0")
+mesh = SubResource("back_bracket_mesh")
+
+[node name="Glass" type="MeshInstance3D" parent="BackEquipment/SlagCanister" unique_id=772605759]
+material_override = SubResource("back_canister_glass")
+mesh = SubResource("back_glass_mesh")
+
+[node name="FillPreview" type="MeshInstance3D" parent="BackEquipment/SlagCanister" unique_id=269045740]
+transform = Transform3D(1, 0, 0, 0, 0.5, 0, 0, 0, 1, 0, -0.0375, 0)
+material_override = SubResource("back_slag")
+mesh = SubResource("back_fill_mesh")
+
+[node name="HandSpace" type="Node3D" parent="." unique_id=301054649]
+transform = Transform3D(0.78088903, -0.5885999, 0.20919478, 0.6246698, 0.7357987, -0.26151082, -1.4901161e-08, 0.33488858, 0.94225776, 0.2981079, 1.1293283, 0.064848684)
+
+[node name="Grip_Pickaxe" type="Node3D" parent="HandSpace" unique_id=1792948984]
+transform = Transform3D(1, 0, 0, 0, -4.371139e-08, 1, 0, -1, -4.371139e-08, -0.021731794, -0.33463383, -0.03790988)
+visible = false
+
+[node name="Preview" type="Node3D" parent="HandSpace/Grip_Pickaxe" unique_id=329643602]
+transform = Transform3D(1, -5.9604645e-08, -2.682209e-07, -6.5438584e-08, 1, -2.9802322e-08, 1.266551e-08, 0, 1.0000001, -0.045612037, -0.08524514, -0.05156797)
+
+[node name="_MeshInstance3D_49" type="MeshInstance3D" parent="HandSpace/Grip_Pickaxe/Preview" unique_id=1922839942]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.16, 0)
+material_override = SubResource("StandardMaterial3D_tm1um")
+mesh = SubResource("CylinderMesh_l8af5")
+
+[node name="_MeshInstance3D_50" type="MeshInstance3D" parent="HandSpace/Grip_Pickaxe/Preview" unique_id=881453799]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.03, 0)
+material_override = SubResource("StandardMaterial3D_jnxq0")
+mesh = SubResource("CylinderMesh_wf8c5")
+
+[node name="_MeshInstance3D_51" type="MeshInstance3D" parent="HandSpace/Grip_Pickaxe/Preview" unique_id=1867165164]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.37, 0)
+material_override = SubResource("StandardMaterial3D_jnxq0")
+mesh = SubResource("BoxMesh_i3cfa")
+
+[node name="_MeshInstance3D_52" type="MeshInstance3D" parent="HandSpace/Grip_Pickaxe/Preview" unique_id=572374271]
+transform = Transform3D(1, 0, 0, 0, 0.9612617, 0.27563736, 0, -0.27563736, 0.9612617, 0, 0.355, -0.12)
+material_override = SubResource("StandardMaterial3D_se0sr")
+mesh = SubResource("BoxMesh_7w5rl")
+
+[node name="_MeshInstance3D_53" type="MeshInstance3D" parent="HandSpace/Grip_Pickaxe/Preview" unique_id=280283428]
+transform = Transform3D(1, 0, 0, 0, 0.9945219, -0.104528464, 0, 0.104528464, 0.9945219, 0, 0.365, 0.1)
+material_override = SubResource("StandardMaterial3D_se0sr")
+mesh = SubResource("BoxMesh_6fwyf")
+
+[node name="Grip_Drill" type="Node3D" parent="HandSpace" unique_id=1317462408]
+transform = Transform3D(0.9771455, 0.071187444, 0.20029593, -0.20029594, -0.007211685, 0.97970873, 0.07118733, -0.9974366, 0.0072116256, -0.06962782, -0.38193545, -0.018206581)
+visible = false
+
+[node name="Preview" type="Node3D" parent="HandSpace/Grip_Drill" unique_id=1958221712]
+
+[node name="DisintegratorModel" parent="HandSpace/Grip_Drill/Preview" unique_id=1621652165 instance=ExtResource("2_equip_drill")]
+transform = Transform3D(0, 0, -0.7, 0, 0.7, 0, 0.7, 0, 0, 0, 0.092, -0.071)
+
+[node name="_MeshInstance3D_39" type="MeshInstance3D" parent="HandSpace/Grip_Drill/Preview" unique_id=636183987]
+transform = Transform3D(0.6, 0, 0, 0, -2.6226834e-08, -0.6, 0, 0.6, -2.6226834e-08, 0, 0.125, -0.18)
+material_override = SubResource("StandardMaterial3D_88756")
+mesh = SubResource("CylinderMesh_fvp3i")
+
+[node name="DrillBit" type="Node3D" parent="HandSpace/Grip_Drill/Preview" unique_id=1574619918]
+transform = Transform3D(0.25, 0, 0, 0, 0.25, 0, 0, 0, 0.25, 0, 0.092, -0.335)
+
+[node name="_MeshInstance3D_40" type="MeshInstance3D" parent="HandSpace/Grip_Drill/Preview/DrillBit" unique_id=147596866]
+transform = Transform3D(1, 0, 0, 0, -4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0, -0.13)
+material_override = SubResource("StandardMaterial3D_se0sr")
+mesh = SubResource("CylinderMesh_cpus5")
+
+[node name="_MeshInstance3D_41" type="MeshInstance3D" parent="HandSpace/Grip_Drill/Preview/DrillBit" unique_id=848798996]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -0.09)
+material_override = SubResource("StandardMaterial3D_jnxq0")
+mesh = SubResource("BoxMesh_n7xh0")
+
+[node name="_MeshInstance3D_42" type="MeshInstance3D" parent="HandSpace/Grip_Drill/Preview/DrillBit" unique_id=1851987801]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -0.09)
+material_override = SubResource("StandardMaterial3D_jnxq0")
+mesh = SubResource("BoxMesh_3xj30")
+
+[node name="DrillNozzlePoint" type="Marker3D" parent="HandSpace/Grip_Drill/Preview" unique_id=590145118]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.092, -0.405)
+
+[node name="Grip_Pistol" type="Node3D" parent="HandSpace" unique_id=866729877]
+transform = Transform3D(0.9999999, 2.8941894e-08, 2.4812095e-08, -4.9902282e-09, -2.9802322e-08, 1, 8.604282e-10, -0.9999999, -5.9604645e-08, -0.051321566, -0.37948763, -0.0055224746)
+visible = false
+
+[node name="Preview" type="Node3D" parent="HandSpace/Grip_Pistol" unique_id=488322106]
+
+[node name="PistolVisual" type="Node3D" parent="HandSpace/Grip_Pistol/Preview"]
+transform = Transform3D(0, 0, 0.5, 0, 0.5, 0, -0.5, 0, 0, 0, 0.05, -0.165)
+
+[node name="PistolModel" parent="HandSpace/Grip_Pistol/Preview/PistolVisual" instance=ExtResource("5_equip_pistol")]
+
+[node name="PistolBattery" parent="HandSpace/Grip_Pistol/Preview/PistolVisual" instance=ExtResource("3_equip_battery")]
+transform = Transform3D(0.14, 0, 0, 0, 0.14, 0, 0, 0, 0.14, -0.15, 0.0275756, 0)
+
+[node name="MuzzlePoint" type="Marker3D" parent="HandSpace/Grip_Pistol/Preview" unique_id=85859972]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.125, -0.405)
+
+[node name="_MeshInstance3D_34" type="MeshInstance3D" parent="HandSpace/Grip_Pistol/Preview" unique_id=1552056140]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1.6, 0, 0.125, -0.415)
+visible = false
+material_override = SubResource("StandardMaterial3D_wax4m")
+mesh = SubResource("SphereMesh_umu27")
+
+[node name="Grip_Flamethrower" type="Node3D" parent="HandSpace" unique_id=1094516620]
+transform = Transform3D(1, 0, 0, 0, -4.371139e-08, 1, 0, -1, -4.371139e-08, -0.021731794, -0.3546338, -0.027909879)
+visible = false
+
+[node name="Preview" type="Node3D" parent="HandSpace/Grip_Flamethrower" unique_id=1523211445]
+
+[node name="_MeshInstance3D_43" type="MeshInstance3D" parent="HandSpace/Grip_Flamethrower/Preview" unique_id=153744316]
+transform = Transform3D(1, 0, 0, 0, 0.9781476, -0.2079117, 0, 0.2079117, 0.9781476, 0, -0.02, 0.02)
+material_override = SubResource("StandardMaterial3D_jnxq0")
+mesh = SubResource("BoxMesh_hvgam")
+
+[node name="_MeshInstance3D_44" type="MeshInstance3D" parent="HandSpace/Grip_Flamethrower/Preview" unique_id=1640010269]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.07, -0.1)
+material_override = SubResource("StandardMaterial3D_jnxq0")
+mesh = SubResource("BoxMesh_v70sa")
+
+[node name="_MeshInstance3D_45" type="MeshInstance3D" parent="HandSpace/Grip_Flamethrower/Preview" unique_id=523535337]
+transform = Transform3D(1, 0, 0, 0, -4.371139e-08, -1, 0, 1, -4.371139e-08, 0, -0.01, -0.16)
+material_override = SubResource("StandardMaterial3D_oxhgx")
+mesh = SubResource("CylinderMesh_efo8m")
+
+[node name="_MeshInstance3D_46" type="MeshInstance3D" parent="HandSpace/Grip_Flamethrower/Preview" unique_id=587032274]
+transform = Transform3D(1, 0, 0, 0, -4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0.08, -0.4)
+material_override = SubResource("StandardMaterial3D_se0sr")
+mesh = SubResource("CylinderMesh_ds4ss")
+
+[node name="_MeshInstance3D_47" type="MeshInstance3D" parent="HandSpace/Grip_Flamethrower/Preview" unique_id=1408076768]
+transform = Transform3D(1, 0, 0, 0, -4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0.08, -0.36)
+material_override = SubResource("StandardMaterial3D_jnxq0")
+mesh = SubResource("CylinderMesh_nbbbm")
+
+[node name="_MeshInstance3D_48" type="MeshInstance3D" parent="HandSpace/Grip_Flamethrower/Preview" unique_id=1591401540]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1.3, 0, 0.05, -0.57)
+material_override = SubResource("StandardMaterial3D_pctpm")
+mesh = SubResource("SphereMesh_jfrxg")
+
+[node name="FlamerMuzzlePoint" type="Marker3D" parent="HandSpace/Grip_Flamethrower/Preview" unique_id=197957503]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.08, -0.6)
+
+[node name="Grip_Flare" type="Node3D" parent="HandSpace" unique_id=883806102]
+transform = Transform3D(0.8265578, -0.5118695, 0.23407473, -0.53249645, -0.84587926, 0.030587018, 0.18234232, -0.14992586, -0.97173715, -0.0029826164, -0.4323794, -0.15655349)
+visible = false
+
+[node name="Preview" type="Node3D" parent="HandSpace/Grip_Flare" unique_id=551342475]
+transform = Transform3D(1, -5.9604645e-08, -1.7881393e-07, -4.0600085e-08, 1, 0, 3.8376404e-09, 0, 1.0000001, -0.05626428, -0.035212345, -0.06213054)
+
+[node name="FlareVisualRoot" type="Node3D" parent="HandSpace/Grip_Flare/Preview" unique_id=1554863510]
+transform = Transform3D(0.55, 0, 0, 0, -2.4041263e-08, -0.55, 0, 0.55, -2.4041263e-08, 0, 0.02, -0.02)
+
+[node name="BodyMesh" type="MeshInstance3D" parent="HandSpace/Grip_Flare/Preview/FlareVisualRoot" unique_id=516200820]
+material_override = SubResource("StandardMaterial3D_htbpg")
+cast_shadow = 0
+mesh = SubResource("CylinderMesh_f0wmv")
+
+[node name="MarkerRing" type="MeshInstance3D" parent="HandSpace/Grip_Flare/Preview/FlareVisualRoot" unique_id=1940900902]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, 0)
+material_override = SubResource("StandardMaterial3D_5nkya")
+cast_shadow = 0
+mesh = SubResource("CylinderMesh_lbfjq")
+
+[node name="FlareLight" type="OmniLight3D" parent="HandSpace/Grip_Flare/Preview/FlareVisualRoot" unique_id=1212724096]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.24, 0)
+visible = false
+light_color = Color(1, 0.35, 0.2, 1)
+light_energy = 0.0
+light_volumetric_fog_energy = 1.35
+omni_range = 10.0
+omni_attenuation = 1.5
+
+[node name="Grip_Dynamite" type="Node3D" parent="HandSpace" unique_id=2027496969]
+transform = Transform3D(0.7152229, -0.6975949, -0.042619556, -0.6948375, -0.7163087, 0.06404728, -0.0752081, -0.016194254, -0.99703634, -0.0481869, -0.36942807, -0.17231865)
+visible = false
+
+[node name="Preview" type="Node3D" parent="HandSpace/Grip_Dynamite" unique_id=324487417]
+
+[node name="_MeshInstance3D_76" type="MeshInstance3D" parent="HandSpace/Grip_Dynamite/Preview" unique_id=986007183]
+transform = Transform3D(1, 0, 0, 0, -4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0.02, -0.1)
+material_override = SubResource("StandardMaterial3D_goeh4")
+mesh = SubResource("CylinderMesh_dh3ng")
+
+[node name="_MeshInstance3D_77" type="MeshInstance3D" parent="HandSpace/Grip_Dynamite/Preview" unique_id=275761500]
+transform = Transform3D(1, 0, 0, 0, -4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0.02, -0.235)
+material_override = SubResource("StandardMaterial3D_jnxq0")
+mesh = SubResource("CylinderMesh_5gqr0")
+
+[node name="Grip_Water" type="Node3D" parent="HandSpace" unique_id=2091686048]
+transform = Transform3D(0.5821732, -0.8058212, 0.108282626, -0.7085279, -0.5681306, -0.4185867, 0.39882478, 0.16696897, -0.901698, -0.054778516, -0.41919437, -0.12979181)
+visible = false
+
+[node name="Preview" type="Node3D" parent="HandSpace/Grip_Water" unique_id=123545826]
+
+[node name="_MeshInstance3D_78" type="MeshInstance3D" parent="HandSpace/Grip_Water/Preview" unique_id=1715503829]
+transform = Transform3D(1, 0, 0, 0, -4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0.02, -0.08)
+material_override = SubResource("StandardMaterial3D_xop6y")
+mesh = SubResource("CylinderMesh_hx75l")
+
+[node name="Grip_Oxygen" type="Node3D" parent="HandSpace" unique_id=362354736]
+transform = Transform3D(0.7890198, 0.60836095, -0.08569846, -0.6097864, 0.7924829, 0.011455536, 0.074883774, 0.04321906, 0.9962551, -0.11777347, -0.40704632, 0.08047553)
+visible = false
+
+[node name="Preview" type="Node3D" parent="HandSpace/Grip_Oxygen" unique_id=1051367753]
+
+[node name="_MeshInstance3D_79" type="MeshInstance3D" parent="HandSpace/Grip_Oxygen/Preview" unique_id=1214884031]
+transform = Transform3D(1, 0, 0, 0, -4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0.02, -0.12)
+material_override = SubResource("StandardMaterial3D_v8dmy")
+mesh = SubResource("CylinderMesh_8sivl")
+
+[node name="_MeshInstance3D_80" type="MeshInstance3D" parent="HandSpace/Grip_Oxygen/Preview" unique_id=173017249]
+transform = Transform3D(1, 0, 0, 0, -4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0.02, -0.25)
+material_override = SubResource("StandardMaterial3D_se0sr")
+mesh = SubResource("CylinderMesh_myydf")
+
+[node name="Grip_Adrenaline" type="Node3D" parent="HandSpace" unique_id=1560488841]
+transform = Transform3D(0.8284186, -0.47715536, -0.29333174, 0.49635696, 0.86805737, -0.010250986, 0.25952032, -0.13710532, 0.95595527, -0.07782847, -0.40977487, 0.019986704)
+visible = false
+
+[node name="Preview" type="Node3D" parent="HandSpace/Grip_Adrenaline" unique_id=1044227813]
+
+[node name="_MeshInstance3D_81" type="MeshInstance3D" parent="HandSpace/Grip_Adrenaline/Preview" unique_id=356119540]
+transform = Transform3D(1, 0, 0, 0, -4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0.02, -0.09)
+material_override = SubResource("StandardMaterial3D_se0sr")
+mesh = SubResource("CylinderMesh_8n8xp")
+
+[node name="_MeshInstance3D_82" type="MeshInstance3D" parent="HandSpace/Grip_Adrenaline/Preview" unique_id=111320598]
+transform = Transform3D(1, 0, 0, 0, -4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0.02, -0.07)
+material_override = SubResource("StandardMaterial3D_ofbn4")
+mesh = SubResource("CylinderMesh_a0nw0")
+
+[node name="_MeshInstance3D_83" type="MeshInstance3D" parent="HandSpace/Grip_Adrenaline/Preview" unique_id=49169559]
+transform = Transform3D(1, 0, 0, 0, -4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0.02, -0.2)
+material_override = SubResource("StandardMaterial3D_se0sr")
+mesh = SubResource("CylinderMesh_ubts5")
+
+[node name="Grip_Coagulant" type="Node3D" parent="HandSpace" unique_id=19150211]
+transform = Transform3D(0.8090132, 0.5389845, -0.23450492, -0.5589918, 0.8288412, -0.02345261, 0.18172674, 0.15005979, 0.97183174, -0.089942634, -0.41382566, 0.020231366)
+visible = false
+
+[node name="Preview" type="Node3D" parent="HandSpace/Grip_Coagulant" unique_id=2104534758]
+
+[node name="_MeshInstance3D_84" type="MeshInstance3D" parent="HandSpace/Grip_Coagulant/Preview" unique_id=191212521]
+transform = Transform3D(1, 0, 0, 0, -4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0.02, -0.09)
+material_override = SubResource("StandardMaterial3D_se0sr")
+mesh = SubResource("CylinderMesh_1jt2j")
+
+[node name="_MeshInstance3D_85" type="MeshInstance3D" parent="HandSpace/Grip_Coagulant/Preview" unique_id=1136624104]
+transform = Transform3D(1, 0, 0, 0, -4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0.02, -0.07)
+material_override = SubResource("StandardMaterial3D_7kksg")
+mesh = SubResource("CylinderMesh_yv55e")
+
+[node name="_MeshInstance3D_86" type="MeshInstance3D" parent="HandSpace/Grip_Coagulant/Preview" unique_id=310176101]
+transform = Transform3D(1, 0, 0, 0, -4.371139e-08, -1, 0, 1, -4.371139e-08, 0, 0.02, -0.2)
+material_override = SubResource("StandardMaterial3D_se0sr")
+mesh = SubResource("CylinderMesh_8r50f")
+
+[node name="Grip_Battery" type="Node3D" parent="HandSpace" unique_id=1408381160]
+transform = Transform3D(0.024076033, 0.9233972, 0.3830878, -0.28029078, -0.36159402, 0.88920504, 0.9596125, -0.12878457, 0.25011396, -0.09900957, -0.31637326, 0.014464855)
+visible = false
+
+[node name="Preview" type="Node3D" parent="HandSpace/Grip_Battery" unique_id=1233806824]
+
+[node name="BatteryModel" parent="HandSpace/Grip_Battery/Preview" unique_id=642787014 instance=ExtResource("3_equip_battery")]
+transform = Transform3D(0.16, 0, 0, 0, 0.16, 0, 0, 0, 0.16, 0, 0.03, -0.06)
+
+[node name="Grip_Ration" type="Node3D" parent="HandSpace" unique_id=2128163831]
+transform = Transform3D(0.9999997, 7.3645374e-08, 2.4812095e-08, 2.2876062e-08, 2.9802322e-08, 0.9999999, -1.948804e-08, -0.99999964, -8.940697e-08, -0.06008619, -0.32303363, -0.037192002)
+visible = false
+
+[node name="Preview" type="Node3D" parent="HandSpace/Grip_Ration" unique_id=1551826449]
+
+[node name="_MeshInstance3D_89" type="MeshInstance3D" parent="HandSpace/Grip_Ration/Preview" unique_id=135029638]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.03, -0.08)
+material_override = SubResource("StandardMaterial3D_2ldrt")
+mesh = SubResource("BoxMesh_1bq8h")
+
+[node name="Grip_PatchKit" type="Node3D" parent="HandSpace" unique_id=895970310]
+transform = Transform3D(0.9999997, 7.3645374e-08, 2.4812095e-08, 2.2876062e-08, 2.9802322e-08, 0.9999999, -1.948804e-08, -0.99999964, -8.940697e-08, -0.10921353, -0.3130985, -0.01916428)
+visible = false
+
+[node name="Preview" type="Node3D" parent="HandSpace/Grip_PatchKit" unique_id=1635890145]
+
+[node name="_MeshInstance3D_90" type="MeshInstance3D" parent="HandSpace/Grip_PatchKit/Preview" unique_id=2141639068]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.03, -0.08)
+material_override = SubResource("StandardMaterial3D_gaars")
+mesh = SubResource("BoxMesh_mopqf")
+
+[node name="Grip_Generic" type="Node3D" parent="HandSpace" unique_id=768914490]
+transform = Transform3D(0.9999995, 1.0344769e-07, 2.4812095e-08, -8.8622905e-09, 8.940697e-08, 0.9999999, -1.00341815e-08, -0.99999946, -8.940697e-08, -0.090874374, -0.3037982, -0.03788221)
+visible = false
+
+[node name="Preview" type="Node3D" parent="HandSpace/Grip_Generic" unique_id=521865993]
+
+[node name="_MeshInstance3D_91" type="MeshInstance3D" parent="HandSpace/Grip_Generic/Preview" unique_id=1439956337]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.03, -0.07)
+material_override = SubResource("StandardMaterial3D_0twmy")
+mesh = SubResource("BoxMesh_b15p6")

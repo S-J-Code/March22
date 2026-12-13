@@ -5,7 +5,14 @@ class_name PlayerModelRigGLB extends PlayerModelRig
 # Нет файла или нужных костей: строится старый процедурный риг.
 
 static var model_path: String = "res://assets/models/player/player.glb"
+static var hand_scene_path: String = "res://scenes/player_hand_attachments.tscn"
+static var idle_animation_path: String = "res://animations/player_idle.tres"
+static var walk_animation_path: String = "res://animations/player_walk.tres"
 
+const LIMB_CUTTER = preload("res://scripts/player/skinned_limb_cutter.gd")
+const BACKPACK_MODEL_PATH := "res://assets/models/equipment/backpack.glb"
+const DRILL_MODEL_PATH := "res://assets/models/equipment/disintegrator.glb"
+const BATTERY_MODEL_PATH := "res://assets/models/equipment/battery.glb"
 const MODEL_YAW: float = PI            # glTF смотрит в +Z, проект — в -Z
 const WALK_REF_SPEED: float = 2.5      # подобрать, чтобы ноги не скользили
 const RUN_REF_SPEED: float = 5.0
@@ -15,11 +22,13 @@ const BONES: Dictionary = {
 	"arm_r": ["RightArm"], "forearm_r": ["RightForeArm"], "hand_r": ["RightHand"],
 }
 const CLIP_HINTS: Dictionary = {
-	"idle": ["idle"], "walk": ["walk"], "run": ["run"],
+	"idle": ["idle"], "walk": ["walking", "walk"], "run": ["run"],
 	"sneak_idle": ["crouch_idle", "sneak_idle"], "sneak_walk": ["crouch_walk", "sneak"],
 	"death": ["death", "dead", "dying"],
 }
 
+var use_custom_idle: bool = true      # зомби оставляем прежнюю стойку
+var use_custom_walk: bool = true      # зомби оставляем прежнюю походку
 var clips: Dictionary = {}             # можно задать вручную: ключ -> имя клипа
 var is_glb: bool = false
 var _model: Node3D
@@ -33,6 +42,7 @@ var _arm_weight: float = 0.0
 var _clip: String = ""
 var _posed: Array[Transform3D] = []    # позы костей после модификатора, для разреза
 var _cut: Dictionary = {}              # ключи уже отрезанных костей
+var _hand_scene_grips: Dictionary = {} # трансформации Grip_* из редакторской сцены
 
 
 class PoseModifier extends SkeletonModifier3D:
@@ -55,20 +65,34 @@ func _build_rig() -> void:
 	_torso = _torso_sock
 	_forearm_r = _socket("hand_r", _limb_frame("forearm_r", "hand_r", "hand_r", 0.26))
 	_build_backpack_and_canisters()
+	# Две колбы входят в общий габарит торса, а ранец слегка смещён в сторону.
+	_backpack_node.position.x += 0.03
+	_ore_canister_node.position.x += 0.11
+	_slag_canister_node.position.x += 0.11
 	_build_pistol()
 	_build_drill()
 	_build_flamethrower()
 	_build_pickaxe()
 	_build_held_item_root()
 	_build_patch()
-	for sx in [-1.0, 1.0]:      # фонари шлема: видно, есть ли питание
-		_add_cyl(_head_sock, 0.03, 0.03, 0.02, Vector3(sx * 0.18, 0.20, -0.10), _mat_lamp, Vector3(90, 0, 0))
+	_attach_equipment_models()
+	_align_handheld(_pistol_node, Vector3(0.0, -0.01, 0.01))
+	_align_handheld(_drill_node, Vector3(0.0, -0.02, 0.02))
+	_align_handheld(_flamer_node, Vector3(0.0, -0.02, 0.02))
+	_align_handheld(_pickaxe_node, Vector3(0.0, -0.03, 0.0))
+	_load_hand_scene_grips()
+	_apply_back_scene_transforms()
+	_apply_hand_scene_grip("Grip_Pistol", _pistol_node)
+	_apply_hand_scene_grip("Grip_Drill", _drill_node)
+	_apply_hand_scene_grip("Grip_Flamethrower", _flamer_node)
+	_apply_hand_scene_grip("Grip_Pickaxe", _pickaxe_node)
 
 	_build_proxies()
 	var mod := PoseModifier.new()
 	mod.rig = self
 	_skel.add_child(mod)
-	_play("idle", 1.0)
+	if not _play("idle", 1.0):
+		_rest_pose()
 
 
 func _load_model() -> bool:
@@ -110,8 +134,50 @@ func _load_model() -> bool:
 	_model.rotation.y = MODEL_YAW
 	add_child(_model)
 	_anim = anims[0] as AnimationPlayer
+	# Анимации могут быть общими ресурсами всех экземпляров GLB.
+	# Локальная копия не меняет анимации других игроков или исходный импорт.
+	for lib_name in _anim.get_animation_library_list():
+		var library := _anim.get_animation_library(lib_name).duplicate(true) as AnimationLibrary
+		_anim.remove_animation_library(lib_name)
+		_anim.add_animation_library(lib_name, library)
+	_install_custom_idle()
 	_detect_clips()
+	_install_custom_walk()
+	_lock_locomotion_hips()
 	return true
+
+
+# Отдельный клип относится только к исходному player.glb и его скелету.
+# Без файла, при другом персонаже или у зомби остаётся старое поведение.
+func _install_custom_idle() -> void:
+	if not use_custom_idle or model_path != "res://assets/models/player/player.glb" or not ResourceLoader.exists(idle_animation_path):
+		return
+	var idle := load(idle_animation_path) as Animation
+	if idle == null:
+		return
+	var library := _anim.get_animation_library("")
+	if library == null:
+		library = AnimationLibrary.new()
+		_anim.add_animation_library("", library)
+	if not library.has_animation("Idle_Relaxed"):
+		library.add_animation("Idle_Relaxed", idle.duplicate(true))
+
+
+# Коррекция применяется к копии клипа игрока; оригинальная GLB и другие риги не меняются.
+func _install_custom_walk() -> void:
+	if not use_custom_walk or model_path != "res://assets/models/player/player.glb" or not ResourceLoader.exists(walk_animation_path):
+		return
+	var walk := load(walk_animation_path) as Animation
+	if walk == null:
+		return
+	var clip: String = clips.get("walk", "")
+	if clip == "" or clip.contains("/"):
+		return
+	var library := _anim.get_animation_library("")
+	if library == null or not library.has_animation(clip):
+		return
+	library.remove_animation(clip)
+	library.add_animation(clip, walk.duplicate(true))
 
 
 func _detect_clips() -> void:
@@ -126,6 +192,36 @@ func _detect_clips() -> void:
 			_anim.get_animation(clips[key]).loop_mode = Animation.LOOP_LINEAR
 
 
+# Убираем горизонтальное перемещение только у циклов движения, не у смерти.
+func _lock_locomotion_hips() -> void:
+	for key in ["walk", "run", "sneak_walk", "sneak_idle", "idle"]:
+		if not clips.has(key):
+			continue
+		var anim: Animation = _anim.get_animation(clips[key])
+		for t in anim.get_track_count():
+			if anim.track_get_type(t) != Animation.TYPE_POSITION_3D or anim.track_get_key_count(t) == 0:
+				continue
+			var bone_name := String(anim.track_get_path(t).get_concatenated_subnames())
+			if bone_name not in ["Hips", "mixamorig_Hips", "mixamorig:Hips"]:
+				continue
+			var first: Vector3 = anim.track_get_key_value(t, 0)
+			for k in anim.track_get_key_count(t):
+				var v: Vector3 = anim.track_get_key_value(t, k)
+				v.x = first.x
+				v.z = first.z
+				anim.track_set_key_value(t, k, v)
+
+
+# Если idle отсутствует, возвращаем исходную неподвижную позу модели.
+func _rest_pose() -> void:
+	if _clip == "@rest":
+		return
+	_anim.stop()
+	for i in _skel.get_bone_count():
+		_skel.reset_bone_pose(i)
+	_clip = "@rest"
+
+
 func _skel_to_rig() -> Transform3D:
 	var t := Transform3D.IDENTITY
 	var n: Node3D = _skel
@@ -137,6 +233,204 @@ func _skel_to_rig() -> Transform3D:
 
 func _rest_pos(key: String) -> Vector3:
 	return _skel_to_rig() * _skel.get_bone_global_rest(_bones[key]).origin
+
+
+# Смещаем точку хвата от запястья к ладони, используя кость кончика пальца.
+# На скелетах без этой кости сохраняем прежнее положение предметов.
+func _align_handheld(node: Node3D, grip: Vector3) -> void:
+	if node == null:
+		return
+	var tip := _skel.find_bone("mixamorig_RightHandMiddle4")
+	if tip < 0:
+		tip = _skel.find_bone("RightHandMiddle4")
+	if tip < 0:
+		return
+	var to_rig := _skel_to_rig()
+	var wrist: Vector3 = to_rig * _skel.get_bone_global_rest(_bones["hand_r"]).origin
+	var fingertip: Vector3 = to_rig * _skel.get_bone_global_rest(tip).origin
+	var palm: Vector3 = wrist.lerp(fingertip, 0.45)
+	var socket_frame := _limb_frame("forearm_r", "hand_r", "hand_r", 0.26)
+	var target: Vector3 = socket_frame.affine_inverse() * palm
+	node.position += target - node.transform * grip
+
+
+# Подключаем модели только к GLB-ригу; при отсутствии каждого файла сохраняем
+# исходный процедурный предмет. Логика, индикаторы колб и эффекты не меняются.
+func _equipment_model(path: String) -> Node3D:
+	if not ResourceLoader.exists(path):
+		return null
+	var resource := load(path) as PackedScene
+	if resource == null:
+		return null
+	return resource.instantiate() as Node3D
+
+
+func _attach_equipment_models() -> void:
+	var backpack := _equipment_model(BACKPACK_MODEL_PATH)
+	if backpack != null:
+		for child in _backpack_node.get_children():
+			if child is Node3D:
+				(child as Node3D).visible = false
+		backpack.name = "BackpackModel"
+		backpack.scale = Vector3.ONE * 0.5
+		_backpack_node.add_child(backpack)
+		# Кольца являются частью ранца, но колбы и их заполнение — отдельные узлы.
+		_ore_canister_node.position = _backpack_node.position + Vector3(-0.1545, 0.08875, 0.15)
+		_slag_canister_node.position = _backpack_node.position + Vector3(-0.1545, -0.09875, 0.15)
+		_ore_canister_node.scale = Vector3.ONE * 0.65
+		_slag_canister_node.scale = Vector3.ONE * 0.65
+	var drill := _equipment_model(DRILL_MODEL_PATH)
+	if drill != null:
+		for child in _drill_node.get_children():
+			if child is MeshInstance3D:
+				var mesh := child as MeshInstance3D
+				mesh.visible = mesh.material_override == _drill_glow_mat
+				if mesh.visible:
+					mesh.position = Vector3(0.0, 0.125, -0.18)
+					mesh.scale = Vector3.ONE * 0.6
+		drill.name = "DisintegratorModel"
+		drill.rotation.y = -PI / 2.0
+		drill.scale = Vector3.ONE * 0.7
+		drill.position = Vector3(0.0, 0.092, -0.071)
+		_drill_node.add_child(drill)
+		_drill_bit.position = Vector3(0.0, 0.092, -0.335)
+		_drill_bit.scale = Vector3.ONE * 0.25
+		_drill_nozzle_point.position = Vector3(0.0, 0.092, -0.405)
+
+
+func _rebuild_held_item(item: ItemData) -> void:
+	super._rebuild_held_item(item)
+	if not is_glb or item == null or item.item_type != ItemData.ItemType.BATTERY:
+		return
+	var battery := _equipment_model(BATTERY_MODEL_PATH)
+	if battery == null:
+		return
+	for child in _held_item_node.get_children():
+		if child is Node3D:
+			(child as Node3D).visible = false
+	battery.name = "BatteryModel"
+	battery.scale = Vector3.ONE * 0.16
+	battery.position = Vector3(0.0, 0.03, -0.06)
+	_held_item_node.add_child(battery)
+
+
+# Читаем только трансформации узлов Grip_* из сцены, не создавая лишнюю модель
+# и не запуская редакторское превью в игре. Если сцены нет, действует старый расчёт.
+func _load_hand_scene_grips() -> void:
+	_hand_scene_grips.clear()
+	# Сцена рассчитана на конкретную GLB; другие скелеты сохраняют автоматический хват.
+	if model_path != "res://assets/models/player/player.glb" or not ResourceLoader.exists(hand_scene_path):
+		return
+	var packed := load(hand_scene_path) as PackedScene
+	if packed == null:
+		return
+	var state := packed.get_state()
+	var previews: Dictionary = {}
+	for i in state.get_node_count():
+		var parent_path := String(state.get_node_path(i, true)).trim_prefix("./")
+		var node_name := String(state.get_node_name(i))
+		var grip_name := ""
+		var is_preview := false
+		if parent_path == "HandSpace" and node_name.begins_with("Grip_"):
+			grip_name = node_name
+		elif parent_path.begins_with("HandSpace/Grip_") and parent_path.count("/") == 1 and node_name == "Preview":
+			grip_name = parent_path.get_slice("/", 1)
+			is_preview = true
+		else:
+			continue
+		var node_transform := Transform3D.IDENTITY
+		for j in state.get_node_property_count(i):
+			if state.get_node_property_name(i, j) == "transform":
+				node_transform = state.get_node_property_value(i, j)
+				break
+		if is_preview:
+			previews[grip_name] = node_transform
+		else:
+			_hand_scene_grips[grip_name] = node_transform
+	for grip_name in _hand_scene_grips:
+		if previews.has(grip_name):
+			_hand_scene_grips[grip_name] = _hand_scene_grips[grip_name] * previews[grip_name]
+
+
+# В редакторе BackEquipment задан относительно персонажа в позе покоя.
+# В игре те же трансформации применяются к сокету спины: колбы остаются
+# отдельными узлами, чтобы их наполнение и видимость не зависели от ранца.
+func _apply_back_scene_transforms() -> void:
+	var backpack := _backpack_node.get_node_or_null("BackpackModel") as Node3D
+	if backpack == null or model_path != "res://assets/models/player/player.glb" or not ResourceLoader.exists(hand_scene_path):
+		return
+	var packed := load(hand_scene_path) as PackedScene
+	if packed == null:
+		return
+	var state := packed.get_state()
+	var found: Dictionary = {}
+	for i in state.get_node_count():
+		var parent := String(state.get_node_path(i, true)).trim_prefix("./")
+		var name := String(state.get_node_name(i))
+		var key := ""
+		if parent == "." and name == "BackEquipment":
+			key = "group"
+		elif parent == "BackEquipment" and name in ["BackpackModel", "OreCanister", "SlagCanister"]:
+			key = name
+		else:
+			continue
+		var xform := Transform3D.IDENTITY
+		for j in state.get_node_property_count(i):
+			if state.get_node_property_name(i, j) == "transform":
+				xform = state.get_node_property_value(i, j)
+				break
+		found[key] = xform
+	if not found.has("group"):
+		return
+	# _torso_sock в исходной позе размещён в координатах рига на высоте 0.88.
+	var relative: Transform3D = Transform3D(Basis.IDENTITY, Vector3(0.0, -0.88, 0.0)) * found["group"]
+	_backpack_node.transform = relative
+	if found.has("BackpackModel"):
+		backpack.transform = found["BackpackModel"]
+	if found.has("OreCanister"):
+		_ore_canister_node.transform = relative * found["OreCanister"]
+	if found.has("SlagCanister"):
+		_slag_canister_node.transform = relative * found["SlagCanister"]
+
+
+func _apply_hand_scene_grip(grip_name: String, node: Node3D) -> void:
+	if node != null and _hand_scene_grips.has(grip_name):
+		node.transform = _hand_scene_grips[grip_name]
+
+
+func set_held_item(item: ItemData, lit: bool = false, burn_left: float = -1.0) -> void:
+	super.set_held_item(item, lit, burn_left)
+	if not is_glb or item == null:
+		return
+	var grip := Vector3(0.0, 0.02, -0.08)
+	var grip_name := "Grip_Generic"
+	match item.item_type:
+		ItemData.ItemType.FLARE:
+			grip = Vector3(0.0, 0.02, -0.02)
+			grip_name = "Grip_Flare"
+		ItemData.ItemType.DYNAMITE:
+			grip = Vector3(0.0, 0.02, -0.10)
+			grip_name = "Grip_Dynamite"
+		ItemData.ItemType.WATER_PACK:
+			grip_name = "Grip_Water"
+		ItemData.ItemType.O2_TANK:
+			grip = Vector3(0.0, 0.02, -0.12)
+			grip_name = "Grip_Oxygen"
+		ItemData.ItemType.INJECTOR_ADRENALINE:
+			grip = Vector3(0.0, 0.02, -0.09)
+			grip_name = "Grip_Adrenaline"
+		ItemData.ItemType.INJECTOR_COAGULANT:
+			grip = Vector3(0.0, 0.02, -0.09)
+			grip_name = "Grip_Coagulant"
+		ItemData.ItemType.BATTERY:
+			grip = Vector3(0.0, 0.03, -0.06)
+			grip_name = "Grip_Battery"
+		ItemData.ItemType.RATION:
+			grip_name = "Grip_Ration"
+		ItemData.ItemType.PATCH_KIT:
+			grip_name = "Grip_PatchKit"
+	_align_handheld(_held_item_node, grip)
+	_apply_hand_scene_grip(grip_name, _held_item_node)
 
 
 # Система координат «как у процедурной руки»: -Y вдоль конечности, -Z вперёд.
@@ -235,8 +529,8 @@ func _drive_legs(speed: float, sprinting: bool, sneaking: bool, backward: bool) 
 	_model.rotation.y = MODEL_YAW + _hips.rotation.y
 	var sign_: float = -1.0 if backward else 1.0
 	if speed <= 0.25:
-		if not (sneaking and _play("sneak_idle", 1.0)):
-			_play("idle", 1.0)
+		if not (sneaking and _play("sneak_idle", 1.0)) and not _play("idle", 1.0):
+			_rest_pose()
 	elif sneaking and _play("sneak_walk", sign_ * speed / WALK_REF_SPEED):
 		pass
 	elif sprinting and _play("run", sign_ * speed / RUN_REF_SPEED):
@@ -302,7 +596,8 @@ func reset_death_pose() -> void:
 	if is_glb:
 		_arm_weight = 0.0
 		_clip = ""
-		_play("idle", 1.0)
+		if not _play("idle", 1.0):
+			_rest_pose()
 
 
 func apply_zombie_visuals() -> void:
@@ -349,7 +644,7 @@ func cut_limb(part: Node3D) -> Node3D:
 		for i in _skel.get_bone_count():
 			pose.append(_skel.get_bone_global_pose(i))
 	var joint: Vector3 = _skel.global_transform * pose[bone].origin
-	var gib: Node3D = SkinnedLimbCutter.cut(
+	var gib: Node3D = LIMB_CUTTER.cut(
 		_skel, _model.find_children("*", "MeshInstance3D", true, false), bone, pose)
 	if gib == null:
 		return null
