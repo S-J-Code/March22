@@ -537,6 +537,14 @@ func _set_gameplay_active(active: bool) -> void:
 		player.set_process_unhandled_input(active)
 
 
+func _on_client_inventory_changed() -> void:
+	if Net.mode != Net.MODE_CLIENT or save_manager == null or player == null or player.inventory == null:
+		return
+	var world_id: String = str(save_manager.data.get("world_id", ""))
+	if not world_id.is_empty() and not CLIENT_CHEST_RECOVERY.save_inventory_snapshot(save_manager, player.inventory, world_id):
+		push_warning("Client chest recovery: guest inventory checkpoint save failed")
+
+
 func _save_all_state() -> void:
 	if save_manager == null or save_manager.data.is_empty():
 		return
@@ -742,6 +750,9 @@ func _start_loaded_game(restore_player_profile: bool) -> void:
 		save_manager.restore_player_survival(player.survival)
 	elif player and player.survival:
 		player.survival.reset_suit()
+	if Net.mode == Net.MODE_CLIENT and player != null and player.inventory != null:
+		if not player.inventory.inventory_changed.is_connected(_on_client_inventory_changed):
+			player.inventory.inventory_changed.connect(_on_client_inventory_changed)
 	_live_doppelgangers.clear()
 	_session_active = true
 	save_menu.visible = false
