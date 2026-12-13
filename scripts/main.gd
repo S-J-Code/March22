@@ -181,6 +181,7 @@ func _ready() -> void:
 	Net.base_chest_snapshot_received.connect(_on_network_base_chest_snapshot_received)
 	Net.base_chest_transaction_result_received.connect(_on_network_base_chest_transaction_result_received)
 	Net.base_chest_operations_reconciled.connect(_on_network_base_chest_operations_reconciled)
+	Net.base_chest_inventory_transaction_applied.connect(_on_client_chest_inventory_transaction_applied)
 	Net.base_chest_change_requested.connect(_on_network_base_chest_change_requested)
 	Net.base_chest_transaction_requested.connect(_on_network_base_chest_transaction_requested)
 	Net.base_chest_operation_status_requested.connect(_on_network_base_chest_operation_status_requested)
@@ -541,6 +542,13 @@ func _set_gameplay_active(active: bool) -> void:
 func _on_client_inventory_changed() -> void:
 	if Net.mode != Net.MODE_CLIENT or _applying_client_chest_recovery or save_manager == null or player == null or player.inventory == null:
 		return
+	var journal: Dictionary = Net.get_unresolved_base_chest_transactions()
+	for record_value in journal.values():
+		var record: Dictionary = record_value as Dictionary
+		if str(record.get("state", "")) == "host_resolved_inventory_pending":
+			# Don't persist a half-applied delta without its operation ID. The
+			# transaction-applied callback commits both in one checkpoint.
+			return
 	var world_id: String = str(save_manager.data.get("world_id", ""))
 	if not world_id.is_empty() and not CLIENT_CHEST_RECOVERY.save_inventory_snapshot(save_manager, player.inventory, world_id):
 		push_warning("Client chest recovery: guest inventory checkpoint save failed")
@@ -2918,6 +2926,21 @@ func _on_network_elevator_state_received(selected_level: int, max_unlocked_level
 
 func _on_network_base_chest_transaction_result_received(_request_id: int, accepted: bool, snapshot: Dictionary, _revision: int, _reason: String) -> void:
 	_network_base_chest.transaction_result_received(self, _request_id, accepted, snapshot, _revision, _reason)
+
+func _on_client_chest_inventory_transaction_applied(operation_id: String) -> void:
+	if Net.mode != Net.MODE_CLIENT or player == null or player.inventory == null or save_manager == null:
+		return
+	_applying_client_chest_recovery = true
+	var committed: bool = CLIENT_CHEST_RECOVERY.commit_inventory(
+		save_manager, player.inventory, operation_id, str(save_manager.data.get("world_id", ""))
+	)
+	_applying_client_chest_recovery = false
+	if committed:
+		if not Net.acknowledge_base_chest_inventory_reconciled([operation_id]):
+			player.status_message.emit("Сундук: предмет применён и сохранён, но журнал не очищен; сверка повторится.", 6.0)
+	else:
+		player.status_message.emit("Сундук: результат операции не удалось сохранить локально; журнал оставлен для восстановления.", 6.0)
+
 
 func _on_network_base_chest_operations_reconciled(owner_id: String, resolved_operations: Dictionary, unresolved_ids: Array, _revision: int) -> void:
 	if Net.mode != Net.MODE_CLIENT or owner_id != Net.base_chest_transaction_owner_id or player == null or player.inventory == null:
