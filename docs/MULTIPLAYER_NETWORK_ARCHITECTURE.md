@@ -1058,3 +1058,10 @@ Required invariants: a selected store generation always contains both its chest 
 - Host transaction flow persists a `processing` intent into the A/B generation store (with the last committed chest snapshot/revision) before mutating live chest state. The terminal generation then stores the resulting snapshot + terminal operation outcome before broadcast/ACK. If terminal persistence fails, live chest state is rolled back and ACK/broadcast are suppressed.
 - Code commits: startup recovery/bootstrap was present in `main.gd`; transaction terminal ordering in `network_base_chest.gd`; this follow-up adds the missing A/B durable-intent write before mutation (`51de321`).
 - Static source review only. Godot 4.7.2 parser/runtime, host restart, world-slot isolation, and multiplayer crash/fault-injection scenarios remain unverified. Client personal-inventory reconciliation is still a separate open risk; this does not establish end-to-end exactly-once item movement.
+
+
+### T-60.5.14 — ACK после authoritative A/B commit (2026-12-14)
+- Устранена лишняя неопределённость после успешной записи A/B generation: сбой записи legacy CFG mirror больше не подавляет transaction ACK.
+- A/B store содержит chest snapshot + terminal operation outcome и остаётся commit boundary; при ошибке зеркала хост обновляет in-memory status journal из durable envelope, пишет диагностическую ошибку и всё равно отправляет уже зафиксированный результат клиенту.
+- Это не исправляет отказ самой A/B записи: в таком случае rollback и suppression ACK сохраняются. Не заявляет exactly-once для личного инвентаря клиента.
+- Commit: `f2e3360`. Статическая проверка порядка commit/ACK; Godot 4.7.2 parser/runtime и fault injection не запускались.
