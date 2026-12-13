@@ -679,6 +679,19 @@ func _save_base_chest_client_journal() -> bool:
 func get_unresolved_base_chest_transactions() -> Dictionary:
 	return _base_chest_client_journal.duplicate(true)
 
+func acknowledge_base_chest_inventory_reconciled(operation_ids: Array) -> bool:
+	var changed: bool = false
+	for raw_id in operation_ids:
+		var operation_id: String = str(raw_id)
+		var record: Dictionary = _base_chest_client_journal.get(operation_id, {}) as Dictionary
+		if str(record.get("state", "")) != "host_resolved_inventory_pending":
+			continue
+		_base_chest_client_journal.erase(operation_id)
+		changed = true
+	if changed:
+		return _save_base_chest_client_journal()
+	return true
+
 func request_base_chest_transaction(operation: Dictionary) -> int:
 	if mode != MODE_CLIENT or not handshake_complete:
 		return -1
@@ -842,11 +855,17 @@ func _rpc_base_chest_operation_status(owner_id: String, statuses: Dictionary, sn
 		var status: Dictionary = statuses[operation_id]
 		var journal_record: Dictionary = _base_chest_client_journal.get(str(operation_id), {}) as Dictionary
 		if bool(status.get("resolved", false)):
+			# Keep the local intent until gameplay explicitly confirms that the
+			# inventory side has been reconciled and saved. A terminal host result
+			# alone is not proof that the client applied its item delta.
+			journal_record["state"] = "host_resolved_inventory_pending"
+			journal_record["host_status"] = status.duplicate(true)
+			journal_record["last_reconciled_unix"] = int(Time.get_unix_time_from_system())
+			_base_chest_client_journal[str(operation_id)] = journal_record
 			resolved_operations[str(operation_id)] = {
 				"operation": (journal_record.get("operation", {}) as Dictionary).duplicate(true),
 				"status": status.duplicate(true)
 			}
-			_base_chest_client_journal.erase(str(operation_id))
 		else:
 			journal_record["state"] = "reconciliation_required"
 			journal_record["host_state"] = str(status.get("state", "unknown"))
