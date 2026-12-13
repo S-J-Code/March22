@@ -58,7 +58,7 @@ signal base_chest_revision_received(revision: int)
 signal base_chest_transaction_requested(peer_id: int, operation: Dictionary, request_id: int)
 signal base_chest_transaction_result_received(request_id: int, accepted: bool, snapshot: Dictionary, revision: int, reason: String)
 signal base_chest_operation_status_requested(peer_id: int, owner_id: String, operation_ids: Array)
-signal base_chest_operations_reconciled(owner_id: String, statuses: Dictionary, unresolved_ids: Array, revision: int)
+signal base_chest_operations_reconciled(owner_id: String, resolved_operations: Dictionary, unresolved_ids: Array, revision: int)
 const BASE_CHEST_OPERATION_STATUS_BATCH_SIZE: int = 128
 const BASE_CHEST_HOST_STATUS_PATH: String = "user://base_chest_host_operation_status.cfg"
 var _base_chest_host_operation_status: Dictionary = {}
@@ -834,6 +834,7 @@ func _rpc_base_chest_operation_status(owner_id: String, statuses: Dictionary, sn
 	base_chest_snapshot_received.emit(snapshot)
 	base_chest_revision_received.emit(revision)
 	var unresolved_ids: Array = []
+	var resolved_operations: Dictionary = {}
 	# Remove only authoritative terminal records. Unknown/processing operations
 	# remain durable locally and are marked for manual inventory reconciliation;
 	# never resend them automatically because their original mutation may have committed.
@@ -841,6 +842,10 @@ func _rpc_base_chest_operation_status(owner_id: String, statuses: Dictionary, sn
 		var status: Dictionary = statuses[operation_id]
 		var journal_record: Dictionary = _base_chest_client_journal.get(str(operation_id), {}) as Dictionary
 		if bool(status.get("resolved", false)):
+			resolved_operations[str(operation_id)] = {
+				"operation": (journal_record.get("operation", {}) as Dictionary).duplicate(true),
+				"status": status.duplicate(true)
+			}
 			_base_chest_client_journal.erase(str(operation_id))
 		else:
 			journal_record["state"] = "reconciliation_required"
@@ -849,7 +854,7 @@ func _rpc_base_chest_operation_status(owner_id: String, statuses: Dictionary, sn
 			_base_chest_client_journal[str(operation_id)] = journal_record
 			unresolved_ids.append(str(operation_id))
 	_save_base_chest_client_journal()
-	base_chest_operations_reconciled.emit(owner_id, statuses.duplicate(true), unresolved_ids, revision)
+	base_chest_operations_reconciled.emit(owner_id, resolved_operations, unresolved_ids, revision)
 
 func request_elevator_action(action: String, value: int = 0) -> void:
 	if mode != MODE_CLIENT or not handshake_complete:
