@@ -655,7 +655,16 @@ func _rpc_base_chest_snapshot(snapshot: Dictionary, revision: int) -> void:
 # Client submits an operation, never a client-authored chest snapshot.
 func _load_base_chest_client_journal() -> void:
 	var config := ConfigFile.new()
-	if config.load(BASE_CHEST_CLIENT_JOURNAL_PATH) == OK:
+	var load_error: Error = config.load(BASE_CHEST_CLIENT_JOURNAL_PATH)
+	if load_error != OK:
+		# The backup is preserved until the new primary journal is fully promoted.
+		# Fall back to it if the primary is missing or damaged after a crash.
+		var backup_path: String = BASE_CHEST_CLIENT_JOURNAL_PATH + ".bak"
+		if FileAccess.file_exists(backup_path):
+			load_error = config.load(backup_path)
+			if load_error == OK:
+				push_warning("Net: recovered client chest journal from backup")
+	if load_error == OK:
 		base_chest_transaction_owner_id = str(config.get_value("identity", "owner_id", ""))
 		var stored: Variant = config.get_value("journal", "pending", {})
 		if stored is Dictionary:
