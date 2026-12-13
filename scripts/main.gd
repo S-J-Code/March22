@@ -2924,7 +2924,7 @@ func _on_network_base_chest_operations_reconciled(owner_id: String, resolved_ope
 		return
 	var safely_reconciled: Array = []
 	var manual_count: int = 0
-	var checkpoint: Dictionary = CLIENT_CHEST_RECOVERY.load_checkpoint()
+	var checkpoint: Dictionary = CLIENT_CHEST_RECOVERY.load_checkpoint(str(save_manager.data.get("world_id", "")))
 	for raw_operation_id in resolved_operations.keys():
 		var operation_id: String = str(raw_operation_id)
 		var recovery: Dictionary = resolved_operations[operation_id] as Dictionary
