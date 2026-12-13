@@ -1,0 +1,205 @@
+Интеграция GLB-модели игрока в Godot 4.7: инструкция для ИИ-агентов
+Проект March22 · обновлено 13.12.2026 после разбора кода игрока. Модель GLB ещё не изучена.
+
+ВАЖНО: если далее по тексту будет упоминание ограничений с мобильной графикой - игнорируем, ориентир ПК
+
+1. Задача и правила
+Заменить процедурную модель и анимации игрока на скелетную модель из Meshy (GLB с несколькими клипами). Геймплей, физика, баланс, сохранения и сеть не меняются: это замена только визуала.
+Обязательные правила:
+• Сначала прочитать AGENT.txt, затем код (раздел 2). Имена методов, узлов и клипов не угадывать.
+• Одна задача из раздела 9 — один коммит. После каждого коммита игра запускается.
+• Коллайдер игрока, слой физики (значение 4), скорости, стамину и шум не трогать. Коллизии из GLB не генерировать.
+• Движением управляет код (player_locomotion.gd), а не анимация. Все клипы проигрываются «на месте».
+• Старый процедурный риг не удалять до приёмки: держать переключатель model_path.
+• Без GPU, без модели или без нужного клипа игра не падает (headless-инвариант из AGENT.txt).
+• Сетевые RPC и PROTOCOL_VERSION не менять. Аватар сам выбирает анимацию по уже известному ему состоянию.
+На что повлияет замена (проверить по коду): рюкзак и две колбы с уровнем заполнения, предмет в руке, фонарь, смерть, PlayerZombie, удалённые игроки (режим REMOTE), запекание иконок.
+2. Что показал разбор кода
+• player_controller.gd и player_zombie.gd работают с моделью только через PlayerModelRig. Поэтому GLB подключается наследником PlayerModelRigGLB.
+• Оружие, рюкзак, колбы и заплатку строит код родителя. Дульные точки и сопло берутся из них же, так что disintegrator_vfx.gd, inventory_component.gd и suit_survival_component.gd менять не нужно.
+• item_icon_baker.gd от рига не зависит.
+• Отскок вырезан из кода (is_dodging() всегда false), хотя в IDEA.md он есть. Клип dodge не нужен.
+• Есть скрытный шаг (Ctrl) и анимации действий: заплатка, удар кулаками, еда, инъекция.
+• Зомби отрывает руки и голову как отдельные узлы. У GLB сетка цельная, поэтому адаптер схлопывает кость, а отлетающего куска не будет.
+• Файла net_players.gd нет: контроллер обращается к единому Net.
+Ещё нужны: enemy_base.gd (как он укладывает труп), scripts/networking/network_manager.gd и скрипт, создающий модель удалённого игрока.
+3. Экспорт из Meshy
+1.  В окне скачивания выбрать формат GLB, включить Animation, выбрать All Added и включить Single file. Все клипы окажутся в одном файле с общим скелетом.
+2.  Шаблон скелета: по возможности Mixamo (стандартные имена костей упрощают добавление клипов).
+3.  Ориентир для Android (проверить на устройстве, это не лимит движка): 10–20 тыс. треугольников, 1–2 материала, текстуры 1024×1024. Если модель тяжелее, сделать Remesh до риггинга.
+4.  Положить файл в res://assets/models/player/player.glb. Отдельные GLB на каждый клип не использовать: возможны расхождения имён костей.
+Нужные клипы. Позы рук, инструментов и действий берутся из существующего кода, отдельные клипы для них не нужны.
+Ключ
+Поиск по имени клипа
+Обязателен
+idle
+idle
+да
+walk
+walk (назад проигрывается реверсом)
+да
+run
+run
+да
+death
+death, dead, dying
+желательно; без него тело просто заваливается набок
+sneak_idle
+crouch_idle, sneak_idle
+желательно
+sneak_walk
+crouch_walk, sneak
+желательно
+4. Инспекция GLB (до любого кода интеграции)
+Создать res://tools/inspect_glb.gd:
+extends SceneTree
+
+const PATH := "res://assets/models/player/player.glb"
+
+func _init() -> void:
+	var packed := load(PATH) as PackedScene
+	if packed == null:
+		push_error("GLB не загружен: " + PATH)
+		quit(1)
+		return
+	var root := packed.instantiate()
+	_dump(root, 0)
+	root.free()
+	quit()
+
+func _dump(n: Node, depth: int) -> void:
+	var pad := "  ".repeat(depth)
+	print(pad, n.name, " [", n.get_class(), "]")
+	if n is Node3D:
+		print(pad, "  rot=", n.rotation_degrees, " scale=", n.scale)
+	if n is Skeleton3D:
+		for i in n.get_bone_count():
+			print(pad, "  bone ", i, " ", n.get_bone_name(i), " parent=", n.get_bone_parent(i), " rest=", n.get_bone_global_rest(i).origin)
+	if n is MeshInstance3D and n.mesh != null:
+		print(pad, "  aabb=", n.get_aabb(), " surfaces=", n.mesh.get_surface_count())
+	if n is AnimationPlayer:
+		for a in n.get_animation_list():
+			var anim: Animation = n.get_animation(a)
+			print(pad, "  anim '", a, "' len=", anim.length, " loop=", anim.loop_mode)
+			for t in anim.get_track_count():
+				if anim.track_get_type(t) == Animation.TYPE_POSITION_3D and anim.track_get_key_count(t) > 1:
+					var last := anim.track_get_key_count(t) - 1
+					var delta: Vector3 = anim.track_get_key_value(t, last) - anim.track_get_key_value(t, 0)
+					if delta.length() > 0.05:
+						print(pad, "    moves: ", anim.track_get_path(t), " delta=", delta)
+	for c in n.get_children():
+		_dump(c, depth + 1)
+Запуск: сначала godot --headless --path . --import, затем godot --headless --path . -s res://tools/inspect_glb.gd. Вывод сохранить в docs/player_glb_report.txt. Разница первого и последнего ключа не ловит движение «туда и обратно», поэтому каждый клип дополнительно посмотреть глазами.
+5. Настройки импорта
+Двойной клик по GLB открывает Advanced Import Settings. После изменений нажать Reimport.
+• Root Scale: подогнать так, чтобы рост совпал с текущим процедурным ригом. Узел в игре не масштабировать «на глаз».
+• Loop Mode: включить для циклических клипов (вручную или скриптом ниже).
+• BoneMap + SkeletonProfileHumanoid: включать, только если нужно переносить клипы из других источников. Решить это до привязки костей: при переименовании имена меняются.
+• Импортированную сцену напрямую не редактировать: она пересоздаётся при реимпорте.
+Скрипт постобработки res://tools/player_post_import.gd (указать в Import dock → Import Script):
+@tool
+extends EditorScenePostImport
+
+const HIPS := ["Hips", "mixamorig_Hips", "mixamorig:Hips"]  # дополнить по отчёту
+const LOOPED := ["idle", "walk", "run", "strafe", "hold"]   # части реальных имён клипов
+
+func _post_import(scene: Node) -> Object:
+	for node in scene.find_children("*", "AnimationPlayer", true, false):
+		var player := node as AnimationPlayer
+		for anim_name in player.get_animation_list():
+			var anim := player.get_animation(anim_name)
+			for key in LOOPED:
+				if String(anim_name).to_lower().contains(key):
+					anim.loop_mode = Animation.LOOP_LINEAR
+			_lock_hips(anim)
+	return scene
+
+func _lock_hips(anim: Animation) -> void:
+	for t in anim.get_track_count():
+		if anim.track_get_type(t) != Animation.TYPE_POSITION_3D:
+			continue
+		if not String(anim.track_get_path(t).get_concatenated_subnames()) in HIPS:
+			continue
+		if anim.track_get_key_count(t) == 0:
+			continue
+		var first: Vector3 = anim.track_get_key_value(t, 0)
+		for k in anim.track_get_key_count(t):
+			var v: Vector3 = anim.track_get_key_value(t, k)
+			v.x = first.x
+			v.z = first.z  # если у Armature поворот на 90°, горизонталь может быть X/Y: проверить по отчёту
+			anim.track_set_key_value(t, k, v)
+6. Адаптер PlayerModelRigGLB
+Отдельная сцена и AnimationTree не нужны. Положить присланные файлы: scripts/player/player_model_rig_glb.gd и tests/glb_rig_check.gd.
+Как он работает:
+• Родитель считает позы на невидимых прокси-узлах, как раньше.
+• Ноги играют клипы GLB. Таз поворачивается по движению, грудь доворачивается к прицелу.
+• SkeletonModifier3D переносит на кости позы рук, когда в них инструмент или идёт действие. Иначе руки ведёт клип.
+• Нет файла модели или нужных костей: строится старый процедурный риг.
+7. Правки в существующем коде
+player_controller.gd, создание рига:
+_model_rig = PlayerModelRigGLB.new()
+player_zombie.gd, _build_model():
+_rig = PlayerModelRigGLB.new()
+player_zombie.gd, в конце _on_died() и restore_as_corpse():
+if _rig is PlayerModelRigGLB:
+	(_rig as PlayerModelRigGLB).freeze_corpse()
+player_model_rig.gd не менять: на нём держатся запасной режим и существующие проверки поз. Модель удалённого игрока заменить так же, когда будет найден создающий её скрипт.
+8. Подгонка на настоящей модели
+Проверено в Godot 4.7 headless только на искусственном скелете в Т-позе с именами Mixamo. На вашей модели проверить и при необходимости поправить:
+• Имена костей в BONES. Префикс mixamorig_ подставляется сам, кость груди ищется как предок левой руки.
+• Имена клипов: автопоиск можно переопределить словарём clips до добавления рига в сцену.
+• Рост: около 1,74 м, как у процедурной модели. Настраивать Root Scale при импорте.
+• WALK_REF_SPEED и RUN_REF_SPEED, чтобы ноги не скользили.
+• Положение рюкзака, колб, фонарей шлема и наростов: сетка Meshy может быть толще или тоньше.
+• Хват инструментов: крен кисти зависит от модели. Если предмет повёрнут, довернуть узел в _limb_frame.
+• Свечение самого костюма: фонари шлема гаснут без питания, а текстура GLB не меняется.
+9. Порядок задач
+ID
+Задача
+Критерий готовности
+M-1
+Добавить GLB, отчёт инспекции, настройки импорта
+Клипы перечислены, рост и имена костей известны
+M-2
+Добавить адаптер и проверку, запустить её
+0 провалов
+M-3
+Правки из раздела 7
+Игра запускается с моделью и без неё
+M-4
+Подгонка из раздела 8
+Ноги не скользят, предметы в руке, рюкзак на спине
+M-5
+Зомби: труп, расчленение, окраска
+Труп лежит неподвижно и повёрнут один раз (сверить с enemy_base.gd)
+M-6
+Удалённые игроки
+У клиента модель и анимации соответствуют движению
+M-7
+Приёмка из раздела 10, проверка на Android
+Все пункты пройдены
+Общий материал модели не менять на месте: для зомби и эффектов использовать material_override или дубликат, иначе изменятся все игроки.
+10. Приёмка
+• Добавить tests/glb_rig_check.gd: сцена инстанцируется в headless, есть Skeleton3D и обязательные клипы, циклы заданы, вызов отсутствующего клипа не даёт ошибки.
+• Все существующие тесты проходят.
+• Вручную: ходьба, спринт, перегруз, отскок, бур, лазер, кирка, огнемёт, бросок, пробоина, смерть, возврат на базу, save/load.
+• Камера 45–55°, вращение 360°: модель читается в темноте, не пропадает на краях экрана, тени и туман выглядят корректно.
+• Два процесса (host и client): чужой игрок анимируется, RPC-ошибок нет.
+• Android: сравнить FPS до и после.
+11. Типичные проблемы
+Симптом
+Вероятная причина
+T-поза
+Неверное имя клипа или пути треков не совпадают с костями
+Модель идёт спиной вперёд
+Ориентация +Z; повернуть Model
+Модель уезжает и рывком возвращается
+Не убрано горизонтальное смещение таза
+Ходьба проигрывается один раз
+Не включён Loop Mode
+Ноги скользят
+Подобрать WALK_REF_SPEED и RUN_REF_SPEED
+Руки или плечи мнутся
+Плохие веса авторига; исправить в Meshy или Blender, не кодом
+12. Формат отчёта агента
+После каждой задачи: изменённые файлы, что проверено и каким способом, что не проверено, расхождения с этой инструкцией, SHA коммита. После M-8 обновить AGENT.txt (структура и инварианты визуала игрока) и строку о 3D-риге в IDEA.md.
