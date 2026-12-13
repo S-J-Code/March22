@@ -18,6 +18,19 @@ static func has_applied(checkpoint: Dictionary, operation_id: String) -> bool:
 	var applied: Array = checkpoint.get("applied_operations", [])
 	return operation_id in applied
 
+static func save_inventory_snapshot(save_manager: SaveManager, inventory: InventoryComponent, world_id: String) -> bool:
+	if save_manager == null or inventory == null or world_id.is_empty():
+		return false
+	save_manager.capture_player_inventory(inventory)
+	var checkpoint := load_checkpoint(world_id)
+	return _write_checkpoint({
+		"schema": 1,
+		"world_id": world_id,
+		"player_inventory": (save_manager.data.get("player_inventory", {}) as Dictionary).duplicate(true),
+		"applied_operations": checkpoint.get("applied_operations", []).duplicate(),
+		"updated_unix": int(Time.get_unix_time_from_system())
+	})
+
 static func commit_inventory(save_manager: SaveManager, inventory: InventoryComponent, operation_id: String, world_id: String) -> bool:
 	if save_manager == null or inventory == null or operation_id.is_empty():
 		return false
