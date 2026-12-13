@@ -209,6 +209,9 @@ func _on_network_transaction_result(request_id: int, accepted: bool, _snapshot: 
 				Net.notify_base_chest_inventory_transaction_applied(request_id)
 			else:
 				push_error("Client chest deposit result could not reconcile source slot; item state changed while request was pending.")
+		else:
+			# Host rejected the deposit; no client inventory delta was applied.
+			Net.notify_base_chest_inventory_transaction_applied(request_id)
 		return
 	if not _pending_client_withdrawals.has(request_id):
 		return
@@ -234,6 +237,9 @@ func _on_network_transaction_result(request_id: int, accepted: bool, _snapshot: 
 			})
 			if recovery_id <= 0:
 				push_error("Chest withdrawal recovery request could not be queued; %d item(s) remain unplaced" % remaining)
+	else:
+		# Rejected withdrawal did not alter inventory; persist the no-op and clear its journal.
+		Net.notify_base_chest_inventory_transaction_applied(request_id)
 	if _client_take_all_active:
 		_client_take_all_next_slot += 1
 		_continue_client_take_all()
