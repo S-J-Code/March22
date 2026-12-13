@@ -2960,6 +2960,10 @@ func _on_network_base_chest_operations_reconciled(owner_id: String, resolved_ope
 			# A durable host rejection means no client item delta was authorized.
 			safely_reconciled.append(operation_id)
 			continue
+		if op_type in ["chest_slot_move", "chest_split_stack", "chest_withdraw_recovery"]:
+			# These host-only chest mutations have no player-inventory delta.
+			safely_reconciled.append(operation_id)
+			continue
 		if op_type not in ["chest_withdraw", "chest_deposit"]:
 			manual_count += 1
 			continue
