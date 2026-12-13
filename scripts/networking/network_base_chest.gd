@@ -258,7 +258,10 @@ func transaction_requested(main, peer_id: int, operation: Dictionary, request_id
 	# Legacy host journal is kept in sync for status RPC compatibility.
 	# Its write is secondary: startup recovery will prefer the committed A/B store.
 	if not Net.record_base_chest_operation_status(owner_id, operation_id, accepted, "ok" if accepted else reason, main._base_chest_revision):
-		push_error("Net chest: terminal status not durable; suppressing transaction ACK")
+		# The A/B store is already authoritative; retain its resolved journal in
+		# memory so status queries do not report stale processing after CFG fails.
+		Net._base_chest_host_operation_status = durable_journal.duplicate(true)
+		push_error("Net chest: legacy CFG status write failed; durable result retained, ACK suppressed")
 		return
 	Net.send_base_chest_transaction_result(peer_id, request_id, accepted, snapshot, main._base_chest_revision, "ok" if accepted else reason)
 
