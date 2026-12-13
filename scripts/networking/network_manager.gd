@@ -749,8 +749,21 @@ func _rpc_base_chest_transaction_result(request_id: int, accepted: bool, snapsho
 	if _base_chest_journal_request_map.has(request_id):
 		var operation_id: String = str(_base_chest_journal_request_map[request_id])
 		_base_chest_journal_request_map.erase(request_id)
-		_base_chest_client_journal.erase(operation_id)
-		_save_base_chest_client_journal()
+		var previous_record: Dictionary = _base_chest_client_journal.get(operation_id, {}) as Dictionary
+		if not previous_record.is_empty():
+			# Keep the durable operation until the client inventory has applied the
+			# result. A crash here must leave enough identity for host reconciliation.
+			previous_record["state"] = "host_resolved_inventory_pending"
+			previous_record["host_status"] = {
+				"resolved": true,
+				"accepted": accepted,
+				"revision": revision,
+				"reason": reason,
+			}
+			previous_record["result_received_unix"] = int(Time.get_unix_time_from_system())
+			_base_chest_client_journal[operation_id] = previous_record
+			if not _save_base_chest_client_journal():
+				push_error("Net: failed to persist chest transaction result; keeping journal in memory")
 	base_chest_transaction_result_received.emit(request_id, accepted, snapshot, revision, reason)
 	if not accepted:
 		base_chest_snapshot_received.emit(snapshot)
