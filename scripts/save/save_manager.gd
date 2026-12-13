@@ -1,6 +1,29 @@
 class_name SaveManager extends Node
 # Управление сохранениями: сиды 5 уровней, дельты мира, инвентарь, сундук и станки базы.
 
+static func make_world_id() -> String:
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	var a: int = rng.randi()
+	var b: int = rng.randi()
+	var c: int = rng.randi()
+	var d: int = rng.randi()
+	# UUID-shaped random identifier; not used as an authentication secret.
+	return "%08x-%04x-4%03x-%04x-%012x" % [a, b & 0xffff, c & 0xfff, (d & 0x3fff) | 0x8000, rng.randi() & 0xffffffffffff]
+
+
+static func is_valid_world_id(value: String) -> bool:
+	if value.length() != 36:
+		return false
+	for index in range(value.length()):
+		if index in [8, 13, 18, 23]:
+			if value.substr(index, 1) != "-":
+				return false
+		elif value.substr(index, 1).to_lower() not in "0123456789abcdef":
+			return false
+	return true
+
+
 const SAVE_DIR: String = "user://saves"
 const MAX_MINE_LEVEL: int = 5
 
