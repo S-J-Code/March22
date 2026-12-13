@@ -428,6 +428,7 @@ func _drop_data(_at_position: Vector2, data: Variant) -> void:
 					"meta": source_meta.duplicate(true),
 					"source_container": from_c,
 					"source_index": from_i,
+					"source_count_before": source_count,
 					"target_slot": slot_index,
 				})
 				if deposit_request_id > 0:
