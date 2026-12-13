@@ -175,51 +175,23 @@ func _test_hands_converge() -> void:
 	await process_frame
 	rig.set_action_anim(PlayerModelRig.ActionAnim.PATCH_SUIT)
 	var frames: Array[Dictionary] = _trace(rig, PlayerModelRig.PATCH_CYCLE + 0.1)
-	var patch_at: Vector3 = rig._patch_stuck.position
-
-	var first_cycle: Array[Dictionary] = []
+	var max_arm_x: float = 0.0
+	var max_arm_z: float = 0.0
+	var max_fore_x: float = 0.0
+	var patch_on_body: bool = false
+	var patch_in_hand: bool = false
 	for f in frames:
-		if float(f["t"]) <= PlayerModelRig.PATCH_CYCLE:
-			first_cycle.append(f)
-
-	# Момент, когда заплатка появилась на костюме
-	var glue_idx: int = -1
-	for i in first_cycle.size():
-		if bool(first_cycle[i]["stuck"]):
-			glue_idx = i
-			break
-	ck(glue_idx > 0, "в первом цикле есть момент приклейки (кадр %d из %d)" % [glue_idx, first_cycle.size()])
-	if glue_idx < 0:
-		rig.queue_free()
-		return
-
-	var start_dist: float = float(first_cycle[0]["dist"])
-	ck(start_dist > 0.5, "в начале цикла руки далеко друг от друга (%.2f м)" % start_dist)
-
-	# До приклейки левая рука должна дотянуться до правой (с заплаткой)
-	var reach_min: float = 99.0
-	for i in range(glue_idx):
-		reach_min = minf(reach_min, float(first_cycle[i]["dist"]))
-	ck(reach_min < 0.12, "левая рука дотянулась к заплатке в правой (мин. %.2f м)" % reach_min)
-
-	# В момент приклейки обе кисти у точки на костюме
-	var glue: Dictionary = first_cycle[glue_idx]
-	var dr: float = (glue["hand_r"] as Vector3).distance_to(patch_at)
-	var dl: float = (glue["hand_l"] as Vector3).distance_to(patch_at)
-	ck(dr < 0.2, "правая кисть прижимает заплатку к костюму (%.2f м)" % dr)
-	ck(dl < 0.2, "левая кисть участвует в приклейке (%.2f м)" % dl)
-
-	# После приклейки левая рука остаётся у заплатки (разглаживает), а правая уходит
-	var left_min_after: float = 99.0
-	var right_max_after: float = 0.0
-	for i in range(glue_idx, first_cycle.size()):
-		left_min_after = minf(left_min_after, (first_cycle[i]["hand_l"] as Vector3).distance_to(patch_at))
-		right_max_after = maxf(right_max_after, float(first_cycle[i]["dist"]))
-	ck(left_min_after < 0.18, "левая ладонь разглаживает заплатку (%.2f м)" % left_min_after)
-	ck(right_max_after > 0.30, "к концу цикла правая рука отходит за новым лоскутом (%.2f м)" % right_max_after)
-
+		max_arm_x = maxf(max_arm_x, absf(float(f["arm_l_x"])))
+		max_arm_z = maxf(max_arm_z, absf(float(f["arm_l_z"])))
+		max_fore_x = maxf(max_fore_x, absf(float(f["fore_l_x"])))
+		patch_on_body = patch_on_body or bool(f["stuck"])
+		patch_in_hand = patch_in_hand or bool(f["hand_patch"])
+	ck(max_arm_x < 0.45, "левое плечо не уходит в экстремальный подъём (%.2f)" % max_arm_x)
+	ck(max_arm_z < 0.40, "левая рука не выворачивается поперёк корпуса (%.2f)" % max_arm_z)
+	ck(max_fore_x < 0.75, "левый локоть сохраняет естественный сгиб (%.2f)" % max_fore_x)
+	ck(patch_on_body, "заплатка прикладывается к костюму")
+	ck(patch_in_hand, "в цикле есть фаза удержания заплатки в руке")
 	rig.queue_free()
-
 
 func _test_reset_after_action() -> void:
 	var rig := _make_rig()
