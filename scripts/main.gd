@@ -1136,12 +1136,11 @@ func _load_base_world() -> void:
 				Net._base_chest_host_operation_status = merged_journal
 				if recovered_processing and Net.mode == Net.MODE_HOST:
 					if not BaseChestTransactionStore.save_state(str(save_manager.data.get("world_id", "")), _base_chest_revision, base_world.chest.get_save_data(), merged_journal):
-					push_error("Chest recovery: failed to persist resolved processing records")
+						push_error("Chest recovery: failed to persist resolved processing records")
 	# If this world has no A/B generation yet, seed it from the ordinary save and
 	# recover any legacy processing intents instead of leaving them replayable.
 	if base_world.chest != null and Net.mode == Net.MODE_HOST and not BaseChestTransactionStore.has_valid_state(str(save_manager.data.get("world_id", ""))):
 		var seed_journal: Dictionary = Net._base_chest_host_operation_status.duplicate(true)
-		var seed_recovered: bool = false
 		for owner_key in seed_journal.keys():
 			var owner_ops: Dictionary = seed_journal.get(owner_key, {}).duplicate(true)
 			for operation_key in owner_ops.keys():
@@ -1153,7 +1152,6 @@ func _load_base_world() -> void:
 					operation_status["resolved"] = true
 					operation_status["state"] = "rejected"
 					owner_ops[operation_key] = operation_status
-					seed_recovered = true
 					push_warning("Chest recovery: unresolved operation %s marked rejected; not replayed" % operation_key)
 			seed_journal[owner_key] = owner_ops
 		Net._base_chest_host_operation_status = seed_journal
