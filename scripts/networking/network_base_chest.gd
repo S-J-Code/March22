@@ -267,11 +267,13 @@ func transaction_requested(main, peer_id: int, operation: Dictionary, request_id
 	# Legacy host journal is kept in sync for status RPC compatibility.
 	# Its write is secondary: startup recovery will prefer the committed A/B store.
 	if not Net.record_base_chest_operation_status(owner_id, operation_id, accepted, "ok" if accepted else reason, main._base_chest_revision):
-		# The A/B store is already authoritative; retain its resolved journal in
-		# memory so status queries do not report stale processing after CFG fails.
+		# The A/B generation already committed chest + terminal outcome together.
+		# The legacy CFG is only a compatibility mirror, so its failure must not
+		# turn a durable transaction into an unnecessary missing-ACK ambiguity.
 		Net._base_chest_host_operation_status = durable_journal.duplicate(true)
-		push_error("Net chest: legacy CFG status write failed; durable result retained, ACK suppressed")
-		return
+		push_error("Net chest: legacy CFG status mirror failed; authoritative A/B result retained")
+	# A/B store is the commit boundary; publish the result even if the legacy
+	# compatibility journal could not be updated.
 	Net.send_base_chest_transaction_result(peer_id, request_id, accepted, snapshot, main._base_chest_revision, "ok" if accepted else reason)
 
 
