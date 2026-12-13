@@ -979,3 +979,11 @@ Debug overlay в dev-сборке: режим, peer ID, peers (connected/handsha
 - J/U/K — debug enemy spawn / suit-damage test keys; development-only behavior in current source, not normal gameplay controls.
 - No Shift+right-click, Ctrl+click or Alt+click inventory action was found in the audited slot widget. Shift+left-click is the only implemented modifier-click shortcut there.
 - This is a source audit, not an in-game keybinding screen; user remapping or platform input differences are not covered.
+
+
+### Network corpse loot UI parity correction (2026-12-13)
+- Исправлено расхождение клиентского окна с host `LootWindowUI`: удалены клиентские карточка выбранного предмета, SpinBox, отдельная кнопка «Забрать» и статусная панель.
+- Клиент теперь использует ту же компактную сетку 4×N, размеры слотов 58×58, иконку ItemIconBaker, short-label fallback, счётчик предмета, пустое состояние и единственную кнопку «Забрать всё», что и host UI.
+- Двойной ЛКМ по заполненному слоту отправляет host-authoritative `take_slot` для всего количества в слоте.
+- «Забрать всё» реализовано последовательностью обычных revision-bound `take_slot` запросов — протокол `take_all` не добавлялся. Следующий слот запрашивается только после успешного подтверждения предыдущего.
+- Визуальный код приведён к host UI; сетевой transaction/offer/commit pipeline не обходится. Godot и визуальная проверка не запускались.
