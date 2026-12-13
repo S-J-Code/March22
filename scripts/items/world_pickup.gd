@@ -61,7 +61,7 @@ func _build_pickup_visual() -> void:
 	# Обычный предмет на полу = та же процедурная модель, что в иконке и в осмотре
 	var built: Node3D = ItemIconBaker.build_item_model(item_data.id, meta_data) if item_data != null else null
 	if built != null:
-		built.scale = Vector3.ONE * 0.85
+		built.scale *= Vector3.ONE * 0.9
 		add_child(built)
 		return
 
