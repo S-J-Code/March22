@@ -993,3 +993,55 @@ Debug overlay в dev-сборке: режим, peer ID, peers (connected/handsha
 - Root cause: `BaseChestWindowUI` builds chest cells with the generic `InventorySlotUI.container_id = "loot"`. The split dialog checked generic loot first and mutated the client's local chest replica; its local `loot_changed` path then submitted the legacy snapshot endpoint, so the authoritative host snapshot immediately restored the unsplit stack (visible as a brief flicker).
 - `main.gd` now detects `BaseStationsImpl.BaseChest` on the client before the generic loot branch and sends `chest_split_stack` through the authoritative transaction API. Generic local loot containers retain local splitting.
 - Godot parser and live multiplayer reproduction not run; validate split on client, then confirm both host and client show two separate stacks and that reconnect preserves them.
+
+
+### T-60.5.13 — durable chest transaction store: audit and design (2026-12-13)
+
+**Status: design only; no runtime code changed.** The current implementation has two independent persistence paths and an additional world-scope issue.
+
+#### Audit findings
+
+- `network_base_chest.gd` mutates the live chest, increments the in-memory revision, broadcasts the snapshot, then persists the terminal operation record in `network_manager.gd`. The ACK is correctly suppressed when the terminal journal write fails, but the live chest snapshot is not committed to `SaveManager` at this transaction boundary.
+- The ordinary world save captures `base_stations.base_chest` only through `SaveManager.capture_base_stations()`, called by `main.gd::_save_all_state()`. This save is separate from the host operation journal. Therefore a terminal `accepted` record can survive while the world save still contains the previous chest contents; the reverse ordering can also produce a stale `processing` record beside a newer world chest snapshot.
+- The host operation journal uses one fixed `user://base_chest_host_operation_status.cfg` path and is not namespaced by world/save identity. Operation history can therefore leak across host save slots/worlds and consume another world's per-owner operation quota.
+- `SaveManager.save_game()` uses a temporary JSON file and a `.bak` rotation, but `load_game()` currently reads only the primary path. A crash in the rename window can leave a valid backup that normal loading does not try.
+- The current write path calls `FileAccess.flush()`, but this is not by itself a documented guarantee that data and directory metadata have reached non-volatile media. The implementation must not claim protection against every power-loss/filesystem failure without a platform-supported fsync strategy.
+
+#### Chosen storage boundary
+
+Introduce a host-authoritative **per-world chest transaction store**, separate from general world save serialization but authoritative for the base chest while that world is hosted.
+
+- Add a stable `world_id` UUID to the save data. Existing saves receive a one-time migration before host chest transactions are enabled. The store path is namespaced by this ID, never by ENet peer ID and never by a reusable display slot name alone.
+- Store one versioned envelope containing `schema_version`, `world_id`, monotonically increasing `generation`, `chest_revision`, the complete serialized `chest_snapshot`, and the complete owner → operation ID journal.
+- Keep two alternating generation files (A/B). Write the inactive generation to a temporary file, flush and close it, then rename it into the inactive slot. Leave the previously active generation untouched. On startup validate both files and select the highest valid generation for the matching world ID. If the newest file is missing or invalid, fall back to the older valid generation. Never delete the only valid generation before the replacement is installed.
+- Retain the 10,000 operation-ID per-owner safety cap. Do not prune unresolved or terminal idempotency records as part of this task.
+
+#### Transaction protocol against the store
+
+1. On host world load, load/migrate the world identity and load the matching chest store before accepting chest transactions. If no store exists, bootstrap it from the chest restored from the world save. If a store exists, its chest snapshot and revision override the chest copy in the general world save.
+2. Before applying an operation, persist its `processing` intent together with the currently committed chest snapshot and revision. If this write fails, do not mutate the live chest.
+3. Validate and apply the operation to the authoritative chest in memory. Build the next envelope containing the resulting chest snapshot, next revision (only for accepted mutations), and terminal outcome.
+4. Persist that complete envelope as one new generation. Only after the generation is installed may the host publish the new snapshot and send the ACK.
+5. If the terminal generation write fails, restore the previous committed chest snapshot in memory, retain the durable `processing` intent, suppress ACK and broadcast, and require status reconciliation. Do not silently retry the mutation.
+6. On startup, a durable `processing` record paired with the previous committed chest snapshot means the terminal generation was not installed. It can be resolved as interrupted/rejected without applying the operation again. A durable terminal record and its chest snapshot always come from the same generation.
+
+The general world save may later copy the current chest snapshot as a convenience, but it is not the commit authority for network chest transactions. At base-world initialization the transaction store overlays the chest snapshot after normal world restoration. This prevents a stale general save from undoing a committed network chest generation.
+
+#### Scope and compatibility constraints
+
+- OFFLINE chest behavior and the ordinary world save path remain unchanged.
+- CLIENT never writes the host chest store and continues to use its local unresolved-operation journal.
+- HOST is the only writer of the per-world chest store; reject chest transactions until identity and store recovery have completed.
+- Existing host status records must be migrated or retained read-only under an explicit compatibility path; do not silently treat an absent new store as proof that old unresolved operations never existed.
+- The client inventory side of deposit/withdraw is still not atomically committed by this store. Owner-inventory reconciliation / prepare-commit remains a separate required stage; this design alone does not establish end-to-end exactly-once item movement.
+- This design protects against process interruption at the defined file-generation boundaries, subject to the filesystem's atomic-rename guarantees. It does not claim power-loss durability beyond what Godot's file APIs guarantee.
+
+#### Implementation order and acceptance
+
+1. Add/migrate stable world identity and a standalone A/B store codec with validation and fallback.
+2. Add host startup/bootstrap/restore gating before chest transactions are accepted.
+3. Refactor chest operation handling so durable intent precedes mutation and the complete chest+terminal generation is installed before broadcast/ACK; rollback in-memory state on terminal write failure.
+4. Add status-query handling for recovered interrupted operations without blind replay.
+5. Verify parser/runtime, normal save/load, old-save migration, world-slot isolation, host restart, and fault injection before closing this task.
+
+Required invariants: a selected store generation always contains both its chest snapshot and matching operation journal; a failed write cannot leave a live mutation acknowledged; a committed terminal record cannot be paired with an older chest snapshot; switching world IDs cannot expose another world's operation history. T-60.5 remains open until client inventory reconciliation and multiplayer fault-injection tests are complete.
