@@ -728,7 +728,7 @@ func _start_loaded_game(restore_player_profile: bool) -> void:
 		if player and player.inventory:
 			player.inventory.reset_to_starter()
 			if Net.mode == Net.MODE_CLIENT:
-				var checkpoint: Dictionary = CLIENT_CHEST_RECOVERY.load_checkpoint()
+				var checkpoint: Dictionary = CLIENT_CHEST_RECOVERY.load_checkpoint(str(save_manager.data.get("world_id", "")))
 				var saved_inventory: Dictionary = checkpoint.get("player_inventory", {}) as Dictionary
 				if not saved_inventory.is_empty():
 					save_manager.data["player_inventory"] = saved_inventory.duplicate(true)
@@ -2963,9 +2963,9 @@ func _on_network_base_chest_operations_reconciled(owner_id: String, resolved_ope
 			save_manager.restore_player_inventory(player.inventory)
 			manual_count += 1
 			continue
-		if CLIENT_CHEST_RECOVERY.commit_inventory(save_manager, player.inventory, operation_id):
+		if CLIENT_CHEST_RECOVERY.commit_inventory(save_manager, player.inventory, operation_id, str(save_manager.data.get("world_id", ""))):
 			safely_reconciled.append(operation_id)
-			checkpoint = CLIENT_CHEST_RECOVERY.load_checkpoint()
+			checkpoint = CLIENT_CHEST_RECOVERY.load_checkpoint(str(save_manager.data.get("world_id", "")))
 		else:
 			save_manager.data["player_inventory"] = previous_inventory
 			save_manager.restore_player_inventory(player.inventory)
