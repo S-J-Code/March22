@@ -14,6 +14,7 @@ var _network_pickup_transactions = preload("res://scripts/networking/network_pic
 var _network_corpse_transactions = preload("res://scripts/networking/network_corpse_transactions.gd").new()
 var _network_lifecycle = preload("res://scripts/networking/network_lifecycle.gd").new()
 var _network_base_chest = preload("res://scripts/networking/network_base_chest.gd").new()
+var _applying_client_chest_recovery: bool = false
 var _network_brush_commits = preload("res://scripts/networking/network_brush_commits.gd").new()
 var _network_session_events = preload("res://scripts/networking/network_session_events.gd").new()
 var _network_elevator_events = preload("res://scripts/networking/network_elevator_events.gd").new()
@@ -538,7 +539,7 @@ func _set_gameplay_active(active: bool) -> void:
 
 
 func _on_client_inventory_changed() -> void:
-	if Net.mode != Net.MODE_CLIENT or save_manager == null or player == null or player.inventory == null:
+	if Net.mode != Net.MODE_CLIENT or _applying_client_chest_recovery or save_manager == null or player == null or player.inventory == null:
 		return
 	var world_id: String = str(save_manager.data.get("world_id", ""))
 	if not world_id.is_empty() and not CLIENT_CHEST_RECOVERY.save_inventory_snapshot(save_manager, player.inventory, world_id):
@@ -2947,6 +2948,7 @@ func _on_network_base_chest_operations_reconciled(owner_id: String, resolved_ope
 		var previous_inventory: Dictionary = (save_manager.data.get("player_inventory", {}) as Dictionary).duplicate(true)
 		var meta: Dictionary = operation.get("meta", {}) as Dictionary
 		var mutation_ok: bool = false
+		_applying_client_chest_recovery = true
 		if op_type == "chest_withdraw":
 			mutation_ok = player.inventory.add_item(item, amount, meta) == 0
 		else:
@@ -2972,14 +2974,17 @@ func _on_network_base_chest_operations_reconciled(owner_id: String, resolved_ope
 		if not mutation_ok:
 			save_manager.data["player_inventory"] = previous_inventory
 			save_manager.restore_player_inventory(player.inventory)
+			_applying_client_chest_recovery = false
 			manual_count += 1
 			continue
 		if CLIENT_CHEST_RECOVERY.commit_inventory(save_manager, player.inventory, operation_id, str(save_manager.data.get("world_id", ""))):
 			safely_reconciled.append(operation_id)
 			checkpoint = CLIENT_CHEST_RECOVERY.load_checkpoint(str(save_manager.data.get("world_id", "")))
+			_applying_client_chest_recovery = false
 		else:
 			save_manager.data["player_inventory"] = previous_inventory
 			save_manager.restore_player_inventory(player.inventory)
+			_applying_client_chest_recovery = false
 			manual_count += 1
 	if not safely_reconciled.is_empty() and not Net.acknowledge_base_chest_inventory_reconciled(safely_reconciled):
 		player.status_message.emit("Сундук: локальный журнал не удалось подтвердить; сохранено для повторной сверки.", 6.0)
