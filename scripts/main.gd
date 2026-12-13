@@ -2954,7 +2954,11 @@ func _on_network_base_chest_operations_reconciled(owner_id: String, resolved_ope
 		var operation: Dictionary = recovery.get("operation", {}) as Dictionary
 		var status: Dictionary = recovery.get("status", {}) as Dictionary
 		var op_type: String = str(operation.get("type", ""))
-		if not bool(status.get("accepted", false)) or op_type not in ["chest_withdraw", "chest_deposit"]:
+		if not bool(status.get("accepted", false)):
+			# A durable host rejection means no client item delta was authorized.
+			safely_reconciled.append(operation_id)
+			continue
+		if op_type not in ["chest_withdraw", "chest_deposit"]:
 			manual_count += 1
 			continue
 		if CLIENT_CHEST_RECOVERY.has_applied(checkpoint, operation_id):
