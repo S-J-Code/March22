@@ -83,7 +83,7 @@ func _ready() -> void:
 	visuals.add_child(model_rig)
 	model_rig.set_suit_powered(true)
 
-func apply_network_pose(world_position: Vector3, yaw: float, flashlight_on: bool = true, moving: bool = false, equipped_tool: int = PlayerModelRig.EquippedTool.NONE, sneaking: bool = false, pistol_battery_present: bool = false, has_ore_canister: bool = false, ore_fill_ratio: float = 0.0, has_slag_canister: bool = false, slag_fill_ratio: float = 0.0, has_backpack: bool = false) -> void:
+func apply_network_pose(world_position: Vector3, yaw: float, flashlight_on: bool = true, moving: bool = false, equipped_tool: int = PlayerModelRig.EquippedTool.NONE, sneaking: bool = false, pistol_battery_present: bool = false) -> void:
 	if is_network_dead:
 		return
 	target_position = world_position
@@ -97,7 +97,6 @@ func apply_network_pose(world_position: Vector3, yaw: float, flashlight_on: bool
 	if model_rig != null:
 		model_rig.set_equipped_tool(equipped_tool as PlayerModelRig.EquippedTool)
 		model_rig.set_pistol_battery_visible(pistol_battery_present)
-		model_rig.set_back_containers(has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack)
 	if not has_network_pose:
 		global_position = world_position
 		visuals.rotation.y = yaw
