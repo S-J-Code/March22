@@ -2426,7 +2426,7 @@ func _on_context_menu_action(action_id: int, ctx: Dictionary) -> void:
 		ItemContextMenuUI.ActionId.INSPECT:
 			_open_inspect(slot_data)
 		ItemContextMenuUI.ActionId.SPLIT_STACK:
-			_open_stack_split_dialog(container_id, slot_idx, slot_data)
+			_open_stack_split_dialog(container_id, slot_idx, slot_data, ctx.get("loot_owner") as Node)
 		ItemContextMenuUI.ActionId.TAKE_LOOT:
 			var loot_owner: Node = ctx.get("loot_owner") as Node
 			if humanoid_loot_window != null and humanoid_loot_window.visible \
@@ -2466,7 +2466,7 @@ func _on_context_menu_action(action_id: int, ctx: Dictionary) -> void:
 				player.status_message.emit(str(res.get("msg", "")), 1.6)
 
 
-func _open_stack_split_dialog(container_id: String, slot_idx: int, slot_data: Dictionary) -> void:
+func _open_stack_split_dialog(container_id: String, slot_idx: int, slot_data: Dictionary, loot_owner: Node = null) -> void:
 	var item: ItemData = slot_data.get("item") as ItemData
 	var stack_count: int = int(slot_data.get("count", 0))
 	if item == null or item.max_stack <= 1 or stack_count <= 1:
@@ -2497,7 +2497,17 @@ func _open_stack_split_dialog(container_id: String, slot_idx: int, slot_data: Di
 	dialog.add_child(amount_row)
 	ui_layer.add_child(dialog)
 	dialog.confirmed.connect(func() -> void:
-		var result: Dictionary = player.inventory.split_stack(container_id, slot_idx, int(amount_input.value))
+		var result: Dictionary = {}
+		if container_id == "loot" and loot_owner != null and is_instance_valid(loot_owner):
+			result = _split_external_loot_stack(loot_owner, slot_idx, int(amount_input.value))
+		elif container_id == "chest" and Net.mode == Net.MODE_CLIENT:
+			var request_id: int = Net.request_base_chest_transaction({
+				"type": "chest_split_stack", "revision": Net.base_chest_revision,
+				"slot": slot_idx, "count": int(amount_input.value)
+			})
+			result = {"ok": request_id > 0, "reason": "request_sent" if request_id > 0 else "request_failed"}
+		else:
+			result = player.inventory.split_stack(container_id, slot_idx, int(amount_input.value))
 		if bool(result.get("ok", false)):
 			player.status_message.emit("Разделено: %d шт. Осталось: %d шт." % [
 				int(result.get("moved", 0)), int(result.get("remaining", 0))], 2.0)
@@ -2506,12 +2516,45 @@ func _open_stack_split_dialog(container_id: String, slot_idx: int, slot_data: Di
 			var message: String = "Не удалось разделить стак"
 			if reason == "no_space":
 				message = "Нет свободного слота для разделения"
+			elif reason == "request_sent":
+				message = "Запрос разделения отправлен хосту"
+			elif reason == "request_failed":
+				message = "Не удалось отправить запрос хосту"
 			player.status_message.emit(message, 2.0)
 		dialog.queue_free()
 	)
 	dialog.canceled.connect(func() -> void: dialog.queue_free())
 	dialog.popup_centered(Vector2i(320, 150))
 
+
+
+func _split_external_loot_stack(owner: Node, slot_idx: int, amount: int) -> Dictionary:
+	if not owner.has_method("get_loot_slot") or not owner.has_method("set_loot_slot") or not owner.has_method("get_loot_slot_count"):
+		return {"ok": false, "reason": "invalid_source"}
+	var source: Dictionary = owner.call("get_loot_slot", slot_idx)
+	var item: ItemData = source.get("item") as ItemData
+	var count: int = int(source.get("count", 0))
+	var meta: Dictionary = source.get("meta", {}) as Dictionary
+	if item == null or item.max_stack <= 1 or count <= 1 or not meta.is_empty():
+		return {"ok": false, "reason": "not_splittable"}
+	if amount <= 0 or amount >= count:
+		return {"ok": false, "reason": "invalid_amount"}
+	var destination_idx := -1
+	for i in range(int(owner.call("get_loot_slot_count"))):
+		if i == slot_idx:
+			continue
+		var candidate: Dictionary = owner.call("get_loot_slot", i)
+		if candidate.get("item") == null or int(candidate.get("count", 0)) <= 0:
+			destination_idx = i
+			break
+	if destination_idx < 0:
+		return {"ok": false, "reason": "no_space"}
+	var remainder := count - amount
+	var next_source := source.duplicate(true)
+	next_source["count"] = remainder
+	owner.call("set_loot_slot", slot_idx, next_source)
+	owner.call("set_loot_slot", destination_idx, {"item": item, "count": amount, "meta": {}})
+	return {"ok": true, "moved": amount, "remaining": remainder}
 
 
 func _reset_network_brush_session_state() -> void:
