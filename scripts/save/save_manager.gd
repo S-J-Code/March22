@@ -38,6 +38,7 @@ func create_new_game(slot: String, base_seed: int = 0) -> Dictionary:
 
 	data = {
 		"slot": slot,
+		"world_id": make_world_id(),
 		"created_at": Time.get_datetime_string_from_system(),
 		"master_seed": base_seed,
 		"current_level": 0,
@@ -140,6 +141,10 @@ func load_game(slot: String) -> bool:
 		data["surface_beacons"] = []
 	if not (data.get("surface_explored", {}) is Dictionary):
 		data["surface_explored"] = {}
+	# Stable identity isolates durable multiplayer transaction history from reused save-slot names.
+	if not is_valid_world_id(str(data.get("world_id", ""))):
+		data["world_id"] = make_world_id()
+		save_game() # one-time migration for pre-identity saves
 	return true
 
 
