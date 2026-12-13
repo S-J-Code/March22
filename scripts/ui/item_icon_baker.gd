@@ -165,8 +165,8 @@ static func _equipment_item_model(item_id: String, meta: Dictionary = {}) -> Nod
 			yaw = -PI / 2.0
 		"laser_pistol":
 			# Для иконки инвентаря всегда используем новую GLB-модель.
-			# Наличие батарейки в метаданных не должно переключать модель на процедурную.
-			path = "res://assets/models/equipment/laser-pistol-battery-preview.glb"
+			# Используем существующий laser-pistol.glb из assets/models/equipment; preview-файла в репозитории нет.
+			path = "res://assets/models/equipment/laser-pistol.glb"
 			size = 0.55
 			yaw = -PI / 2.0
 		"battery":
