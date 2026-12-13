@@ -6,6 +6,7 @@ var corpse_key: String = ""
 var corpse_revision: int = -1
 var corpse_slots: Array = []
 var request_pending: bool = false
+var _take_all_pending: bool = false
 var _grid: GridContainer
 var _empty_label: Label
 var _take_all_btn: Button
@@ -98,6 +99,13 @@ func apply_transaction_result(key: String, snapshot: Array, revision: int, reaso
 			request_pending = false
 			_empty_label.text = "Не удалось обновить содержимое"
 			_empty_label.visible = true
+	elif _take_all_pending:
+		if reason != "ok":
+			_take_all_pending = false
+			_empty_label.text = reason
+			_empty_label.visible = true
+		else:
+			_request_next_take_all_slot()
 	elif not reason.is_empty() and reason != "ok":
 		_empty_label.text = reason
 		_empty_label.visible = true
@@ -236,7 +244,18 @@ func _request_slot(slot_idx: int, amount: int) -> void:
 func _on_take_all_pressed() -> void:
 	if request_pending or corpse_revision < 0:
 		return
-	var request_id: int = Net.request_corpse_transaction(corpse_key, {"type": "take_all"}, corpse_revision)
-	if request_id > 0:
-		request_pending = true
+	_take_all_pending = true
+	_request_next_take_all_slot()
+
+func _request_next_take_all_slot() -> void:
+	if request_pending or corpse_revision < 0:
+		return
+	for i in range(corpse_slots.size()):
+		if _slot_has_item(i):
+			_request_slot(i, int(corpse_slots[i].get("count", 1)))
+			return
+	_take_all_pending = false
+	if not _has_any_item():
+		close_window()
+	else:
 		_render_snapshot()
