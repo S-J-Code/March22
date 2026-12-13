@@ -1116,7 +1116,27 @@ func _load_base_world() -> void:
 						if not merged_owner_ops.has(operation_key):
 							merged_owner_ops[operation_key] = (legacy_owner_ops[operation_key] as Dictionary).duplicate(true)
 					merged_journal[owner_key] = merged_owner_ops
+				# Any processing record not resolved by the durable generation is a
+				# crash-interrupted operation. Never replay it against restored state.
+				var recovered_processing: bool = false
+				for owner_key in merged_journal.keys():
+					var owner_ops: Dictionary = merged_journal.get(owner_key, {}).duplicate(true)
+					for operation_key in owner_ops.keys():
+					var operation_status: Dictionary = owner_ops.get(operation_key, {})
+					if not bool(operation_status.get("resolved", false)):
+						operation_status["accepted"] = false
+					operation_status["reason"] = "crash_recovery_uncommitted"
+					operation_status["revision"] = _base_chest_revision
+					operation_status["resolved"] = true
+					operation_status["state"] = "rejected"
+					owner_ops[operation_key] = operation_status
+					recovered_processing = true
+					push_warning("Chest recovery: unresolved operation %s marked rejected; not replayed" % operation_key)
+					merged_journal[owner_key] = owner_ops
 				Net._base_chest_host_operation_status = merged_journal
+				if recovered_processing and Net.mode == Net.MODE_HOST:
+					if not BaseChestTransactionStore.save_state(str(save_manager.data.get("world_id", "")), _base_chest_revision, base_world.chest.get_save_data(), merged_journal):
+					push_error("Chest recovery: failed to persist resolved processing records")
 	if base_world.chest != null and not base_world.chest.loot_changed.is_connected(_on_base_chest_changed):
 		base_world.chest.loot_changed.connect(_on_base_chest_changed)
 	_spawn_base_corpses()
