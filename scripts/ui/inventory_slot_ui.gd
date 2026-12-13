@@ -426,7 +426,9 @@ func _drop_data(_at_position: Vector2, data: Variant) -> void:
 					"item_id": player_item.id,
 					"count": source_count,
 					"meta": source_meta.duplicate(true),
-				"target_slot": slot_index,
+					"source_container": from_c,
+					"source_index": from_i,
+					"target_slot": slot_index,
 				})
 				if deposit_request_id > 0:
 					if chest_window != null and chest_window.has_method("register_client_deposit"):
