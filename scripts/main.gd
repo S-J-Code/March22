@@ -1106,7 +1106,17 @@ func _load_base_world() -> void:
 			_base_chest_revision = int(durable_chest_state.get("chest_revision", 0))
 			var recovered_journal: Variant = durable_chest_state.get("operation_journal", {})
 			if recovered_journal is Dictionary:
-				Net._base_chest_host_operation_status = (recovered_journal as Dictionary).duplicate(true)
+				var merged_journal: Dictionary = (recovered_journal as Dictionary).duplicate(true)
+				# Preserve durable intents written to the legacy journal immediately
+				# before a crash, unless the A/B generation already resolved them.
+				for owner_key in Net._base_chest_host_operation_status.keys():
+					var legacy_owner_ops: Dictionary = Net._base_chest_host_operation_status.get(owner_key, {})
+					var merged_owner_ops: Dictionary = merged_journal.get(owner_key, {}).duplicate(true)
+					for operation_key in legacy_owner_ops.keys():
+					if not merged_owner_ops.has(operation_key):
+						merged_owner_ops[operation_key] = (legacy_owner_ops[operation_key] as Dictionary).duplicate(true)
+					merged_journal[owner_key] = merged_owner_ops
+				Net._base_chest_host_operation_status = merged_journal
 	if base_world.chest != null and not base_world.chest.loot_changed.is_connected(_on_base_chest_changed):
 		base_world.chest.loot_changed.connect(_on_base_chest_changed)
 	_spawn_base_corpses()
