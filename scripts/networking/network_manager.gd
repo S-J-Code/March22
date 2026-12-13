@@ -680,6 +680,7 @@ func get_unresolved_base_chest_transactions() -> Dictionary:
 	return _base_chest_client_journal.duplicate(true)
 
 func acknowledge_base_chest_inventory_reconciled(operation_ids: Array) -> bool:
+	var previous_journal: Dictionary = _base_chest_client_journal.duplicate(true)
 	var changed: bool = false
 	for raw_id in operation_ids:
 		var operation_id: String = str(raw_id)
@@ -688,9 +689,12 @@ func acknowledge_base_chest_inventory_reconciled(operation_ids: Array) -> bool:
 			continue
 		_base_chest_client_journal.erase(operation_id)
 		changed = true
-	if changed:
-		return _save_base_chest_client_journal()
-	return true
+	if not changed:
+		return true
+	if _save_base_chest_client_journal():
+		return true
+	_base_chest_client_journal = previous_journal
+	return false
 
 func request_base_chest_transaction(operation: Dictionary) -> int:
 	if mode != MODE_CLIENT or not handshake_complete:
