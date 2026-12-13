@@ -997,7 +997,7 @@ Debug overlay в dev-сборке: режим, peer ID, peers (connected/handsha
 
 ### T-60.5.13 — durable chest transaction store: audit and design (2026-12-13)
 
-**Status: design only; no runtime code changed.** The current implementation has two independent persistence paths and an additional world-scope issue.
+**Status: implementation started; storage codec and stable world identity are committed, but host transaction flow is not yet wired to the new store.** The initial audit found two independent persistence paths and an additional world-scope issue.
 
 #### Audit findings
 
@@ -1045,3 +1045,4 @@ The general world save may later copy the current chest snapshot as a convenienc
 5. Verify parser/runtime, normal save/load, old-save migration, world-slot isolation, host restart, and fault injection before closing this task.
 
 Required invariants: a selected store generation always contains both its chest snapshot and matching operation journal; a failed write cannot leave a live mutation acknowledged; a committed terminal record cannot be paired with an older chest snapshot; switching world IDs cannot expose another world's operation history. T-60.5 remains open until client inventory reconciliation and multiplayer fault-injection tests are complete.
+\n\n#### Implementation progress (2026-12-13)\n\n- Added `SaveManager.data.world_id` as a stable UUID-shaped world identity. New saves generate it; legacy saves receive a one-time migration and persist the identity. CLIENT save writes remain controlled by the existing `write_enabled` guard.\n- Added `scripts/save/base_chest_transaction_store.gd`: versioned JSON envelope, world-ID-specific A/B generation paths, validation on load, newest-valid-generation selection, temporary write + read-back validation, and replacement of only the inactive generation.\n- Commits: `13439b0` (store codec), `4a81c34` (world identity migration).\n- **Not yet integrated:** host startup/bootstrap, operation mutation commit ordering, rollback on terminal-store failure, and recovered-processing status resolution. Do not treat this partial step as crash-gap closure. Godot 4.7.2 parser/runtime was not run.\n
