@@ -64,7 +64,7 @@ static func _read_json(path: String) -> Dictionary:
 	var checkpoint: Dictionary = parsed as Dictionary
 	if int(checkpoint.get("schema", 0)) != 1 or str(checkpoint.get("world_id", "")).is_empty():
 		return {}
-	if not (checkpoint.get("player_inventory", null) is Dictionary) \\
+	if not (checkpoint.get("player_inventory", null) is Dictionary) \
 		or not (checkpoint.get("applied_operations", null) is Array):
 		return {}
 	return checkpoint.duplicate(true)
