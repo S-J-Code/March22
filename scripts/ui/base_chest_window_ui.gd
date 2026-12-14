@@ -155,6 +155,45 @@ func _capacity_for_item(item: ItemData, meta: Dictionary) -> int:
 	return capacity
 
 
+func request_client_drag_withdraw(idx: int, target_container: String, target_index: int) -> void:
+	if Net.mode != Net.MODE_CLIENT or current_chest == null or _player_inventory == null or _pending_client_withdrawals.size() > 0:
+		return
+	if target_container not in ["backpack", "belt", "chest", "backpack_equip", "hand_right", "hand_left", "battery", "o2_tank", "ore_canister", "slag_canister"]:
+		return
+	if idx < 0 or idx >= current_chest.get_loot_slot_count():
+		return
+	var source: Dictionary = current_chest.get_loot_slot(idx)
+	var item: ItemData = source.get("item") as ItemData
+	if item == null:
+		return
+	var meta: Dictionary = (source.get("meta", {}) as Dictionary).duplicate(true)
+	var target: Dictionary = _player_inventory.get_slot(target_container, target_index)
+	var target_item: ItemData = target.get("item") as ItemData
+	var capacity := 0
+	if target_item == null:
+		capacity = 1 if item.max_stack <= 1 or item.item_type in [ItemData.ItemType.BACKPACK, ItemData.ItemType.BATTERY, ItemData.ItemType.O2_TANK, ItemData.ItemType.ORE_CANISTER, ItemData.ItemType.SLAG_CANISTER] else item.max_stack
+	elif target_item.id == item.id and item.max_stack > 1 and meta.is_empty() and (target.get("meta", {}) as Dictionary).is_empty():
+		capacity = maxi(0, item.max_stack - int(target.get("count", 0)))
+	else:
+		return
+	var amount := mini(int(source.get("count", 1)), capacity)
+	if amount <= 0:
+		return
+	var request_id := Net.request_base_chest_transaction({
+		"type": "chest_withdraw",
+		"revision": Net.base_chest_revision,
+		"slot": idx,
+		"count": amount,
+		"item_id": item.id,
+		"meta": meta,
+	})
+	if request_id > 0:
+		_pending_client_withdrawals[request_id] = {
+			"item": item, "meta": meta, "count": amount, "slot": idx,
+			"target_container": target_container, "target_index": target_index,
+		}
+
+
 func _request_client_withdraw_slot(idx: int) -> void:
 	if current_chest == null or _player_inventory == null or _pending_client_withdrawals.size() > 0:
 		return
@@ -220,7 +259,25 @@ func _on_network_transaction_result(request_id: int, accepted: bool, _snapshot: 
 	if accepted and _player_inventory != null:
 		var withdrawn_item: ItemData = pending.get("item") as ItemData
 		var withdrawn_meta: Dictionary = pending.get("meta", {}) as Dictionary
-		var remaining: int = _player_inventory.add_item(withdrawn_item, int(pending.get("count", 1)), withdrawn_meta)
+		var remaining: int = 0
+		if pending.has("target_container"):
+			var target_container: String = str(pending.get("target_container", ""))
+			var target_index: int = int(pending.get("target_index", -1))
+			var target_slot: Dictionary = _player_inventory.get_slot(target_container, target_index)
+			var target_item: ItemData = target_slot.get("item") as ItemData
+			var moved_count: int = int(pending.get("count", 1))
+			if target_item == null:
+				var placed := {"item": withdrawn_item, "count": moved_count, "meta": withdrawn_meta.duplicate(true)}
+				_player_inventory.set_slot_direct(target_container, target_index, placed)
+			elif target_item.id == withdrawn_item.id and withdrawn_item.max_stack > 1 and withdrawn_meta.is_empty() and (target_slot.get("meta", {}) as Dictionary).is_empty():
+				target_slot["count"] = int(target_slot.get("count", 0)) + moved_count
+				_player_inventory.set_slot_direct(target_container, target_index, target_slot)
+			else:
+				remaining = moved_count
+		else:
+			remaining = _player_inventory.add_item(withdrawn_item, int(pending.get("count", 1)), withdrawn_meta)
+		_player_inventory.inventory_changed.emit()
+		_player_inventory.canisters_changed.emit(_player_inventory.get_ore_fill(), _player_inventory.get_slag_fill())
 		# Commit inventory and operation ID together before any recovery request
 		# returns overflow to the authoritative chest.
 		Net.notify_base_chest_inventory_transaction_applied(request_id)
