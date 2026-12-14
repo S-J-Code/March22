@@ -1079,3 +1079,10 @@ Required invariants: a selected store generation always contains both its chest 
 - `load_checkpoint(world_id)` checks primary and backup independently by requested world ID. A structurally valid primary checkpoint belonging to another world no longer blocks trying a matching backup checkpoint.
 - This is defensive checkpoint parsing/world isolation; it does not change item transaction semantics or establish end-to-end exactly-once. Godot 4.7.2 parser/runtime, malformed-file fault injection, and reconnect tests remain unrun.
 - Commit: `7f4b045`.
+
+
+### Client base-chest drag withdrawal into personal inventory (2026-12-14)
+- Fixed the CLIENT drag-and-drop path from the authoritative base chest into a personal inventory slot. Previously the client guard returned without handling loot → inventory drag, so it was silently ignored; HOST/OFFLINE continued through the local mutation path.
+- Client drag now requests a host-authoritative chest withdrawal using the chest revision and source slot, then applies the accepted result to the selected personal destination slot. Empty destinations and compatible plain-stack merges are supported; incompatible occupied destinations are rejected rather than swapped locally. The existing double-click/take-all path remains unchanged.
+- Commits: `3f27f74` (route client loot-to-inventory drag to transaction), `6fbd8e7` (target-slot withdrawal commit).
+- Static code review only. Godot 4.7.2 parser/runtime and two-instance multiplayer test not run. Verify client drag from chest to empty backpack/belt/chest slot and same-item stack merge; confirm host chest updates and no item duplication/loss after rejection/reconnect.
