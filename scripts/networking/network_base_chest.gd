@@ -238,7 +238,7 @@ func transaction_requested(main, peer_id: int, operation: Dictionary, request_id
 		peer_cache.erase(peer_cache.keys()[0])
 	# Commit chest snapshot and terminal operation record together in the A/B store.
 	# The old generation remains recoverable if writing the new generation fails.
-	var world_id: String = str(main.save_manager.data.get("world_id", "")) if main.save_manager != null else ""
+	world_id = str(main.save_manager.data.get("world_id", "")) if main.save_manager != null else ""
 	var durable_journal: Dictionary = Net._base_chest_host_operation_status.duplicate(true)
 	var durable_owner_ops: Dictionary = durable_journal.get(owner_id, {}).duplicate(true)
 	var previous_intent: Dictionary = durable_owner_ops.get(operation_id, {}).duplicate(true)
