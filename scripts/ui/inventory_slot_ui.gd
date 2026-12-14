@@ -304,11 +304,34 @@ func _gui_input(event: InputEvent) -> void:
 
 
 func _quick_transfer() -> bool:
-	if inventory == null or Net.mode == Net.MODE_CLIENT:
+	if inventory == null:
 		return false
 	var item: ItemData = _get_current_slot_data().get("item") as ItemData
 	if item == null:
 		return false
+	if Net.mode == Net.MODE_CLIENT:
+		if container_id == "loot":
+			if loot_owner == null or not is_instance_valid(loot_owner):
+				return false
+			var withdraw_window: Variant = loot_owner.get_meta("chest_window_ui", null)
+			if withdraw_window == null or not withdraw_window.has_method("request_client_quick_withdraw"):
+				return false
+			return bool(withdraw_window.call("request_client_quick_withdraw", slot_index))
+		var client_owner: Node = InventorySlotUI.active_loot_owner
+		if client_owner == null or not is_instance_valid(client_owner):
+			return false
+		var deposit_window: Variant = client_owner.get_meta("chest_window_ui", null)
+		if deposit_window == null or not deposit_window.has_method("request_client_quick_deposit"):
+			return false
+		var source_container := container_id
+		var source_index := slot_index
+		if container_id == "hotbar":
+			var target: Dictionary = inventory.get_hotbar_target(slot_index)
+			source_container = str(target.get("container", ""))
+			source_index = int(target.get("index", -1))
+		if source_container.is_empty() or source_index < 0:
+			return false
+		return bool(deposit_window.call("request_client_quick_deposit", source_container, source_index))
 	if container_id == "loot":
 		if loot_owner == null or not is_instance_valid(loot_owner):
 			return false
@@ -402,9 +425,10 @@ func _drop_data(_at_position: Vector2, data: Variant) -> void:
 	# Network clients must not mutate shared chest or personal inventory locally.
 	# Chest-internal moves go through the host's revision-checked transaction.
 	if Net.mode == Net.MODE_CLIENT and (from_c == "loot" or container_id == "loot"):
-		if from_c == "loot" and container_id == "loot" and src_loot == loot_owner and src_loot != null:
+		if from_c == "loot" and container_id == "loot" and src_loot == loot_owner and src_loot is BaseStationsImpl.BaseChest:
 			Net.request_base_chest_transaction({
 				"type": "chest_slot_move",
+				"station_key": "" if src_loot.is_primary_chest else src_loot.network_station_key,
 				"revision": Net.base_chest_revision,
 				"from": from_i,
 				"to": slot_index,
@@ -413,10 +437,9 @@ func _drop_data(_at_position: Vector2, data: Variant) -> void:
 			var chest_window: Variant = src_loot.get_meta("chest_window_ui", null)
 			if chest_window != null and chest_window.has_method("request_client_drag_withdraw"):
 				chest_window.call("request_client_drag_withdraw", from_i, container_id, slot_index)
-		elif container_id == "loot" and from_c not in ["loot", "hotbar"] and loot_owner != null:
-			var chest_window: Variant = loot_owner.get_meta("chest_window_ui", null)
-			if chest_window != null and chest_window.has_method("is_client_deposit_source_pending") and chest_window.call("is_client_deposit_source_pending", from_c, from_i):
-				return
+			elif src_loot is BaseStation and not src_loot is BaseStationsImpl.BaseChest:
+				Net.withdraw_station_slot(src_loot, from_i, inventory)
+		elif container_id == "loot" and from_c not in ["loot", "hotbar"] and loot_owner is BaseStation:
 			var player_slot: Dictionary = inventory.get_slot(from_c, from_i)
 			var player_item: ItemData = player_slot.get("item") as ItemData
 			var source_count: int = int(player_slot.get("count", 0))
@@ -424,7 +447,7 @@ func _drop_data(_at_position: Vector2, data: Variant) -> void:
 				source_count = 1
 			if player_item != null and source_count > 0:
 				var source_meta: Dictionary = (player_slot.get("meta", {}) as Dictionary).duplicate(true)
-				var deposit_request_id: int = Net.request_base_chest_transaction({
+				Net.request_base_chest_transaction({
 					"type": "chest_deposit",
 					"revision": Net.base_chest_revision,
 					"item_id": player_item.id,
@@ -434,10 +457,8 @@ func _drop_data(_at_position: Vector2, data: Variant) -> void:
 					"source_index": from_i,
 					"source_count_before": source_count,
 					"target_slot": slot_index,
+					"station_key": "" if loot_owner is BaseStationsImpl.BaseChest and loot_owner.is_primary_chest else (loot_owner as BaseStation).network_station_key,
 				})
-				if deposit_request_id > 0:
-					if chest_window != null and chest_window.has_method("register_client_deposit"):
-						chest_window.call("register_client_deposit", deposit_request_id, from_c, from_i, player_item.id, source_count, source_meta)
 		return
 
 	# 0. Батарея -> оружие

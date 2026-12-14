@@ -1,4 +1,6 @@
 class_name BaseBuildController extends Node3D
+
+const RESOURCE_PAYMENT = preload("res://scripts/base/resource_payment.gd")
 # Режим строительства базы: сетка 1x1 м, призрак постройки, валидация места
 # и списание ресурсов из рюкзака/сундука. Работает только на поверхности.
 
@@ -177,6 +179,11 @@ func try_confirm_placement() -> bool:
 		build_feedback.emit("Здесь строить нельзя", true)
 		return false
 
+	if Net.is_client():
+		Net.request_base_construction(str(_selected_bp["id"]), _snapped_pos, _rot_steps)
+		build_feedback.emit("Запрос на строительство отправлен хосту", false)
+		return true
+
 	var inv: InventoryComponent = _player_inventory()
 	var chest: BaseStationsImpl.BaseChest = _base_chest()
 	for ing in _selected_bp.get("ingredients", []):
@@ -204,17 +211,49 @@ func try_confirm_placement() -> bool:
 
 
 func _validate_placement(pos: Vector3) -> bool:
-	# 1. Ресурсы
-	for ing in _selected_bp.get("ingredients", []):
-		if CraftRecipes.count_item_available(str(ing["item_id"]), _player_inventory(), _base_chest()) < int(ing["count"]):
-			return false
+	var inventory: InventoryComponent = null if Net.is_client() else _player_inventory()
+	if not RESOURCE_PAYMENT.plan(RESOURCE_PAYMENT.cost(_selected_bp), inventory, _base_chest()) is Array:
+		return false
+	return _validate_geometry(pos, _selected_bp, _rot_steps)
 
+
+func try_remote_placement(blueprint_id: String, pos: Vector3, rotation_steps: int, commit: Callable) -> bool:
+	if base_world == null or Net.is_client() or base_world.built_entries.size() >= 128:
+		return false
+	var blueprint: Dictionary = base_world.get_blueprint(blueprint_id)
+	if blueprint.is_empty() or not pos.is_finite() or pos.y != 0.0 or rotation_steps not in [0, 1, 2, 3]:
+		return false
+	var step: float = MODULE_STEP if blueprint.get("placement", "") == "module" else 1.0
+	if not is_equal_approx(pos.x, snappedf(pos.x, step)) or not is_equal_approx(pos.z, snappedf(pos.z, step)):
+		return false
+	if not _validate_geometry(pos, blueprint, rotation_steps):
+		return false
+	var chest: BaseStationsImpl.BaseChest = _base_chest()
+	var plan: Variant = RESOURCE_PAYMENT.plan(RESOURCE_PAYMENT.cost(blueprint), null, chest)
+	if chest == null or not plan is Array:
+		return false
+	var entry: Dictionary = {"bp_id": blueprint_id, "x": pos.x, "z": pos.z, "rot_steps": rotation_steps}
+	var previous_slots: Array[Dictionary] = chest.slots.duplicate(true)
+	RESOURCE_PAYMENT.apply(plan, null, chest)
+	if not bool(commit.call(entry)):
+		chest.slots = previous_slots
+		return false
+	if base_world.spawn_built_entry(entry) == null:
+		push_error("Saved construction could not be instantiated")
+		return false
+	chest._update_label()
+	chest.loot_changed.emit()
+	placement_completed.emit(entry)
+	return true
+
+
+func _validate_geometry(pos: Vector3, blueprint: Dictionary, rotation_steps: int) -> bool:
 	# 2. Дно кратера
 	if Vector2(pos.x, pos.z).length() > CRATER_BUILD_RADIUS:
 		return false
 
 	# 3. Зона indoor / outdoor / module
-	var ptype: String = str(_selected_bp.get("placement", "indoor"))
+	var ptype: String = str(blueprint.get("placement", "indoor"))
 	var inside_module: bool = _is_point_in_any_module(pos)
 	if ptype == "indoor" and not inside_module:
 		return false
@@ -222,10 +261,10 @@ func _validate_placement(pos: Vector3) -> bool:
 		return false
 
 	# 4. Коллизии со стенами (слой 1) и станками (слой 8)
-	var fp: Array = _selected_bp.get("footprint", [1, 1])
+	var fp: Array = blueprint.get("footprint", [1, 1])
 	var sx: float = maxf(float(fp[0]) - 0.15, 0.4)
 	var sz: float = maxf(float(fp[1]) - 0.15, 0.4)
-	if _rot_steps % 2 == 1:
+	if rotation_steps % 2 == 1:
 		var tmp: float = sx
 		sx = sz
 		sz = tmp

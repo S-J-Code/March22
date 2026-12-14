@@ -345,10 +345,13 @@ func _register_station(st: BaseStation) -> void:
 	if st == null:
 		return
 	add_child(st)
+	st.network_station_key = "%s:%d" % [st.station_id, built_stations.size()]
 	built_stations.append(st)
 	match st.station_id:
 		"base_chest":
-			chest = st as BaseStationsImpl.BaseChest
+			if chest == null or Net.mode == Net.MODE_OFFLINE:
+				chest = st as BaseStationsImpl.BaseChest
+				chest.is_primary_chest = true
 		"ore_sorter":
 			ore_sorter = st as BaseStationsImpl.OreSorterStation
 		"workbench":

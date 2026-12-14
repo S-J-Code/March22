@@ -122,6 +122,11 @@ static func save_state(world_id: String, chest_revision: int, chest_snapshot: Di
 	if not SaveManager.is_valid_world_id(world_id) or chest_revision < 0:
 		return false
 	var previous: Dictionary = load_latest(world_id)
+	var previous_snapshot: Dictionary = previous.get("chest_snapshot", {})
+	for key in ["built_entries", "station_states"]:
+		if previous_snapshot.has(key) and not chest_snapshot.has(key):
+			chest_snapshot = chest_snapshot.duplicate(true)
+			chest_snapshot[key] = previous_snapshot[key]
 	var next_generation: int = int(previous.get("generation", 0)) + 1
 	var envelope: Dictionary = make_envelope(world_id, next_generation, chest_revision, chest_snapshot, operation_journal)
 	return write_generation(envelope)

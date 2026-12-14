@@ -102,7 +102,7 @@ func _physics_process(_delta: float) -> bool:
 		var st: Dictionary = saved.get("base_stations", {})
 		ck(st.has("base_chest") and st.has("ore_sorter") and st.has("battery_charger"),
 			"в сейв попали все три станка (%s)" % str(st.keys()))
-		var pinv: Dictionary = saved.get("player_inventory", {})
+		var pinv: Dictionary = main.save_manager.player_profile.get("player_inventory", {})
 		ck(pinv.has("backpack") and pinv.has("hand_right") and pinv.has("o2_tank"),
 			"в сейв попал инвентарь игрока (%s)" % str(pinv.keys()))
 		ck(int(saved.get("selected_level", 0)) == 3, "в сейв попал выбранный уровень 3")
@@ -184,7 +184,7 @@ func _physics_process(_delta: float) -> bool:
 			"закрытие окна игры (_notification WM_CLOSE_REQUEST) сохраняет базу и инвентарь")
 		var sm3 = load("res://scripts/save/save_manager.gd").new()
 		sm3.load_game(TEST_SLOT)
-		var pinv3: Dictionary = sm3.data.get("player_inventory", {})
+		var pinv3: Dictionary = sm3.player_profile.get("player_inventory", {})
 		ck(pinv3.has("backpack") and pinv3.has("hotbar_links") \
 			and (sm3.data.get("base_stations", {}) as Dictionary).has("ore_sorter"),
 			"сейв по закрытию окна содержит инвентарь и станки")

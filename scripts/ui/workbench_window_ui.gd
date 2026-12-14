@@ -1,4 +1,7 @@
 class_name WorkbenchWindowUI extends DraggableWindow
+
+const RESOURCE_PAYMENT = preload("res://scripts/base/resource_payment.gd")
+var commit_host_craft_payment: Callable
 # Универсальный Верстак: 6 вкладок (Процессы / Крафт / Еда и вода / Заправка и зарядка /
 # Ремонт / Улучшения). Вкладки строятся ОДИН раз в _init(); сигнал станции
 # state_changed обновляет только прогресс-бары, подписи и слоты — карточки
@@ -696,6 +699,10 @@ func _on_filter_pressed(cat: String) -> void:
 
 
 func _on_start_dew_pressed() -> void:
+	if Net.is_client():
+		if _station != null:
+			Net.request_base_station_action(_station.network_station_key, "collect_dew")
+		return
 	if _station == null:
 		return
 	if _station.start_dew_collection():
@@ -707,6 +714,9 @@ func _on_start_dew_pressed() -> void:
 
 
 func _on_take_all_output_pressed() -> void:
+	if Net.is_client():
+		Net.withdraw_station_range(_station, BaseStationsImpl.WorkbenchStation.OUT_START_IDX, BaseStationsImpl.WorkbenchStation.OUT_START_IDX + BaseStationsImpl.WorkbenchStation.OUT_SLOTS, _inv)
+		return
 	if _station == null or _inv == null:
 		return
 	var moved: int = _station.take_all_output(_inv)
@@ -715,6 +725,9 @@ func _on_take_all_output_pressed() -> void:
 
 
 func _on_out_slot_double_clicked(idx: int) -> void:
+	if Net.is_client():
+		Net.withdraw_station_slot(_station, idx, _inv)
+		return
 	if _station == null or _inv == null:
 		return
 	var sd: Dictionary = _station.get_loot_slot(idx)
@@ -1291,6 +1304,9 @@ func _get_base_upgrade_recipe(upgrade_id: String, tier: int) -> Array[Dictionary
 
 
 func _on_upgrade_pickaxe(container_id: String, idx: int) -> void:
+	if Net.is_client():
+		_status_lbl.text = "Это действие доступно хосту."
+		return
 	if _inv == null:
 		return
 	var pk_max_tier: int = 4
@@ -1320,6 +1336,9 @@ func _on_upgrade_pickaxe(container_id: String, idx: int) -> void:
 
 
 func _on_buy_upgrade(upgrade_id: String) -> void:
+	if Net.is_client():
+		_status_lbl.text = "Это действие доступно хосту."
+		return
 	if _progression == null:
 		return
 	if _progression.buy_upgrade(upgrade_id, _inv, _chest):
@@ -1340,23 +1359,63 @@ func _apply_progression_bonuses() -> void:
 func _craft_recipe(rec: Dictionary) -> void:
 	if _inv == null:
 		return
-	for ing in rec["ingredients"]:
-		if CraftRecipes.count_item_available(ing["item_id"], _inv, _chest) < int(ing["count"]):
-			_status_lbl.text = "Недостаточно ресурсов!"
-			refresh()
-			return
-	for ing in rec["ingredients"]:
-		CraftRecipes.consume_item(ing["item_id"], int(ing["count"]), _inv, _chest)
-
+	var amounts: Dictionary = RESOURCE_PAYMENT.cost(rec)
+	if amounts.is_empty():
+		return
+	if Net.is_client():
+		var request_id: int = Net.request_base_chest_transaction({
+			"type": "workbench_craft", "recipe_id": str(rec["id"]),
+			"station_key": _station.network_station_key if _station != null else "",
+			"revision": Net.base_chest_revision, "personal": RESOURCE_PAYMENT.personal_share(amounts, _inv),
+		})
+		_status_lbl.text = "Запрос отправлен хосту." if request_id > 0 else "Не удалось отправить крафт."
+		refresh()
+		return
+	var plan: Variant = RESOURCE_PAYMENT.plan(amounts, _inv, _chest)
+	if not plan is Array:
+		_status_lbl.text = "Недостаточно ресурсов!"
+		refresh()
+		return
 	var make_fn: Callable = rec["make_item"]
 	var item: ItemData = make_fn.call() as ItemData
 	var meta: Dictionary = (rec.get("out_meta", {}) as Dictionary).duplicate(true)
-	var rem: int = _inv.add_item(item, int(rec.get("out_count", 1)), meta)
-	_status_lbl.text = ("Создано: %s" % rec["title"]) if rem == 0 else "Рюкзак переполнен!"
+	var count: int = int(rec.get("out_count", 1))
+	if item == null or _inv.get_add_capacity(item, count, meta) < count:
+		_status_lbl.text = "Рюкзак переполнен!"
+		return
+	var spent_shared: bool = false
+	for step in plan:
+		if step.get("source", "") == "base":
+			spent_shared = true
+			break
+	var checkpoint: SaveManager = null
+	var previous_chest: Dictionary = {}
+	if Net.mode == Net.MODE_HOST and spent_shared:
+		checkpoint = SaveManager.new()
+		checkpoint.capture_player_inventory(_inv)
+		previous_chest = _chest.get_save_data()
+	RESOURCE_PAYMENT.apply(plan, _inv, _chest)
+	if checkpoint != null:
+		var committed: bool = commit_host_craft_payment.is_valid() and bool(commit_host_craft_payment.call())
+		if not committed:
+			checkpoint.restore_player_inventory(_inv)
+			_chest.slots = SaveManager.deserialize_slot_array(previous_chest.get("slots", []), _chest.get_loot_slot_count())
+			checkpoint.free()
+			_status_lbl.text = "Не удалось сохранить оплату крафта."
+			return
+		checkpoint.free()
+	_inv.add_item(item, count, meta)
+	if spent_shared:
+		_chest._update_label()
+		_chest.loot_changed.emit()
+	_status_lbl.text = "Создано: %s" % rec["title"]
 	refresh()
 
 
 func _on_repair_suit() -> void:
+	if Net.is_client():
+		_status_lbl.text = "Это действие доступно хосту."
+		return
 	if _survival == null:
 		return
 	_play_battery_click()
@@ -1567,6 +1626,9 @@ func _refresh_repair_cell() -> void:
 
 
 func _on_repair_cell_pressed() -> void:
+	if Net.is_client():
+		_status_lbl.text = "Это действие доступно хосту."
+		return
 	if _station == null or not is_instance_valid(_station) or _inv == null:
 		return
 	_play_battery_click()
@@ -1664,6 +1726,9 @@ func _make_repair_card(entry: Dictionary, can_afford: bool) -> PanelContainer:
 
 
 func _on_repair_single_pressed(cid: String, idx: int) -> void:
+	if Net.is_client():
+		_status_lbl.text = "Это действие доступно хосту."
+		return
 	if _inv == null:
 		return
 	var sd: Dictionary = _inv.get_slot(cid, idx)
@@ -1683,6 +1748,9 @@ func _on_repair_single_pressed(cid: String, idx: int) -> void:
 
 
 func _on_repair_all_pressed() -> void:
+	if Net.is_client():
+		_status_lbl.text = "Это действие доступно хосту."
+		return
 	if _inv == null:
 		return
 	var repaired_count: int = 0

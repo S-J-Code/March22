@@ -1229,16 +1229,16 @@ func update_animation_v2(
 
 	match _equipped_tool:
 		EquippedTool.PISTOL:
+			var stride: float = smoothstep(0.25, 2.5, horiz_speed) if on_floor else 0.0
+			var run: float = stride if is_sprinting else 0.0
+			var step_swing: float = sin(_walk_phase) * stride
 			var recoil_pitch: float = _recoil * 0.28
-			# Пистолет опущен ниже (полусогнутый локоть на уровне нижней груди)
-			_arm_r.rotation.x = lerpf(_arm_r.rotation.x, 0.62 + sway * 0.4 + recoil_pitch, arm_blend)
-			_arm_r.rotation.z = lerpf(_arm_r.rotation.z, -0.12, arm_blend)
-			_forearm_r.rotation.x = lerpf(_forearm_r.rotation.x, 0.93 + recoil_pitch * 0.35, arm_blend)
-			# Левая рука свободно сбалансирована чуть ниже
-			_arm_l.rotation.x = lerpf(_arm_l.rotation.x, 0.28 - sway * 0.6, arm_blend)
-			_arm_l.rotation.z = lerpf(_arm_l.rotation.z, 0.14, arm_blend)
-			_forearm_l.rotation.x = lerpf(_forearm_l.rotation.x, 0.65, arm_blend)
-			
+			var shoulder: float = 0.62 - 0.14 * stride - 0.30 * run
+			_arm_r.rotation.x = lerpf(_arm_r.rotation.x, shoulder + step_swing * 0.06 + sway + recoil_pitch, arm_blend)
+			_arm_r.rotation.z = lerpf(_arm_r.rotation.z, 0.24, arm_blend)
+			_forearm_r.rotation.x = lerpf(_forearm_r.rotation.x, 0.93 + 0.19 * run + recoil_pitch * 0.35, arm_blend)
+			_animate_weapon_free_arm(stride, run, arm_blend)
+
 		EquippedTool.ITEM:
 			_arm_r.rotation.x = lerpf(_arm_r.rotation.x, 0.95 + sway, arm_blend)
 			_arm_r.rotation.z = lerpf(_arm_r.rotation.z, -0.14, arm_blend)
@@ -1246,15 +1246,16 @@ func update_animation_v2(
 			_animate_free_left_arm(horiz_speed, is_sprinting, blend)
 
 		EquippedTool.DRILL:
-			var dig_jitter: float = sin(_walk_phase * 7.0) * 0.035 if is_drilling else 0.0
-			# Плечо опущено вдоль тела, локоть сильно согнут — дезинтегратор держится близко к себе
-			_arm_r.rotation.x = lerpf(_arm_r.rotation.x, 0.14 + sway * 0.5 + dig_jitter, arm_blend)
-			_arm_r.rotation.z = lerpf(_arm_r.rotation.z, -0.16, arm_blend)
-			_forearm_r.rotation.x = lerpf(_forearm_r.rotation.x, 1.40 - dig_jitter * 0.5, arm_blend)
-			# Левая рука тоже компактно согнута у корпуса для поддержки
-			_arm_l.rotation.x = lerpf(_arm_l.rotation.x, 0.26 - sway * 0.4, arm_blend)
-			_arm_l.rotation.z = lerpf(_arm_l.rotation.z, 0.24, arm_blend)
-			_forearm_l.rotation.x = lerpf(_forearm_l.rotation.x, 1.24, arm_blend)
+			var stride: float = smoothstep(0.25, 2.5, horiz_speed) if on_floor else 0.0
+			var run: float = stride if is_sprinting and not is_drilling else 0.0
+			var bob: float = cos(_walk_phase * 2.0) * stride * (0.025 + 0.02 * run)
+			var vibration: float = sin(_idle_phase * 26.0) * 0.025 if is_drilling else 0.0
+			var lift: float = 0.22 if is_drilling else -0.08 * stride - 0.12 * run
+			var shoulder: float = 0.25 + lift + bob + sway + vibration
+			_arm_r.rotation.x = lerpf(_arm_r.rotation.x, shoulder, arm_blend)
+			_arm_r.rotation.z = lerpf(_arm_r.rotation.z, 0.27, arm_blend)
+			_forearm_r.rotation.x = lerpf(_forearm_r.rotation.x, 1.30 + 0.16 * run - vibration, arm_blend)
+			_animate_weapon_free_arm(stride, stride if is_sprinting else 0.0, arm_blend)
 
 		EquippedTool.FLAMETHROWER:
 			var fl_vib: float = sin(Time.get_ticks_msec() * 0.07) * 0.03 if is_firing_flamer else 0.0
@@ -1284,6 +1285,13 @@ func update_animation_v2(
 			else:
 				_animate_free_left_arm(horiz_speed, is_sprinting, blend)
 				_animate_free_right_arm(horiz_speed, is_sprinting, blend)
+
+
+func _animate_weapon_free_arm(stride: float, run: float, arm_blend: float) -> void:
+	var step_swing: float = sin(_walk_phase) * stride
+	_arm_l.rotation.x = lerpf(_arm_l.rotation.x, 0.08 - step_swing * (0.24 + 0.27 * run), arm_blend)
+	_arm_l.rotation.z = lerpf(_arm_l.rotation.z, -0.09, arm_blend)
+	_forearm_l.rotation.x = lerpf(_forearm_l.rotation.x, 0.25 + 0.18 * stride + 0.45 * run, arm_blend)
 
 
 func _animate_free_left_arm(horiz_speed: float, is_sprinting: bool, blend: float) -> void:

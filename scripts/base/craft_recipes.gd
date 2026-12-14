@@ -112,6 +112,13 @@ static func _fallback_recipes() -> Array[Dictionary]:
 	]
 
 
+static func get_recipe(recipe_id: String) -> Dictionary:
+	for recipe in get_all_recipes():
+		if recipe.get("id", "") == recipe_id:
+			return recipe
+	return {}
+
+
 static func get_categories() -> PackedStringArray:
 	return PackedStringArray(["Все", "Расходники", "Контейнеры", "Оружие", "Био-лаб"])
 

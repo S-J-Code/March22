@@ -1475,7 +1475,7 @@ func unequip_to_backpack(container_id: String) -> bool:
 
 
 # ─── Быстрый перенос <-> внешний контейнер (Shift+ЛКМ) ────────
-func move_slot_to_loot(owner: Node, container_id: String, idx: int) -> bool:
+func move_slot_to_loot(owner: Node, container_id: String, idx: int, requested_count: int = -1) -> bool:
 	if owner == null or not is_instance_valid(owner) or not owner.has_method("get_loot_slot_count"):
 		return false
 	var slot: Dictionary = get_slot(container_id, idx)
@@ -1484,24 +1484,44 @@ func move_slot_to_loot(owner: Node, container_id: String, idx: int) -> bool:
 		return false
 	if container_id == "backpack_equip":
 		sync_backpack_meta()
+	var source_count := int(slot.get("count", 0))
+	var count := source_count if requested_count == -1 else requested_count
+	var meta: Dictionary = slot.get("meta", {})
+	if count <= 0 or count > source_count:
+		return false
+	if requested_count != -1 and _loot_deposit_capacity(owner, item, meta) < count:
+		return false
 	var src: Dictionary = {
 		"item": item,
-		"count": int(slot.get("count", 0)),
-		"meta": (slot.get("meta", {}) as Dictionary).duplicate(true),
+		"count": count,
+		"meta": meta.duplicate(true),
 	}
-	if int(src["count"]) <= 0:
-		return false
 	if not _deposit_into_loot(owner, src):
 		return false
 	var old_id: String = item.id
 	var norm_idx: int = 0 if container_id in SINGLE_EQUIP_CONTAINERS else idx
-	if int(src.get("count", 0)) <= 0:
+	var remaining := source_count - count + int(src.get("count", 0))
+	if remaining <= 0:
 		set_slot_direct(container_id, norm_idx, _empty_slot())
 		_relink_or_clear_empty_ref(container_id, norm_idx, old_id)
 	else:
-		slot["count"] = int(src.get("count", 0))
+		slot["count"] = remaining
 	inventory_changed.emit()
 	return true
+
+
+func _loot_deposit_capacity(owner: Node, item: ItemData, meta: Dictionary) -> int:
+	var capacity := 0
+	for i in range(owner.get_loot_slot_count()):
+		var target: Dictionary = owner.get_loot_slot(i)
+		var target_item := target.get("item") as ItemData
+		if target_item == null:
+			if not owner.has_method("can_accept_loot_slot") or owner.call("can_accept_loot_slot", i, item):
+				capacity += item.max_stack
+		elif item.max_stack > 1 and target_item.id == item.id and meta.is_empty() \
+				and (target.get("meta", {}) as Dictionary).is_empty():
+			capacity += maxi(0, target_item.max_stack - int(target.get("count", 0)))
+	return capacity
 
 
 func move_backpack_slot_to_loot(owner: Node, bp_idx: int) -> bool:

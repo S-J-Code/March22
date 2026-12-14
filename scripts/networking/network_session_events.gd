@@ -11,9 +11,13 @@ func handshake_succeeded(main, peer_id: int) -> void:
 	# A peer may reconnect after the host has already entered the expedition.
 	# Send the current authoritative world state directly to that peer.
 	if Net.mode == Net.MODE_HOST and main._session_active and main.save_manager != null:
+		if is_instance_valid(main.base_world):
+			main.save_manager.capture_base_stations(main.base_world)
 		var shared_data: Dictionary = main.save_manager.data.duplicate(true)
 		if not shared_data.is_empty():
-			Net.send_expedition_loaded_to_peer(peer_id, shared_data)
+			Net.send_expedition_loaded_to_peer(peer_id, shared_data, main.save_manager.guest_profiles)
+			if is_instance_valid(main.base_world) and main.base_world.chest != null:
+				Net.send_base_chest_snapshot_to_peer(peer_id, main.base_world.chest.get_save_data(), main._base_chest_revision)
 
 
 func status_changed(main, status: String) -> void:
@@ -86,7 +90,7 @@ func load_requested(main, slot: String) -> void:
 	if main.save_manager == null or not main.save_manager.load_game(slot):
 		main.save_menu.show_network_status("Не удалось загрузить сохранение %s" % slot)
 		return
-	Net.broadcast_expedition_loaded(main.save_manager.data.duplicate(true))
+	Net.broadcast_expedition_loaded(main.save_manager.data, main.save_manager.guest_profiles)
 	main._start_loaded_game(true)
 
 func session_started(main, mode: int) -> void:

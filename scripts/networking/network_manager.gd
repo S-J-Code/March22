@@ -34,7 +34,7 @@ var authoritative_level: int = -1
 var pending_death_peers: Dictionary = {}
 var confirmed_death_peers: Dictionary = {}
 
-const PROTOCOL_VERSION: int = 27
+const PROTOCOL_VERSION: int = 34
 var GAME_VERSION: String = str(ProjectSettings.get_setting("application/config/version", "0.0.1"))
 var handshake_complete: bool = false
 var remote_protocol_version: int = -1
@@ -43,23 +43,30 @@ var local_name: String = "Player"
 var _handshake_started_ms: int = 0
 var _handshake_deadline_by_peer: Dictionary = {}
 var _peer_uuid_by_id: Dictionary = {}
+var _peer_name_by_id: Dictionary = {}
+var _guest_profile_received_at: Dictionary = {}
+const MAX_GUEST_PROFILE_BYTES: int = 64 * 1024
 var _data_hash_cache: String = ""
 
 signal handshake_succeeded(peer_id: int)
 signal handshake_rejected(peer_id: int, reason: String)
 signal shared_expedition_started(slot: String, seed: int)
-signal shared_expedition_loaded(save_data: Dictionary)
+signal shared_expedition_loaded(save_data: Dictionary, guest_profile: Dictionary)
+signal guest_profile_received(world_id: String, uuid: String, profile: Dictionary)
 signal base_chest_snapshot_received(snapshot: Dictionary)
 signal base_chest_change_requested(peer_id: int, snapshot: Dictionary, expected_revision: int, request_id: int)
 signal base_chest_transaction_rejected(request_id: int, current_revision: int)
 signal base_chest_revision_received(revision: int)
+signal base_station_snapshot_received(world_id: String, buildings: Array, stations: Dictionary, progression_state: Dictionary)
+signal base_construction_requested(peer_id: int, world_id: String, blueprint_id: String, pos: Vector3, rotation_steps: int, revision: int)
+signal base_construction_result_received(accepted: bool)
+signal base_station_action_requested(peer_id: int, world_id: String, station_key: String, action: String)
 # T-23: item-level chest transaction protocol. Legacy snapshot requests remain temporarily
 # available until the inventory UI is migrated in the following commits.
 signal base_chest_transaction_requested(peer_id: int, operation: Dictionary, request_id: int)
 signal base_chest_transaction_result_received(request_id: int, accepted: bool, snapshot: Dictionary, revision: int, reason: String)
-signal base_chest_operation_status_requested(peer_id: int, owner_id: String, operation_ids: Array)
+signal base_chest_operation_status_requested(peer_id: int, owner_id: String, world_id: String, operation_ids: Array)
 signal base_chest_operations_reconciled(owner_id: String, resolved_operations: Dictionary, unresolved_ids: Array, revision: int)
-signal base_chest_inventory_transaction_applied(operation_id: String)
 var _resolved_chest_request_operations: Dictionary = {}
 const BASE_CHEST_OPERATION_STATUS_BATCH_SIZE: int = 128
 const BASE_CHEST_HOST_STATUS_PATH: String = "user://base_chest_host_operation_status.cfg"
@@ -67,6 +74,9 @@ var _base_chest_host_operation_status: Dictionary = {}
 var _base_chest_transaction_request_id: int = 0
 const BASE_CHEST_CLIENT_JOURNAL_PATH: String = "user://base_chest_transaction_journal.cfg"
 var base_chest_transaction_owner_id: String = ""
+var client_chest_world_id: String = ""
+var prepare_client_chest_payment: Callable
+var _next_chest_status_check_ms: int = 0
 var _base_chest_client_journal: Dictionary = {}
 var _base_chest_journal_request_map: Dictionary = {}
 # Monotonic request sequence per peer prevents replaying an already processed
@@ -176,6 +186,9 @@ const MAX_PICKUP_RESULT_CACHE: int = 256
 
 func _process(_delta: float) -> void:
 	var now_ms: int = Time.get_ticks_msec()
+	if mode == MODE_CLIENT and handshake_complete and now_ms >= _next_chest_status_check_ms:
+		_next_chest_status_check_ms = now_ms + 5000
+		request_pending_base_chest_status(true)
 	if mode == MODE_CLIENT and not handshake_complete and _handshake_started_ms > 0 \
 			and now_ms - _handshake_started_ms >= HANDSHAKE_TIMEOUT_MS:
 		_set_status("handshake_timeout")
@@ -366,6 +379,9 @@ func join_session(address: String, port: int = DEFAULT_PORT) -> Error:
 
 
 func leave_session() -> void:
+	client_chest_world_id = ""
+	_base_chest_journal_request_map.clear()
+	_resolved_chest_request_operations.clear()
 	var api: MultiplayerAPI = get_tree().get_multiplayer()
 	if api.multiplayer_peer != null:
 		api.multiplayer_peer.close()
@@ -378,6 +394,8 @@ func leave_session() -> void:
 	_handshake_started_ms = 0
 	_handshake_deadline_by_peer.clear()
 	_peer_uuid_by_id.clear()
+	_peer_name_by_id.clear()
+	_guest_profile_received_at.clear()
 	_last_chest_transaction_request_by_peer.clear()
 	_last_corpse_transaction_request_by_peer.clear()
 	_corpse_transaction_result_cache.clear()
@@ -430,6 +448,8 @@ func _on_peer_disconnected(peer_id: int) -> void:
 	handshake_peers.erase(peer_id)
 	_handshake_deadline_by_peer.erase(peer_id)
 	_peer_uuid_by_id.erase(peer_id)
+	_peer_name_by_id.erase(peer_id)
+	_guest_profile_received_at.erase(peer_id)
 	_last_chest_transaction_request_by_peer.erase(peer_id)
 	_last_corpse_transaction_request_by_peer.erase(peer_id)
 	var corpse_cache_prefix: String = "%d:" % peer_id
@@ -542,6 +562,7 @@ func _rpc_handshake_request(info: Dictionary) -> void:
 		handshake_rejected.emit(sender_id, rejection)
 		return
 	_peer_uuid_by_id[sender_id] = str(info.get("uuid", ""))
+	_peer_name_by_id[sender_id] = str(info.get("name", "")).strip_edges()
 	_handshake_deadline_by_peer.erase(sender_id)
 	handshake_peers[sender_id] = true
 	handshake_complete = true
@@ -557,10 +578,6 @@ func _rpc_handshake_response(accepted: bool, server_version: int, reason: String
 	_handshake_started_ms = 0
 	handshake_complete = accepted and server_version == PROTOCOL_VERSION
 	if handshake_complete:
-		var unresolved_ids: Array = _base_chest_client_journal.keys()
-		for batch_start in range(0, unresolved_ids.size(), BASE_CHEST_OPERATION_STATUS_BATCH_SIZE):
-			var batch: Array = unresolved_ids.slice(batch_start, batch_start + BASE_CHEST_OPERATION_STATUS_BATCH_SIZE)
-			request_base_chest_operation_status(batch)
 		_set_status("handshake_ok")
 		handshake_succeeded.emit(1)
 	else:
@@ -575,15 +592,42 @@ func broadcast_expedition_start(slot: String, seed: int) -> void:
 	_send_to_ready_peers(_rpc_shared_expedition_start, [slot, seed])
 
 
-func broadcast_expedition_loaded(save_data: Dictionary) -> void:
-	if mode != MODE_HOST or not handshake_complete or save_data.is_empty():
-		return
-	_send_to_ready_peers(_rpc_shared_expedition_loaded, [save_data])
+func broadcast_expedition_loaded(save_data: Dictionary, guest_profiles: Dictionary = {}) -> void:
+	for peer_id: int in handshake_peers:
+		send_expedition_loaded_to_peer(peer_id, save_data, guest_profiles)
 
-func send_expedition_loaded_to_peer(peer_id: int, save_data: Dictionary) -> void:
-	if mode != MODE_HOST or not handshake_peers.has(peer_id) or save_data.is_empty():
+
+func send_expedition_loaded_to_peer(peer_id: int, save_data: Dictionary, guest_profiles: Dictionary = {}) -> void:
+	if mode != MODE_HOST or not _is_ready_sender(peer_id) or save_data.is_empty():
 		return
-	_rpc_shared_expedition_loaded.rpc_id(peer_id, save_data)
+	var profile: Dictionary = guest_profiles.get(_peer_uuid_by_id[peer_id], {})
+	_rpc_shared_expedition_loaded.rpc_id(peer_id, save_data, profile)
+
+
+func submit_guest_profile(profile: Dictionary) -> void:
+	if mode == MODE_CLIENT and handshake_complete and not client_chest_world_id.is_empty():
+		_rpc_guest_profile_checkpoint.rpc_id(1, client_chest_world_id, profile)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_guest_profile_checkpoint(world_id: String, profile: Dictionary) -> void:
+	var peer_id := multiplayer.get_remote_sender_id()
+	if mode != MODE_HOST or not _is_ready_sender(peer_id) or not SaveManager.is_valid_world_id(world_id):
+		return
+	var now := Time.get_ticks_msec()
+	if now - int(_guest_profile_received_at.get(peer_id, -1000)) < 500:
+		return
+	_guest_profile_received_at[peer_id] = now
+	if profile.size() != SaveManager.PROFILE_FIELDS.size() or var_to_bytes(profile).size() > MAX_GUEST_PROFILE_BYTES:
+		return
+	for field: String in SaveManager.PROFILE_FIELDS:
+		if not (profile.get(field) is Dictionary):
+			return
+	var uuid: String = _peer_uuid_by_id[peer_id]
+	profile["uuid"] = uuid
+	profile["name"] = _peer_name_by_id[peer_id]
+	guest_profile_received.emit(world_id, uuid, profile)
+
 
 @rpc("authority", "call_remote", "reliable")
 func _rpc_shared_expedition_start(slot: String, seed: int) -> void:
@@ -593,10 +637,10 @@ func _rpc_shared_expedition_start(slot: String, seed: int) -> void:
 
 
 @rpc("authority", "call_remote", "reliable")
-func _rpc_shared_expedition_loaded(save_data: Dictionary) -> void:
+func _rpc_shared_expedition_loaded(save_data: Dictionary, guest_profile: Dictionary) -> void:
 	if mode != MODE_CLIENT or save_data.is_empty():
 		return
-	shared_expedition_loaded.emit(save_data)
+	shared_expedition_loaded.emit(save_data, guest_profile)
 
 
 func send_player_pose(world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool = false, pistol_battery_present: bool = false, has_ore_canister: bool = false, ore_fill_ratio: float = 0.0, has_slag_canister: bool = false, slag_fill_ratio: float = 0.0, has_backpack: bool = false) -> void:
@@ -631,6 +675,58 @@ func broadcast_base_chest_snapshot(snapshot: Dictionary, revision: int) -> void:
 		return
 	base_chest_revision = revision
 	_send_to_ready_peers(_rpc_base_chest_snapshot, [snapshot, revision])
+
+func broadcast_base_stations(world_id: String, buildings: Array, stations: Dictionary, progression_state: Dictionary) -> void:
+	if mode == MODE_HOST:
+		_send_to_ready_peers(_rpc_base_stations, [world_id, buildings, stations, progression_state])
+
+
+func send_base_chest_snapshot_to_peer(peer_id: int, snapshot: Dictionary, revision: int) -> void:
+	if mode == MODE_HOST and _is_ready_sender(peer_id):
+		_rpc_base_chest_snapshot.rpc_id(peer_id, snapshot, revision)
+
+
+@rpc("authority", "call_remote", "reliable", 0)
+func _rpc_base_stations(world_id: String, buildings: Array, stations: Dictionary, progression_state: Dictionary) -> void:
+	if mode == MODE_CLIENT and world_id == client_chest_world_id:
+		base_station_snapshot_received.emit(world_id, buildings, stations, progression_state)
+
+
+func request_base_construction(blueprint_id: String, pos: Vector3, rotation_steps: int) -> void:
+	if mode == MODE_CLIENT and handshake_complete and not client_chest_world_id.is_empty():
+		_rpc_base_construction.rpc_id(1, client_chest_world_id, blueprint_id, pos, rotation_steps, base_chest_revision)
+
+
+@rpc("any_peer", "call_remote", "reliable", 0)
+func _rpc_base_construction(world_id: String, blueprint_id: String, pos: Vector3, rotation_steps: int, revision: int) -> void:
+	var peer_id: int = multiplayer.get_remote_sender_id()
+	if mode == MODE_HOST and _is_ready_sender(peer_id) and blueprint_id.length() <= 80 and pos.is_finite():
+		base_construction_requested.emit(peer_id, world_id, blueprint_id, pos, rotation_steps, revision)
+
+
+func send_base_construction_result(peer_id: int, world_id: String, accepted: bool) -> void:
+	if mode == MODE_HOST and _is_ready_sender(peer_id):
+		_rpc_base_construction_result.rpc_id(peer_id, world_id, accepted)
+
+
+@rpc("authority", "call_remote", "reliable", 0)
+func _rpc_base_construction_result(world_id: String, accepted: bool) -> void:
+	if mode == MODE_CLIENT and world_id == client_chest_world_id:
+		base_construction_result_received.emit(accepted)
+
+
+func request_base_station_action(station_key: String, action: String) -> void:
+	if mode == MODE_CLIENT and handshake_complete and not client_chest_world_id.is_empty():
+		_rpc_base_station_action.rpc_id(1, client_chest_world_id, station_key, action)
+
+
+@rpc("any_peer", "call_remote", "reliable", 0)
+func _rpc_base_station_action(world_id: String, station_key: String, action: String) -> void:
+	var peer_id: int = multiplayer.get_remote_sender_id()
+	if mode == MODE_HOST and _is_ready_sender(peer_id) and station_key.length() <= 80 \
+			and action in ["sorter_start", "sorter_stop", "collect_dew"]:
+		base_station_action_requested.emit(peer_id, world_id, station_key, action)
+
 
 func request_base_chest_change(snapshot: Dictionary, expected_revision: int) -> void:
 	if mode != MODE_CLIENT or not handshake_complete:
@@ -733,8 +829,48 @@ func acknowledge_base_chest_inventory_reconciled(operation_ids: Array) -> bool:
 	_base_chest_client_journal = previous_journal
 	return false
 
+func withdraw_station_slot(station: BaseStation, index: int, inventory: InventoryComponent) -> int:
+	if station == null or inventory == null or not station.has_method("get_loot_slot"):
+		return -1
+	var slot: Dictionary = station.call("get_loot_slot", index)
+	var item: ItemData = slot.get("item") as ItemData
+	if item == null:
+		return -1
+	var meta: Dictionary = slot.get("meta", {})
+	var count: int = inventory.get_add_capacity(item, int(slot.get("count", 0)), meta)
+	if count > 0:
+		return request_base_chest_transaction({"type": "chest_withdraw", "station_key": station.network_station_key,
+			"revision": base_chest_revision, "slot": index, "count": count, "item_id": item.id, "meta": meta})
+	return -1
+
+
+var _station_batch_active: bool = false
+
+func withdraw_station_range(station: BaseStation, first: int, end: int, inventory: InventoryComponent) -> void:
+	if _station_batch_active or station == null:
+		return
+	_station_batch_active = true
+	var world_id: String = client_chest_world_id
+	for index in range(first, end):
+		if not is_instance_valid(station) or not is_instance_valid(inventory) or not is_client() or world_id != client_chest_world_id:
+			break
+		var request_id: int = withdraw_station_slot(station, index, inventory)
+		if request_id <= 0:
+			continue
+		var operation_id: String = str(_base_chest_journal_request_map.get(request_id, ""))
+		for attempt in range(100):
+			if not _base_chest_client_journal.has(operation_id) or not is_client() or world_id != client_chest_world_id:
+				break
+			await get_tree().create_timer(0.1).timeout
+		if _base_chest_client_journal.has(operation_id):
+			break
+	_station_batch_active = false
+
+
 func request_base_chest_transaction(operation: Dictionary) -> int:
 	if mode != MODE_CLIENT or not handshake_complete:
+		return -1
+	if client_chest_world_id.is_empty():
 		return -1
 	var payload: Dictionary = operation.duplicate(true)
 	var operation_id: String = str(payload.get("operation_id", ""))
@@ -744,13 +880,23 @@ func request_base_chest_transaction(operation: Dictionary) -> int:
 		operation_id = "%s-%s-%s-%s-%s" % [hex.substr(0, 8), hex.substr(8, 4), hex.substr(12, 4), hex.substr(16, 4), hex.substr(20, 12)]
 	payload["operation_id"] = operation_id
 	payload["owner_id"] = base_chest_transaction_owner_id
+	payload["world_id"] = client_chest_world_id
+	var is_deposit: bool = payload.get("type", "") in ["chest_deposit", "station_refill"]
+	if is_deposit:
+		payload["escrow"] = true
+		payload.erase("source_count_before")
 	_base_chest_transaction_request_id += 1
 	var request_id: int = _base_chest_transaction_request_id
-	_base_chest_client_journal[operation_id] = {"operation": payload, "request_id": request_id, "state": "sent", "created_unix": int(Time.get_unix_time_from_system())}
+	_base_chest_client_journal[operation_id] = {"operation": payload, "world_id": client_chest_world_id, "request_id": request_id, "state": "sent", "created_unix": int(Time.get_unix_time_from_system())}
 	_base_chest_journal_request_map[request_id] = operation_id
 	if not _save_base_chest_client_journal():
 		_base_chest_client_journal.erase(operation_id)
 		_base_chest_journal_request_map.erase(request_id)
+		return -1
+	if (is_deposit or payload.get("type", "") == "workbench_craft") and (not prepare_client_chest_payment.is_valid() or not bool(prepare_client_chest_payment.call(payload))):
+		_base_chest_client_journal.erase(operation_id)
+		_base_chest_journal_request_map.erase(request_id)
+		_save_base_chest_client_journal()
 		return -1
 	_rpc_request_base_chest_transaction.rpc_id(1, payload, request_id)
 	return request_id
@@ -763,7 +909,7 @@ func _rpc_request_base_chest_transaction(operation: Dictionary, request_id: int)
 	if sender_id <= 1 or not connected_peers.has(sender_id):
 		return
 	# Bound untrusted payload size/shape before handing it to gameplay code.
-	if request_id <= 0 or operation.size() > 12:
+	if request_id <= 0 or operation.size() > 13:
 		return
 	var last_id: int = int(_last_chest_transaction_request_by_peer.get(sender_id, 0))
 	if request_id <= last_id:
@@ -803,18 +949,13 @@ func _rpc_base_chest_transaction_result(request_id: int, accepted: bool, snapsho
 			if not _save_base_chest_client_journal():
 				push_error("Net: failed to persist chest transaction result; keeping journal in memory")
 	base_chest_transaction_result_received.emit(request_id, accepted, snapshot, revision, reason)
+	_resolved_chest_request_operations.erase(request_id)
 	if not accepted:
 		base_chest_snapshot_received.emit(snapshot)
 		base_chest_revision_received.emit(revision)
 
-func notify_base_chest_inventory_transaction_applied(request_id: int) -> void:
-	if mode != MODE_CLIENT or request_id <= 0:
-		return
-	var operation_id: String = str(_resolved_chest_request_operations.get(request_id, ""))
-	if operation_id.is_empty():
-		return
-	base_chest_inventory_transaction_applied.emit(operation_id)
-	_resolved_chest_request_operations.erase(request_id)
+func get_resolved_chest_operation_id(request_id: int) -> String:
+	return str(_resolved_chest_request_operations.get(request_id, ""))
 
 
 func reject_base_chest_transaction(request_id: int) -> void:
@@ -882,13 +1023,28 @@ func record_base_chest_operation_status(owner_id: String, operation_id: String, 
 		return false
 	return true
 
+func request_pending_base_chest_status(only_unconfirmed: bool = false) -> void:
+	if client_chest_world_id.is_empty():
+		return
+	var operation_ids: Array = []
+	for operation_id in _base_chest_client_journal:
+		var record: Dictionary = _base_chest_client_journal[operation_id]
+		var world_id: String = str(record.get("world_id", ""))
+		if only_unconfirmed and record.get("state", "") == "host_resolved_inventory_pending":
+			continue
+		if world_id.is_empty() or world_id == client_chest_world_id:
+			operation_ids.append(operation_id)
+	for start in range(0, operation_ids.size(), BASE_CHEST_OPERATION_STATUS_BATCH_SIZE):
+		request_base_chest_operation_status(operation_ids.slice(start, start + BASE_CHEST_OPERATION_STATUS_BATCH_SIZE))
+
+
 func request_base_chest_operation_status(operation_ids: Array) -> void:
 	if mode != MODE_CLIENT or not handshake_complete or operation_ids.size() > BASE_CHEST_OPERATION_STATUS_BATCH_SIZE:
 		return
-	_rpc_request_base_chest_operation_status.rpc_id(1, base_chest_transaction_owner_id, operation_ids)
+	_rpc_request_base_chest_operation_status.rpc_id(1, base_chest_transaction_owner_id, client_chest_world_id, operation_ids)
 
 @rpc("any_peer", "call_remote", "reliable")
-func _rpc_request_base_chest_operation_status(owner_id: String, operation_ids: Array) -> void:
+func _rpc_request_base_chest_operation_status(owner_id: String, world_id: String, operation_ids: Array) -> void:
 	if mode != MODE_HOST or not handshake_complete or not _is_valid_uuid(owner_id) or operation_ids.size() > 128:
 		return
 	var sender_id: int = multiplayer.get_remote_sender_id()
@@ -897,7 +1053,7 @@ func _rpc_request_base_chest_operation_status(owner_id: String, operation_ids: A
 	for value in operation_ids:
 		if not _is_valid_uuid(str(value)):
 			return
-	base_chest_operation_status_requested.emit(sender_id, owner_id, operation_ids)
+	base_chest_operation_status_requested.emit(sender_id, owner_id, world_id, operation_ids)
 
 func send_base_chest_operation_status(peer_id: int, owner_id: String, statuses: Dictionary, snapshot: Dictionary, revision: int) -> void:
 	if mode != MODE_HOST or not _is_ready_sender(peer_id):
@@ -923,6 +1079,9 @@ func _rpc_base_chest_operation_status(owner_id: String, statuses: Dictionary, sn
 			continue
 		var status: Dictionary = statuses[operation_id]
 		var journal_record: Dictionary = _base_chest_client_journal[operation_key] as Dictionary
+		var record_world: String = str(journal_record.get("world_id", ""))
+		if not record_world.is_empty() and record_world != client_chest_world_id:
+			continue
 		if bool(status.get("resolved", false)):
 			# Keep the local intent until gameplay explicitly confirms that the
 			# inventory side has been reconciled and saved. A terminal host result
@@ -933,6 +1092,7 @@ func _rpc_base_chest_operation_status(owner_id: String, statuses: Dictionary, sn
 			_base_chest_client_journal[str(operation_id)] = journal_record
 			resolved_operations[str(operation_id)] = {
 				"operation": (journal_record.get("operation", {}) as Dictionary).duplicate(true),
+				"world_id": record_world,
 				"status": status.duplicate(true)
 			}
 		else:

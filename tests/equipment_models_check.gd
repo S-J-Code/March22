@@ -23,6 +23,12 @@ func _ready() -> void:
 		var preview := node.get_node("Preview") as Node3D
 		var composed := node.transform * preview.transform
 		check(rig._hand_scene_grips.has(String(node.name)) and (rig._hand_scene_grips[String(node.name)] as Transform3D).is_equal_approx(composed), String(node.name) + " keeps grip and preview transforms")
+	var left_scene := (load("res://scenes/player_left_hand_attachments.tscn") as PackedScene).instantiate()
+	for grip: Node3D in left_scene.get_node("HandSpace").get_children():
+		var preview := grip.get_node("Preview") as Node3D
+		var expected := grip.transform * preview.transform
+		check((rig._left_grips[String(grip.name)] as Transform3D).is_equal_approx(expected), "left hand " + String(grip.name))
+	left_scene.free()
 	check(rig._backpack_node.get_node_or_null("BackpackModel") != null, "backpack model attached")
 	var group := preview_scene.get_node("BackEquipment") as Node3D
 	var ref_to_rig := Transform3D(Basis.IDENTITY, Vector3(0, 0.88, 0))

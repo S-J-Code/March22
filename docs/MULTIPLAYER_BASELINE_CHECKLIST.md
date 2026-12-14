@@ -1,6 +1,6 @@
 # March22 — Singleplayer baseline перед сетевой разработкой
 
-> **Задача:** T-01 из `docs/MULTIPLAYER_NETWORK_ARCHITECTURE.md`.
+> **Задача:** T-01 из `docs/network/ROADMAP.md` (раздел §14).
 > **Статус:** checklist подготовлен по текущему коду; runtime-проверка в Godot ещё не выполнена.
 > **Правило:** перед сетевыми изменениями зафиксировать поведение одиночной игры. После каждого сетевого milestone пройти этот checklist повторно.
 

@@ -25,10 +25,14 @@ static func is_valid_world_id(value: String) -> bool:
 
 
 const SAVE_DIR: String = "user://saves"
+const SAVE_VERSION: int = 1
+const PROFILE_FIELDS = ["player_inventory", "player_stats", "player_survival"]
 const MAX_MINE_LEVEL: int = 5
 
 var current_slot: String = "slot_1"
-var data: Dictionary = {}
+var data: Dictionary = {} # WorldSave
+var player_profile: Dictionary = {}
+var guest_profiles: Dictionary = {}
 # CLIENT keeps session state in memory and must never overwrite local save files.
 var write_enabled: bool = true
 
@@ -38,23 +42,16 @@ func get_slot_path(slot: String) -> String:
 
 
 func has_save(slot: String) -> bool:
-	return FileAccess.file_exists(get_slot_path(slot))
+	var path := get_slot_path(slot)
+	return FileAccess.file_exists(path) or FileAccess.file_exists(path + ".bak")
 
 
 func create_new_game(slot: String, base_seed: int = 0) -> Dictionary:
 	current_slot = slot
 	_last_delta.clear()
 	var rng := RandomNumberGenerator.new()
-	if not data.has("doppelgangers"):
-		data["doppelgangers"] = []
-# Обратная совместимость со старым полем "doppelganger":
-	if data.has("doppelganger") and (data["doppelganger"] is Dictionary) and not (data["doppelganger"] as Dictionary).is_empty():
-		var legacy: Dictionary = data["doppelganger"]
-		if int(legacy.get("level", 0)) > 0:
-			var arr: Array = data.get("doppelgangers", [])
-			arr.append(legacy)
-			data["doppelgangers"] = arr
-	data["doppelganger"] = {}
+	player_profile = _new_player_profile()
+	guest_profiles = {}
 	if base_seed == 0:
 		rng.randomize()
 		base_seed = rng.randi()
@@ -64,6 +61,7 @@ func create_new_game(slot: String, base_seed: int = 0) -> Dictionary:
 		"world_id": make_world_id(),
 		"created_at": Time.get_datetime_string_from_system(),
 		"master_seed": base_seed,
+		"generator_version": WorldManager.GENERATOR_VERSION,
 		"current_level": 0,
 		"selected_level": 1,
 		"max_unlocked_level": 1,
@@ -71,9 +69,6 @@ func create_new_game(slot: String, base_seed: int = 0) -> Dictionary:
 		"world_deltas": {},
 		"level_flares": {},
 		"level_entities": {},
-		"player_inventory": {},
-		"player_stats": {},
-		"player_survival": {},
 		"progression": {},
 		"entity_resonance": 0,
 		"doppelganger": {},
@@ -106,30 +101,54 @@ func add_doppelganger(level_num: int, death_pos: Vector3, slots: Array[Dictionar
 	data["doppelgangers"] = list
 	return uid
 
+func _new_player_profile() -> Dictionary:
+	return {"uuid": Net.local_uuid, "name": Net.local_name}
+
+
+func _read_slot_file(path: String) -> Dictionary:
+	if not FileAccess.file_exists(path):
+		return {}
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return {}
+	var parsed: Variant = JSON.parse_string(file.get_as_text())
+	file.close()
+	return parsed if parsed is Dictionary else {}
+
+
+func _read_slot(slot: String) -> Dictionary:
+	var path := get_slot_path(slot)
+	var saved := _read_slot_file(path)
+	if saved.is_empty():
+		saved = _read_slot_file(path + ".bak")
+	if saved.has("save_version"):
+		if saved["save_version"] != SAVE_VERSION or not (saved.get("world_save") is Dictionary) \
+				or not (saved.get("player_profile") is Dictionary):
+			return {}
+		return saved
+	if not saved.has("master_seed"):
+		return {}
+	var profile := _new_player_profile()
+	for field: String in PROFILE_FIELDS:
+		if saved.get(field) is Dictionary:
+			profile[field] = saved[field]
+		saved.erase(field)
+	return {"world_save": saved, "player_profile": profile}
+
+
+func get_slot_world(slot: String) -> Dictionary:
+	return _read_slot(slot).get("world_save", {})
+
+
 func load_game(slot: String) -> bool:
+	var saved := _read_slot(slot)
+	if saved.is_empty():
+		return false
 	current_slot = slot
 	_last_delta.clear()
-	var path: String = get_slot_path(slot)
-	if not data.has("doppelgangers"):
-		data["doppelgangers"] = []
-# Обратная совместимость со старым полем "doppelganger":
-	if data.has("doppelganger") and (data["doppelganger"] is Dictionary) and not (data["doppelganger"] as Dictionary).is_empty():
-		var legacy: Dictionary = data["doppelganger"]
-		if int(legacy.get("level", 0)) > 0:
-			var arr: Array = data.get("doppelgangers", [])
-			arr.append(legacy)
-			data["doppelgangers"] = arr
-	data["doppelganger"] = {}
-	if not FileAccess.file_exists(path):
-		return false
-	var f := FileAccess.open(path, FileAccess.READ)
-	if f == null:
-		return false
-	var parsed: Variant = JSON.parse_string(f.get_as_text())
-	f.close()
-	if typeof(parsed) != TYPE_DICTIONARY:
-		return false
-	data = parsed
+	data = saved["world_save"]
+	player_profile = saved["player_profile"]
+	guest_profiles = saved.get("guest_profiles", {}) if saved.get("guest_profiles") is Dictionary else {}
 	if not data.has("level_seeds"):
 		data["level_seeds"] = {}
 	if not data.has("world_deltas"):
@@ -140,12 +159,6 @@ func load_game(slot: String) -> bool:
 		data["level_entities"] = {}
 	if not data.has("base_stations"):
 		data["base_stations"] = {}
-	if not data.has("player_inventory"):
-		data["player_inventory"] = {}
-	if not data.has("player_stats"):
-		data["player_stats"] = {}
-	if not data.has("player_survival"):
-		data["player_survival"] = {}
 	if not data.has("progression"):
 		data["progression"] = {}
 	if not data.has("entity_resonance"):
@@ -429,7 +442,7 @@ func capture_player_inventory(inv: InventoryComponent) -> void:
 	if inv == null:
 		return
 	inv.sync_backpack_meta()
-	data["player_inventory"] = {
+	player_profile["player_inventory"] = {
 		"backpack_equip": serialize_slot(inv.backpack_equip_slot),
 		"backpack": serialize_slot_array(inv.backpack_slots),
 		"chest": serialize_slot_array(inv.chest_slots),
@@ -447,7 +460,7 @@ func capture_player_inventory(inv: InventoryComponent) -> void:
 func restore_player_inventory(inv: InventoryComponent) -> void:
 	if inv == null:
 		return
-	var saved: Dictionary = data.get("player_inventory", {})
+	var saved: Dictionary = player_profile.get("player_inventory", {})
 	if saved.is_empty():
 		inv.reset_to_starter()
 		return
@@ -511,7 +524,7 @@ func capture_player_survival(surv: SuitSurvivalComponent) -> void:
 	var buffs_copy: Dictionary = {}
 	for k in surv.active_buffs.keys():
 		buffs_copy[str(k)] = float(surv.active_buffs[k])
-	data["player_survival"] = {
+	player_profile["player_survival"] = {
 		"integrity": snappedf(surv.integrity, 0.1),
 		"breaches": int(surv.breaches),
 		"food": snappedf(surv.food, 0.1),
@@ -525,7 +538,7 @@ func capture_player_survival(surv: SuitSurvivalComponent) -> void:
 func restore_player_survival(surv: SuitSurvivalComponent) -> void:
 	if surv == null:
 		return
-	var saved: Dictionary = data.get("player_survival", {})
+	var saved: Dictionary = player_profile.get("player_survival", {})
 	if saved.is_empty():
 		surv.integrity = surv.max_integrity
 		surv.breaches = 0
@@ -573,13 +586,13 @@ func restore_player_survival(surv: SuitSurvivalComponent) -> void:
 func capture_player_stats(st: PlayerStatsComponent) -> void:
 	if st == null:
 		return
-	data["player_stats"] = st.get_save_data()
+	player_profile["player_stats"] = st.get_save_data()
 
 
 func restore_player_stats(st: PlayerStatsComponent) -> void:
 	if st == null:
 		return
-	st.load_save_data(data.get("player_stats", {}))
+	st.load_save_data(player_profile.get("player_stats", {}))
 
 
 # ── Прогрессия: открытые уровни и тиры апгрейдов ─────────────
@@ -879,9 +892,9 @@ func restore_base_stations(base_world: BaseWorld) -> void:
 		base_world.elevator_pad._update_label()
 
 
-func save_game() -> void:
+func save_game() -> bool:
 	if not write_enabled:
-		return
+		return false
 	DirAccess.make_dir_recursive_absolute(SAVE_DIR)
 	var target_path: String = get_slot_path(current_slot)
 	var tmp_path: String = target_path + ".tmp"
@@ -889,13 +902,31 @@ func save_game() -> void:
 	var f := FileAccess.open(tmp_path, FileAccess.WRITE)
 	if f == null:
 		push_error("SaveManager: failed to open temporary save file: %s" % tmp_path)
-		return
-	f.store_string(JSON.stringify(data, "\t"))
+		return false
+	data.get_or_add("generator_version", WorldManager.GENERATOR_VERSION)
+	var written := f.store_string(JSON.stringify({
+		"save_version": SAVE_VERSION,
+		"world_save": data,
+		"player_profile": player_profile,
+		"guest_profiles": guest_profiles,
+	}, "\t"))
 	f.flush()
+	var write_error := f.get_error()
 	f.close()
+	if not written or write_error != OK:
+		DirAccess.remove_absolute(tmp_path)
+		push_error("SaveManager: failed to write temporary save file")
+		return false
 
 	# Keep the previous valid save as a backup while replacing the target.
 	var target_exists: bool = FileAccess.file_exists(target_path)
+	if target_exists and _read_slot_file(target_path).is_empty():
+		var remove_error := DirAccess.remove_absolute(target_path)
+		if remove_error != OK:
+			DirAccess.remove_absolute(tmp_path)
+			push_error("SaveManager: failed to remove unreadable save (error %d)" % remove_error)
+			return false
+		target_exists = false
 	if target_exists:
 		if FileAccess.file_exists(backup_path):
 			DirAccess.remove_absolute(backup_path)
@@ -903,7 +934,7 @@ func save_game() -> void:
 		if backup_error != OK:
 			DirAccess.remove_absolute(tmp_path)
 			push_error("SaveManager: failed to backup existing save (error %d)" % backup_error)
-			return
+			return false
 
 	var replace_error: Error = DirAccess.rename_absolute(tmp_path, target_path)
 	if replace_error != OK:
@@ -911,7 +942,8 @@ func save_game() -> void:
 			DirAccess.rename_absolute(backup_path, target_path)
 		DirAccess.remove_absolute(tmp_path)
 		push_error("SaveManager: failed to atomically replace save (error %d)" % replace_error)
-		return
+		return false
+	return true
 
 
 func _derive_level_seed(master_seed: int, level_num: int) -> int:

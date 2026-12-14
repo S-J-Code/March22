@@ -5,7 +5,6 @@ var _player_inventory: InventoryComponent = null
 var _grid: GridContainer
 var _slots_ui: Array[InventorySlotUI] = []
 var _pending_client_withdrawals: Dictionary = {}
-var _pending_client_deposits: Dictionary = {}
 var _client_take_all_active: bool = false
 var _client_take_all_next_slot: int = 0
 
@@ -104,15 +103,72 @@ func refresh() -> void:
 		s.refresh()
 
 
-func register_client_deposit(request_id: int, container: String, slot_index: int, item_id: String, count: int, meta: Dictionary = {}) -> void:
-	if request_id > 0:
-		_pending_client_deposits[request_id] = {"container": container, "index": slot_index, "item_id": item_id, "count": count, "meta": meta.duplicate(true)}
+func reset_client_requests() -> void:
+	_pending_client_withdrawals.clear()
+	_client_take_all_active = false
 
-func is_client_deposit_source_pending(container: String, slot_index: int) -> bool:
-	for pending in _pending_client_deposits.values():
-		if str(pending.get("container", "")) == container and int(pending.get("index", -1)) == slot_index:
-			return true
-	return false
+
+# Shift-click withdrawal uses the same journaled host transaction and automatic
+# inventory placement as Take All. The chest window serializes withdrawals so
+# each request uses the latest authoritative revision.
+func request_client_quick_withdraw(idx: int) -> bool:
+	if Net.mode != Net.MODE_CLIENT or _pending_client_withdrawals.size() > 0:
+		return false
+	_request_client_withdraw_slot(idx)
+	return _pending_client_withdrawals.size() > 0
+
+
+func request_client_quick_deposit(container: String, source_index: int, requested_count: int = -1) -> bool:
+	if Net.mode != Net.MODE_CLIENT or current_chest == null or _player_inventory == null:
+		return false
+	if container not in ["backpack", "belt", "chest", "backpack_equip", "hand_right", "hand_left", "battery", "o2_tank", "ore_canister", "slag_canister"]:
+		return false
+	var source: Dictionary = _player_inventory.get_slot(container, source_index)
+	var item: ItemData = source.get("item") as ItemData
+	if item == null:
+		return false
+	var count := int(source.get("count", 0))
+	if count <= 0 and container in ["battery", "o2_tank", "ore_canister", "slag_canister", "backpack_equip", "hand_right", "hand_left"]:
+		count = 1
+	if count <= 0:
+		return false
+	var source_count := count
+	if requested_count != -1:
+		if requested_count <= 0 or requested_count > source_count or not item.can_drop:
+			return false
+		count = requested_count
+	var meta: Dictionary = (source.get("meta", {}) as Dictionary).duplicate(true)
+	# Pick a compatible partial stack first, then an empty chest slot.
+	var target_slot := -1
+	for i in range(current_chest.get_loot_slot_count()):
+		var target: Dictionary = current_chest.get_loot_slot(i)
+		var target_item: ItemData = target.get("item") as ItemData
+		if target_item != null and target_item.id == item.id and item.max_stack > 1 \
+			and (target.get("meta", {}) as Dictionary) == meta \
+			and int(target.get("count", 0)) + count <= item.max_stack:
+			target_slot = i
+			break
+	if target_slot < 0:
+		for i in range(current_chest.get_loot_slot_count()):
+			var target: Dictionary = current_chest.get_loot_slot(i)
+			if target.get("item") == null:
+				target_slot = i
+				break
+	if target_slot < 0:
+		return false
+	var request_id := Net.request_base_chest_transaction({
+		"type": "chest_deposit",
+		"revision": Net.base_chest_revision,
+		"station_key": "" if current_chest.is_primary_chest else current_chest.network_station_key,
+		"item_id": item.id,
+		"count": count,
+		"meta": meta.duplicate(true),
+		"source_container": container,
+		"source_index": source_index,
+		"source_count_before": source_count,
+		"target_slot": target_slot,
+	})
+	return request_id > 0
 
 func _on_slot_double_clicked(idx: int) -> void:
 	if current_chest == null or _player_inventory == null:
@@ -169,6 +225,8 @@ func request_client_drag_withdraw(idx: int, target_container: String, target_ind
 	var meta: Dictionary = (source.get("meta", {}) as Dictionary).duplicate(true)
 	var target: Dictionary = _player_inventory.get_slot(target_container, target_index)
 	var target_item: ItemData = target.get("item") as ItemData
+	if not _player_inventory.can_accept_in_container(target_container, item, meta):
+		return
 	var capacity := 0
 	if target_item == null:
 		capacity = 1 if item.max_stack <= 1 or item.item_type in [ItemData.ItemType.BACKPACK, ItemData.ItemType.BATTERY, ItemData.ItemType.O2_TANK, ItemData.ItemType.ORE_CANISTER, ItemData.ItemType.SLAG_CANISTER] else item.max_stack
@@ -182,10 +240,13 @@ func request_client_drag_withdraw(idx: int, target_container: String, target_ind
 	var request_id := Net.request_base_chest_transaction({
 		"type": "chest_withdraw",
 		"revision": Net.base_chest_revision,
+		"station_key": "" if current_chest.is_primary_chest else current_chest.network_station_key,
 		"slot": idx,
 		"count": amount,
 		"item_id": item.id,
 		"meta": meta,
+		"target_container": target_container,
+		"target_index": target_index,
 	})
 	if request_id > 0:
 		_pending_client_withdrawals[request_id] = {
@@ -194,22 +255,23 @@ func request_client_drag_withdraw(idx: int, target_container: String, target_ind
 		}
 
 
-func _request_client_withdraw_slot(idx: int) -> void:
+func _request_client_withdraw_slot(idx: int) -> bool:
 	if current_chest == null or _player_inventory == null or _pending_client_withdrawals.size() > 0:
-		return
+		return false
 	if idx < 0 or idx >= current_chest.get_loot_slot_count():
-		return
+		return false
 	var slot_data: Dictionary = current_chest.get_loot_slot(idx)
 	var item: ItemData = slot_data.get("item") as ItemData
 	if item == null:
-		return
+		return false
 	var meta: Dictionary = (slot_data.get("meta", {}) as Dictionary).duplicate(true)
 	var amount := mini(int(slot_data.get("count", 0)), _capacity_for_item(item, meta))
 	if amount <= 0:
-		return
+		return false
 	var request_id := Net.request_base_chest_transaction({
 		"type": "chest_withdraw",
 		"revision": Net.base_chest_revision,
+		"station_key": "" if current_chest.is_primary_chest else current_chest.network_station_key,
 		"slot": idx,
 		"count": amount,
 		# Keep item identity in the durable client operation record so a
@@ -219,88 +281,21 @@ func _request_client_withdraw_slot(idx: int) -> void:
 	})
 	if request_id > 0:
 		_pending_client_withdrawals[request_id] = {"item": item, "meta": meta, "count": amount, "slot": idx}
+		return true
+	return false
 
 
 func _on_network_transaction_result(request_id: int, accepted: bool, _snapshot: Dictionary, _revision: int, _reason: String) -> void:
-	if _pending_client_deposits.has(request_id):
-		var deposit: Dictionary = _pending_client_deposits[request_id]
-		_pending_client_deposits.erase(request_id)
-		if accepted and _player_inventory != null:
-			var source_container: String = str(deposit.get("container", ""))
-			var source_index: int = int(deposit.get("index", -1))
-			var source_slot: Dictionary = _player_inventory.get_slot(source_container, source_index)
-			var source_item: ItemData = source_slot.get("item") as ItemData
-			var moved_count: int = int(deposit.get("count", 0))
-			var current_count: int = int(source_slot.get("count", 0))
-			if current_count <= 0 and source_container in ["battery", "o2_tank", "ore_canister", "slag_canister", "backpack_equip", "hand_right", "hand_left"] and source_item != null:
-				current_count = 1
-			var current_meta: Dictionary = (source_slot.get("meta", {}) as Dictionary).duplicate(true)
-			var expected_meta: Dictionary = (deposit.get("meta", {}) as Dictionary).duplicate(true)
-			if source_item != null and source_item.id == str(deposit.get("item_id", "")) and current_count >= moved_count and current_meta == expected_meta and moved_count > 0:
-				var remaining_count: int = current_count - moved_count
-				var old_item_id: String = source_item.id
-				if remaining_count <= 0:
-					_player_inventory.set_slot_direct(source_container, source_index, _player_inventory._empty_slot())
-					_player_inventory._relink_or_clear_empty_ref(source_container, source_index, old_item_id)
-				else:
-					source_slot["count"] = remaining_count
-				_player_inventory.inventory_changed.emit()
-				Net.notify_base_chest_inventory_transaction_applied(request_id)
-			else:
-				push_error("Client chest deposit result could not reconcile source slot; item state changed while request was pending.")
-		else:
-			# Host rejected the deposit; no client inventory delta was applied.
-			Net.notify_base_chest_inventory_transaction_applied(request_id)
-		return
 	if not _pending_client_withdrawals.has(request_id):
 		return
-	var pending: Dictionary = _pending_client_withdrawals[request_id]
 	_pending_client_withdrawals.erase(request_id)
-	if accepted and _player_inventory != null:
-		var withdrawn_item: ItemData = pending.get("item") as ItemData
-		var withdrawn_meta: Dictionary = pending.get("meta", {}) as Dictionary
-		var remaining: int = 0
-		if pending.has("target_container"):
-			var target_container: String = str(pending.get("target_container", ""))
-			var target_index: int = int(pending.get("target_index", -1))
-			var target_slot: Dictionary = _player_inventory.get_slot(target_container, target_index)
-			var target_item: ItemData = target_slot.get("item") as ItemData
-			var moved_count: int = int(pending.get("count", 1))
-			if target_item == null:
-				var placed := {"item": withdrawn_item, "count": moved_count, "meta": withdrawn_meta.duplicate(true)}
-				_player_inventory.set_slot_direct(target_container, target_index, placed)
-			elif target_item.id == withdrawn_item.id and withdrawn_item.max_stack > 1 and withdrawn_meta.is_empty() and (target_slot.get("meta", {}) as Dictionary).is_empty():
-				target_slot["count"] = int(target_slot.get("count", 0)) + moved_count
-				_player_inventory.set_slot_direct(target_container, target_index, target_slot)
-			else:
-				remaining = moved_count
-		else:
-			remaining = _player_inventory.add_item(withdrawn_item, int(pending.get("count", 1)), withdrawn_meta)
-		_player_inventory.inventory_changed.emit()
-		_player_inventory.canisters_changed.emit(_player_inventory.get_ore_fill(), _player_inventory.get_slag_fill())
-		# Commit inventory and operation ID together before any recovery request
-		# returns overflow to the authoritative chest.
-		Net.notify_base_chest_inventory_transaction_applied(request_id)
-		if remaining > 0 and withdrawn_item != null:
-			# Inventory changed while the RPC was in flight. Return the unaccepted
-			# remainder to the exact authoritative chest slot instead of dropping it.
-			var recovery_id := Net.request_base_chest_transaction({
-				"type": "chest_withdraw_recovery",
-				"revision": Net.base_chest_revision,
-				"slot": int(pending.get("slot", -1)),
-				"item_id": withdrawn_item.id,
-				"count": remaining,
-				"meta": withdrawn_meta.duplicate(true),
-			})
-			if recovery_id <= 0:
-				push_error("Chest withdrawal recovery request could not be queued; %d item(s) remain unplaced" % remaining)
-	else:
-		# Rejected withdrawal did not alter inventory; persist the no-op and clear its journal.
-		Net.notify_base_chest_inventory_transaction_applied(request_id)
+	var operation_id: String = Net.get_resolved_chest_operation_id(request_id)
+	if Net.get_unresolved_base_chest_transactions().has(operation_id):
+		_client_take_all_active = false
+		return
 	if _client_take_all_active:
 		_client_take_all_next_slot += 1
 		_continue_client_take_all()
-
 
 func _continue_client_take_all() -> void:
 	if not _client_take_all_active or current_chest == null:
@@ -310,7 +305,8 @@ func _continue_client_take_all() -> void:
 		var idx := _client_take_all_next_slot
 		var slot_data: Dictionary = current_chest.get_loot_slot(idx)
 		if slot_data.get("item") != null and _capacity_for_item(slot_data.get("item") as ItemData, slot_data.get("meta", {}) as Dictionary) > 0:
-			_request_client_withdraw_slot(idx)
+			if not _request_client_withdraw_slot(idx):
+				_client_take_all_active = false
 			return
 		_client_take_all_next_slot += 1
 	_client_take_all_active = false

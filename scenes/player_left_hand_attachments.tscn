@@ -1,0 +1,55 @@
+[gd_scene format=3 uid="uid://bdewicsng82rk"]
+
+[ext_resource type="PackedScene" uid="uid://y27jybbw5slw" path="res://scenes/player_hand_attachments.tscn" id="1_base"]
+
+[node name="PlayerLeftHandAttachments" unique_id=1829228480 instance=ExtResource("1_base")]
+
+[node name="HandSpace" parent="." index="2" unique_id=301054649]
+transform = Transform3D(0.78088903, 0.5885999, -0.20919478, -0.6246698, 0.7357987, -0.26151082, 1.4901161e-08, 0.33488858, 0.94225776, -0.2981079, 1.1293283, 0.064848684)
+
+[node name="Grip_Pickaxe" parent="HandSpace" index="0" unique_id=1792948984]
+transform = Transform3D(0.9999997, -7.3645374e-08, -2.4812095e-08, -2.2876062e-08, 2.9802322e-08, 0.9999999, 1.948804e-08, -0.99999964, -8.940697e-08, 0.10994053, -0.33977363, -0.036083147)
+
+[node name="Grip_Drill" parent="HandSpace" index="1" unique_id=1317462408]
+transform = Transform3D(0.9771455, -0.071187444, -0.20029593, 0.20029594, -0.007211685, 0.97970873, -0.07118733, -0.9974366, 0.0072116256, 0.06962782, -0.38193545, -0.018206581)
+
+[node name="Grip_Pistol" parent="HandSpace" index="2" unique_id=866729877]
+transform = Transform3D(-0.9763877, -0.0873358, 0.19757491, -0.19444157, -0.043115705, -0.979966, 0.09410472, -0.99524397, 0.025116444, 0.13317811, -0.69257206, 0.021348864)
+visible = false
+
+[node name="MuzzlePoint" parent="HandSpace/Grip_Pistol/Preview" parent_id_path=PackedInt32Array(488322106) index="1" unique_id=85859972]
+transform = Transform3D(1, 3.7252903e-09, -1.1688098e-07, 1.3038516e-08, 1, -5.9604645e-08, -2.7939677e-09, 0, 1, 0.0058291554, 0.12632352, 0.08860708)
+
+[node name="Grip_Flamethrower" parent="HandSpace" index="3" unique_id=1094516620]
+transform = Transform3D(1, 0, 0, 0, -4.371139e-08, 1, 0, -1, -4.371139e-08, 0.021731794, -0.3546338, -0.027909879)
+
+[node name="Grip_Flare" parent="HandSpace" index="4" unique_id=883806102]
+transform = Transform3D(0.82655776, 0.5118695, -0.23407473, 0.53249645, -0.84587926, 0.030587047, -0.1823423, -0.14992583, -0.9717371, 0.10469538, -0.35571277, -0.18380167)
+
+[node name="Grip_Dynamite" parent="HandSpace" index="5" unique_id=2027496969]
+transform = Transform3D(0.71522284, 0.6975948, 0.04261954, 0.6948375, -0.71630865, 0.06404728, 0.07520811, -0.016194254, -0.9970363, 0.07251686, -0.35108918, -0.17883648)
+
+[node name="Grip_Water" parent="HandSpace" index="6" unique_id=2091686048]
+transform = Transform3D(0.5821732, 0.8058212, -0.108282626, 0.7085279, -0.5681306, -0.4185867, -0.39882478, 0.16696897, -0.901698, 0.054778516, -0.41919437, -0.12979181)
+
+[node name="Grip_Oxygen" parent="HandSpace" index="7" unique_id=362354736]
+transform = Transform3D(0.7890198, -0.60836095, 0.08569846, 0.6097864, 0.7924829, 0.011455536, -0.074883774, 0.04321906, 0.9962551, 0.11777347, -0.40704632, 0.08047553)
+
+[node name="Grip_Adrenaline" parent="HandSpace" index="8" unique_id=1560488841]
+transform = Transform3D(0.8284186, 0.47715536, 0.29333174, -0.49635696, 0.86805737, -0.010250986, -0.25952032, -0.13710532, 0.95595527, 0.07782847, -0.40977487, 0.019986704)
+
+[node name="Grip_Coagulant" parent="HandSpace" index="9" unique_id=19150211]
+transform = Transform3D(0.8090132, -0.5389845, 0.23450492, 0.5589918, 0.8288412, -0.02345261, -0.18172674, 0.15005979, 0.97183174, 0.089942634, -0.41382566, 0.020231366)
+
+[node name="Grip_Battery" parent="HandSpace" index="10" unique_id=1408381160]
+transform = Transform3D(0.024076033, -0.9233972, -0.3830878, 0.28029078, -0.36159402, 0.88920504, -0.9596125, -0.12878457, 0.25011396, 0.09900957, -0.31637326, 0.014464855)
+
+[node name="Grip_Ration" parent="HandSpace" index="11" unique_id=2128163831]
+transform = Transform3D(0.9999997, -7.3645374e-08, -2.4812095e-08, -2.2876062e-08, 2.9802322e-08, 0.9999999, 1.948804e-08, -0.99999964, -8.940697e-08, 0.06008619, -0.32303363, -0.037192002)
+
+[node name="Grip_PatchKit" parent="HandSpace" index="12" unique_id=895970310]
+transform = Transform3D(0.8955138, -0.40062276, 0.19379245, 0.26557276, 0.8304919, 0.48964614, -0.35710657, -0.3870188, 0.8501121, 0.13312358, -0.3814736, 0.005136922)
+
+[node name="Grip_Generic" parent="HandSpace" index="13" unique_id=768914490]
+transform = Transform3D(0.9999994, -1.1834885e-07, -2.4812095e-08, 3.8952756e-08, 8.940697e-08, 0.9999999, 1.0844916e-08, -0.9999994, -8.940697e-08, 0.092223346, -0.3027814, -0.03824359)
+visible = true

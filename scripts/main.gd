@@ -1,4 +1,6 @@
 extends Node3D
+
+const RESOURCE_PAYMENT = preload("res://scripts/base/resource_payment.gd")
 # Координатор сессий: держит UI, SaveManager и ровно одну активную локацию.
 # База и шахта — раздельные сцены; при переходе старая выгружается целиком.
 
@@ -136,6 +138,7 @@ func _ready() -> void:
 	Net.peer_joined.connect(_on_network_peer_joined)
 	Net.shared_expedition_started.connect(_on_shared_expedition_started)
 	Net.shared_expedition_loaded.connect(_on_shared_expedition_loaded)
+	Net.guest_profile_received.connect(_on_guest_profile_received)
 	Net.raid.connect("proposal_received", Callable(self, "_on_network_raid_proposal_received"))
 	Net.raid.connect("begin_loading_received", Callable(self, "_on_network_raid_begin_loading"))
 	Net.raid.connect("commit_received", Callable(self, "_on_network_raid_commit_received"))
@@ -181,10 +184,14 @@ func _ready() -> void:
 	Net.base_chest_snapshot_received.connect(_on_network_base_chest_snapshot_received)
 	Net.base_chest_transaction_result_received.connect(_on_network_base_chest_transaction_result_received)
 	Net.base_chest_operations_reconciled.connect(_on_network_base_chest_operations_reconciled)
-	Net.base_chest_inventory_transaction_applied.connect(_on_client_chest_inventory_transaction_applied)
+	Net.prepare_client_chest_payment = _prepare_client_chest_payment
 	Net.base_chest_change_requested.connect(_on_network_base_chest_change_requested)
 	Net.base_chest_transaction_requested.connect(_on_network_base_chest_transaction_requested)
 	Net.base_chest_operation_status_requested.connect(_on_network_base_chest_operation_status_requested)
+	Net.base_station_snapshot_received.connect(_apply_base_station_snapshot)
+	Net.base_station_action_requested.connect(_handle_base_station_action)
+	Net.base_construction_requested.connect(_handle_base_construction)
+	Net.base_construction_result_received.connect(_on_base_construction_result)
 	Net.elevator_action_requested.connect(_on_network_elevator_action_requested)
 	Net.elevator_state_received.connect(_on_network_elevator_state_received)
 	Net.prop_spawn_received.connect(_on_network_prop_spawn_received)
@@ -299,6 +306,7 @@ func _ready() -> void:
 	chest_window.name = "BaseChestWindowUI"
 	ui_layer.add_child(chest_window)
 	chest_window.bind_player_inventory(inv)
+	inv.inventory_changed.connect(_schedule_chest_withdrawal_retry)
 
 	sorter_window = OreSorterWindowUI.new()
 	sorter_window.name = "OreSorterWindowUI"
@@ -306,6 +314,7 @@ func _ready() -> void:
 	sorter_window.bind_player_inventory(inv)
 
 	workbench_window = WorkbenchWindowUI.new()
+	workbench_window.commit_host_craft_payment = _commit_host_craft_payment
 	workbench_window.name = "WorkbenchWindowUI"
 	ui_layer.add_child(workbench_window)
 
@@ -539,15 +548,54 @@ func _set_gameplay_active(active: bool) -> void:
 		player.set_process_unhandled_input(active)
 
 
+const GUEST_PROFILE_INTERVAL: float = 3.0
+var _guest_profile_timer: float = 0.0
+
+
+func _submit_guest_profile() -> void:
+	if not _session_active or not Net.is_client() or player == null or player.inventory == null \
+			or player.stats == null or player.survival == null or _is_player_dead:
+		return
+	var world_id: String = Net.client_chest_world_id
+	if world_id.is_empty() or save_manager.data.get("world_id", "") != world_id:
+		return
+	for record: Dictionary in Net.get_unresolved_base_chest_transactions().values():
+		if record.get("world_id", world_id) == world_id:
+			return
+	if not CLIENT_CHEST_RECOVERY.save_inventory_snapshot(save_manager, player.inventory, world_id):
+		return
+	save_manager.capture_player_stats(player.stats)
+	save_manager.capture_player_survival(player.survival)
+	var profile: Dictionary = {}
+	for field: String in SaveManager.PROFILE_FIELDS:
+		profile[field] = save_manager.player_profile[field]
+	Net.submit_guest_profile(profile)
+
+
+func _on_guest_profile_received(world_id: String, uuid: String, profile: Dictionary) -> void:
+	if not _session_active or Net.mode != Net.MODE_HOST or save_manager.data.get("world_id", "") != world_id:
+		return
+	var previous: Dictionary = save_manager.guest_profiles.get(uuid, {})
+	if previous == profile:
+		return
+	save_manager.guest_profiles[uuid] = profile
+	if not save_manager.save_game():
+		if previous.is_empty():
+			save_manager.guest_profiles.erase(uuid)
+		else:
+			save_manager.guest_profiles[uuid] = previous
+
+
 func _checkpoint_client_inventory_at_safe_point() -> void:
 	if Net.mode != Net.MODE_CLIENT or _applying_client_chest_recovery or save_manager == null or player == null or player.inventory == null:
 		return
 	var journal: Dictionary = Net.get_unresolved_base_chest_transactions()
 	for record_value in journal.values():
 		var record: Dictionary = record_value as Dictionary
-		if str(record.get("state", "")) == "host_resolved_inventory_pending":
-			# A pending chest delta and its operation ID must be checkpointed atomically
-			# by _on_client_chest_inventory_transaction_applied().
+		var operation: Dictionary = record.get("operation", {})
+		if record.get("world_id", Net.client_chest_world_id) == Net.client_chest_world_id \
+				and record.get("state", "") == "host_resolved_inventory_pending" \
+				and operation.get("type", "") != "chest_withdraw":
 			return
 	var world_id: String = str(save_manager.data.get("world_id", ""))
 	if not world_id.is_empty() and not CLIENT_CHEST_RECOVERY.save_inventory_snapshot(save_manager, player.inventory, world_id):
@@ -564,11 +612,22 @@ func _save_all_state() -> void:
 		save_manager.capture_player_stats(player.stats)
 	if player and player.survival:
 		save_manager.capture_player_survival(player.survival)
+	_submit_guest_profile()
 	if progression:
 		save_manager.capture_progression(progression)
 	if base_world and is_instance_valid(base_world):
 		save_manager.capture_base_stations(base_world)
 		save_manager.capture_base_corpses(base_world)
+		if Net.mode == Net.MODE_HOST and base_world.chest != null:
+			var chest_state: Dictionary = base_world.chest.get_save_data()
+			var station_states: Dictionary = {}
+			for station in base_world.get_all_stations():
+				if station != base_world.chest and station.has_method("get_save_data"):
+					station_states[station.network_station_key] = station.call("get_save_data")
+			chest_state["station_states"] = station_states
+			chest_state["built_entries"] = base_world.built_entries.duplicate(true)
+			if not BaseChestTransactionStore.save_state(str(save_manager.data.get("world_id", "")), _base_chest_revision, chest_state, Net._base_chest_host_operation_status):
+				push_error("Failed to save authoritative base state")
 	if current_location == Location.SURFACE and surface_world and is_instance_valid(surface_world):
 		save_manager.capture_surface_corpses(surface_world)
 	if current_level > 0 and world_manager and is_instance_valid(world_manager):
@@ -624,6 +683,8 @@ func _close_pause_menu() -> void:
 func _reset_to_main_menu(save_current_session: bool) -> void:
 	if save_current_session and _session_active:
 		_save_all_state()
+	if chest_window != null:
+		chest_window.reset_client_requests()
 	_session_active = false
 	get_tree().paused = false
 	pause_menu.close_pause()
@@ -675,13 +736,17 @@ func _on_shared_expedition_started(_slot: String, seed: int) -> void:
 		save_manager.write_enabled = false
 	_on_start_new_game("network_guest", seed, false)
 
-func _on_shared_expedition_loaded(shared_data: Dictionary) -> void:
+func _on_shared_expedition_loaded(shared_data: Dictionary, guest_profile: Dictionary) -> void:
 	if save_manager == null or shared_data.is_empty():
 		return
 	save_manager.data = shared_data.duplicate(true)
+	save_manager.player_profile = guest_profile.duplicate(true)
+	save_manager.guest_profiles = {}
 	save_manager.current_slot = "network_guest"
 	save_manager.write_enabled = false
+	Net.client_chest_world_id = str(save_manager.data.get("world_id", ""))
 	_start_loaded_game(false)
+	Net.request_pending_base_chest_status()
 
 func _on_network_session_started(mode: int) -> void:
 	_network_session_events.session_started(self, mode)
@@ -703,7 +768,7 @@ func _notification(what: int) -> void:
 func _on_start_new_game(slot: String, shared_seed: int = 0, broadcast_start: bool = true) -> void:
 	save_manager.create_new_game(slot, shared_seed)
 	if broadcast_start and Net.mode == Net.MODE_HOST and Net.handshake_complete:
-		Net.broadcast_expedition_start(slot, int(save_manager.data.get("master_seed", 0)))
+		Net.broadcast_expedition_loaded(save_manager.data, save_manager.guest_profiles)
 	if player and player.inventory:
 		player.inventory.reset_to_starter()
 	if player and player.stats:
@@ -742,24 +807,24 @@ func _start_loaded_game(restore_player_profile: bool) -> void:
 		if player and player.stats:
 			save_manager.restore_player_stats(player.stats)
 	else:
-		# Guest profile stays local and never overwrites the host's shared world save.
+		# The local journal and its inventory snapshot must stay paired on reconnect.
+		if Net.is_client():
+			var checkpoint := CLIENT_CHEST_RECOVERY.load_checkpoint(Net.client_chest_world_id)
+			var saved_inventory: Dictionary = checkpoint.get("player_inventory", {})
+			if not saved_inventory.is_empty():
+				save_manager.player_profile["player_inventory"] = saved_inventory.duplicate(true)
 		if player and player.inventory:
-			player.inventory.reset_to_starter()
-			if Net.mode == Net.MODE_CLIENT:
-				var checkpoint: Dictionary = CLIENT_CHEST_RECOVERY.load_checkpoint(str(save_manager.data.get("world_id", "")))
-				var saved_inventory: Dictionary = checkpoint.get("player_inventory", {}) as Dictionary
-				if not saved_inventory.is_empty():
-					save_manager.data["player_inventory"] = saved_inventory.duplicate(true)
-					save_manager.restore_player_inventory(player.inventory)
+			save_manager.restore_player_inventory(player.inventory)
 		if player and player.stats:
-			player.stats.load_save_data({})
+			player.stats.load_save_data(save_manager.player_profile.get("player_stats", {}))
 	if progression:
 		save_manager.restore_progression(progression)
 	_apply_progression()
-	if restore_player_profile and player and player.survival:
-		save_manager.restore_player_survival(player.survival)
-	elif player and player.survival:
-		player.survival.reset_suit()
+	if player and player.survival:
+		if restore_player_profile or not (save_manager.player_profile.get("player_survival", {}) as Dictionary).is_empty():
+			save_manager.restore_player_survival(player.survival)
+		else:
+			player.survival.reset_suit()
 	_live_doppelgangers.clear()
 	_session_active = true
 	save_menu.visible = false
@@ -1126,6 +1191,13 @@ func _load_base_world() -> void:
 	if base_world.chest != null and Net.mode != Net.MODE_CLIENT:
 		var durable_chest_state: Dictionary = BaseChestTransactionStore.load_latest(str(save_manager.data.get("world_id", "")))
 		if not durable_chest_state.is_empty():
+			var durable_buildings: Array = durable_chest_state.get("chest_snapshot", {}).get("built_entries", [])
+			for index in range(base_world.built_entries.size(), durable_buildings.size()):
+				base_world.spawn_built_entry(durable_buildings[index])
+			var saved_stations: Dictionary = durable_chest_state.get("chest_snapshot", {}).get("station_states", {})
+			for station in base_world.get_all_stations():
+				if saved_stations.has(station.network_station_key) and station.has_method("load_save_data"):
+					station.call("load_save_data", saved_stations[station.network_station_key])
 			_applying_network_chest_snapshot = true
 			base_world.chest.load_save_data(durable_chest_state.get("chest_snapshot", {}))
 			_applying_network_chest_snapshot = false
@@ -1452,11 +1524,117 @@ func _sync_elevator_ui() -> void:
 				elevator_panel.update_unlock_info([], {})
 
 
+var _base_station_snapshot_delay: float = 0.0
+
+
+func _broadcast_base_station_snapshot() -> void:
+	if base_world == null or save_manager == null:
+		return
+	var world_id: String = str(save_manager.data.get("world_id", ""))
+	if world_id.is_empty():
+		return
+	var stations: Dictionary = {}
+	for station in base_world.get_all_stations():
+		if station == base_world.chest or not station.has_method("get_save_data"):
+			continue
+		var state: Dictionary = station.call("get_save_data")
+		state.erase("saved_at_unix")
+		stations[station.network_station_key] = state
+	var progression_state: Dictionary = progression.get_save_data() if progression != null else {}
+	Net.broadcast_base_stations(world_id, base_world.built_entries, stations, progression_state)
+
+
+func _apply_base_station_snapshot(_world_id: String, buildings: Array, stations: Dictionary, progression_state: Dictionary) -> void:
+	if base_world == null or current_location != Location.BASE:
+		return
+	if buildings.size() < base_world.built_entries.size():
+		return
+	if progression != null and not progression_state.is_empty() and progression.get_save_data() != progression_state:
+		progression.load_save_data(progression_state)
+		_apply_progression()
+	for index in range(base_world.built_entries.size(), buildings.size()):
+		var entry: Dictionary = buildings[index]
+		if base_world.spawn_built_entry(entry) == null:
+			return
+	for station in base_world.get_all_stations():
+		if station == base_world.chest or not station.has_method("load_save_data"):
+			continue
+		var state: Variant = stations.get(station.network_station_key)
+		if state is Dictionary:
+			var previous: Dictionary = station.call("get_save_data")
+			previous.erase("saved_at_unix")
+			if previous != state:
+				station.call("load_save_data", state)
+
+
+func _handle_base_construction(peer_id: int, world_id: String, blueprint_id: String, pos: Vector3, rotation_steps: int, revision: int) -> void:
+	if not is_instance_valid(build_controller) or base_world == null or current_location != Location.BASE \
+			or save_manager.data.get("world_id", "") != world_id or revision != _base_chest_revision:
+		Net.send_base_construction_result(peer_id, world_id, false)
+		return
+	var actor: Vector3 = _get_network_actor_position(peer_id)
+	var accepted: bool = actor.is_finite() and actor.distance_squared_to(pos) <= 100.0 \
+			and build_controller.try_remote_placement(blueprint_id, pos, rotation_steps, _commit_remote_construction)
+	if accepted:
+		_save_all_state()
+		_broadcast_base_station_snapshot()
+	Net.send_base_construction_result(peer_id, world_id, accepted)
+
+
+func _on_base_construction_result(accepted: bool) -> void:
+	if player != null:
+		player.status_message.emit("Постройка готова." if accepted else "Хост отклонил строительство.", 4.0)
+
+
+func _commit_host_craft_payment() -> bool:
+	if base_world == null or base_world.chest == null or save_manager == null:
+		return false
+	var world_id: String = str(save_manager.data.get("world_id", ""))
+	return BaseChestTransactionStore.save_state(world_id, _base_chest_revision + 1, base_world.chest.get_save_data(), Net._base_chest_host_operation_status)
+
+
+func _commit_remote_construction(entry: Dictionary) -> bool:
+	var world_id: String = str(save_manager.data.get("world_id", ""))
+	var snapshot: Dictionary = base_world.chest.get_save_data()
+	var buildings: Array = base_world.built_entries.duplicate(true)
+	buildings.append(entry)
+	snapshot["built_entries"] = buildings
+	return BaseChestTransactionStore.save_state(world_id, _base_chest_revision + 1, snapshot, Net._base_chest_host_operation_status)
+
+
+func _handle_base_station_action(peer_id: int, world_id: String, station_key: String, action: String) -> void:
+	if base_world == null or current_location != Location.BASE or save_manager.data.get("world_id", "") != world_id:
+		return
+	var actor: Vector3 = _get_network_actor_position(peer_id)
+	if not actor.is_finite():
+		return
+	for station in base_world.get_all_stations():
+		if station.network_station_key != station_key or actor.distance_squared_to(station.global_position) > pow(station.interact_range + 1.0, 2):
+			continue
+		if station is BaseStationsImpl.OreSorterStation and action in ["sorter_start", "sorter_stop"]:
+			if station.is_running != (action == "sorter_start"):
+				station.toggle_running()
+		elif station is BaseStationsImpl.WorkbenchStation and action == "collect_dew":
+			station.start_dew_collection()
+		_broadcast_base_station_snapshot()
+		return
+
+
 func _process(_delta: float) -> void:
+	if Net.is_client() and _session_active and not _is_transitioning:
+		_guest_profile_timer -= _delta
+		if _guest_profile_timer <= 0.0:
+			_guest_profile_timer = GUEST_PROFILE_INTERVAL
+			_submit_guest_profile()
 	# Pickup offers stay reserved until commit or peer/session teardown. Expiring
 	# them while a client has already granted inventory can duplicate the stack.
 	if _is_transitioning:
 		return
+	if Net.mode == Net.MODE_HOST and Net.handshake_complete and base_world != null:
+		_base_station_snapshot_delay -= _delta
+		if _base_station_snapshot_delay <= 0.0:
+			_base_station_snapshot_delay = 0.5
+			_broadcast_base_station_snapshot()
 	if player and Net.mode != Net.MODE_OFFLINE and Net.handshake_complete:
 		_network_pose_timer += _delta
 		if _network_pose_timer >= 0.05:
@@ -1644,7 +1822,7 @@ func _make_network_death_inventory_snapshot() -> Dictionary:
 	if save_manager == null or player == null or player.inventory == null:
 		return {}
 	save_manager.capture_player_inventory(player.inventory)
-	var snapshot: Variant = save_manager.data.get("player_inventory", {})
+	var snapshot: Variant = save_manager.player_profile.get("player_inventory", {})
 	if not (snapshot is Dictionary):
 		return {}
 	return (snapshot as Dictionary).duplicate(true)
@@ -2518,6 +2696,10 @@ func _on_context_menu_action(action_id: int, ctx: Dictionary) -> void:
 			_open_inspect(slot_data)
 		ItemContextMenuUI.ActionId.SPLIT_STACK:
 			_open_stack_split_dialog(container_id, slot_idx, slot_data, ctx.get("loot_owner") as Node)
+		ItemContextMenuUI.ActionId.DEPOSIT_AMOUNT:
+			var chest := ctx.get("deposit_chest") as BaseStationsImpl.BaseChest
+			if is_instance_valid(chest):
+				_open_stack_split_dialog(container_id, slot_idx, slot_data, null, chest)
 		ItemContextMenuUI.ActionId.TAKE_LOOT:
 			var loot_owner: Node = ctx.get("loot_owner") as Node
 			if humanoid_loot_window != null and humanoid_loot_window.visible \
@@ -2557,21 +2739,24 @@ func _on_context_menu_action(action_id: int, ctx: Dictionary) -> void:
 				player.status_message.emit(str(res.get("msg", "")), 1.6)
 
 
-func _open_stack_split_dialog(container_id: String, slot_idx: int, slot_data: Dictionary, loot_owner: Node = null) -> void:
+func _open_stack_split_dialog(container_id: String, slot_idx: int, slot_data: Dictionary, loot_owner: Node = null, deposit_chest: BaseStationsImpl.BaseChest = null) -> void:
 	var item: ItemData = slot_data.get("item") as ItemData
 	var stack_count: int = int(slot_data.get("count", 0))
 	if item == null or item.max_stack <= 1 or stack_count <= 1:
 		return
+	var is_deposit := deposit_chest != null
+	var source_meta: Dictionary = (slot_data.get("meta", {}) as Dictionary).duplicate(true)
+	var source_inventory: InventoryComponent = player.inventory
 	var dialog := ConfirmationDialog.new()
-	dialog.title = "Разделить стак: %s" % item.display_name
+	dialog.title = ("Положить в сундук: %s" if is_deposit else "Разделить стак: %s") % item.display_name
 	# Не используем dialog_text: встроенная подпись ConfirmationDialog конфликтует
 	# с добавленным SpinBox и раздувает окно по высоте.
 	dialog.dialog_text = ""
-	dialog.ok_button_text = "Разделить"
+	dialog.ok_button_text = "Положить" if is_deposit else "Разделить"
 	dialog.cancel_button_text = "Отмена"
 	var amount_input := SpinBox.new()
 	amount_input.min_value = 1
-	amount_input.max_value = stack_count - 1
+	amount_input.max_value = stack_count if is_deposit else stack_count - 1
 	amount_input.step = 1
 	amount_input.value = maxi(1, floori(stack_count / 2.0))
 	amount_input.custom_minimum_size = Vector2(100, 32)
@@ -2588,15 +2773,22 @@ func _open_stack_split_dialog(container_id: String, slot_idx: int, slot_data: Di
 	dialog.add_child(amount_row)
 	ui_layer.add_child(dialog)
 	dialog.confirmed.connect(func() -> void:
+		if is_deposit:
+			_confirm_deposit_amount(deposit_chest, source_inventory, container_id, slot_idx, item, stack_count, source_meta, int(amount_input.value))
+			dialog.queue_free()
+			return
 		var result: Dictionary = {}
 		if Net.mode == Net.MODE_CLIENT and loot_owner is BaseStationsImpl.BaseChest:
 			# BaseChestWindowUI exposes chest slots through the generic "loot" slot widget.
 			# Route this before the local loot path so the client never mutates its replica.
 			var request_id: int = Net.request_base_chest_transaction({
 				"type": "chest_split_stack", "revision": Net.base_chest_revision,
+				"station_key": "" if loot_owner.is_primary_chest else loot_owner.network_station_key,
 				"slot": slot_idx, "count": int(amount_input.value)
 			})
 			result = {"ok": request_id > 0, "reason": "request_sent" if request_id > 0 else "request_failed"}
+		elif Net.is_client() and loot_owner is BaseStation:
+			result = {"ok": false, "reason": "station_operation_rejected"}
 		elif container_id == "loot" and loot_owner != null and is_instance_valid(loot_owner):
 			result = _split_external_loot_stack(loot_owner, slot_idx, int(amount_input.value))
 		elif container_id == "chest" and Net.mode == Net.MODE_CLIENT:
@@ -2624,6 +2816,25 @@ func _open_stack_split_dialog(container_id: String, slot_idx: int, slot_data: Di
 	)
 	dialog.canceled.connect(func() -> void: dialog.queue_free())
 	dialog.popup_centered(Vector2i(320, 150))
+
+
+func _confirm_deposit_amount(chest: BaseStationsImpl.BaseChest, source_inventory: InventoryComponent, container_id: String, slot_idx: int, item: ItemData, stack_count: int, source_meta: Dictionary, amount: int) -> void:
+	if not is_instance_valid(chest) or InventorySlotUI.active_loot_owner != chest \
+			or not is_instance_valid(player) or player.inventory != source_inventory:
+		return
+	var current: Dictionary = source_inventory.get_slot(container_id, slot_idx)
+	if current.get("item") != item or int(current.get("count", 0)) != stack_count \
+			or current.get("meta", {}) != source_meta:
+		player.status_message.emit("Стак изменился. Выберите количество заново", 2.0)
+		return
+	if Net.is_client():
+		var window := chest.get_meta("chest_window_ui") as BaseChestWindowUI if chest.has_meta("chest_window_ui") else null
+		if is_instance_valid(window) and window.request_client_quick_deposit(container_id, slot_idx, amount):
+			return
+	elif source_inventory.move_slot_to_loot(chest, container_id, slot_idx, amount):
+		player.status_message.emit("Положено в сундук: %d шт." % amount, 2.0)
+		return
+	player.status_message.emit("Не удалось положить выбранное количество", 2.0)
 
 
 
@@ -2927,43 +3138,194 @@ func _on_network_elevator_state_received(selected_level: int, max_unlocked_level
 
 func _on_network_base_chest_transaction_result_received(_request_id: int, accepted: bool, snapshot: Dictionary, _revision: int, _reason: String) -> void:
 	_network_base_chest.transaction_result_received(self, _request_id, accepted, snapshot, _revision, _reason)
+	var operation_id: String = Net.get_resolved_chest_operation_id(_request_id)
+	var record: Dictionary = Net.get_unresolved_base_chest_transactions().get(operation_id, {})
+	var operation: Dictionary = record.get("operation", {})
+	if operation.get("type", "") in ["chest_withdraw", "chest_deposit", "workbench_craft", "station_filter", "station_ration", "station_refill"]:
+		_on_network_base_chest_operations_reconciled(Net.base_chest_transaction_owner_id, {operation_id: record}, [], _revision)
 
-func _on_client_chest_inventory_transaction_applied(operation_id: String) -> void:
-	if Net.mode != Net.MODE_CLIENT or player == null or player.inventory == null or save_manager == null:
+
+var _chest_withdrawal_retry_scheduled: bool = false
+
+func _schedule_chest_withdrawal_retry() -> void:
+	if Net.mode != Net.MODE_CLIENT or _applying_client_chest_recovery or _chest_withdrawal_retry_scheduled:
 		return
+	_chest_withdrawal_retry_scheduled = true
+	_retry_chest_withdrawals.call_deferred()
+
+
+func _retry_chest_withdrawals() -> void:
+	_chest_withdrawal_retry_scheduled = false
+	if not _session_active or Net.mode != Net.MODE_CLIENT or not Net.handshake_complete or Net.client_chest_world_id.is_empty():
+		return
+	var pending: Dictionary = Net.get_unresolved_base_chest_transactions()
+	var withdrawals: Dictionary = {}
+	for operation_id in pending:
+		var record: Dictionary = pending[operation_id]
+		var operation: Dictionary = record.get("operation", {})
+		if record.get("world_id", "") == Net.client_chest_world_id \
+				and record.get("state", "") == "host_resolved_inventory_pending" \
+				and (operation.get("type", "") == "chest_withdraw" or operation.get("type", "") == "workbench_craft" or bool(operation.get("escrow", false))):
+			withdrawals[operation_id] = record
+	if not withdrawals.is_empty():
+		_on_network_base_chest_operations_reconciled(Net.base_chest_transaction_owner_id, withdrawals, [], Net.base_chest_revision, false)
+
+
+func _place_chest_withdrawal(operation: Dictionary, item: ItemData, amount: int, meta: Dictionary) -> int:
+	var inventory: InventoryComponent = player.inventory
+	var container: String = str(operation.get("target_container", ""))
+	var index: int = int(operation.get("target_index", -1))
+	var single: bool = container in InventoryComponent.SINGLE_EQUIP_CONTAINERS
+	var regular: bool = container in ["backpack", "belt", "chest"]
+	if (single and index == 0 or regular and index >= 0 and index < inventory._get_array_for_container(container).size()) \
+			and inventory.can_accept_in_container(container, item, meta):
+		var target: Dictionary = inventory.get_slot(container, index)
+		var target_item: ItemData = target.get("item") as ItemData
+		var current_count: int = int(target.get("count", 0))
+		var capacity: int = 0
+		if target_item == null:
+			capacity = 1 if single else item.max_stack
+		elif regular and target_item.id == item.id and meta.is_empty() and (target.get("meta", {}) as Dictionary).is_empty():
+			capacity = maxi(0, item.max_stack - current_count)
+		var moved: int = mini(amount, capacity)
+		if moved > 0:
+			inventory.set_slot_direct(container, index, {"item": item, "count": current_count + moved, "meta": meta.duplicate(true)})
+			amount -= moved
+	return inventory.add_item(item, amount, meta)
+
+func _prepare_client_chest_payment(operation: Dictionary) -> bool:
+	if operation.get("type", "") != "workbench_craft":
+		return _prepare_client_chest_deposit(operation)
+	if player == null or player.inventory == null or save_manager == null:
+		return false
+	var inventory: InventoryComponent = player.inventory
+	var personal: Dictionary = operation.get("personal", {})
+	var plan: Variant = RESOURCE_PAYMENT.plan(personal, inventory, null)
+	if not plan is Array:
+		return false
+	save_manager.capture_player_inventory(inventory)
+	var previous: Dictionary = save_manager.player_profile["player_inventory"].duplicate(true)
 	_applying_client_chest_recovery = true
-	var committed: bool = CLIENT_CHEST_RECOVERY.commit_inventory(
-		save_manager, player.inventory, operation_id, str(save_manager.data.get("world_id", ""))
-	)
+	RESOURCE_PAYMENT.apply(plan, inventory, null)
+	var saved: bool = CLIENT_CHEST_RECOVERY.commit_inventory(save_manager, inventory, str(operation["operation_id"]), Net.client_chest_world_id, 1)
+	if not saved:
+		save_manager.player_profile["player_inventory"] = previous
+		save_manager.restore_player_inventory(inventory)
 	_applying_client_chest_recovery = false
-	if committed:
-		if not Net.acknowledge_base_chest_inventory_reconciled([operation_id]):
-			player.status_message.emit("Сундук: предмет применён и сохранён, но журнал не очищен; сверка повторится.", 6.0)
+	return saved
+
+
+func _reconcile_workbench_craft(operation_id: String, operation: Dictionary, accepted: bool, checkpoint: Dictionary) -> bool:
+	if CLIENT_CHEST_RECOVERY.has_applied(checkpoint, operation_id):
+		return true
+	var pending: Dictionary = checkpoint.get("withdrawal_remaining", {})
+	if not pending.has(operation_id):
+		return not accepted
+	var inventory: InventoryComponent = player.inventory
+	var items: Array[Dictionary] = []
+	if accepted:
+		var recipe: Dictionary = CraftRecipes.get_recipe(str(operation.get("recipe_id", "")))
+		if recipe.is_empty():
+			return false
+		var make_item: Callable = recipe["make_item"]
+		items.append({"item": make_item.call(), "count": int(recipe["out_count"]), "meta": recipe.get("out_meta", {})})
 	else:
-		player.status_message.emit("Сундук: результат операции не удалось сохранить локально; журнал оставлен для восстановления.", 6.0)
+		var personal: Dictionary = operation.get("personal", {})
+		for item_id in personal:
+			items.append({"item": GameDB.make_item_data(item_id), "count": int(personal[item_id]), "meta": {}})
+	save_manager.capture_player_inventory(inventory)
+	var previous: Dictionary = save_manager.player_profile["player_inventory"].duplicate(true)
+	_applying_client_chest_recovery = true
+	var granted: bool = true
+	for entry in items:
+		var item: ItemData = entry["item"] as ItemData
+		if item == null or inventory.get_add_capacity(item, entry["count"], entry["meta"]) < int(entry["count"]):
+			granted = false
+			break
+		if inventory.add_item(item, entry["count"], entry["meta"]) != 0:
+			granted = false
+			break
+	var saved: bool = granted and CLIENT_CHEST_RECOVERY.commit_inventory(save_manager, inventory, operation_id, Net.client_chest_world_id)
+	if not saved:
+		save_manager.player_profile["player_inventory"] = previous
+		save_manager.restore_player_inventory(inventory)
+	_applying_client_chest_recovery = false
+	if saved:
+		player.status_message.emit("Предметы созданы." if accepted else "Крафт отменён. Ресурсы возвращены.", 4.0)
+	return saved
 
 
-func _on_network_base_chest_operations_reconciled(owner_id: String, resolved_operations: Dictionary, unresolved_ids: Array, _revision: int) -> void:
-	if Net.mode != Net.MODE_CLIENT or owner_id != Net.base_chest_transaction_owner_id or player == null or player.inventory == null:
+func _prepare_client_chest_deposit(operation: Dictionary) -> bool:
+	if player == null or player.inventory == null or save_manager == null:
+		return false
+	var inventory: InventoryComponent = player.inventory
+	var container: String = str(operation.get("source_container", ""))
+	var index: int = int(operation.get("source_index", -1))
+	var amount: int = int(operation.get("count", 0))
+	var slot: Dictionary = inventory.get_slot(container, index)
+	var item: ItemData = slot.get("item") as ItemData
+	var count: int = int(slot.get("count", 0))
+	if item != null and count <= 0 and container in InventoryComponent.SINGLE_EQUIP_CONTAINERS:
+		count = 1
+	if item == null or amount <= 0 or amount > count or item.id != operation.get("item_id", "") \
+			or slot.get("meta", {}) != operation.get("meta", {}):
+		return false
+	save_manager.capture_player_inventory(inventory)
+	var previous: Dictionary = save_manager.player_profile["player_inventory"].duplicate(true)
+	_applying_client_chest_recovery = true
+	if amount == count:
+		inventory.set_slot_direct(container, index, inventory._empty_slot())
+		inventory._relink_or_clear_empty_ref(container, index, item.id)
+	else:
+		slot["count"] = count - amount
+	var saved: bool = CLIENT_CHEST_RECOVERY.commit_inventory(save_manager, inventory, str(operation["operation_id"]), Net.client_chest_world_id, amount)
+	if not saved:
+		save_manager.player_profile["player_inventory"] = previous
+		save_manager.restore_player_inventory(inventory)
+		player.status_message.emit("Не удалось сохранить перенос в сундук.", 5.0)
+	inventory.inventory_changed.emit()
+	inventory.canisters_changed.emit(inventory.get_ore_fill(), inventory.get_slag_fill())
+	_applying_client_chest_recovery = false
+	return saved
+
+
+func _on_network_base_chest_operations_reconciled(owner_id: String, resolved_operations: Dictionary, unresolved_ids: Array, _revision: int, report_waiting: bool = true) -> void:
+	if Net.mode != Net.MODE_CLIENT or owner_id != Net.base_chest_transaction_owner_id or player == null or player.inventory == null or save_manager == null or Net.client_chest_world_id.is_empty():
 		return
 	var safely_reconciled: Array = []
 	var manual_count: int = 0
+	var waiting_for_space: bool = false
 	var checkpoint: Dictionary = CLIENT_CHEST_RECOVERY.load_checkpoint(str(save_manager.data.get("world_id", "")))
 	for raw_operation_id in resolved_operations.keys():
 		var operation_id: String = str(raw_operation_id)
 		var recovery: Dictionary = resolved_operations[operation_id] as Dictionary
 		var operation: Dictionary = recovery.get("operation", {}) as Dictionary
-		var status: Dictionary = recovery.get("status", {}) as Dictionary
+		var record_world: String = str(recovery.get("world_id", ""))
+		if not record_world.is_empty() and record_world != Net.client_chest_world_id:
+			continue
+		var status: Dictionary = recovery.get("status", recovery.get("host_status", {})) as Dictionary
+		if not bool(status.get("resolved", false)):
+			continue
 		var op_type: String = str(operation.get("type", ""))
-		if not bool(status.get("accepted", false)):
+		var accepted: bool = bool(status.get("accepted", false))
+		if op_type == "workbench_craft":
+			if _reconcile_workbench_craft(operation_id, operation, accepted, checkpoint):
+				safely_reconciled.append(operation_id)
+				checkpoint = CLIENT_CHEST_RECOVERY.load_checkpoint(Net.client_chest_world_id)
+			else:
+				waiting_for_space = true
+			continue
+		var escrow_deposit: bool = op_type in ["chest_deposit", "station_refill"] and bool(operation.get("escrow", false))
+		var pending_counts: Dictionary = checkpoint.get("withdrawal_remaining", {})
+		if not accepted and (not escrow_deposit or not pending_counts.has(operation_id)):
 			# A durable host rejection means no client item delta was authorized.
 			safely_reconciled.append(operation_id)
 			continue
-		if op_type in ["chest_slot_move", "chest_split_stack", "chest_withdraw_recovery"]:
+		if op_type in ["chest_slot_move", "chest_split_stack", "chest_withdraw_recovery", "station_filter", "station_ration"]:
 			# These host-only chest mutations have no player-inventory delta.
 			safely_reconciled.append(operation_id)
 			continue
-		if op_type not in ["chest_withdraw", "chest_deposit"]:
+		if op_type not in ["chest_withdraw", "chest_deposit", "station_refill"]:
 			manual_count += 1
 			continue
 		if CLIENT_CHEST_RECOVERY.has_applied(checkpoint, operation_id):
@@ -2977,12 +3339,31 @@ func _on_network_base_chest_operations_reconciled(owner_id: String, resolved_ope
 			manual_count += 1
 			continue
 		save_manager.capture_player_inventory(player.inventory)
-		var previous_inventory: Dictionary = (save_manager.data.get("player_inventory", {}) as Dictionary).duplicate(true)
+		var previous_inventory: Dictionary = (save_manager.player_profile.get("player_inventory", {}) as Dictionary).duplicate(true)
 		var meta: Dictionary = operation.get("meta", {}) as Dictionary
 		var mutation_ok: bool = false
 		_applying_client_chest_recovery = true
-		if op_type == "chest_withdraw":
-			mutation_ok = player.inventory.add_item(item, amount, meta) == 0
+		var remaining: int = 0
+		if escrow_deposit and accepted and op_type != "station_refill":
+			mutation_ok = pending_counts.has(operation_id)
+		elif op_type == "chest_withdraw" or escrow_deposit:
+			var pending_amount: int = int(pending_counts.get(operation_id, amount))
+			if pending_amount <= 0 or pending_amount > amount:
+				_applying_client_chest_recovery = false
+				manual_count += 1
+				continue
+			if op_type == "station_refill" and accepted:
+				meta = meta.duplicate(true)
+				meta["charge"] = float(meta.get("charge", 0.0)) + float(operation.get("refill_amount", 0.0))
+			var placement: Dictionary = operation
+			if escrow_deposit:
+				placement = {"target_container": operation.get("source_container", ""), "target_index": operation.get("source_index", -1)}
+			remaining = _place_chest_withdrawal(placement, item, pending_amount, meta)
+			if remaining == pending_amount:
+				_applying_client_chest_recovery = false
+				waiting_for_space = true
+				continue
+			mutation_ok = true
 		else:
 			# New deposit intents identify the exact source slot. Legacy intents
 			# without this identity remain manual to avoid removing a different stack.
@@ -3014,22 +3395,30 @@ func _on_network_base_chest_operations_reconciled(owner_id: String, resolved_ope
 						player.inventory.inventory_changed.emit()
 					mutation_ok = true
 		if not mutation_ok:
-			save_manager.data["player_inventory"] = previous_inventory
+			save_manager.player_profile["player_inventory"] = previous_inventory
 			save_manager.restore_player_inventory(player.inventory)
 			_applying_client_chest_recovery = false
 			manual_count += 1
 			continue
-		if CLIENT_CHEST_RECOVERY.commit_inventory(save_manager, player.inventory, operation_id, str(save_manager.data.get("world_id", ""))):
-			safely_reconciled.append(operation_id)
-			checkpoint = CLIENT_CHEST_RECOVERY.load_checkpoint(str(save_manager.data.get("world_id", "")))
+		if CLIENT_CHEST_RECOVERY.commit_inventory(save_manager, player.inventory, operation_id, Net.client_chest_world_id, remaining):
+			if remaining == 0:
+				safely_reconciled.append(operation_id)
+			else:
+				waiting_for_space = true
+			checkpoint = CLIENT_CHEST_RECOVERY.load_checkpoint(Net.client_chest_world_id)
+			if op_type == "chest_withdraw" or escrow_deposit:
+				player.inventory.inventory_changed.emit()
+				player.inventory.canisters_changed.emit(player.inventory.get_ore_fill(), player.inventory.get_slag_fill())
 			_applying_client_chest_recovery = false
 		else:
-			save_manager.data["player_inventory"] = previous_inventory
+			save_manager.player_profile["player_inventory"] = previous_inventory
 			save_manager.restore_player_inventory(player.inventory)
 			_applying_client_chest_recovery = false
 			manual_count += 1
 	if not safely_reconciled.is_empty() and not Net.acknowledge_base_chest_inventory_reconciled(safely_reconciled):
 		player.status_message.emit("Сундук: локальный журнал не удалось подтвердить; сохранено для повторной сверки.", 6.0)
+	if waiting_for_space and report_waiting:
+		player.status_message.emit("Освободите место в инвентаре для ожидающих предметов.", 6.0)
 	if manual_count > 0:
 		player.status_message.emit("Сундук: %d операция(и) требуют ручной сверки (тип операции, нехватка места или ошибка сохранения)." % manual_count, 6.0)
 	if not unresolved_ids.is_empty():
@@ -3041,25 +3430,41 @@ func _on_network_base_chest_snapshot_received(snapshot: Dictionary) -> void:
 func _on_network_base_chest_transaction_requested(peer_id: int, operation: Dictionary, request_id: int) -> void:
 	_network_base_chest.transaction_requested(self, peer_id, operation, request_id)
 
-func _on_network_base_chest_operation_status_requested(peer_id: int, owner_id: String, operation_ids: Array) -> void:
+func _on_network_base_chest_operation_status_requested(peer_id: int, owner_id: String, requested_world_id: String, operation_ids: Array) -> void:
 	# The per-world A/B envelope is authoritative after T-60.5.13 integration.
 	# The legacy CFG journal is only a compatibility fallback for IDs absent
 	# from the durable store; it must never override a committed A/B outcome.
-	var durable_owner_status: Dictionary = {}
-	if base_world != null and base_world.chest != null and save_manager != null:
-		var world_id: String = str(save_manager.data.get("world_id", ""))
-		var durable_state: Dictionary = BaseChestTransactionStore.load_latest(world_id)
-		var durable_journal: Dictionary = durable_state.get("operation_journal", {}) as Dictionary
-		durable_owner_status = durable_journal.get(owner_id, {}) as Dictionary
-	var legacy_owner_status: Dictionary = Net._base_chest_host_operation_status.get(owner_id, {}) as Dictionary
+	if save_manager == null or requested_world_id.is_empty() or requested_world_id != save_manager.data.get("world_id", ""):
+		return
+	if base_world == null or base_world.chest == null:
+		return
+	var durable_state: Dictionary = BaseChestTransactionStore.load_latest(requested_world_id)
+	if durable_state.is_empty():
+		return
+	var journal: Dictionary = durable_state.get("operation_journal", {})
+	var owner_operations: Dictionary = journal.get(owner_id, {})
 	var response: Dictionary = {}
+	var cancelled: Dictionary = {}
 	for operation_id in operation_ids:
 		var key: String = str(operation_id)
-		if durable_owner_status.has(key):
-			response[key] = (durable_owner_status[key] as Dictionary).duplicate(true)
-		else:
-			response[key] = legacy_owner_status.get(key, {"resolved": false, "state": "unknown"})
-	Net.send_base_chest_operation_status(peer_id, owner_id, response, base_world.chest.get_save_data() if base_world != null and base_world.chest != null else {}, _base_chest_revision)
+		var status: Dictionary = owner_operations.get(key, {})
+		if bool(status.get("resolved", false)):
+			response[key] = status
+		elif owner_operations.has(key) or owner_operations.size() < 10000:
+			# Requests and status queries share the ordered reliable channel.
+			# A durable cancellation prevents a later request from committing.
+			var cancellation: Dictionary = {"resolved": true, "accepted": false, "state": "rejected",
+				"reason": "cancelled_uncommitted", "revision": _base_chest_revision,
+				"created_unix": int(Time.get_unix_time_from_system())}
+			owner_operations[key] = cancellation
+			cancelled[key] = cancellation
+	var snapshot: Dictionary = base_world.chest.get_save_data()
+	if not cancelled.is_empty():
+		journal[owner_id] = owner_operations
+		if BaseChestTransactionStore.save_state(requested_world_id, _base_chest_revision, snapshot, journal):
+			Net._base_chest_host_operation_status[owner_id] = owner_operations.duplicate(true)
+			response.merge(cancelled)
+	Net.send_base_chest_operation_status(peer_id, owner_id, response, snapshot, _base_chest_revision)
 
 func _on_network_base_chest_change_requested(_peer_id: int, _snapshot: Dictionary, _expected_revision: int, request_id: int) -> void:
 	_network_base_chest.legacy_change_requested(self, _peer_id, _snapshot, _expected_revision, request_id)

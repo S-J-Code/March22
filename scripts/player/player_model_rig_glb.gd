@@ -38,10 +38,15 @@ var _bones: Dictionary = {}
 var _torso_sock: Node3D
 var _head_sock: Node3D
 var _arm_r_sock: Node3D
+var _left_hand: bool = false
+var _hand_sockets: Array[Node3D] = []
+var _rest_offsets: Dictionary = {}
 var _arm_weight: float = 0.0
 var _clip: String = ""
 var _posed: Array[Transform3D] = []    # позы костей после модификатора, для разреза
 var _cut: Dictionary = {}              # ключи уже отрезанных костей
+var _left_grips: Dictionary = {}
+var _grip_nodes: Dictionary = {}
 var _hand_scene_grips: Dictionary = {} # трансформации Grip_* из редакторской сцены
 
 
@@ -64,6 +69,14 @@ func _build_rig() -> void:
 	# Строители родителя крепят всё к _torso и _forearm_r: подставляем сокеты.
 	_torso = _torso_sock
 	_forearm_r = _socket("hand_r", _limb_frame("forearm_r", "hand_r", "hand_r", 0.26))
+	_hand_sockets = [_forearm_r, _socket("hand_l", _limb_frame("forearm_l", "hand_l", "hand_l", 0.26))]
+	for side in ["l", "r"]:
+		var upper := _limb_frame("arm_" + side, "forearm_" + side, "arm_" + side, 0.0).basis
+		var lower := _limb_frame("forearm_" + side, "hand_" + side, "hand_" + side, 0.0).basis
+		for part in ["arm_", "forearm_", "hand_"]:
+			var key: String = part + side
+			var frame: Basis = upper if part == "arm_" else lower
+			_rest_offsets[key] = frame.inverse() * (_skel_to_rig() * _skel.get_bone_global_rest(_bones[key])).basis.orthonormalized()
 	_build_backpack_and_canisters()
 	# Две колбы входят в общий габарит торса, а ранец слегка смещён в сторону.
 	_backpack_node.position.x += 0.03
@@ -324,8 +337,20 @@ func _load_hand_scene_grips() -> void:
 	var packed := load(hand_scene_path) as PackedScene
 	if packed == null:
 		return
-	var state := packed.get_state()
+	var grips: Dictionary = {}
 	var previews: Dictionary = {}
+	_read_grip_transforms(packed.get_state(), grips, previews)
+	for key in grips:
+		_hand_scene_grips[key] = grips[key] * previews.get(key, Transform3D.IDENTITY)
+	_left_grips = _hand_scene_grips.duplicate()
+	if hand_scene_path == "res://scenes/player_hand_attachments.tscn":
+		var left := preload("res://scenes/player_left_hand_attachments.tscn")
+		_read_grip_transforms(left.get_state(), grips, previews)
+		for key in grips:
+			_left_grips[key] = grips[key] * previews.get(key, Transform3D.IDENTITY)
+
+
+func _read_grip_transforms(state: SceneState, grips: Dictionary, previews: Dictionary) -> void:
 	for i in state.get_node_count():
 		var parent_path := String(state.get_node_path(i, true)).trim_prefix("./")
 		var node_name := String(state.get_node_name(i))
@@ -338,18 +363,14 @@ func _load_hand_scene_grips() -> void:
 			is_preview = true
 		else:
 			continue
-		var node_transform := Transform3D.IDENTITY
+		var transforms: Dictionary = previews if is_preview else grips
+		if not transforms.has(grip_name):
+			transforms[grip_name] = Transform3D.IDENTITY
 		for j in state.get_node_property_count(i):
 			if state.get_node_property_name(i, j) == "transform":
-				node_transform = state.get_node_property_value(i, j)
+				transforms[grip_name] = state.get_node_property_value(i, j)
 				break
-		if is_preview:
-			previews[grip_name] = node_transform
-		else:
-			_hand_scene_grips[grip_name] = node_transform
-	for grip_name in _hand_scene_grips:
-		if previews.has(grip_name):
-			_hand_scene_grips[grip_name] = _hand_scene_grips[grip_name] * previews[grip_name]
+
 
 
 # В редакторе BackEquipment задан относительно персонажа в позе покоя.
@@ -395,7 +416,8 @@ func _apply_back_scene_transforms() -> void:
 
 func _apply_hand_scene_grip(grip_name: String, node: Node3D) -> void:
 	if node != null and _hand_scene_grips.has(grip_name):
-		node.transform = _hand_scene_grips[grip_name]
+		_grip_nodes[node] = grip_name
+		node.transform = _left_grips[grip_name] if _left_hand else _hand_scene_grips[grip_name]
 
 
 func set_held_item(item: ItemData, lit: bool = false, burn_left: float = -1.0) -> void:
@@ -475,6 +497,24 @@ func _build_proxies() -> void:
 
 
 # Вызывается модификатором каждый кадр поверх клипа.
+func set_left_hand(left: bool) -> void:
+	if not is_glb or left == _left_hand:
+		return
+	_left_hand = left
+	for item: Node3D in [_pistol_node, _drill_node, _flamer_node, _pickaxe_node, _held_item_node]:
+		item.reparent(_hand_sockets[int(left)], false)
+		if _grip_nodes.has(item):
+			_apply_hand_scene_grip(_grip_nodes[item], item)
+
+
+func _orient_arm(skel: Skeleton3D, key: String, frame: Basis, weight: float) -> void:
+	var bone: int = _bones[key]
+	var pose := skel.get_bone_global_pose(bone)
+	var target: Basis = frame * _rest_offsets[key]
+	pose.basis = pose.basis.orthonormalized().slerp(target.orthonormalized(), weight).scaled_local(pose.basis.get_scale())
+	skel.set_bone_global_pose(bone, pose)
+
+
 func _apply_pose(skel: Skeleton3D) -> void:
 	var to_skel: Basis = _skel_to_rig().basis.orthonormalized().inverse()
 	if not _is_dead_pose:
@@ -487,6 +527,23 @@ func _apply_pose(skel: Skeleton3D) -> void:
 				var arm: Node3D = _arm_l if side == "l" else _arm_r
 				var fore: Node3D = _forearm_l if side == "l" else _forearm_r
 				var upper: Basis = torso * arm.basis.orthonormalized()
+				if _equipped_tool != EquippedTool.NONE and _action_anim == ActionAnim.NONE:
+					var dest: String = str(side)
+					var lower: Basis = upper * fore.basis
+					if _left_hand:
+						dest = "r" if side == "l" else "l"
+						var mirror := Basis.from_scale(Vector3(-1, 1, 1))
+						var mirrored_arm: Basis = torso * mirror * arm.basis
+						upper = mirrored_arm * mirror
+						lower = mirrored_arm * fore.basis * mirror
+					var shoulder := skel.get_bone_parent(_bones["arm_" + dest])
+					if shoulder >= 0 and skel.get_bone_name(shoulder).to_lower().contains("shoulder"):
+						var rest := skel.get_bone_rest(shoulder).basis.orthonormalized().get_rotation_quaternion()
+						skel.set_bone_pose_rotation(shoulder, skel.get_bone_pose_rotation(shoulder).slerp(rest, w))
+					_orient_arm(skel, "arm_" + dest, to_skel * upper, w)
+					_orient_arm(skel, "forearm_" + dest, to_skel * lower, w)
+					_orient_arm(skel, "hand_" + dest, to_skel * lower, w)
+					continue
 				_aim_bone(skel, _bones["arm_" + side], _bones["forearm_" + side],
 					to_skel * (upper * Vector3.DOWN), w)
 				_aim_bone(skel, _bones["forearm_" + side], _bones["hand_" + side],

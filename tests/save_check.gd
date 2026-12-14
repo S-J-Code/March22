@@ -112,7 +112,7 @@ func _initialize() -> void:
 
 	var sm2: SaveManager = SM.new()
 	ck(sm2.load_game("__save_unit"), "файл сейва читается")
-	ck((sm2.data.get("player_inventory", {}) as Dictionary).size() == 11, "в сейве 11 записей инвентаря")
+	ck((sm2.player_profile.get("player_inventory", {}) as Dictionary).size() == 11, "в сейве 11 записей инвентаря")
 	var inv2: InventoryComponent = INV.new()   # пустой, без стартового набора
 	sm2.restore_player_inventory(inv2)
 	ck(inv2.ore_canister_slot.get("item") != null, "канистра восстановлена в слот экипировки")
@@ -189,7 +189,7 @@ func _initialize() -> void:
 	lf.close()
 	var sm3: SaveManager = SM.new()
 	ck(sm3.load_game("__legacy_test"), "старый сейв читается")
-	ck((sm3.data.get("base_stations", {}) as Dictionary).is_empty() and (sm3.data.get("player_inventory", {}) as Dictionary).is_empty(),
+	ck((sm3.data.get("base_stations", {}) as Dictionary).is_empty() and (sm3.player_profile.get("player_inventory", {}) as Dictionary).is_empty(),
 		"отсутствующие разделы подставляются пустыми")
 	var inv3: InventoryComponent = INV.new()
 	inv3._ready()

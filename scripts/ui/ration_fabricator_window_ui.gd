@@ -139,6 +139,12 @@ func refresh() -> void:
 
 
 func _on_recipe_pressed(recipe_id: String) -> void:
+	if Net.is_client():
+		if current_station != null:
+			Net.request_base_chest_transaction({"type": "station_ration", "station_key": current_station.network_station_key,
+				"recipe_id": recipe_id, "revision": Net.base_chest_revision})
+			_status_label.text = "Запрос отправлен хосту."
+		return
 	if current_station == null:
 		return
 	if current_station.start_recipe(recipe_id, _player_inventory, _chest):
@@ -149,6 +155,9 @@ func _on_recipe_pressed(recipe_id: String) -> void:
 
 
 func _on_take_all() -> void:
+	if Net.is_client():
+		Net.withdraw_station_range(current_station, 0, BaseStationsImpl.RationFabricatorStation.OUT_SLOTS, _player_inventory)
+		return
 	if current_station == null or _player_inventory == null:
 		return
 	var moved: int = current_station.take_all_output(_player_inventory)
@@ -157,6 +166,9 @@ func _on_take_all() -> void:
 
 
 func _on_slot_double_clicked(idx: int) -> void:
+	if Net.is_client():
+		Net.withdraw_station_slot(current_station, idx, _player_inventory)
+		return
 	if current_station == null or _player_inventory == null:
 		return
 	var sd: Dictionary = current_station.get_loot_slot(idx)

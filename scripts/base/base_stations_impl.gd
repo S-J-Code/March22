@@ -8,6 +8,7 @@ class BaseChest extends BaseStation:
 
 	var slots: Array[Dictionary] = []
 	const SLOT_COUNT: int = 24
+	var is_primary_chest: bool = false
 
 	func _init() -> void:
 		station_id = "base_chest"
@@ -158,6 +159,8 @@ class OxygenGeneratorStation extends BaseStation:
 			tank_slots[i] = {"item": null, "count": 0, "meta": {}}
 
 	func _process(delta: float) -> void:
+		if Net.mode == Net.MODE_CLIENT:
+			return
 		var working: bool = false
 		if reservoir_o2 > 0.01:
 			for i in range(TANK_SLOTS):
@@ -269,7 +272,7 @@ class OxygenGeneratorStation extends BaseStation:
 		reservoir_o2 = clampf(float(d.get("reservoir_o2", MAX_RESERVOIR)), 0.0, MAX_RESERVOIR)
 		tank_slots = SaveManager.deserialize_slot_array(d.get("tank_slots", []), TANK_SLOTS)
 		# Досчитываем заправку баллонов за время отсутствия игрока (до 1 часа).
-		if d.has("saved_at_unix") and reservoir_o2 > 0.01:
+		if Net.mode != Net.MODE_CLIENT and d.has("saved_at_unix") and reservoir_o2 > 0.01:
 			var elapsed: float = clampf(Time.get_unix_time_from_system() - float(d["saved_at_unix"]), 0.0, 3600.0)
 			var step: float = 1.0
 			while elapsed > 0.0 and reservoir_o2 > 0.01:
@@ -356,6 +359,8 @@ class RationFabricatorStation extends BaseStation:
 			output_slots[i] = {"item": null, "count": 0, "meta": {}}
 
 	func _process(delta: float) -> void:
+		if Net.mode == Net.MODE_CLIENT:
+			return
 		if active_recipe_id == "":
 			_refresh_indicator()
 			return
@@ -538,6 +543,8 @@ class SolarArrayStation extends BaseStation:
 			slots[i] = {"item": null, "count": 0, "meta": {}}
 
 	func _process(delta: float) -> void:
+		if Net.mode == Net.MODE_CLIENT:
+			return
 		var working: bool = false
 		for i in range(CHARGE_SLOTS):
 			var sd: Dictionary = slots[i]
@@ -761,6 +768,8 @@ class OreSorterStation extends BaseStation:
 		return false  # в выходные ячейки вручную класть нельзя
 
 	func _process(delta: float) -> void:
+		if Net.mode == Net.MODE_CLIENT:
+			return
 		if not is_running:
 			return
 
@@ -884,7 +893,7 @@ class OreSorterStation extends BaseStation:
 			_accum[int(k)] = float(acc_raw[k])
 
 		# Досчитываем переработку руды за время отсутствия игрока на базе
-		if is_running and d.has("saved_at_unix"):
+		if Net.mode != Net.MODE_CLIENT and is_running and d.has("saved_at_unix"):
 			var elapsed: float = clampf(Time.get_unix_time_from_system() - float(d["saved_at_unix"]), 0.0, 3600.0)
 			var step: float = 1.0
 			while elapsed > 0.0 and is_running:
@@ -960,6 +969,8 @@ class WorkbenchStation extends BaseStation:
 		return {"base_rate_per_sec": 1.5, "boost_rate_per_sec": 18.0, "boost_bat_per_ore": 100.0, "boost_ores": ["ore_lumit"]}
 
 	func _process(delta: float) -> void:
+		if Net.mode == Net.MODE_CLIENT:
+			return
 		var working: bool = _step_processes(delta)
 		var now_ms: int = Time.get_ticks_msec()
 		if working and now_ms - _last_emit_ms >= 200:
@@ -1303,7 +1314,7 @@ class WorkbenchStation extends BaseStation:
 		boost_bat_left = maxf(0.0, float(d.get("boost_bat_left", 0.0)))
 		dew_queue = maxi(0, int(d.get("dew_queue", 0)))
 		dew_progress = maxf(0.0, float(d.get("dew_progress", 0.0)))
-		if d.has("saved_at_unix"):
+		if Net.mode != Net.MODE_CLIENT and d.has("saved_at_unix"):
 			var elapsed: float = clampf(Time.get_unix_time_from_system() - float(d["saved_at_unix"]), 0.0, 3600.0)
 			var step: float = 1.0
 			while elapsed > 0.0:

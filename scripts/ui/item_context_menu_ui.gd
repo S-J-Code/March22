@@ -11,6 +11,7 @@ enum ActionId {
 	CLEAR_HOTBAR = 7,
 	UNLOAD = 8,
 	SPLIT_STACK = 9,
+	DEPOSIT_AMOUNT = 10,
 }
 
 signal action_selected(action_id: int, context: Dictionary)
@@ -48,6 +49,11 @@ func open_for_slot(context: Dictionary, screen_pos: Vector2) -> void:
 	if is_loot:
 		add_item("Забрать в инвентарь", ActionId.TAKE_LOOT)
 	else:
+		var chest := InventorySlotUI.active_loot_owner as BaseStationsImpl.BaseChest
+		if is_instance_valid(chest) and container_id in ["backpack", "belt", "chest"] \
+				and item.can_drop and item.max_stack > 1 and int(slot_data.get("count", 0)) > 1:
+			context["deposit_chest"] = chest
+			add_item("Положить в сундук…", ActionId.DEPOSIT_AMOUNT)
 		# Действия в зависимости от типа предмета
 		match item.item_type:
 			ItemData.ItemType.RATION:

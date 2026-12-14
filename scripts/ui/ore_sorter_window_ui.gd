@@ -34,7 +34,10 @@ func _init() -> void:
 	_toggle_btn.focus_mode = Control.FOCUS_NONE
 	_toggle_btn.pressed.connect(func():
 		if current_sorter:
-			current_sorter.toggle_running()
+			if Net.is_client():
+				Net.request_base_station_action(current_sorter.network_station_key, "sorter_stop" if current_sorter.is_running else "sorter_start")
+			else:
+				current_sorter.toggle_running()
 	)
 	content_box.add_child(_toggle_btn)
 
@@ -125,6 +128,9 @@ func refresh() -> void:
 
 
 func _on_slot_double_clicked(idx: int) -> void:
+	if Net.is_client():
+		Net.withdraw_station_slot(current_sorter, idx, _player_inventory)
+		return
 	if current_sorter == null or _player_inventory == null:
 		return
 	var sd: Dictionary = current_sorter.get_loot_slot(idx)
@@ -141,6 +147,9 @@ func _on_slot_double_clicked(idx: int) -> void:
 
 
 func _on_take_all_ores() -> void:
+	if Net.is_client():
+		Net.withdraw_station_range(current_sorter, BaseStationsImpl.OreSorterStation.INPUT_SLOTS, BaseStationsImpl.OreSorterStation.TOTAL_SLOTS, _player_inventory)
+		return
 	if current_sorter == null:
 		return
 	for i in range(BaseStationsImpl.OreSorterStation.INPUT_SLOTS, BaseStationsImpl.OreSorterStation.TOTAL_SLOTS):

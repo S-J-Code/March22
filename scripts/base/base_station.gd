@@ -9,6 +9,8 @@ class_name BaseStation extends StaticBody3D
 @export var box_color: Color = Color(0.35, 0.45, 0.58)
 @export var interact_range: float = 3.2
 
+var network_station_key: String = ""
+
 var _mesh_inst: MeshInstance3D
 var _indicator_mat: StandardMaterial3D
 

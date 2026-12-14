@@ -135,6 +135,23 @@ func refresh() -> void:
 
 
 func _on_quick_refill() -> void:
+	if Net.is_client():
+		if current_station == null or _player_inventory == null:
+			return
+		var tank: Dictionary = _player_inventory.get_slot("o2_tank", 0)
+		var item: ItemData = tank.get("item") as ItemData
+		var fill: Vector2 = _player_inventory.get_o2_fill()
+		var amount: float = minf(fill.y - fill.x, current_station.reservoir_o2)
+		if item == null or amount <= 0.5:
+			_status_label.text = "Заправка недоступна."
+			return
+		var request_id: int = Net.request_base_chest_transaction({
+			"type": "station_refill", "station_key": current_station.network_station_key, "revision": Net.base_chest_revision,
+			"source_container": "o2_tank", "source_index": 0, "item_id": item.id, "count": 1, "meta": tank.get("meta", {}),
+			"refill_amount": amount,
+		})
+		_status_label.text = "Запрос отправлен хосту." if request_id > 0 else "Не удалось отправить запрос."
+		return
 	if current_station == null:
 		return
 	if _player == null:
@@ -145,6 +162,14 @@ func _on_quick_refill() -> void:
 
 
 func _on_reload_filter() -> void:
+	if Net.is_client():
+		if current_station != null:
+			var request_id: int = Net.request_base_chest_transaction({
+				"type": "station_filter", "station_key": current_station.network_station_key,
+				"revision": Net.base_chest_revision,
+			})
+			_status_label.text = "Запрос отправлен хосту." if request_id > 0 else "Не удалось отправить запрос."
+		return
 	if current_station == null:
 		return
 	if current_station.reservoir_o2 >= BaseStationsImpl.OxygenGeneratorStation.MAX_RESERVOIR - 1.0:
@@ -158,6 +183,9 @@ func _on_reload_filter() -> void:
 
 
 func _on_slot_double_clicked(idx: int) -> void:
+	if Net.is_client():
+		Net.withdraw_station_slot(current_station, idx, _player_inventory)
+		return
 	if current_station == null or _player_inventory == null:
 		return
 	var sd: Dictionary = current_station.get_loot_slot(idx)

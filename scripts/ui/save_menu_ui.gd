@@ -371,11 +371,7 @@ func refresh_slot_info() -> void:
 
 		var body: Label = card.get_node("Box/Body") as Label
 		if exists:
-			var f := FileAccess.open(save_manager.get_slot_path(slot_id), FileAccess.READ)
-			var parsed: Variant = JSON.parse_string(f.get_as_text()) if f else {}
-			if f:
-				f.close()
-			var d: Dictionary = parsed if typeof(parsed) == TYPE_DICTIONARY else {}
+			var d: Dictionary = save_manager.get_slot_world(slot_id)
 			var mseed: int = int(d.get("master_seed", 0))
 			var clvl: int = int(d.get("current_level", 0))
 			var max_l: int = int(d.get("max_unlocked_level", 1))
@@ -401,5 +397,11 @@ func refresh_slot_info() -> void:
 func _on_delete_slot() -> void:
 	if save_manager == null or not save_manager.has_save(_selected_slot):
 		return
-	DirAccess.remove_absolute(save_manager.get_slot_path(_selected_slot))
+	var path: String = save_manager.get_slot_path(_selected_slot)
+	for suffix in [".bak", "", ".tmp"]:
+		if FileAccess.file_exists(path + suffix):
+			var error := DirAccess.remove_absolute(path + suffix)
+			if error != OK:
+				push_error("Save menu: failed to delete slot (error %d)" % error)
+				break
 	refresh_slot_info()

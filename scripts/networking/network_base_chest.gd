@@ -1,6 +1,8 @@
 # Authoritative shared base chest transaction handlers.
 extends RefCounted
 
+const RESOURCE_PAYMENT = preload("res://scripts/base/resource_payment.gd")
+
 func transaction_result_received(main, _request_id: int, accepted: bool, snapshot: Dictionary, _revision: int, _reason: String) -> void:
 	if accepted:
 		snapshot_received(main, snapshot)
@@ -15,6 +17,8 @@ func snapshot_received(main, snapshot: Dictionary) -> void:
 
 func transaction_requested(main, peer_id: int, operation: Dictionary, request_id: int) -> void:
 	if Net.mode != Net.MODE_HOST or main.base_world == null or main.base_world.chest == null:
+		return
+	if main.save_manager == null or operation.get("world_id", "") != main.save_manager.data.get("world_id", ""):
 		return
 	# Return cached result for duplicate/replayed request IDs without reapplying.
 	if main._base_chest_processed_request_ids.has(peer_id) and (main._base_chest_processed_request_ids[peer_id] as Dictionary).has(request_id):
@@ -49,10 +53,68 @@ func transaction_requested(main, peer_id: int, operation: Dictionary, request_id
 		return
 	var accepted := false
 	var reason := "invalid_operation"
+	var changed_station: BaseStation = null
+	var previous_station: Dictionary = {}
 	# Suppress per-slot chest signals while applying one atomic host transaction.
 	main._applying_network_chest_snapshot = true
 	# Client requests a single item from a chest slot. Host removes it from canonical state.
-	if str(operation.get("type", "")) in ["chest_withdraw_one", "chest_withdraw"]:
+	var kind: String = str(operation.get("type", ""))
+	var station_key: String = str(operation.get("station_key", ""))
+	if kind in ["chest_deposit", "chest_withdraw", "station_ration", "station_refill", "chest_slot_move", "chest_split_stack"] and not station_key.is_empty():
+		for station in main.base_world.get_all_stations():
+			if station.network_station_key == station_key and station != main.base_world.chest and station.has_method("get_loot_slot") and station.has_method("load_save_data"):
+				changed_station = station
+				break
+		var actor: Vector3 = main._get_network_actor_position(peer_id)
+		if int(operation.get("revision", -1)) != main._base_chest_revision:
+			reason = "stale_revision"
+		elif changed_station == null or not actor.is_finite() or actor.distance_squared_to(changed_station.global_position) > pow(changed_station.interact_range + 1.0, 2):
+			reason = "station_unavailable"
+		else:
+			previous_station = changed_station.call("get_save_data")
+			accepted = _apply_station_operation(changed_station, operation, main.base_world.chest)
+			reason = "station_operation_rejected"
+	elif operation.get("type", "") == "station_filter":
+		var actor: Vector3 = main._get_network_actor_position(peer_id)
+		for station in main.base_world.get_all_stations():
+			if station is BaseStationsImpl.OxygenGeneratorStation and station.network_station_key == operation.get("station_key", ""):
+				changed_station = station
+				break
+		if int(operation.get("revision", -1)) != main._base_chest_revision:
+			reason = "stale_revision"
+		elif changed_station == null or not actor.is_finite() or actor.distance_squared_to(changed_station.global_position) > pow(changed_station.interact_range + 1.0, 2):
+			reason = "station_unavailable"
+		else:
+			previous_station = changed_station.call("get_save_data")
+			accepted = bool(changed_station.call("reload_filter", null, main.base_world.chest))
+			reason = "filter_full_or_missing"
+	elif operation.get("type", "") == "workbench_craft":
+		var recipe: Dictionary = CraftRecipes.get_recipe(str(operation.get("recipe_id", "")))
+		var cost: Dictionary = RESOURCE_PAYMENT.cost(recipe)
+		var personal: Variant = operation.get("personal", null)
+		var station: BaseStation = null
+		for candidate in main.base_world.get_all_stations():
+			if candidate is BaseStationsImpl.WorkbenchStation and candidate.network_station_key == operation.get("station_key", ""):
+				station = candidate
+				break
+		var actor: Vector3 = main._get_network_actor_position(peer_id)
+		if int(operation.get("revision", -1)) != main._base_chest_revision:
+			reason = "stale_revision"
+		elif station == null or not actor.is_finite() or actor.distance_squared_to(station.global_position) > pow(station.interact_range + 1.0, 2):
+			reason = "workbench_unavailable"
+		elif cost.is_empty() or not personal is Dictionary:
+			reason = "invalid_recipe"
+		else:
+			var shared: Variant = RESOURCE_PAYMENT.shared_share(cost, personal)
+			var plan: Variant = RESOURCE_PAYMENT.plan(shared, null, main.base_world.chest) if shared is Dictionary else null
+			if plan is Array:
+				RESOURCE_PAYMENT.apply(plan, null, main.base_world.chest)
+				main.base_world.chest._update_label()
+				main.base_world.chest.loot_changed.emit()
+				accepted = true
+			else:
+				reason = "insufficient_resources"
+	elif str(operation.get("type", "")) in ["chest_withdraw_one", "chest_withdraw"]:
 		var expected_revision := int(operation.get("revision", -1))
 		var slot_idx := int(operation.get("slot", -1))
 		if expected_revision != main._base_chest_revision:
@@ -230,12 +292,11 @@ func transaction_requested(main, peer_id: int, operation: Dictionary, request_id
 	if accepted:
 		main._base_chest_revision += 1
 	var snapshot: Dictionary = main.base_world.chest.get_save_data()
-	if not main._base_chest_processed_request_ids.has(peer_id):
-		main._base_chest_processed_request_ids[peer_id] = {}
-	var peer_cache: Dictionary = main._base_chest_processed_request_ids[peer_id]
-	peer_cache[request_id] = {"accepted": accepted, "reason": "ok" if accepted else reason}
-	while peer_cache.size() > 128:
-		peer_cache.erase(peer_cache.keys()[0])
+	if accepted and changed_station != null:
+		var latest: Dictionary = BaseChestTransactionStore.load_latest(world_id)
+		var station_states: Dictionary = latest.get("chest_snapshot", {}).get("station_states", {}).duplicate(true)
+		station_states[changed_station.network_station_key] = changed_station.call("get_save_data")
+		snapshot["station_states"] = station_states
 	# Commit chest snapshot and terminal operation record together in the A/B store.
 	# The old generation remains recoverable if writing the new generation fails.
 	world_id = str(main.save_manager.data.get("world_id", "")) if main.save_manager != null else ""
@@ -253,6 +314,9 @@ func transaction_requested(main, peer_id: int, operation: Dictionary, request_id
 		# Store failure must not leave an unjournaled in-memory chest mutation.
 		main._applying_network_chest_snapshot = true
 		main.base_world.chest.load_save_data(previous_snapshot)
+		if changed_station != null and not previous_station.is_empty():
+			previous_station.erase("saved_at_unix")
+			changed_station.call("load_save_data", previous_station)
 		main._applying_network_chest_snapshot = false
 		if accepted:
 			main._base_chest_revision = maxi(0, main._base_chest_revision - 1)
@@ -261,6 +325,13 @@ func transaction_requested(main, peer_id: int, operation: Dictionary, request_id
 		reason = "durable_store_failed"
 		push_error("Net chest: durable snapshot+journal commit failed; mutation rolled back")
 		return
+	# A retry must never see an accepted result before the durable commit.
+	if not main._base_chest_processed_request_ids.has(peer_id):
+		main._base_chest_processed_request_ids[peer_id] = {}
+	var peer_cache: Dictionary = main._base_chest_processed_request_ids[peer_id]
+	peer_cache[request_id] = {"accepted": accepted, "reason": "ok" if accepted else reason}
+	while peer_cache.size() > 128:
+		peer_cache.erase(peer_cache.keys()[0])
 	# Broadcast only after the combined durable snapshot+journal generation exists.
 	if accepted:
 		Net.broadcast_base_chest_snapshot(snapshot, main._base_chest_revision)
@@ -285,3 +356,76 @@ func legacy_change_requested(main, _peer_id: int, _snapshot: Dictionary, _expect
 	# operation endpoint will validate individual moves and update host state.
 	Net.reject_base_chest_transaction(request_id)
 	Net.broadcast_base_chest_snapshot(main.base_world.chest.get_save_data(), main._base_chest_revision)
+
+
+func _apply_station_operation(station: BaseStation, operation: Dictionary, chest: BaseStationsImpl.BaseChest) -> bool:
+	var kind: String = str(operation["type"])
+	if kind == "station_ration":
+		return station is BaseStationsImpl.RationFabricatorStation and bool(station.call("start_recipe", str(operation.get("recipe_id", "")), null, chest))
+	if kind == "station_refill":
+		if not station is BaseStationsImpl.OxygenGeneratorStation or operation.get("item_id", "") != "o2_tank":
+			return false
+		var oxygen: BaseStationsImpl.OxygenGeneratorStation = station
+		var meta: Variant = operation.get("meta", {})
+		if not meta is Dictionary:
+			return false
+		var charge: float = float(meta.get("charge", 0.0))
+		var amount: float = float(operation.get("refill_amount", 0.0))
+		var limit: float = float(meta.get("max_charge", 100.0))
+		if not is_finite(charge) or not is_finite(amount) or not is_finite(limit) or charge < 0.0 or amount <= 0.0 or limit > 1000.0:
+			return false
+		if charge + amount > limit + 0.001 or amount > oxygen.reservoir_o2 + 0.001:
+			return false
+		oxygen.reservoir_o2 = maxf(0.0, oxygen.reservoir_o2 - amount)
+		oxygen.state_changed.emit()
+		return true
+	if kind == "chest_split_stack":
+		if not station is BaseStationsImpl.BaseChest:
+			return false
+		var container: BaseStationsImpl.BaseChest = station
+		var index: int = int(operation.get("slot", -1))
+		var count: int = int(operation.get("count", 0))
+		var source: Dictionary = container.get_loot_slot(index)
+		var item: ItemData = source.get("item") as ItemData
+		if item == null or item.max_stack <= 1 or count <= 0 or count >= int(source["count"]) or not source.get("meta", {}).is_empty():
+			return false
+		for free_index in range(container.slots.size()):
+			if container.get_loot_slot(free_index).get("item") == null:
+				container.set_loot_slot(index, {"item": item, "count": int(source["count"]) - count, "meta": {}})
+				container.set_loot_slot(free_index, {"item": item, "count": count, "meta": {}})
+				return true
+		return false
+	if kind == "chest_slot_move":
+		if not station is BaseStationsImpl.BaseChest:
+			return false
+		var source_index: int = int(operation.get("from", -1))
+		var target_index: int = int(operation.get("to", -1))
+		var container: BaseStationsImpl.BaseChest = station
+		if source_index < 0 or target_index < 0 or source_index >= container.slots.size() or target_index >= container.slots.size() or source_index == target_index:
+			return false
+		var source: Dictionary = container.get_loot_slot(source_index)
+		var target: Dictionary = container.get_loot_slot(target_index)
+		if source.get("item") == null:
+			return false
+		container.set_loot_slot(source_index, target)
+		container.set_loot_slot(target_index, source)
+		return true
+	var index: int = int(operation.get("target_slot" if kind == "chest_deposit" else "slot", -1))
+	var count: int = int(operation.get("count", 0))
+	var meta: Variant = operation.get("meta", {})
+	if index < 0 or index >= int(station.call("get_loot_slot_count")) or count <= 0 or not meta is Dictionary:
+		return false
+	var slot: Dictionary = station.call("get_loot_slot", index)
+	var existing: ItemData = slot.get("item") as ItemData
+	if kind == "chest_withdraw":
+		if existing == null or existing.id != operation.get("item_id", "") or slot.get("meta", {}) != meta or int(slot["count"]) < count:
+			return false
+		slot = slot.duplicate(true)
+		slot["count"] = int(slot["count"]) - count
+		station.call("set_loot_slot", index, slot if int(slot["count"]) > 0 else {"item": null, "count": 0, "meta": {}})
+		return true
+	var item: ItemData = GameDB.make_item_data(str(operation.get("item_id", "")))
+	if existing != null or item == null or count > item.max_stack or not bool(station.call("can_accept_loot_slot", index, item)):
+		return false
+	station.call("set_loot_slot", index, {"item": item, "count": count, "meta": meta.duplicate(true)})
+	return true

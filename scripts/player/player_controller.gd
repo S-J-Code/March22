@@ -1253,8 +1253,9 @@ func _physics_process(delta: float) -> void:
 		else:
 			is_slagging = inventory.get_slag_fill().x >= delta * slag_dump_speed
 
-	var was_digging: bool = _dig_particles != null and _dig_particles.emitting and _disin_active
+	var was_digging: bool = _disin_active
 	if is_digging:
+		_dig_particles.emitting = false
 		if NetUtil.is_offline():
 			var drill_eff: float = InventoryComponent.get_efficiency_mult(inventory.get_selected_slot())
 			var drill_wear_bat_mult: float = 1.0 / maxf(drill_eff, 0.55)
@@ -1324,8 +1325,6 @@ func _physics_process(delta: float) -> void:
 							has_ore, has_slag, blocked_ore, blocked_rock), 2.0)
 						_last_warning_time = Time.get_ticks_msec()
 					if rock_units > 0.0 or ore_d.size() > 0:
-						_dig_particles.global_position = Vector3(dig_target.x, 0.7, dig_target.z)
-						_dig_particles.emitting = true
 						if not ore_d.is_empty():
 							_disin_is_ore = true
 							_disin_color = _dig_chunk_color(ore_d)
@@ -1385,23 +1384,12 @@ func _physics_process(delta: float) -> void:
 	# ══ Тикаем таймер применения предмета ══
 	_tick_timed_action(delta)
 
-	if _disintegrator_vfx:
-		if _disin_active and _model_rig:
-			_disintegrator_vfx.set_suction_state(
-				true,
-				_model_rig.get_drill_nozzle_world_pos(),
-				Vector3(_disin_pos.x, 0.7, _disin_pos.z),
-				_disin_color,
-				_disin_is_ore
-			)
-		else:
-			var noz: Vector3 = _model_rig.get_drill_nozzle_world_pos() if _model_rig else Vector3.ZERO
-			_disintegrator_vfx.set_suction_state(false, noz, Vector3.ZERO)
-		_disin_active = false
 	_tick_held_flare(delta)
 	_sync_held_item_visual()
 	if _model_rig:
 		_model_rig.set_action_anim(_action_anim if _action_timer > 0.0 else PlayerModelRig.ActionAnim.NONE)
+		if _model_rig is PlayerModelRigGLB and inventory != null:
+			(_model_rig as PlayerModelRigGLB).set_left_hand(inventory.get_selected_target().get("container") == "hand_left")
 		_model_rig.set_equipped_tool(_resolve_equipped_tool())
 		_model_rig.set_pistol_battery_visible(has_selected_pistol_battery())
 		_model_rig.update_animation_v2(
@@ -1416,6 +1404,20 @@ func _physics_process(delta: float) -> void:
 			is_sneaking,
 			survival.is_exhausted if survival else false
 		)
+
+	if _disintegrator_vfx:
+		var nozzle: Vector3 = _model_rig.get_drill_nozzle_world_pos() if _model_rig else Vector3.ZERO
+		if _disin_active and _model_rig:
+			var target := Vector3(_disin_pos.x, nozzle.y, _disin_pos.z)
+			var suction_direction: Vector3 = (target - nozzle).normalized()
+			var ray := PhysicsRayQueryParameters3D.create(nozzle, target + suction_direction * dig_radius, 1)
+			var hit: Dictionary = get_world_3d().direct_space_state.intersect_ray(ray)
+			if not hit.is_empty():
+				target = hit["position"]
+			_disintegrator_vfx.set_suction_state(true, nozzle, target, _disin_color, _disin_is_ore)
+		else:
+			_disintegrator_vfx.set_suction_state(false, nozzle)
+	_disin_active = false
 
 	if _model_rig and inventory:
 		var ore_fill: Vector2 = inventory.get_ore_fill()
@@ -2232,9 +2234,7 @@ func apply_network_brush_commit(commit: Dictionary) -> void:
 				SoundManager.instance.play_2d("ore_ping", -16.0, 0.10, 260)
 			_disin_pos = pos
 			_disin_active = rock_removed > 0.0 or not ore_collected.is_empty()
-			if _disin_active and _dig_particles != null:
-				_dig_particles.global_position = Vector3(pos.x, 0.7, pos.z)
-				_dig_particles.emitting = true
+			if _disin_active:
 				_disin_is_ore = not ore_collected.is_empty()
 				_disin_color = _dig_chunk_color(ore_collected)
 			NoiseBus.emit_continuous("player_drill", pos, "drill_ore" if not ore_collected.is_empty() else ("drill_rock" if rock_removed > 0.0 else "drill_idle"), 1.0)
