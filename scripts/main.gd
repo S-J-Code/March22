@@ -3042,11 +3042,23 @@ func _on_network_base_chest_transaction_requested(peer_id: int, operation: Dicti
 	_network_base_chest.transaction_requested(self, peer_id, operation, request_id)
 
 func _on_network_base_chest_operation_status_requested(peer_id: int, owner_id: String, operation_ids: Array) -> void:
-	var owner_status: Dictionary = Net._base_chest_host_operation_status.get(owner_id, {})
+	# The per-world A/B envelope is authoritative after T-60.5.13 integration.
+	# The legacy CFG journal is only a compatibility fallback for IDs absent
+	# from the durable store; it must never override a committed A/B outcome.
+	var durable_owner_status: Dictionary = {}
+	if base_world != null and base_world.chest != null and save_manager != null:
+		var world_id: String = str(save_manager.data.get("world_id", ""))
+		var durable_state: Dictionary = BaseChestTransactionStore.load_latest(world_id)
+		var durable_journal: Dictionary = durable_state.get("operation_journal", {}) as Dictionary
+		durable_owner_status = durable_journal.get(owner_id, {}) as Dictionary
+	var legacy_owner_status: Dictionary = Net._base_chest_host_operation_status.get(owner_id, {}) as Dictionary
 	var response: Dictionary = {}
 	for operation_id in operation_ids:
 		var key: String = str(operation_id)
-		response[key] = owner_status.get(key, {"resolved": false, "state": "unknown"})
+		if durable_owner_status.has(key):
+			response[key] = (durable_owner_status[key] as Dictionary).duplicate(true)
+		else:
+			response[key] = legacy_owner_status.get(key, {"resolved": false, "state": "unknown"})
 	Net.send_base_chest_operation_status(peer_id, owner_id, response, base_world.chest.get_save_data() if base_world != null and base_world.chest != null else {}, _base_chest_revision)
 
 func _on_network_base_chest_change_requested(_peer_id: int, _snapshot: Dictionary, _expected_revision: int, request_id: int) -> void:
