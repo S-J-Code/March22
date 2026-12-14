@@ -7,12 +7,15 @@ const TEMP_PATH: String = PATH + ".tmp"
 const BACKUP_PATH: String = PATH + ".bak"
 
 static func load_checkpoint(world_id: String = "") -> Dictionary:
+	# A valid primary checkpoint for another world must not hide a matching
+	# backup from the requested world. Validate world identity per candidate.
 	var parsed := _read_json(PATH)
-	if parsed.is_empty():
-		parsed = _read_json(BACKUP_PATH)
-	if not world_id.is_empty() and str(parsed.get("world_id", "")) != world_id:
-		return {}
-	return parsed
+	if not parsed.is_empty() and (world_id.is_empty() or str(parsed.get("world_id", "")) == world_id):
+		return parsed
+	parsed = _read_json(BACKUP_PATH)
+	if not parsed.is_empty() and (world_id.is_empty() or str(parsed.get("world_id", "")) == world_id):
+		return parsed
+	return {}
 
 static func has_applied(checkpoint: Dictionary, operation_id: String) -> bool:
 	var applied: Array = checkpoint.get("applied_operations", [])
@@ -55,7 +58,16 @@ static func _read_json(path: String) -> Dictionary:
 	if file == null:
 		return {}
 	var parsed: Variant = JSON.parse_string(file.get_as_text())
-	return parsed as Dictionary if parsed is Dictionary and int(parsed.get("schema", 0)) == 1 else {}
+	file.close()
+	if not parsed is Dictionary:
+		return {}
+	var checkpoint: Dictionary = parsed as Dictionary
+	if int(checkpoint.get("schema", 0)) != 1 or str(checkpoint.get("world_id", "")).is_empty():
+		return {}
+	if not (checkpoint.get("player_inventory", null) is Dictionary) \\
+		or not (checkpoint.get("applied_operations", null) is Array):
+		return {}
+	return checkpoint.duplicate(true)
 
 static func _write_checkpoint(data: Dictionary) -> bool:
 	var file := FileAccess.open(TEMP_PATH, FileAccess.WRITE)
