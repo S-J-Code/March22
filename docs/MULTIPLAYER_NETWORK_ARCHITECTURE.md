@@ -1072,3 +1072,10 @@ Required invariants: a selected store generation always contains both its chest 
 - Legacy CFG используется только как compatibility fallback для operation IDs, отсутствующих в durable A/B журнале; устаревшая CFG запись не может переопределить terminal outcome из A/B.
 - Это закрывает сценарий, когда A/B commit прошёл, legacy mirror не записался/устарел, а клиент после reconnect получал unknown вместо terminal статуса и оставлял операцию на ручную сверку.
 - Commit: 352d871. Статическая проверка; Godot 4.7.2 parser/runtime, host restart и reconnect fault injection не запускались.
+
+
+### T-60.5.16 — client checkpoint validation and world-specific backup fallback (2026-12-14)
+- `ClientChestInventoryRecovery._read_json()` now validates schema, non-empty world identity, and expected types for the saved inventory and applied-operation list before exposing a checkpoint to recovery code.
+- `load_checkpoint(world_id)` checks primary and backup independently by requested world ID. A structurally valid primary checkpoint belonging to another world no longer blocks trying a matching backup checkpoint.
+- This is defensive checkpoint parsing/world isolation; it does not change item transaction semantics or establish end-to-end exactly-once. Godot 4.7.2 parser/runtime, malformed-file fault injection, and reconnect tests remain unrun.
+- Commit: `7f4b045`.
