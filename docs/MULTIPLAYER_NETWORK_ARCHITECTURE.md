@@ -1065,3 +1065,10 @@ Required invariants: a selected store generation always contains both its chest 
 - A/B store содержит chest snapshot + terminal operation outcome и остаётся commit boundary; при ошибке зеркала хост обновляет in-memory status journal из durable envelope, пишет диагностическую ошибку и всё равно отправляет уже зафиксированный результат клиенту.
 - Это не исправляет отказ самой A/B записи: в таком случае rollback и suppression ACK сохраняются. Не заявляет exactly-once для личного инвентаря клиента.
 - Commit: `f2e3360`. Статическая проверка порядка commit/ACK; Godot 4.7.2 parser/runtime и fault injection не запускались.
+
+
+### T-60.5.15 — status reconciliation reads authoritative A/B journal (2026-12-14)
+- Исправлен источник host operation status при reconnect: main.gd теперь сначала читает owner operation journal из актуальной per-world A/B generation.
+- Legacy CFG используется только как compatibility fallback для operation IDs, отсутствующих в durable A/B журнале; устаревшая CFG запись не может переопределить terminal outcome из A/B.
+- Это закрывает сценарий, когда A/B commit прошёл, legacy mirror не записался/устарел, а клиент после reconnect получал unknown вместо terminal статуса и оставлял операцию на ручную сверку.
+- Commit: 352d871. Статическая проверка; Godot 4.7.2 parser/runtime, host restart и reconnect fault injection не запускались.
