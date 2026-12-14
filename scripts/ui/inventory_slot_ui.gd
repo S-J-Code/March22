@@ -409,6 +409,10 @@ func _drop_data(_at_position: Vector2, data: Variant) -> void:
 				"from": from_i,
 				"to": slot_index,
 			})
+		elif from_c == "loot" and container_id != "loot" and src_loot != null:
+			var chest_window: Variant = src_loot.get_meta("chest_window_ui", null)
+			if chest_window != null and chest_window.has_method("request_client_drag_withdraw"):
+				chest_window.call("request_client_drag_withdraw", from_i, container_id, slot_index)
 		elif container_id == "loot" and from_c not in ["loot", "hotbar"] and loot_owner != null:
 			var chest_window: Variant = loot_owner.get_meta("chest_window_ui", null)
 			if chest_window != null and chest_window.has_method("is_client_deposit_source_pending") and chest_window.call("is_client_deposit_source_pending", from_c, from_i):
