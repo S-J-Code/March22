@@ -106,9 +106,11 @@ func bind_inventory(inv: InventoryComponent) -> void:
 
 
 func bind_stats(st: PlayerStatsComponent) -> void:
+	if player_stats != null and player_stats != st:
+		player_stats.set_stat_bonuses({})
 	player_stats = st
 	if player_stats:
-		max_stamina = player_stats.get_max_stamina()
+		sync_stat_buffs()
 	stats_changed.emit()
 
 
@@ -298,14 +300,46 @@ func get_dig_multiplier() -> float:
 	return mult
 
 
+# Пересчитываем временные характеристики из активных эффектов.
+# Вызывается также после восстановления сохранения.
+func sync_stat_buffs() -> void:
+	if player_stats == null:
+		return
+	var definitions: Dictionary = _buff_cfg().get("stat_buffs", {})
+	var bonuses: Dictionary = {}
+	for buff_id: String in active_buffs:
+		var definition: Dictionary = definitions.get(buff_id, {})
+		var values: Dictionary = definition.get("stats", {})
+		for stat_id: String in values:
+			bonuses[stat_id] = int(bonuses.get(stat_id, 0)) + int(values[stat_id])
+	player_stats.set_stat_bonuses(bonuses)
+	max_stamina = player_stats.get_max_stamina()
+	stamina = minf(stamina, max_stamina)
+
+
+func apply_configured_stat_buff(buff_id: String) -> bool:
+	var definitions: Dictionary = _buff_cfg().get("stat_buffs", {})
+	var definition: Dictionary = definitions.get(buff_id, {})
+	var duration: float = float(definition.get("duration_sec", 0.0))
+	if buff_id.is_empty() or duration <= 0.0:
+		return false
+	apply_buff(buff_id, duration)
+	return true
+
+
 func apply_buff(buff_id: String, duration: float) -> void:
+	if buff_id.is_empty() or duration <= 0.0:
+		return
+	# Повторное употребление обновляет длительность без сложения бонусов.
 	active_buffs[buff_id] = duration
+	sync_stat_buffs()
 	buffs_changed.emit(active_buffs.duplicate())
 	stats_changed.emit()
 
 
 func remove_buff(buff_id: String) -> void:
 	active_buffs.erase(buff_id)
+	sync_stat_buffs()
 	buffs_changed.emit(active_buffs.duplicate())
 	stats_changed.emit()
 
@@ -370,18 +404,9 @@ func patch_breach() -> bool:
 	return true
 
 
-# Полный ремонт костюма на базе: целостность + герметизация всех пробоин.
-# breaches_changed обязателен — по нему гасятся частицы/звук утечки в PlayerController.
-func repair_suit_full() -> void:
-	integrity = max_integrity
-	breaches = 0
-	suffocation_timer = 0.0
-	breaches_changed.emit(0)
-	stats_changed.emit()
-
-
-# Пошаговый ремонт костюма на базе: +heal_amount% целостности (макс. max_integrity), зануление пробоин.
-func repair_suit_step(heal_amount: float = 20.0) -> void:
+# Один оплаченный такт восстанавливает долю максимальной целостности и герметизирует пробоины.
+func repair_suit_step() -> void:
+	var heal_amount: float = max_integrity * CraftRecipes.get_suit_repair_ratio_per_step()
 	integrity = minf(integrity + heal_amount, max_integrity)
 	breaches = 0
 	suffocation_timer = 0.0
@@ -469,6 +494,7 @@ func reset_suit() -> void:
 	_was_suffocating = false
 	suffocation_changed.emit(false, SUFFOCATION_GRACE, SUFFOCATION_GRACE)
 	active_buffs.clear()
+	sync_stat_buffs()
 	_external_weight_ratio = 0.0
 	_external_is_moving = false
 	_emit_cooldown = 0.0
@@ -492,6 +518,8 @@ func _tick_buffs(delta: float) -> bool:
 	for expired_id: String in expired:
 		active_buffs.erase(expired_id)
 		changed = true
+	if not expired.is_empty():
+		sync_stat_buffs()
 
 	return changed
 

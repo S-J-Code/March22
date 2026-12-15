@@ -11,6 +11,7 @@ var move_speed: float = 3.5
 var velocity: Vector3 = Vector3.ZERO
 var target_position: Vector3 = Vector3.ZERO
 var target_yaw: float = 0.0
+var target_suit_powered: bool = false
 var target_flashlight_on: bool = true
 var target_equipped_tool: int = PlayerModelRig.EquippedTool.NONE
 var target_sneaking: bool = false
@@ -81,12 +82,12 @@ func _ready() -> void:
 	# Match the local PlayerModelRig origin: CharacterBody3D is centered on its capsule.
 	model_rig.position = Vector3(0.0, -0.8, 0.0)
 	visuals.add_child(model_rig)
-	model_rig.set_suit_powered(true)
+	model_rig.set_suit_powered(target_suit_powered)
 
 var _motion := preload("res://scripts/networking/net_motion_buffer.gd").new()
 
 
-func apply_network_pose(world_position: Vector3, yaw: float, flashlight_on: bool = true, moving: bool = false, equipped_tool: int = PlayerModelRig.EquippedTool.NONE, sneaking: bool = false, pistol_battery_present: bool = false, has_ore_canister: bool = false, ore_fill_ratio: float = 0.0, has_slag_canister: bool = false, slag_fill_ratio: float = 0.0, has_backpack: bool = false, stamp: int = -1) -> void:
+func apply_network_pose(world_position: Vector3, yaw: float, flashlight_on: bool = true, moving: bool = false, equipped_tool: int = PlayerModelRig.EquippedTool.NONE, sneaking: bool = false, pistol_battery_present: bool = false, has_ore_canister: bool = false, ore_fill_ratio: float = 0.0, has_slag_canister: bool = false, slag_fill_ratio: float = 0.0, has_backpack: bool = false, stamp: int = -1, suit_powered: bool = false) -> void:
 	if is_network_dead:
 		return
 	if stamp < 0:
@@ -95,6 +96,7 @@ func apply_network_pose(world_position: Vector3, yaw: float, flashlight_on: bool
 		return
 	target_position = world_position
 	target_yaw = yaw
+	target_suit_powered = suit_powered
 	target_flashlight_on = flashlight_on
 	target_equipped_tool = equipped_tool
 	target_sneaking = sneaking
@@ -102,6 +104,7 @@ func apply_network_pose(world_position: Vector3, yaw: float, flashlight_on: bool
 	flashlight.visible = flashlight_on
 	flashlight_spill.visible = flashlight_on
 	if model_rig != null:
+		model_rig.set_suit_powered(suit_powered)
 		model_rig.set_equipped_tool(equipped_tool as PlayerModelRig.EquippedTool)
 		model_rig.set_pistol_battery_visible(pistol_battery_present)
 		model_rig.set_back_containers(has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack)
@@ -171,7 +174,7 @@ func apply_network_revive(world_position: Vector3, yaw: float = 0.0) -> void:
 	visuals.rotation = Vector3(0.0, yaw, 0.0)
 	if model_rig != null:
 		model_rig.reset_death_pose()
-		model_rig.set_suit_powered(true)
+		model_rig.set_suit_powered(target_suit_powered)
 		model_rig.set_equipped_tool(target_equipped_tool as PlayerModelRig.EquippedTool)
 		model_rig.set_pistol_battery_visible(target_pistol_battery_present)
 	flashlight.visible = target_flashlight_on

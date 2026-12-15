@@ -1416,7 +1416,7 @@ func _on_repair_suit() -> void:
 	if _survival == null:
 		return
 	_play_battery_click()
-	if _survival.integrity >= _survival.max_integrity - 0.1 and _survival.breaches <= 0:
+	if _survival.integrity >= _survival.max_integrity and _survival.breaches <= 0:
 		_status_lbl.text = "Костюм уже полностью исправен."
 		return
 	var ingredients: Array[Dictionary] = CraftRecipes.get_suit_repair_ingredients()
@@ -1429,8 +1429,8 @@ func _on_repair_suit() -> void:
 			return
 	for ing in ingredients:
 		CraftRecipes.consume_item(ing.item_id, ing.count, _inv, _chest)
-	_survival.repair_suit_full()
-	_status_lbl.text = "Скафандр полностью восстановлен и герметизирован."
+	_survival.repair_suit_step()
+	_status_lbl.text = "Ремонт выполнен, пробоины герметизированы."
 	refresh()
 
 
@@ -1639,9 +1639,10 @@ func _on_repair_cell_pressed() -> void:
 
 
 func _make_suit_repair_card() -> PanelContainer:
+	var repair_percent: float = CraftRecipes.get_suit_repair_ratio_per_step() * 100.0
 	var c: Dictionary = _make_service_card(
-		"Полный ремонт скафандра",
-		"Восстанавливает целостность костюма до 100% и полностью герметизирует все пробоины.",
+		"Ремонт скафандра",
+		"За один ремонт восстанавливает до %s%% максимальной целостности и герметизирует все пробоины." % String.num(repair_percent, 2),
 		"Отремонтировать"
 	)
 	var vb: VBoxContainer = c["vb"]
@@ -1653,7 +1654,7 @@ func _make_suit_repair_card() -> PanelContainer:
 	if _survival != null:
 		pct = roundi(_survival.integrity / maxf(_survival.max_integrity, 0.01) * 100.0)
 		breaches = int(_survival.breaches)
-		full = pct >= 100 and breaches == 0
+		full = _survival.integrity >= _survival.max_integrity and breaches == 0
 	var st := Label.new()
 	st.text = "Костюм: %d%%, пробоин: %d" % [pct, breaches]
 	st.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

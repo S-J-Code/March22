@@ -127,7 +127,7 @@ func _physics_process(_delta: float) -> bool:
 		ck(_count_in(inv, "ore_canister") == can_before, "лишняя канистра не появилась в рюкзаке")
 		ck(main.workbench_window._status_lbl.text.contains("Недостаточно"), "верстак сообщает о нехватке ресурсов")
 
-		# ── E. Пошаговый ремонт костюма (по 20% за нажатие) ──
+		# ── E. Пошаговый ремонт костюма (по 25% за нажатие) ──
 		var surv = main.player.survival
 		surv.integrity = 41.0
 		surv.breaches = 3
@@ -139,28 +139,28 @@ func _physics_process(_delta: float) -> bool:
 		chest.loot_changed.emit()
 		chest._update_label()
 
-		# 1-е нажатие: 41% → 61%, тратим 2/1/1
+		# 1-е нажатие: 41% → 66%, тратим 2/1/1
 		chest._add_to_chest(OC.make_ore_item(CD.MaterialType.ORE_KORIT), 2, {})
 		chest._add_to_chest(_loot("mite_chitin", "Хитин клеща"), 1, {})
 		chest._add_to_chest(OC.make_ore_item(CD.MaterialType.ORE_VYAZNIK), 1, {})
 		main.workbench_window._on_repair_suit()
-		ck(is_equal_approx(surv.integrity, 61.0), "1 шаг: 41%% → 61%%")
+		ck(is_equal_approx(surv.integrity, 66.0), "1 шаг: 41% → 66%")
 		ck(surv.breaches == 0, "пробоины заделаны")
 		ck(breach_signal_last == 0, "breaches_changed эмит")
 
-		# 2-е нажатие: 61% → 81%
+		# 2-е нажатие: 66% → 91%
 		chest._add_to_chest(OC.make_ore_item(CD.MaterialType.ORE_KORIT), 2, {})
 		chest._add_to_chest(_loot("mite_chitin", "Хитин клеща"), 1, {})
 		chest._add_to_chest(OC.make_ore_item(CD.MaterialType.ORE_VYAZNIK), 1, {})
 		main.workbench_window._on_repair_suit()
-		ck(is_equal_approx(surv.integrity, 81.0), "2 шаг: 61%% → 81%%")
+		ck(is_equal_approx(surv.integrity, 91.0), "2 шаг: 66% → 91%")
 
-		# 3-е нажатие: 81% → 100% (cap)
+		# 3-е нажатие: 91% → 100% (предел)
 		chest._add_to_chest(OC.make_ore_item(CD.MaterialType.ORE_KORIT), 2, {})
 		chest._add_to_chest(_loot("mite_chitin", "Хитин клеща"), 1, {})
 		chest._add_to_chest(OC.make_ore_item(CD.MaterialType.ORE_VYAZNIK), 1, {})
 		main.workbench_window._on_repair_suit()
-		ck(is_equal_approx(surv.integrity, surv.max_integrity), "3 шаг: 81%% → 100%% (cap)")
+		ck(is_equal_approx(surv.integrity, surv.max_integrity), "3 шаг: 91% → 100%")
 
 		# Ресурсы израсходованы (6/3/3 всего)
 		ck(CraftRecipes.count_item_available("ore_korit", inv, chest) == 0, "Корит израсходовано")

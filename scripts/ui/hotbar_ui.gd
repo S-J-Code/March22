@@ -106,6 +106,7 @@ var _visor_crack_target: float = 0.0
 var _anim_t: float = 0.0
 # Схлопывание HUD-обновлений и кэш ссылки на игрока (см. _process).
 var _hud_refresh_queued: bool = false
+var _gameplay_active: bool = false
 # Отпечатки содержимого слотов хотбара: пропускаем перерисовку без изменений.
 var _slot_sigs: Array = []
 var _player_ref: PlayerController = null
@@ -172,6 +173,17 @@ func bind_survival(surv: SuitSurvivalComponent) -> void:
 	_refresh_survival_hud()
 	_update_breaches(survival.breaches)
 	_update_buffs(survival.active_buffs.duplicate())
+
+func set_gameplay_active(active: bool) -> void:
+	_gameplay_active = active
+	visible = active
+	process_mode = Node.PROCESS_MODE_INHERIT if active else Node.PROCESS_MODE_DISABLED
+	if active:
+		_refresh_survival_hud()
+	else:
+		_o2_warn30_sent = false
+		_o2_warn15_sent = false
+		_bat_warn15_sent = false
 
 
 # Хотбар сам подписывается на сигнал ItemIconBaker.icons_baked(): запекание
@@ -927,7 +939,7 @@ func _flush_survival_hud() -> void:
 
 
 func _do_refresh_survival_hud() -> void:
-	if not survival:
+	if not _gameplay_active or not survival:
 		return
 	var o2_pct: float = survival.oxygen / maxf(survival.max_oxygen, 1.0)
 	if _o2_bar:

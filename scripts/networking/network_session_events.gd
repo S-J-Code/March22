@@ -106,6 +106,6 @@ func join_requested(main, address: String) -> void:
 	else:
 		main.save_menu.show_network_status("Не удалось подключиться (код %d)" % result)
 
-func player_pose_received(main, peer_id: int, stamp: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool, pistol_battery_present: bool, has_ore_canister: bool, ore_fill_ratio: float, has_slag_canister: bool, slag_fill_ratio: float, has_backpack: bool) -> void:
+func player_pose_received(main, peer_id: int, stamp: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool, pistol_battery_present: bool, has_ore_canister: bool, ore_fill_ratio: float, has_slag_canister: bool, slag_fill_ratio: float, has_backpack: bool, suit_powered: bool) -> void:
 	if main.network_player_spawner != null and peer_id != main.get_tree().get_multiplayer().get_unique_id():
-		main.network_player_spawner.call("update_remote_pose", peer_id, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, stamp)
+		main.network_player_spawner.call("update_remote_pose", peer_id, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, stamp, suit_powered)

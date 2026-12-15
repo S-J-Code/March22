@@ -1,4 +1,6 @@
 {
+	"BUFF_WELL_FED_NAME": { "ru": "СЫТОСТЬ", "en": "WELL FED" },
+	"BUFF_WELL_FED_TIP": { "ru": "+1 к силе и выносливости", "en": "+1 strength and endurance" },
 	"LIFT_BEACON_TITLE": { "en": "Lift beacon", "ru": "Маячок лифта" },
 	"LIFT_BEACON_ON_ACTION": { "en": "ON", "ru": "ВКЛ" },
 	"LIFT_BEACON_OFF_ACTION": { "en": "OFF", "ru": "ВЫКЛ" },
@@ -404,7 +406,7 @@
 	},
 	"ITEM_RATION_DETAIL": {
 		"en": "",
-		"ru": "Восстанавливает +45 сытости и +5 гидратации. Голод замедляет бег и ускоряет расход O2."
+		"ru": "Восстанавливает +30 сытости и +5 гидратации. На 3 минуты даёт +1 к силе и выносливости."
 	},
 	"ITEM_RATION_HINT": {
 		"en": "",

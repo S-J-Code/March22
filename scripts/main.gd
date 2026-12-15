@@ -65,6 +65,7 @@ var progression: ProgressionManager
 var _live_doppelgangers: Array[PlayerZombie] = []
 var _previous_level: int = 0
 var _session_active: bool = false
+var _gameplay_active: bool = false
 
 var loot_window: LootWindowUI
 var humanoid_loot_window: HumanoidLootWindowUI
@@ -115,6 +116,7 @@ var _base_spawn_at_gate: bool = false
 var current_level: int = 0  # 0 = база, 1..N = уровни шахты
 var selected_mine_level: int = 1
 var _is_transitioning: bool = false
+var _location_load_generation: int = 0
 
 @onready var player: PlayerController = get_node_or_null("Player") as PlayerController
 
@@ -444,7 +446,7 @@ func _ready() -> void:
 
 
 func _on_player_status_message(text: String, duration: float = 2.0) -> void:
-	if notification_feed == null or not is_instance_valid(notification_feed):
+	if not _gameplay_active or notification_feed == null or not is_instance_valid(notification_feed):
 		return
 	notification_feed.push_message(text, maxf(duration, 1.2), _status_message_color(text))
 
@@ -547,9 +549,20 @@ func _on_corpse_loot_requested(corpse: Node) -> void:
 
 
 func _set_gameplay_active(active: bool) -> void:
+	active = active and _session_active
+	_gameplay_active = active
 	if player:
-		player.set_physics_process(active)
-		player.set_process_unhandled_input(active)
+		# Отключаем и дочерние компоненты, включая выживание и обработку ввода.
+		player.process_mode = Node.PROCESS_MODE_INHERIT if active else Node.PROCESS_MODE_DISABLED
+		player.visible = active
+	if hotbar != null:
+		hotbar.set_gameplay_active(active)
+	if top_buff_bar != null:
+		top_buff_bar.visible = active
+		top_buff_bar.process_mode = Node.PROCESS_MODE_INHERIT if active else Node.PROCESS_MODE_DISABLED
+	if notification_feed != null:
+		notification_feed.visible = active
+		notification_feed.process_mode = Node.PROCESS_MODE_INHERIT if active else Node.PROCESS_MODE_DISABLED
 
 
 const GUEST_PROFILE_INTERVAL: float = 3.0
@@ -687,9 +700,17 @@ func _close_pause_menu() -> void:
 func _reset_to_main_menu(save_current_session: bool) -> void:
 	if save_current_session and _session_active:
 		_save_all_state()
+	_location_load_generation += 1
+	_is_transitioning = false
+	_set_gameplay_active(false)
 	if chest_window != null:
 		chest_window.reset_client_requests()
 	_session_active = false
+	# После выхода из экспедиции сетевые события больше не должны менять мир.
+	if save_current_session and Net.mode != Net.MODE_OFFLINE:
+		Net.leave_session()
+	elif network_player_spawner != null:
+		network_player_spawner.call("clear_remote_avatars")
 	get_tree().paused = false
 	pause_menu.close_pause()
 	if codex_window != null:
@@ -704,7 +725,12 @@ func _reset_to_main_menu(save_current_session: bool) -> void:
 	_base_spawn_at_gate = false
 	_previous_level = 0
 	_live_doppelgangers.clear()
-	_set_gameplay_active(false)
+	if notification_feed != null:
+		notification_feed.clear_feed()
+	if loading_screen != null:
+		loading_screen.hide_loading()
+	if death_screen != null:
+		death_screen.hide_all()
 	save_menu.refresh_slot_info()
 	save_menu.show_main()
 	save_menu.visible = true
@@ -878,6 +904,8 @@ func _enter_location_session(target_loc: Location, target_mine_level: int = 0, s
 	if save_before_leave and _session_active:
 		_save_all_state()
 	_is_transitioning = true
+	_location_load_generation += 1
+	var load_generation: int = _location_load_generation
 	_set_gameplay_active(false)
 	elevator_panel.visible = false
 
@@ -890,6 +918,8 @@ func _enter_location_session(target_loc: Location, target_mine_level: int = 0, s
 
 	loading_screen.show_loading(session_title, "Сохранение состояния...", 15.0)
 	await get_tree().process_frame
+	if load_generation != _location_load_generation:
+		return
 
 	_previous_level = current_level
 	current_location = target_loc
@@ -908,6 +938,8 @@ func _enter_location_session(target_loc: Location, target_mine_level: int = 0, s
 		Net.raid.call("report_load_progress", _network_transition_token)
 	_unload_current_location()
 	await get_tree().process_frame
+	if load_generation != _location_load_generation:
+		return
 
 	match target_loc:
 		Location.BASE:
@@ -915,18 +947,24 @@ func _enter_location_session(target_loc: Location, target_mine_level: int = 0, s
 			if _applying_network_transition and Net.raid != null:
 				Net.raid.call("report_load_progress", _network_transition_token)
 			await get_tree().process_frame
+			if load_generation != _location_load_generation:
+				return
 			_load_base_world()
 		Location.SURFACE:
 			loading_screen.set_progress("Развёртывание Покрова...", 55.0)
 			if _applying_network_transition and Net.raid != null:
 				Net.raid.call("report_load_progress", _network_transition_token)
 			await get_tree().process_frame
+			if load_generation != _location_load_generation:
+				return
 			_load_surface_world()
 		Location.MINE:
 			loading_screen.set_progress("Генерация чанков и восстановление мира...", 55.0)
 			if _applying_network_transition and Net.raid != null:
 				Net.raid.call("report_load_progress", _network_transition_token)
 			await get_tree().process_frame
+			if load_generation != _location_load_generation:
+				return
 			_load_mine_level(current_level)
 
 	_save_all_state()
@@ -934,6 +972,8 @@ func _enter_location_session(target_loc: Location, target_mine_level: int = 0, s
 	if _applying_network_transition and Net.raid != null:
 		Net.raid.call("report_load_progress", _network_transition_token)
 	await get_tree().process_frame
+	if load_generation != _location_load_generation:
+		return
 
 	_sync_elevator_ui()
 	if _applying_network_transition and Net.raid != null and Net.raid.call("in_barrier"):
@@ -1143,6 +1183,8 @@ func _unload_current_location() -> void:
 		build_toggle_btn.visible = false
 
 	if current_scene_root != null and is_instance_valid(current_scene_root):
+		current_scene_root.process_mode = Node.PROCESS_MODE_DISABLED
+		current_scene_root.visible = false
 		current_scene_root.queue_free()
 	current_scene_root = null
 	base_world = null
@@ -1635,6 +1677,8 @@ func _update_lift_beacon(delta: float) -> void:
 
 
 func _process(_delta: float) -> void:
+	if not _session_active:
+		return
 	if not get_tree().paused:
 		_update_lift_beacon(_delta)
 	if Net.is_client() and _session_active and not _is_transitioning:
@@ -1658,7 +1702,7 @@ func _process(_delta: float) -> void:
 			var inv = player.inventory
 			var ore_fill: Vector2 = inv.get_ore_fill() if inv != null else Vector2.ZERO
 			var slag_fill: Vector2 = inv.get_slag_fill() if inv != null else Vector2.ZERO
-			Net.send_player_pose(player.global_position, player.get_visual_yaw(), player.is_flashlight_on, player.velocity.length() > 0.15, int(player.call("_resolve_equipped_tool")), player.is_sneaking and not (player.survival != null and player.survival.is_sprinting), player.has_selected_pistol_battery(), inv != null and inv.ore_canister_slot.get("item") != null, ore_fill.x / maxf(ore_fill.y, 1.0), inv != null and inv.slag_canister_slot.get("item") != null, slag_fill.x / maxf(slag_fill.y, 1.0), inv != null and inv.backpack_equip_slot.get("item") != null)
+			Net.send_player_pose(player.global_position, player.get_visual_yaw(), player.is_flashlight_on, player.velocity.length() > 0.15, int(player.call("_resolve_equipped_tool")), player.is_sneaking and not (player.survival != null and player.survival.is_sprinting), player.has_selected_pistol_battery(), inv != null and inv.ore_canister_slot.get("item") != null, ore_fill.x / maxf(ore_fill.y, 1.0), inv != null and inv.slag_canister_slot.get("item") != null, slag_fill.x / maxf(slag_fill.y, 1.0), inv != null and inv.backpack_equip_slot.get("item") != null, inv != null and inv.get_battery_fill().x > 0.0)
 
 	if player and world_manager and current_level > 0:
 		var world_focus_positions: Array[Vector3] = [player.global_position]
@@ -1708,7 +1752,7 @@ func _process(_delta: float) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if _is_player_dead:
+	if not _gameplay_active or _is_player_dead:
 		return
 	if event is InputEventKey and event.pressed and not event.echo \
 		and (event as InputEventKey).physical_keycode == KEY_L:
@@ -3496,8 +3540,8 @@ func _on_base_chest_changed() -> void:
 	elif Net.mode == Net.MODE_CLIENT:
 		Net.request_base_chest_change(snapshot, _base_chest_revision)
 
-func _on_network_player_pose_received(peer_id: int, stamp: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool, pistol_battery_present: bool, has_ore_canister: bool, ore_fill_ratio: float, has_slag_canister: bool, slag_fill_ratio: float, has_backpack: bool) -> void:
-	_network_session_events.player_pose_received(self, peer_id, stamp, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack)
+func _on_network_player_pose_received(peer_id: int, stamp: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool, pistol_battery_present: bool, has_ore_canister: bool, ore_fill_ratio: float, has_slag_canister: bool, slag_fill_ratio: float, has_backpack: bool, suit_powered: bool) -> void:
+	_network_session_events.player_pose_received(self, peer_id, stamp, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered)
 
 func _on_network_peer_left(peer_id: int) -> void:
 	# Chest request IDs are scoped to a connected peer. Drop that peer's

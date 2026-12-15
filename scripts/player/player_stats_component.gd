@@ -21,6 +21,9 @@ var agility: int = 1
 var endurance: int = 1
 var engineering: int = 1
 
+# Временные бонусы не входят в сохранённые уровни и стоимость улучшений.
+var _stat_bonuses: Dictionary = {}
+
 
 static func _db() -> Variant:
 	var loop := Engine.get_main_loop()
@@ -58,6 +61,17 @@ func get_stat_level(stat_id: String) -> int:
 		_: return 1
 
 
+func get_effective_stat_level(stat_id: String) -> int:
+	return maxi(1, get_stat_level(stat_id) + int(_stat_bonuses.get(stat_id, 0)))
+
+
+func set_stat_bonuses(bonuses: Dictionary) -> void:
+	if _stat_bonuses == bonuses:
+		return
+	_stat_bonuses = bonuses.duplicate()
+	stats_changed.emit()
+
+
 func get_upgrade_cost(stat_id: String) -> int:
 	var cfg: Dictionary = _rpg()
 	var base_cost: float = float(cfg.get("upgrade_base_cost", 50.0))
@@ -91,7 +105,7 @@ func get_max_comfortable_weight() -> float:
 	var cfg: Dictionary = _rpg()
 	var base_w: float = float(cfg.get("base_weight_limit", BASE_WEIGHT_LIMIT))
 	var per_str: float = float(cfg.get("weight_per_str", WEIGHT_PER_STR))
-	return base_w + float(strength - 1) * per_str
+	return base_w + float(get_effective_stat_level("strength") - 1) * per_str
 
 
 # Баланс rpg_stats из GameDB для UI-подписей (статические подписи карточек не имеют экземпляра)
@@ -132,31 +146,31 @@ func get_max_stamina() -> float:
 	var cfg: Dictionary = _rpg()
 	var base_s: float = float(cfg.get("base_stamina", BASE_STAMINA))
 	var per_end: float = float(cfg.get("stamina_per_end", STAMINA_PER_END))
-	return base_s + float(endurance - 1) * per_end
+	return base_s + float(get_effective_stat_level("endurance") - 1) * per_end
 
 
 func get_stamina_regen_mult() -> float:
 	var per_lvl: float = float(_rpg().get("end_stamina_regen_per_lvl", 0.08))
-	return 1.0 + float(endurance - 1) * per_lvl
+	return 1.0 + float(get_effective_stat_level("endurance") - 1) * per_lvl
 
 
 func get_base_survival_drain_mult() -> float:
 	var cfg: Dictionary = _rpg()
 	var red: float = float(cfg.get("end_survival_drain_reduction_per_lvl", 0.04))
 	var min_m: float = float(cfg.get("end_survival_drain_min", 0.55))
-	return maxf(min_m, 1.0 - float(endurance - 1) * red)
+	return maxf(min_m, 1.0 - float(get_effective_stat_level("endurance") - 1) * red)
 
 
 func get_agility_speed_mult() -> float:
 	var per_lvl: float = float(_rpg().get("agi_speed_bonus_per_lvl", 0.035))
-	return 1.0 + float(agility - 1) * per_lvl
+	return 1.0 + float(get_effective_stat_level("agility") - 1) * per_lvl
 
 
 func get_crit_chance() -> float:
 	var cfg: Dictionary = _rpg()
 	var per_agi: float = float(cfg.get("crit_chance_per_agi", CRIT_CHANCE_PER_AGI))
 	var max_c: float = float(cfg.get("crit_chance_max", CRIT_CHANCE_MAX))
-	return clampf(float(agility - 1) * per_agi, 0.0, max_c)
+	return clampf(float(get_effective_stat_level("agility") - 1) * per_agi, 0.0, max_c)
 
 
 func get_crit_damage_mult() -> float:
@@ -172,19 +186,19 @@ func get_sprint_cost_mult() -> float:
 	var cfg: Dictionary = _rpg()
 	var red: float = float(cfg.get("agi_sprint_cost_reduction_per_lvl", 0.05))
 	var min_m: float = float(cfg.get("agi_sprint_cost_min", 0.50))
-	return maxf(min_m, 1.0 - float(agility - 1) * red)
+	return maxf(min_m, 1.0 - float(get_effective_stat_level("agility") - 1) * red)
 
 
 func get_dig_speed_mult() -> float:
 	var per_lvl: float = float(_rpg().get("eng_dig_speed_per_lvl", 0.06))
-	return 1.0 + float(engineering - 1) * per_lvl
+	return 1.0 + float(get_effective_stat_level("engineering") - 1) * per_lvl
 
 
 func get_battery_drain_mult() -> float:
 	var cfg: Dictionary = _rpg()
 	var red: float = float(cfg.get("eng_battery_reduction_per_lvl", 0.04))
 	var min_m: float = float(cfg.get("eng_battery_drain_min", 0.55))
-	return maxf(min_m, 1.0 - float(engineering - 1) * red)
+	return maxf(min_m, 1.0 - float(get_effective_stat_level("engineering") - 1) * red)
 
 
 func get_max_throw_distance(base_max_dist: float, item_weight_kg: float) -> float:
@@ -195,7 +209,7 @@ func get_max_throw_distance(base_max_dist: float, item_weight_kg: float) -> floa
 	var falloff: float = float(tcfg.get("weight_falloff_factor", 0.38))
 	var min_mult: float = float(tcfg.get("min_weight_dist_mult", 0.28))
 
-	var str_mult: float = 1.0 + float(strength - 1) * str_bonus
+	var str_mult: float = 1.0 + float(get_effective_stat_level("strength") - 1) * str_bonus
 	var w_excess: float = maxf(0.0, item_weight_kg - light_thr)
 	var weight_mult: float = clampf(1.0 / (1.0 + w_excess * falloff), min_mult, 1.0)
 	return maxf(1.0, base_max_dist * str_mult * weight_mult)
@@ -209,7 +223,7 @@ func get_encumbrance_info(current_weight: float) -> Dictionary:
 	var cfg: Dictionary = _rpg()
 	var mit_per: float = float(cfg.get("str_penalty_mitigation_per_lvl", 0.08))
 	var mit_min: float = float(cfg.get("str_penalty_mitigation_min", 0.44))
-	var penalty_mitigation: float = maxf(mit_min, 1.0 - float(strength - 1) * mit_per)
+	var penalty_mitigation: float = maxf(mit_min, 1.0 - float(get_effective_stat_level("strength") - 1) * mit_per)
 
 	var tier: int = 0
 	var tier_name: String = "Норма"
@@ -257,7 +271,7 @@ func get_encumbrance_info(current_weight: float) -> Dictionary:
 		"Расход стамины: %.0f%%" % (sta_mult * 100.0),
 		"Расход еды/воды/O2: %.0f%%" % (surv_mult * 100.0),
 		"Бег: %s" % ("доступен" if can_sprint else "ЗАБЛОКИРОВАН"),
-		"Смягчение от Силы (%d): -%.0f%% к штрафам" % [strength, (1.0 - penalty_mitigation) * 100.0],
+		"Смягчение от Силы (%d): -%.0f%% к штрафам" % [get_effective_stat_level("strength"), (1.0 - penalty_mitigation) * 100.0],
 	]
 
 	return {

@@ -324,6 +324,27 @@ func validate_all() -> PackedStringArray:
 			if not oid.is_empty() and not valid_items.has(oid):
 				errors.append("Уровень %s: неизвестная руда %s='%s'" % [lk, ore_field, oid])
 
+	var stat_buffs: Dictionary = (player_rpg.get("buffs", {}) as Dictionary).get("stat_buffs", {})
+	for buff_id: String in stat_buffs:
+		var definition: Variant = stat_buffs[buff_id]
+		if not (definition is Dictionary):
+			errors.append("player_rpg.json: неверный бафф '%s'" % buff_id)
+			continue
+		if float(definition.get("duration_sec", 0.0)) <= 0.0:
+			errors.append("player_rpg.json: длительность баффа '%s' должна быть > 0" % buff_id)
+		var values: Variant = definition.get("stats", {})
+		if not (values is Dictionary) or (values as Dictionary).is_empty():
+			errors.append("player_rpg.json: бафф '%s' не содержит характеристик" % buff_id)
+			continue
+		for stat_id: String in values:
+			if stat_id not in ["strength", "agility", "endurance", "engineering"] or float(values[stat_id]) <= 0.0 or float(values[stat_id]) != floorf(float(values[stat_id])):
+				errors.append("player_rpg.json: неверный бонус '%s' в '%s'" % [stat_id, buff_id])
+	for item_id: String in (items_db.get("items", {}) as Dictionary):
+		var item: Dictionary = items_db["items"][item_id]
+		var buff_id: String = str(item.get("buff_id", ""))
+		if not buff_id.is_empty() and not stat_buffs.has(buff_id):
+			errors.append("Предмет '%s': неизвестный бафф '%s'" % [item_id, buff_id])
+
 	errors.append_array(_validate_noise_dread())
 	errors.append_array(_validate_surface())
 	return errors

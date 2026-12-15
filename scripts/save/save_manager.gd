@@ -569,6 +569,8 @@ func restore_player_survival(surv: SuitSurvivalComponent) -> void:
 					surv.active_buffs[str(k)] = rem
 		surv.spore_contamination = clampf(float(saved.get("spore_contamination", 0.0)), 0.0, 1.0)
 
+	surv.sync_stat_buffs()
+	surv.stamina = clampf(float(saved.get("stamina", surv.max_stamina)), 0.0, surv.max_stamina)
 	# Синхронизируем O2 и BAT из уже восстановленного инвентаря (без дозаправки до 100%)
 	if surv.inventory:
 		var of: Vector2 = surv.inventory.get_o2_fill()

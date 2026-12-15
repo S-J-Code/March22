@@ -590,9 +590,10 @@ func _do_refresh_all() -> void:
 			var lvl: int = stats.get_stat_level(stat_id)
 			var cost: int = stats.get_upgrade_cost(stat_id)
 			var title: String = str(row["title"])
-			(row["lvl_lbl"] as Label).text = "%s: %d" % [title, lvl]
-			(row["effect_lbl"] as Label).text = _cached_stat_text(0, stat_id, lvl)
-			(row["next_lbl"] as Label).text = _cached_stat_text(1, stat_id, lvl)
+			var effective: int = stats.get_effective_stat_level(stat_id)
+			(row["lvl_lbl"] as Label).text = ("%s: %d (+%d)" % [title, lvl, effective - lvl]) if effective > lvl else ("%s: %d" % [title, lvl])
+			(row["effect_lbl"] as Label).text = _cached_stat_text(0, stat_id, effective)
+			(row["next_lbl"] as Label).text = _cached_stat_text(1, stat_id, effective)
 			var btn: Button = row["btn"] as Button
 			btn.text = "Улучшить (+1) — %d XP" % cost
 			btn.disabled = not stats.can_upgrade(stat_id)

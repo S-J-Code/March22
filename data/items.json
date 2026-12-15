@@ -335,8 +335,9 @@
 			"weight": 1.6
 		},
 		"ration": {
+			"buff_id": "well_fed",
 			"can_drop": true,
-			"detailed_description": "Восстанавливает +45 сытости и +5 гидратации. Голод замедляет бег и ускоряет расход O2.",
+			"detailed_description": "Восстанавливает +30 сытости и +5 гидратации. На 3 минуты даёт +1 к силе и выносливости.",
 			"display_name": "Сухпаёк",
 			"food_restore": 30.0,
 			"icon_color": "#b38033",

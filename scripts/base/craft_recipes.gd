@@ -10,6 +10,17 @@ static func _db() -> Variant:
 	return null
 
 
+const MAX_SUIT_REPAIR_RATIO_PER_STEP: float = 0.25
+
+
+static func get_suit_repair_ratio_per_step() -> float:
+	var db: Variant = _db()
+	if db == null:
+		return MAX_SUIT_REPAIR_RATIO_PER_STEP
+	var recipe: Dictionary = db.recipes_db.get("suit_repair", {})
+	return clampf(float(recipe.get("integrity_ratio_per_step", MAX_SUIT_REPAIR_RATIO_PER_STEP)), 0.0, MAX_SUIT_REPAIR_RATIO_PER_STEP)
+
+
 static func get_suit_repair_ingredients() -> Array[Dictionary]:
 	var db: Variant = _db()
 	if db != null:

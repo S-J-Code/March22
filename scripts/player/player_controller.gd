@@ -823,7 +823,12 @@ func _complete_timed_action(data: Dictionary) -> void:
 			if inventory.consume_from_slot(c_id, c_idx, 1):
 				var rv: Vector2 = _get_item_restore(it.id, 45.0, 5.0)
 				survival.restore_food_water(rv.x, rv.y)
-				status_message.emit("Паёк съеден", 1.5)
+				var db: Variant = _db()
+				var buff_id: String = str(db.get_item_def(it.id).get("buff_id", "")) if db != null else ""
+				if survival.apply_configured_stat_buff(buff_id):
+					status_message.emit("Паёк съеден, пищевой бонус активен", 2.0)
+				else:
+					status_message.emit("Паёк съеден", 1.5)
 		"water":
 			if inventory.consume_from_slot(c_id, c_idx, 1):
 				var rv: Vector2 = _get_item_restore(it.id, 0.0, 50.0)
@@ -1467,8 +1472,7 @@ func _physics_process(delta: float) -> void:
 			inventory.backpack_equip_slot.get("item") != null
 		)
 	if _model_rig:
-		var has_bat: bool = inventory != null and inventory.battery_slot.get("item") != null
-		var has_power: bool = has_bat and survival != null and survival.battery > 0.0
+		var has_power: bool = inventory != null and inventory.get_battery_fill().x > 0.0
 		_model_rig.set_suit_powered(has_power)
 
 	_update_contact_shadow()

@@ -26,10 +26,10 @@ func spawn_remote_avatar(peer_id: int, world_position: Vector3 = Vector3.ZERO, y
 	avatars_by_peer[peer_id] = avatar
 	return avatar
 
-func update_remote_pose(peer_id: int, world_position: Vector3, yaw: float, flashlight_on: bool = true, moving: bool = false, equipped_tool: int = 0, sneaking: bool = false, pistol_battery_present: bool = false, has_ore_canister: bool = false, ore_fill_ratio: float = 0.0, has_slag_canister: bool = false, slag_fill_ratio: float = 0.0, has_backpack: bool = false, stamp: int = -1) -> void:
+func update_remote_pose(peer_id: int, world_position: Vector3, yaw: float, flashlight_on: bool = true, moving: bool = false, equipped_tool: int = 0, sneaking: bool = false, pistol_battery_present: bool = false, has_ore_canister: bool = false, ore_fill_ratio: float = 0.0, has_slag_canister: bool = false, slag_fill_ratio: float = 0.0, has_backpack: bool = false, stamp: int = -1, suit_powered: bool = false) -> void:
 	var avatar: Node3D = avatars_by_peer.get(peer_id) as Node3D
 	if avatar != null and is_instance_valid(avatar):
-		avatar.call("apply_network_pose", world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, stamp)
+		avatar.call("apply_network_pose", world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, stamp, suit_powered)
 
 func despawn_remote_avatar(peer_id: int) -> void:
 	var avatar: Node3D = avatars_by_peer.get(peer_id) as Node3D

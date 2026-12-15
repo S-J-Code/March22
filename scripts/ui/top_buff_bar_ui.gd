@@ -57,6 +57,11 @@ func refresh() -> void:
 			if left <= 0.0:
 				continue
 			match str(bid):
+				"well_fed":
+					var db: Node = get_node_or_null("/root/GameDB")
+					var title: String = db.call("t", "BUFF_WELL_FED_NAME", "СЫТОСТЬ") if db != null else "СЫТОСТЬ"
+					var tip: String = db.call("t", "BUFF_WELL_FED_TIP", "+1 к силе и выносливости") if db != null else "+1 к силе и выносливости"
+					buffs.append({"text": "● %s %dс" % [title, ceili(left)], "tip": tip, "col": Color(0.28, 0.88, 0.62)})
 				"adrenaline":
 					buffs.append({"text": "⚡ АДРЕНАЛИН %dс" % ceili(left), "tip": "+30% скорость, +35% бурение", "col": Color(0.28, 0.88, 0.62)})
 				"coagulant":

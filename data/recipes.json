@@ -329,6 +329,7 @@
 		"max_durability_ratio": 0.9
 	},
 	"suit_repair": {
+		"integrity_ratio_per_step": 0.25,
 		"ingredients": [
 			{
 				"count": 2.0,

@@ -5,6 +5,8 @@ var received_poses: int = 0
 var received_batches: int = 0
 var invalid_pose: bool = false
 var applied_epoch: bool = false
+var saw_powered: bool = false
+var saw_unpowered: bool = false
 
 func _initialize() -> void:
 	_run.call_deferred()
@@ -49,7 +51,7 @@ func _run() -> void:
 			net.raid._try_commit()
 		if i < 45 or applied_epoch:
 			var position := Vector3(float(i if i < 45 else i - 54) * 0.12, 0.0, 0.0)
-			net.send_player_pose(position, 0.0, true, true, 0)
+			net.send_player_pose(position, 0.0, true, true, 0, false, false, false, 0.0, false, 0.0, false, i % 2 == 0)
 			if host:
 				var states: Array = []
 				for enemy_id in range(1, 4):
@@ -64,7 +66,7 @@ func _run() -> void:
 					net._rpc_submit_player_pose.rpc_id(1, 5, Vector3(100.0, 0.0, 0.0), 0.0, true, true, 0,
 						false, false, false, 0.0, false, 0.0, false)
 		await create_timer(0.05).timeout
-	var ok: bool = applied_epoch and received_poses > 80 and not invalid_pose and (host or received_batches > 80)
+	var ok: bool = applied_epoch and received_poses > 80 and not invalid_pose and saw_powered and saw_unpowered and (host or received_batches > 80)
 	print("T37 ", "host" if host else "guest", " poses=", received_poses,
 		" batches=", received_batches, " committed=", applied_epoch, " invalid_pose=", invalid_pose, " pass=", ok)
 	quit(0 if ok else 1)
@@ -80,8 +82,10 @@ func _batch_received(_sequence: int, _states: Array) -> void:
 
 func _pose_received(peer_id: int, _stamp: int, position: Vector3, _yaw: float, _flashlight: bool,
 		_moving: bool, _tool: int, _sneaking: bool, _battery: bool, _ore: bool, _ore_fill: float,
-		_slag: bool, _slag_fill: float, _backpack: bool) -> void:
+		_slag: bool, _slag_fill: float, _backpack: bool, suit_powered: bool) -> void:
 	if peer_id == net.multiplayer.get_unique_id():
 		return
 	received_poses += 1
+	saw_powered = saw_powered or suit_powered
+	saw_unpowered = saw_unpowered or not suit_powered
 	invalid_pose = invalid_pose or absf(position.x) >= 50.0 or position.z != 0.0

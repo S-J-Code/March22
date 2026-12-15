@@ -50,6 +50,7 @@ const SECTION_TITLES: Dictionary = {
 
 # Полный справочник подсказок на русском для всех полей во всех 8 JSON-файлах
 const FIELD_HINTS: Dictionary = {
+	"integrity_ratio_per_step": "Доля максимальной целостности за один оплаченный ремонт костюма. Предел 0.25 (25%).",
 	# ── player_rpg.json: movement ──
 	"move_speed": "Базовая скорость ходьбы игрока без модификаторов (м/с).",
 	"jump_velocity": "Начальная вертикальная скорость прыжка на Space (м/с).",
@@ -130,6 +131,10 @@ const FIELD_HINTS: Dictionary = {
 	"patch_integrity_heal": "Сколько целостности костюма восстанавливает полевая заплатка.",
 
 	# ── player_rpg.json: buffs ──
+	"buff_id": "ID временного бонуса предмета из buffs.stat_buffs.",
+	"stat_buffs": "Временные бонусы характеристик по ID.",
+	"duration_sec": "Длительность эффекта в секундах.",
+	"stats": "Бонусы к характеристикам по ID.",
 	"adrenaline_duration": "Длительность действия инъектора «Адреналин» (сек).",
 	"adrenaline_speed_bonus": "Бонус скорости от Адреналина (0.30 = +30%).",
 	"adrenaline_dig_bonus": "Бонус скорости бурения от Адреналина (0.35 = +35%).",

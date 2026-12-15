@@ -14,6 +14,12 @@
 		}
 	},
 	"buffs": {
+		"stat_buffs": {
+			"well_fed": {
+				"duration_sec": 180,
+				"stats": { "strength": 1, "endurance": 1 }
+			}
+		},
 		"adrenaline_dig_bonus": 0.35,
 		"adrenaline_duration": 60,
 		"adrenaline_speed_bonus": 0.3,

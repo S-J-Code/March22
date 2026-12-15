@@ -16,6 +16,9 @@ const BATTERY_MODEL_PATH := "res://assets/models/equipment/battery.glb"
 const MODEL_YAW: float = PI            # glTF смотрит в +Z, проект — в -Z
 const WALK_REF_SPEED: float = 2.5      # подобрать, чтобы ноги не скользили
 const RUN_REF_SPEED: float = 5.0
+const VISOR_MASK_PATH := "res://assets/models/player/player_visor_mask.png"
+const VISOR_GLOW := Color(0.25, 0.78, 1.0)
+const VISOR_ENERGY: float = 1.65
 const BONES: Dictionary = {
 	"head": ["Head"],
 	"arm_l": ["LeftArm"], "forearm_l": ["LeftForeArm"], "hand_l": ["LeftHand"],
@@ -32,6 +35,7 @@ var use_custom_walk: bool = true      # зомби оставляем прежн
 var clips: Dictionary = {}             # можно задать вручную: ключ -> имя клипа
 var is_glb: bool = false
 var _model: Node3D
+var _visor_materials: Array[StandardMaterial3D] = []
 var _skel: Skeleton3D
 var _anim: AnimationPlayer
 var _bones: Dictionary = {}
@@ -151,6 +155,7 @@ func _load_model() -> bool:
 	_model = model
 	_model.rotation.y = MODEL_YAW
 	add_child(_model)
+	_setup_visor_mask()
 	_anim = anims[0] as AnimationPlayer
 	# Анимации могут быть общими ресурсами всех экземпляров GLB.
 	# Локальная копия не меняет анимации других игроков или исходный импорт.
@@ -163,6 +168,41 @@ func _load_model() -> bool:
 	_install_custom_walk()
 	_lock_locomotion_hips()
 	return true
+
+
+# The GLB shares one textured material across the suit. Duplicate it per instance
+# so powering one character never changes another character's visor.
+func _setup_visor_mask() -> void:
+	_visor_materials.clear()
+	if model_path != "res://assets/models/player/player.glb" or not ResourceLoader.exists(VISOR_MASK_PATH):
+		return
+	var mask := load(VISOR_MASK_PATH) as Texture2D
+	if mask == null:
+		return
+	for node in _model.find_children("*", "MeshInstance3D", true, false):
+		var mesh_instance := node as MeshInstance3D
+		if mesh_instance.mesh == null:
+			continue
+		for surface in mesh_instance.mesh.get_surface_count():
+			var source := mesh_instance.get_active_material(surface) as StandardMaterial3D
+			if source == null:
+				continue
+			var material := source.duplicate() as StandardMaterial3D
+			material.emission_texture = mask
+			material.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+			material.emission = VISOR_GLOW
+			material.emission_energy_multiplier = VISOR_ENERGY
+			material.emission_enabled = _suit_powered
+			mesh_instance.set_surface_override_material(surface, material)
+			_visor_materials.append(material)
+
+
+func set_suit_powered(powered: bool) -> void:
+	if _suit_powered == powered:
+		return
+	super.set_suit_powered(powered)
+	for material in _visor_materials:
+		material.emission_enabled = powered
 
 
 # Отдельный клип относится только к исходному player.glb и его скелету.
@@ -683,6 +723,7 @@ func apply_zombie_visuals() -> void:
 			if src != null:
 				var mat := src.duplicate() as BaseMaterial3D
 				mat.albedo_color = src.albedo_color * Color(0.45, 0.32, 0.62)
+				mat.emission_enabled = false
 				mi.set_surface_override_material(i, mat)
 
 
