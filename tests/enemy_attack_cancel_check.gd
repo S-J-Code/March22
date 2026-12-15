@@ -1,16 +1,16 @@
-extends SceneTree
+extends Node
 # Проверяет возврат к преследованию после прерванного замаха.
 
-func _initialize() -> void:
+func _ready() -> void:
 	call_deferred("_run")
 
 
 func _run() -> void:
 	var crawler := PaleCrawler.new()
-	root.add_child(crawler)
+	add_child(crawler)
 	crawler.set_physics_process(false)
 	var target := Node3D.new()
-	root.add_child(target)
+	add_child(target)
 
 	crawler._set_state(EnemyBase.State.CHASE)
 	crawler._set_state(EnemyBase.State.ATTACK)
@@ -27,4 +27,4 @@ func _run() -> void:
 	print("Attack cancel: started=%s resumed=%s stayed=%s" % [started, resumed, stayed])
 	crawler.queue_free()
 	target.queue_free()
-	quit(0 if started and resumed and stayed else 1)
+	get_tree().quit(0 if started and resumed and stayed else 1)
