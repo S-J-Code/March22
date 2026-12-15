@@ -7,6 +7,7 @@ const CHUNK_SIZE: int = 16     # количество ячеек по X и Z
 const GRID_SIZE: int = 17      # количество узлов (CHUNK_SIZE + 1)
 const CELL_SIZE: float = 1.0   # размер одной ячейки в мировых единицах
 const ISO_LEVEL: int = 128     # порог плотности: >=128 — камень
+const NO_TRAPPED_MINER := Vector2i(-1, -1)
 
 # ─── Материалы ────────────────────────────────────────────────
 enum MaterialType {
@@ -37,6 +38,7 @@ enum LiquidType {
 # ─── Поля ─────────────────────────────────────────────────────
 var chunk_coord: Vector2i         # координата чанка в мире
 var chunk_version: int = 0        # монотонная версия данных чанка
+var trapped_miner_center: Vector2i = NO_TRAPPED_MINER
 var density: PackedByteArray      # 17*17 байт, 0-255
 var material_id: PackedByteArray  # 17*17 байт
 var liquid_type: PackedByteArray  # 17*17 байт (LiquidType)

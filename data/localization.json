@@ -1,4 +1,14 @@
 {
+	"LIFT_BEACON_TITLE": { "en": "Lift beacon", "ru": "Маячок лифта" },
+	"LIFT_BEACON_ON_ACTION": { "en": "ON", "ru": "ВКЛ" },
+	"LIFT_BEACON_OFF_ACTION": { "en": "OFF", "ru": "ВЫКЛ" },
+	"LIFT_BEACON_IDLE": { "en": "Receiver off", "ru": "Приёмник выключен" },
+	"LIFT_BEACON_NO_POWER": { "en": "NO POWER", "ru": "НЕТ ПИТАНИЯ" },
+	"LIFT_BEACON_LOST": { "en": "SIGNAL LOST", "ru": "СИГНАЛ ПОТЕРЯН" },
+	"LIFT_BEACON_SEARCHING": { "en": "Searching…", "ru": "Поиск сигнала…" },
+	"LIFT_BEACON_READING": { "en": "%s  ~%d m", "ru": "%s  ~%d м" },
+	"LIFT_BEACON_WEAK": { "en": "%s  ~%d m  ·  Weak signal", "ru": "%s  ~%d м  ·  Помехи" },
+	"LIFT_BEACON_LOAD": { "en": "Battery  %.1f%%/min", "ru": "Расход  %.1f%%/мин" },
 	"BIOME_1_NAME": {
 		"en": "",
 		"ru": "Сырые катакомбы"
@@ -28,13 +38,16 @@
 		"ru": "Пещерный клещ"
 	},
 	"ENEMY_PALE_CRAWLER_NAME": "Слепыш-ползун",
+	"ENEMY_TRAPPED_MINER_NAME": { "en": "Missing miner", "ru": "Пропавший шахтёр" },
+	"TRAPPED_MINER_HIT": { "en": "The miner strikes your suit!", "ru": "Шахтёр бьёт по скафандру!" },
+	"TRAPPED_MINER_BREACH": { "en": "The miner tore through your suit!", "ru": "Шахтёр пробил обшивку скафандра!" },
 	"ENEMY_PLAYER_ZOMBIE_NAME": {
 		"en": "",
 		"ru": "Твой оживший труп"
 	},
 	"ITEM_BACKPACK_BASIC_DETAIL": {
 		"en": "",
-		"ru": "Стандартный шахтёрский рюкзак на 10 ячеек. Расширяется на верстаке базы."
+		"ru": "Стандартный шахтёрский рюкзак на 5 ячеек. Расширяется на верстаке базы."
 	},
 	"ITEM_BACKPACK_BASIC_HINT": {
 		"en": "",
@@ -46,11 +59,11 @@
 	},
 	"ITEM_BACKPACK_BASIC_SHORT": {
 		"en": "",
-		"ru": "Стартовый рюкзак на 10 ячеек."
+		"ru": "Стартовый рюкзак на 5 ячеек."
 	},
 	"ITEM_BACKPACK_HEAVY_DETAIL": {
 		"en": "",
-		"ru": "Тяжёлый грузовой экзо-ранец на 30 ячеек. Силовой каркас и стальные контейнеры."
+		"ru": "Тяжёлый грузовой экзо-ранец на 15 ячеек. Силовой каркас и стальные контейнеры."
 	},
 	"ITEM_BACKPACK_HEAVY_HINT": {
 		"en": "",
@@ -62,11 +75,11 @@
 	},
 	"ITEM_BACKPACK_HEAVY_SHORT": {
 		"en": "",
-		"ru": "Вместительный рюкзак на 30 ячеек ценой веса."
+		"ru": "Вместительный рюкзак на 15 ячеек ценой веса."
 	},
 	"ITEM_BACKPACK_TACTICAL_DETAIL": {
 		"en": "",
-		"ru": "Усиленный экспедиционный рюкзак на 20 ячеек с боковыми подсумками и каркасом."
+		"ru": "Усиленный экспедиционный рюкзак на 10 ячеек с боковыми подсумками и каркасом."
 	},
 	"ITEM_BACKPACK_TACTICAL_HINT": {
 		"en": "",
@@ -78,7 +91,7 @@
 	},
 	"ITEM_BACKPACK_TACTICAL_SHORT": {
 		"en": "",
-		"ru": "Усиленный рюкзак на 20 ячеек."
+		"ru": "Усиленный рюкзак на 10 ячеек."
 	},
 	"ITEM_BATTERY_DETAIL": {
 		"en": "",
@@ -145,6 +158,10 @@
 		"ru": "Эластичная кожаная мембрана летучей твари."
 	},
 	"ITEM_CRAWLER_FINGER_NAME": "Костяной палец",
+	"ITEM_CRAWLER_RESONATOR_NAME": { "en": "Crawler resonator", "ru": "Резонатор ползуна" },
+	"ITEM_CRAWLER_RESONATOR_SHORT": { "en": "The organ a blind crawler uses to navigate underground.", "ru": "Орган, которым слепыш ориентируется под землёй." },
+	"ITEM_CRAWLER_RESONATOR_DETAIL": { "en": "Thin plates of bone from a crawler's throat pick up vibrations reflected by rock.", "ru": "Тонкие костяные пластинки из горла ползуна улавливают вибрации, отражённые от породы." },
+	"ITEM_CRAWLER_RESONATOR_HINT": { "en": "Required to craft a Bio-Echolocator Injector at the workbench.", "ru": "Нужен для изготовления инъектора «Био-эхолокатор» на верстаке." },
 	"ITEM_DYNAMITE_DETAIL": {
 		"en": "",
 		"ru": "Пробивает даже твёрдую породу и базальт, но может вскрыть карман воды или лавы."
@@ -195,7 +212,7 @@
 	},
 	"ITEM_INJECTOR_ADRENALINE_DETAIL": {
 		"en": "",
-		"ru": "На 45 сек даёт +30% к скорости бега и +35% к бурению. Побочка: +25% расход O2."
+		"ru": "На 60 сек даёт +30% к скорости и +35% к бурению."
 	},
 	"ITEM_INJECTOR_ADRENALINE_HINT": {
 		"en": "",
@@ -211,7 +228,7 @@
 	},
 	"ITEM_INJECTOR_COAGULANT_DETAIL": {
 		"en": "",
-		"ru": "На 60 сек снижает утечку кислорода через пробоины на 60% и защищает от спор."
+		"ru": "При удушье останавливает отсчёт до смерти на 15 сек. Повторные инъекции добавляют по 15 сек. При наличии O₂ не используется."
 	},
 	"ITEM_INJECTOR_COAGULANT_HINT": {
 		"en": "",
@@ -223,7 +240,7 @@
 	},
 	"ITEM_INJECTOR_COAGULANT_SHORT": {
 		"en": "",
-		"ru": "Аварийный состав от утечек O2."
+		"ru": "Приостанавливает удушье на 15 сек."
 	},
 	"ITEM_INJECTOR_ECHOLOCATOR_DETAIL": {
 		"en": "",
@@ -238,8 +255,8 @@
 		"ru": "Инъектор «Био-эхолокатор»"
 	},
 	"ITEM_INJECTOR_ECHOLOCATOR_SHORT": {
-		"en": "",
-		"ru": "Синтезирован из эхо-железы нетопыря."
+		"en": "Synthesized from a bat echo gland and a crawler resonator.",
+		"ru": "Синтезирован из эхо-железы нетопыря и резонатора ползуна."
 	},
 	"ITEM_LASER_PISTOL_DETAIL": {
 		"en": "",

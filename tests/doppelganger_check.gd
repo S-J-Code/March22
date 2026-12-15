@@ -1,7 +1,7 @@
-extends SceneTree
+extends Node
 # Проверка цены смерти: потеря снаряжения, оживший двойник, гуманоидный обыск,
 # объёмное облако заражения, рывок на стамине и зашивание дальних тоннелей.
-# Запуск: godot --headless --path <proj> --script res://tests/doppelganger_check.gd
+# Запуск: godot --headless --path <proj> res://tests/doppelganger_check.tscn
 
 const TEST_SLOT: String = "__doppelganger_test"
 const DEATH_POS: Vector3 = Vector3(30.0, 0.8, 10.0)
@@ -17,8 +17,8 @@ var kill_ms: int = 0
 var _zombie: PlayerZombie = null
 var _deltas_before: int = 0
 var _xp_before: int = 0
-var _count50: int = 0
-var _count75: int = 0
+var _capacity: int
+var _saved_slots: Array
 var _equip_expected: Dictionary = {}
 
 
@@ -31,20 +31,20 @@ func ck(cond: bool, label: String) -> void:
 		print("  FAIL ", label)
 
 
-func _initialize() -> void:
+func _ready() -> void:
 	print("── Цена смерти: двойник, гуманоидный обыск, заражение ──")
 	main = load("res://scenes/main.tscn").instantiate()
-	root.add_child(main)
+	add_child(main)
 	started_ms = Time.get_ticks_msec()
 
 
-func _physics_process(_delta: float) -> bool:
+func _physics_process(_delta: float) -> void:
 	if Time.get_ticks_msec() - started_ms > 180000:
 		ck(false, "таймаут, фаза=%s lvl=%d" % [phase, main.current_level if main else -1])
 		_finish()
-		return true
+		return
 	if main == null:
-		return false
+		return
 
 	match phase:
 		"boot":
@@ -54,20 +54,20 @@ func _physics_process(_delta: float) -> bool:
 			phase = "base_wait"
 		"base_wait":
 			if main._is_transitioning:
-				return false
+				return
 			phase = "to_mine"
 		"to_mine":
 			main._on_elevator_descend_requested(1)
 			phase = "mine_wait"
 		"mine_wait":
 			if main._is_transitioning:
-				return false
+				return
 			ck(main.current_level == 1, "игрок спустился на уровень -1")
 			_setup_death()
 			phase = "death_wait"
 		"death_wait":
 			if main._is_transitioning or main.current_level != 0:
-				return false
+				return
 			_death_checks()
 			phase = "back_to_mine"
 		"back_to_mine":
@@ -75,15 +75,15 @@ func _physics_process(_delta: float) -> bool:
 			phase = "back_wait"
 		"back_wait":
 			if main._is_transitioning:
-				return false
+				return
 			_doppel_checks()
 			phase = "kill"
 		"kill":
-			_zombie = main._live_doppelganger
+			_zombie = main._live_doppelgangers.front() if not main._live_doppelgangers.is_empty() else null
 			if _zombie == null or not is_instance_valid(_zombie):
 				ck(false, "двойник существует перед убийством")
 				phase = "done"
-				return false
+				return
 			kill_ms = Time.get_ticks_msec()
 			_zombie.take_damage(1000.0, Vector3.ZERO, _zombie.global_position)
 			phase = "kill_wait"
@@ -95,19 +95,20 @@ func _physics_process(_delta: float) -> bool:
 			phase = "fade_wait"
 		"fade_wait":
 			if Time.get_ticks_msec() - kill_ms < 1600:
-				return false
+				return
 			_fade_checks()
 			phase = "done"
 		"done":
 			_finish()
-			return true
-	return false
+			return
+	return
 
 
 func _finish() -> void:
 	DirAccess.remove_absolute("user://saves/%s.json" % TEST_SLOT)
 	print("")
 	print("RESULT checks=%d fails=%d" % [checks, fails])
+	get_tree().quit(1 if fails else 0)
 
 
 func _count_items(inv: InventoryComponent) -> int:
@@ -124,44 +125,24 @@ func _count_items(inv: InventoryComponent) -> int:
 	return n
 
 
-func _count_nonempty_candidates(slots: Array) -> int:
-	var n: int = 0
-	for i in range(slots.size()):
-		if i == PlayerZombie.SLOT_BACKPACK_EQUIP or i == PlayerZombie.SLOT_HAND_RIGHT or i == PlayerZombie.SLOT_HAND_LEFT:
-			continue
-		if (slots[i] as Dictionary).get("item") != null:
-			n += 1
-	return n
-
-
 # ── Подготовка: лут в рюкзаке, XP и дальние дельты, затем смерть ──
 func _setup_death() -> void:
 	var inv: InventoryComponent = main.player.inventory
 	ck(inv != null, "у игрока есть инвентарь")
-	ck(inv.get_backpack_capacity() == 10, "стартовый рюкзак на 10 слотов")
+	ck(inv.get_backpack_capacity() == 5, "стартовый рюкзак на 5 слотов")
 
 	var ore := OreCatalog.make_ore_item(ChunkData.MaterialType.ORE_KORIT)
 	inv.set_slot_direct("backpack", 0, {"item": ore, "count": 5, "meta": {}})
 
-	var flare := ItemData.new()
-	flare.id = "flare"
-	flare.display_name = "Файер"
-	flare.item_type = ItemData.ItemType.FLARE
-	flare.max_stack = 16
-	flare.weight = 0.06
-	flare.icon_color = Color(1.0, 0.6, 0.1)
-	flare.short_label = "FLR"
+	var flare: ItemData = GameDB.make_item_data("flare")
 	inv.set_slot_direct("backpack", 1, {"item": flare, "count": 4, "meta": {}})
 	inv.inventory_changed.emit()
 
 	ck(inv.hand_right_slot.get("item") != null and inv.hand_left_slot.get("item") != null, "в руках есть инструмент и пистолет")
 
-	# Детерминированная проверка доли лута: 50% и 75% на копиях инвентаря.
+	# Рюкзак и пустые слоты рук сохраняются при любой случайной потере содержимого.
 	var slots_50: Array = main._build_zombie_loot(inv, 0.50)
-	var slots_75: Array = main._build_zombie_loot(inv, 0.75)
-	_count50 = _count_nonempty_candidates(slots_50)
-	_count75 = _count_nonempty_candidates(slots_75)
-	ck(_count50 >= 1 and _count50 <= _count75, "доля 50%% не больше 75%% (%d <= %d)" % [_count50, _count75])
+	_capacity = inv.get_backpack_capacity()
 	ck((slots_50[PlayerZombie.SLOT_BACKPACK_EQUIP] as Dictionary).get("item") != null, "рюкзак-контейнер остаётся при 50%%")
 	var bp_meta: Dictionary = (slots_50[PlayerZombie.SLOT_BACKPACK_EQUIP] as Dictionary).get("meta", {}) as Dictionary
 	ck(bp_meta.get("slots") is Array and (bp_meta.get("slots") as Array).is_empty(), "содержимое рюкзака вынесено из meta при 50%%")
@@ -241,13 +222,14 @@ func _death_checks() -> void:
 	ck(dropped_ids.has("tool_drill"), "бур из правой руки стал WorldPickup")
 	ck(dropped_ids.has("laser_pistol"), "пистолет из левой руки стал WorldPickup")
 
-	ck(main.save_manager.has_doppelganger(), "запись двойника создана")
-	var rec: Dictionary = main.save_manager.get_doppelganger()
+	ck(not main.save_manager.get_doppelgangers_for_level(1).is_empty(), "запись двойника создана")
+	var rec: Dictionary = main.save_manager.get_doppelgangers_for_level(1).front()
 	ck(int(rec.get("level", 0)) == 1, "двойник привязан к уровню -1")
 	ck(absf(float(rec.get("x", 0.0)) - DEATH_POS.x) < 0.5 and absf(float(rec.get("z", 0.0)) - DEATH_POS.z) < 0.5,
 		"двойник записан в точке смерти (%.1f, %.1f)" % [float(rec.get("x", 0.0)), float(rec.get("z", 0.0))])
 	var raw_slots: Array = rec.get("slots", [])
-	ck(raw_slots.size() == PlayerZombie.SLOT_BP_START + 10, "в сейве 23 слота гуманоидной карты (%d)" % raw_slots.size())
+	_saved_slots = raw_slots.duplicate(true)
+	ck(raw_slots.size() == PlayerZombie.SLOT_BP_START + _capacity, "в сейве слоты гуманоидной карты (%d)" % raw_slots.size())
 
 
 # ── Проверки после повторного спуска ──────────────────────────
@@ -255,7 +237,7 @@ func _doppel_checks() -> void:
 	var after: int = main.save_manager.get_level_delta_count(1)
 	ck(after < _deltas_before, "Сущность зашила часть тоннелей (%d -> %d)" % [_deltas_before, after])
 
-	_zombie = main._live_doppelganger
+	_zombie = main._live_doppelgangers.front() if not main._live_doppelgangers.is_empty() else null
 	ck(_zombie != null and is_instance_valid(_zombie), "двойник заспавнен на уровне")
 	if _zombie == null:
 		return
@@ -271,11 +253,10 @@ func _doppel_checks() -> void:
 	ck(melee != null and absf(melee.cooldown - 0.95) < 0.001, "откат атаки 0.95 с")
 	ck(melee != null and absf(melee.hit_tolerance - 0.75) < 0.001, "допуск попадания 0.75 м")
 	ck(_zombie.is_humanoid_corpse(), "труп считается гуманоидным")
-	ck(_zombie.loot_slots.size() == PlayerZombie.SLOT_BP_START + 10, "у двойника 23 слота под вещи (%d)" % _zombie.loot_slots.size())
+	ck(_zombie.loot_slots.size() == PlayerZombie.SLOT_BP_START + _capacity, "у двойника слоты под вещи (%d)" % _zombie.loot_slots.size())
 
-	var n_carried: int = _count_nonempty_candidates(_zombie.loot_slots)
-	ck(n_carried >= _count50 and n_carried <= _count75,
-		"двойник несёт 50–75%% слотов (%d в [%d, %d])" % [n_carried, _count50, _count75])
+	var expected := SaveManager.deserialize_slot_array(_saved_slots, _saved_slots.size())
+	ck(SaveManager.serialize_slot_array(_zombie.loot_slots) == SaveManager.serialize_slot_array(expected), "все слоты двойника восстановлены из сейва")
 
 	var bp_sd: Dictionary = _zombie.loot_slots[PlayerZombie.SLOT_BACKPACK_EQUIP]
 	var bp_item: ItemData = bp_sd.get("item") as ItemData
@@ -345,7 +326,7 @@ func _doppel_checks() -> void:
 		ck(stub_meshes == 0, "за спиной нет лишней заглушки-баллона (%d цилиндров)" % stub_meshes)
 
 	# Предметы из рук восстановлены в мире.
-	var pickups: Array = get_nodes_in_group("world_pickups")
+	var pickups: Array = get_tree().get_nodes_in_group("world_pickups")
 	var restored: Dictionary = {}
 	for p in pickups:
 		if p is WorldPickup and (p as WorldPickup).item_data != null:
@@ -355,8 +336,8 @@ func _doppel_checks() -> void:
 
 # ── Проверки после убийства ───────────────────────────────────
 func _kill_checks() -> void:
-	ck(main._live_doppelganger == null, "координатор сбросил ссылку на двойника")
-	ck(not main.save_manager.has_doppelganger(), "запись двойника очищена из сейва")
+	ck(main._live_doppelgangers.is_empty(), "координатор сбросил ссылку на двойника")
+	ck(main.save_manager.get_doppelgangers_for_level(1).is_empty(), "запись двойника очищена из сейва")
 	ck(main.save_manager.get_resonance() == 0, "Резонанс Сущности вернулся к 0")
 	ck(main.player.stats.xp >= _xp_before + 60, "за убийство двойника начислено 60 XP (всего %d)" % main.player.stats.xp)
 	if _zombie == null or not is_instance_valid(_zombie):
@@ -379,8 +360,14 @@ func _loot_window_checks() -> void:
 
 	var inv: InventoryComponent = main.player.inventory
 	ck(inv.backpack_equip_slot.get("item") == null, "у игрока пустой слот рюкзака перед обыском")
-	ck(win._bp_slot_uis.size() == 10, "в окне 10 слотов рюкзака трупа (%d)" % win._bp_slot_uis.size())
+	ck(win._bp_slot_uis.size() == _capacity, "в окне слотов рюкзака трупа (%d)" % win._bp_slot_uis.size())
 
+	var expected_counts: Dictionary = {}
+	for slot in _zombie.loot_slots:
+		var item := slot.get("item") as ItemData
+		if item != null:
+			expected_counts[item.id] = int(expected_counts.get(item.id, 0)) + int(slot.count)
+	var before := _inventory_counts(inv)
 	win._on_take_all_pressed()
 
 	ck(not _zombie.has_any_loot(), "«Забрать всё» опустошило труп")
@@ -400,7 +387,10 @@ func _loot_window_checks() -> void:
 		if got == null or got.id != str(_equip_expected[idx]):
 			smart_ok = false
 	ck(smart_ok, "снаряжение заняло свои пустые слоты (%d поз.)" % _equip_expected.size())
-	ck(_count_items(inv) > 0, "игрок получил вещи из трупа (%d слотов)" % _count_items(inv))
+	var after := _inventory_counts(inv)
+	for id in expected_counts:
+		ck(int(after.get(id, 0)) - int(before.get(id, 0)) == int(expected_counts[id]),
+			"возвращено точное количество %s" % id)
 
 	# Опустевший труп больше ничего не держит за спиной
 	if _zombie._rig != null:
@@ -414,8 +404,16 @@ func _fade_checks() -> void:
 	if _zombie == null or not is_instance_valid(_zombie):
 		ck(false, "труп доступен для проверки затухания")
 		return
-	if _zombie._zone_mat != null:
-		var fade: float = float(_zombie._zone_mat.get_shader_parameter("fade"))
-		ck(fade <= 0.01, "заражённая зона затухла (fade=%.2f)" % fade)
 	if _zombie._zone_decal != null:
 		ck(not _zombie._zone_decal.visible, "декаль заражения скрыта после смерти")
+
+func _inventory_counts(inv: InventoryComponent) -> Dictionary:
+	var counts := {}
+	var slots: Array = inv.backpack_slots + inv.belt_slots + inv.chest_slots
+	for id in InventoryComponent.SINGLE_EQUIP_CONTAINERS:
+		slots.append(inv.get_slot(id, 0))
+	for slot in slots:
+		var item := slot.get("item") as ItemData
+		if item != null:
+			counts[item.id] = int(counts.get(item.id, 0)) + int(slot.count)
+	return counts

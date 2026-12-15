@@ -5,12 +5,14 @@ class_name ChunkMesher extends RefCounted
 # поверхность жидкостей и декор — стыки чанков без щелей.
 
 const ISO_LEVEL: int = ChunkData.ISO_LEVEL
-const LAYER_Y: PackedFloat32Array = [0.0, 0.75, 1.75, 2.6]
-const LAYER_STRENGTH: PackedFloat32Array = [0.10, 0.32, 0.28, 0.30]
+# Высота, амплитуда шума, вынос к пустоте и яркость на границах ярусов.
+const LAYER_Y: PackedFloat32Array = [0.0, 0.36, 0.94, 1.25, 2.02, 2.6]
+const LAYER_STRENGTH: PackedFloat32Array = [0.10, 0.18, 0.24, 0.26, 0.30, 0.30]
+const LAYER_OUTSET: PackedFloat32Array = [0.14, 0.05, -0.04, 0.09, -0.02, 0.0]
+const LAYER_LIGHT: PackedFloat32Array = [0.46, 0.70, 0.84, 0.98, 1.04, 1.16]
 const CAP_Y: float = 2.6
 # Верхний срез массива лишь слегка следует рельефу (2.6 + dh*0.45), см. cave_wall.gdshader.
 const TOP_FOLLOW: float = 0.45
-# Поверхность жидкости: над дном на LIQUID_SKIN, чаши (level >= 18) подняты к кромке.
 const LIQUID_SKIN: float = 0.07
 const LIQUID_BASIN_LIFT: float = 0.30
 
@@ -18,7 +20,7 @@ const MAX_FLOOR_ROCKS: int = 16
 const MAX_FLOOR_DUST: int = 10
 const MAX_FLOOR_DETAILS: int = 6
 
-const MAT_COLOR_ROCK: Color = Color(0.42, 0.35, 0.28)
+const MAT_COLOR_ROCK: Color = Color("#505e69")
 const MAT_COLOR_HARD_ROCK: Color = Color(0.28, 0.31, 0.38)
 const MAT_COLOR_ORE_LUMIT: Color = Color(0.10, 0.72, 1.00)
 const MAT_COLOR_BEDROCK: Color = Color(0.08, 0.08, 0.10)
@@ -135,10 +137,16 @@ static func _wall_top(fh: float) -> float:
 	return CAP_Y + fh * TOP_FOLLOW
 
 
-# Вершина стены: шумовое смещение считаем как раньше (по номинальной высоте слоя),
-# затем растягиваем слой между полом (fh) и срезом (top).
-static func _wall_vertex(base: Vector3, fh: float, top: float, layer_y: float, noise: FastNoiseLite, strength: float, origin: Vector3) -> Vector3:
-	var p: Vector3 = _offset_noise(base, layer_y, noise, strength, origin)
+# Обе ячейки используют только данные общего ребра, в том числе на швах чанков.
+static func _edge_outward(data: ChunkData, x: int, z: int, edge: int) -> Vector3:
+	if edge == 0 or edge == 2:
+		return Vector3.RIGHT if data.get_density(x, z + int(edge == 2)) >= ISO_LEVEL else Vector3.LEFT
+	return Vector3.BACK if data.get_density(x + int(edge == 1), z) >= ISO_LEVEL else Vector3.FORWARD
+
+
+static func _wall_vertex(base: Vector3, fh: float, top: float, layer: int, outward: Vector3, noise: FastNoiseLite, origin: Vector3) -> Vector3:
+	var p: Vector3 = _offset_noise(base, LAYER_Y[layer], noise, LAYER_STRENGTH[layer], origin)
+	p += outward * LAYER_OUTSET[layer]
 	var k: float = p.y / CAP_Y
 	return Vector3(p.x, fh + (top - fh) * k, p.z)
 
@@ -156,6 +164,8 @@ static func _material_roughness(mat_id: int) -> float:
 
 
 static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfig = null) -> Dictionary:
+	var wall_uv := PackedVector2Array()
+	var wall_floor := PackedVector2Array()
 	var vertices: PackedVector3Array = PackedVector3Array()
 	var normals: PackedVector3Array = PackedVector3Array()
 	var colors: PackedColorArray = PackedColorArray()
@@ -169,6 +179,7 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 	var ore_blob_colors: PackedColorArray = PackedColorArray()
 	var ore_lights: Array[Dictionary] = []
 
+	var scree_sites: Array[Vector4] = []
 	var floor_rocks: Array[Transform3D] = []
 	var floor_rock_colors: PackedColorArray = PackedColorArray()
 	var floor_dust: Array[Transform3D] = []
@@ -196,6 +207,7 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 	var hard_col: Color = biome.hard_rock_color if biome else MAT_COLOR_HARD_ROCK
 	var dust_base: Color = (biome.floor_primary if biome else Color(0.20, 0.17, 0.15)).lerp(rock_col, 0.35)
 	var biome_lvl: int = biome.level if biome else 1
+	var scree_chance: float = biome.scree_chance if biome else BiomeConfig.DEFAULT_SCREE_CHANCE
 
 	for cz in range(ChunkData.CHUNK_SIZE):
 		for cx in range(ChunkData.CHUNK_SIZE):
@@ -260,32 +272,32 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 				var p1_2d: Vector3 = _edge_point_world(data, cx, cz, e1)
 				var p2_2d: Vector3 = _edge_point_world(data, cx, cz, e2)
 				var mat_id: int = _get_segment_material(data, cx, cz, e1, e2)
-				var c_base: Color = _material_color(mat_id, biome)
-				var rough: float = _material_roughness(mat_id)
-
-				var hint_liq: int = _get_nearby_liquid_hint(data, cx, cz)
-				if hint_liq == ChunkData.LiquidType.WATER:
-					c_base = c_base.lerp(Color(0.14, 0.34, 0.48), 0.35)
-					rough = maxf(0.16, rough - 0.30)   # мокрая стена блестит
-				elif hint_liq == ChunkData.LiquidType.LAVA:
-					c_base = c_base.lerp(Color(0.85, 0.28, 0.06), 0.42)
-				c_base.a = rough
+				var edge_mat1 := _wall_edge_material(data, cx, cz, e1)
+				var edge_mat2 := _wall_edge_material(data, cx, cz, e2)
+				var color1 := _wall_color(edge_mat1, biome)
+				var color2 := _wall_color(edge_mat2, biome)
 
 				var fh1: float = _floor_y_at(data, p1_2d.x, p1_2d.z)
 				var fh2: float = _floor_y_at(data, p2_2d.x, p2_2d.z)
 				var top1: float = _wall_top(fh1)
 				var top2: float = _wall_top(fh2)
 
-				for layer in range(3):
-					var y_bottom: float = LAYER_Y[layer]
-					var y_top: float = LAYER_Y[layer + 1]
-					var sb: float = LAYER_STRENGTH[layer]
-					var st: float = LAYER_STRENGTH[layer + 1]
-
-					var p1b: Vector3 = _wall_vertex(p1_2d, fh1, top1, y_bottom, noise, sb, chunk_origin)
-					var p1t: Vector3 = _wall_vertex(p1_2d, fh1, top1, y_top, noise, st, chunk_origin)
-					var p2b: Vector3 = _wall_vertex(p2_2d, fh2, top2, y_bottom, noise, sb, chunk_origin)
-					var p2t: Vector3 = _wall_vertex(p2_2d, fh2, top2, y_top, noise, st, chunk_origin)
+				var out1: Vector3 = _edge_outward(data, cx, cz, e1)
+				var out2: Vector3 = _edge_outward(data, cx, cz, e2)
+				# Узлы общей границы выбираются до смещения скалы шумом.
+				var uv1 := (Vector2(p1_2d.x, p1_2d.z) + Vector2.ONE * 0.5) / ChunkData.GRID_SIZE
+				var uv2 := (Vector2(p2_2d.x, p2_2d.z) + Vector2.ONE * 0.5) / ChunkData.GRID_SIZE
+				# UV2.y разрешает декоративные прожилки на боковинах без руды.
+				var mineral_mask := 0.0 if ChunkData.is_ore(mat_id) else 1.0
+				var bottom1 := Vector2(fh1, edge_mat1 * mineral_mask)
+				var bottom2 := Vector2(fh2, edge_mat2 * mineral_mask)
+				var p1t: Vector3 = _wall_vertex(p1_2d, fh1, top1, 0, out1, noise, chunk_origin)
+				var p2t: Vector3 = _wall_vertex(p2_2d, fh2, top2, 0, out2, noise, chunk_origin)
+				for layer in range(LAYER_Y.size() - 1):
+					var p1b: Vector3 = p1t
+					var p2b: Vector3 = p2t
+					p1t = _wall_vertex(p1_2d, fh1, top1, layer + 1, out1, noise, chunk_origin)
+					p2t = _wall_vertex(p2_2d, fh2, top2, layer + 1, out2, noise, chunk_origin)
 
 					var v0: Vector3 = p1b
 					var v1: Vector3 = p2b
@@ -296,28 +308,25 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 					if n1.length_squared() < 0.5 or n2.length_squared() < 0.5:
 						continue
 
-					var m_bot: float = [0.46, 0.88, 1.00][layer]
-					var m_top: float = [0.88, 1.00, 1.16][layer]
+					var m_bot: float = LAYER_LIGHT[layer]
+					var m_top: float = LAYER_LIGHT[layer + 1]
 
-					var tc1: Vector3 = (v0 + v1 + v2) / 3.0 + chunk_origin
-					var tc2: Vector3 = (v0 + v2 + v3) / 3.0 + chunk_origin
-					var strata1: float = sin(tc1.y * 5.2 + fn.get_noise_2d(tc1.x * 0.4, tc1.z * 0.4) * 3.0) * 0.055
-					var strata2: float = sin(tc2.y * 5.2 + fn.get_noise_2d(tc2.x * 0.4, tc2.z * 0.4) * 3.0) * 0.055
-					var vv1: float = fn.get_noise_3d(tc1.x, tc1.y * 1.5, tc1.z) * 0.14 + strata1
-					var vv2: float = fn.get_noise_3d(tc2.x, tc2.y * 1.5, tc2.z) * 0.14 + strata2
+					var c1_bot := _shade_color(color1, m_bot, 0.0)
+					var c1_top := _shade_color(color1, m_top, 0.0)
+					var c2_bot := _shade_color(color2, m_bot, 0.0)
+					var c2_top := _shade_color(color2, m_top, 0.0)
 
-					var c1_bot: Color = _shade_color(c_base, m_bot, vv1)
-					var c1_top: Color = _shade_color(c_base, m_top, vv1)
-					var c2_bot: Color = _shade_color(c_base, m_bot, vv2)
-					var c2_top: Color = _shade_color(c_base, m_top, vv2)
-
+					wall_floor.append(bottom1); wall_floor.append(bottom2); wall_floor.append(bottom2)
+					wall_floor.append(bottom1); wall_floor.append(bottom2); wall_floor.append(bottom1)
+					wall_uv.append(uv1); wall_uv.append(uv2); wall_uv.append(uv2)
+					wall_uv.append(uv1); wall_uv.append(uv2); wall_uv.append(uv1)
 					vertices.append(v0); vertices.append(v1); vertices.append(v2)
 					normals.append(n1); normals.append(n1); normals.append(n1)
-					colors.append(c1_bot); colors.append(c1_bot); colors.append(c1_top)
+					colors.append(c1_bot); colors.append(c2_bot); colors.append(c2_top)
 
 					vertices.append(v0); vertices.append(v2); vertices.append(v3)
 					normals.append(n2); normals.append(n2); normals.append(n2)
-					colors.append(c2_bot); colors.append(c2_top); colors.append(c2_top)
+					colors.append(c1_bot); colors.append(c2_top); colors.append(c1_top)
 
 				var cseg_dir: Vector3 = p2_2d - p1_2d
 				if cseg_dir.length_squared() < 1e-8:
@@ -329,6 +338,12 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 				var c2t := Vector3(p2_2d.x, top2, p2_2d.z)
 				collision_verts.append(c1b); collision_verts.append(c2b); collision_verts.append(c2t)
 				collision_verts.append(c1b); collision_verts.append(c2t); collision_verts.append(c1t)
+
+				if not ChunkData.is_ore(mat_id) and cseg_dir.length_squared() > 0.36:
+					var site := (p1_2d + p2_2d) * 0.5
+					var world_site := site + chunk_origin
+					if world_site.length_squared() > 4.4 * 4.4 and _decor_hash(floori(world_site.x), floori(world_site.z), 401) < scree_chance:
+						scree_sites.append(Vector4(site.x, site.z, cnorm.x, cnorm.z))
 
 				if ChunkData.is_ore(mat_id):
 					var mid: Vector3 = (p1_2d + p2_2d) * 0.5
@@ -404,6 +419,10 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 								ore_blob_colors.append(packed)
 
 			_add_cap(data, cx, cz, cell_case, noise, chunk_origin, fn, vertices, normals, colors)
+			wall_uv.resize(vertices.size())
+			wall_floor.resize(vertices.size())
+
+	_add_wall_scree(data, scree_sites, rock_col, hard_col, max_rocks, floor_rocks, floor_rock_colors)
 
 	var mesh := ArrayMesh.new()
 	if vertices.size() == 0:
@@ -416,11 +435,69 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 	arrays[Mesh.ARRAY_VERTEX] = vertices
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_TEX_UV] = wall_uv
+	arrays[Mesh.ARRAY_TEX_UV2] = wall_floor
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 
 	return _pack_result(mesh, collision_verts, ore_crystals, ore_crystal_colors,
 		ore_metals, ore_metal_colors, ore_blobs, ore_blob_colors, ore_lights,
 		floor_rocks, floor_rock_colors, floor_dust, floor_dust_colors, floor_details, floor_detail_colors)
+
+
+# Интерполяция по диагонали 00–11 из build_floor_mesh.
+static func _scree_floor_y(data: ChunkData, pos: Vector2) -> float:
+	var x := floori(pos.x)
+	var z := floori(pos.y)
+	var u := pos.x - x
+	var v := pos.y - z
+	var corner := data.get_floor_height(x + 1, z) if u > v else data.get_floor_height(x, z + 1)
+	return (data.get_floor_height(x, z) * (1.0 - maxf(u, v))
+		+ corner * absf(u - v) + data.get_floor_height(x + 1, z + 1) * minf(u, v))
+
+
+# x,z центра и горизонтальная нормаль сегмента. Осыпь использует остаток бюджета FloorRocks.
+static func _add_wall_scree(data: ChunkData, sites: Array[Vector4], rock: Color, hard: Color,
+		limit: int, rocks: Array[Transform3D], colors: PackedColorArray) -> void:
+	var origin := data.chunk_coord * ChunkData.CHUNK_SIZE
+	# При заполнении бюджета распределяем приоритет по всему чанку.
+	for i in range(sites.size()):
+		if rocks.size() >= limit:
+			break
+		var pick := i + int(_decor_hash(origin.x, origin.y, 410 + i) * (sites.size() - i))
+		var site := sites[pick]
+		sites[pick] = sites[i]
+		var wx := origin.x + floori(site.x)
+		var wz := origin.y + floori(site.y)
+		var outward := Vector2(site.z, site.w)
+		var along := outward.orthogonal()
+		var count := 3 + int(_decor_hash(wx, wz, 420) * 3.0)
+		for k in range(count):
+			if rocks.size() >= limit:
+				break
+			var salt := 430 + k * 8
+			var size := 1.55 + _decor_hash(wx, wz, salt) * 0.65
+			var offset := 0.24
+			var side := 0.0
+			if k > 0:
+				size = 0.38 + _decor_hash(wx, wz, salt) * 0.76
+				offset += _decor_hash(wx, wz, salt + 1) * 0.29
+				side = (0.11 + 0.25 * _decor_hash(wx, wz, salt + 2)) * (-1.0 if k % 2 else 1.0)
+			var pos := Vector2(site.x, site.y) + outward * offset + along * side
+			if not Rect2(0, 0, ChunkData.CHUNK_SIZE, ChunkData.CHUNK_SIZE).has_point(pos):
+				continue
+			var gx := roundi(pos.x)
+			var gz := roundi(pos.y)
+			if data.get_density(gx, gz) >= ISO_LEVEL or data.get_liquid_level(gx, gz) >= 20:
+				continue
+			var yaw := _decor_hash(wx, wz, salt + 3) * TAU
+			var tilt := (_decor_hash(wx, wz, salt + 4) - 0.5) * 0.55
+			var basis := Basis.from_euler(Vector3(tilt, yaw, 0.0)).scaled_local(Vector3(1.15, 0.83, 0.75) * size)
+			var y := _scree_floor_y(data, pos) + 0.012 * size
+			rocks.append(Transform3D(basis, Vector3(pos.x, y, pos.y)))
+			var color := rock.lerp(hard, _decor_hash(wx, wz, salt + 5))
+			color = _shade_color(color, 0.58 + _decor_hash(wx, wz, salt + 6) * 0.32, 0.0)
+			color.a = 0.0
+			colors.append(color)
 
 
 static func _is_adjacent_to_wall(data: ChunkData, cx: int, cz: int) -> bool:
@@ -517,13 +594,15 @@ static func _ore_emission_alpha(mat_id: int) -> float:
 			return 0.18
 
 
-# Поверхность жидкости: дно узла + тонкая плёнка; чаши рек/озёр/колодцев (level >= 18,
-# та же формула basin_t, что при генерации floor_height) поднимаются почти до кромки.
-static func _liquid_y(data: ChunkData, gx: int, gz: int, level: int) -> float:
-	var y: float = data.get_floor_height(gx, gz) + LIQUID_SKIN
-	if level >= 18:
-		y += LIQUID_BASIN_LIFT * clampf(float(level - 15) / 110.0, 0.0, 1.0)
-	return y
+# Реки и озёра генерируются до 145. Верхний диапазон хранит напор колодца.
+static func liquid_surface_offset(level: int, full_depth: float = 1.25) -> float:
+	var basin := LIQUID_SKIN + LIQUID_BASIN_LIFT * clampf(float(level - 15) / 110.0, 0.0, 1.0)
+	return lerpf(basin, full_depth, clampf(float(level - 145) / 110.0, 0.0, 1.0))
+
+
+static func _liquid_y(data: ChunkData, gx: int, gz: int, level: int, depth: float) -> float:
+	var is_water := data.get_liquid_type(gx, gz) == ChunkData.LiquidType.WATER
+	return data.get_floor_height(gx, gz) + liquid_surface_offset(level if is_water else mini(level, 145), depth)
 
 
 # Меш и коллизия пола по floor_height (узел сетки = вершина). Строится на ВСЕ ячейки,
@@ -576,6 +655,8 @@ static func build_floor_mesh(data: ChunkData) -> Dictionary:
 
 
 static func build_liquid_mesh(data: ChunkData) -> ArrayMesh:
+	var db: Variant = _db()
+	var depth := float(db.get_world_global().get("water_full_depth", 1.25)) if db != null else 1.25
 	var vertices: PackedVector3Array = PackedVector3Array()
 	var normals: PackedVector3Array = PackedVector3Array()
 	var colors: PackedColorArray = PackedColorArray()
@@ -607,10 +688,10 @@ static func build_liquid_mesh(data: ChunkData) -> ArrayMesh:
 			var n11: float = float(l11) / 255.0
 			var n01: float = float(l01) / 255.0
 
-			var v0 := Vector3(cx,     _liquid_y(data, cx,     cz,     l00), cz    )
-			var v1 := Vector3(cx + 1, _liquid_y(data, cx + 1, cz,     l10), cz    )
-			var v2 := Vector3(cx + 1, _liquid_y(data, cx + 1, cz + 1, l11), cz + 1)
-			var v3 := Vector3(cx,     _liquid_y(data, cx,     cz + 1, l01), cz + 1)
+			var v0 := Vector3(cx,     _liquid_y(data, cx,     cz,     l00, depth), cz    )
+			var v1 := Vector3(cx + 1, _liquid_y(data, cx + 1, cz,     l10, depth), cz    )
+			var v2 := Vector3(cx + 1, _liquid_y(data, cx + 1, cz + 1, l11, depth), cz + 1)
+			var v3 := Vector3(cx,     _liquid_y(data, cx,     cz + 1, l01, depth), cz + 1)
 
 			var c0 := Color(is_lava, n00, 0.0, 1.0)
 			var c1 := Color(is_lava, n10, 0.0, 1.0)
@@ -638,21 +719,20 @@ static func build_liquid_mesh(data: ChunkData) -> ArrayMesh:
 	return mesh
 
 
-static func _get_nearby_liquid_hint(data: ChunkData, cx: int, cz: int) -> int:
-	var best: int = ChunkData.LiquidType.NONE
-	for dz in range(-1, 3):
-		for dx in range(-1, 3):
-			var gx: int = cx + dx
-			var gz: int = cz + dz
-			if not data.is_valid(gx, gz):
-				continue
-			if data.get_liquid_level(gx, gz) >= 60:
-				var lt: int = data.get_liquid_type(gx, gz)
-				if lt == ChunkData.LiquidType.LAVA:
-					return ChunkData.LiquidType.LAVA
-				if lt == ChunkData.LiquidType.WATER:
-					best = ChunkData.LiquidType.WATER
-	return best
+# Обе смежные ячейки видят одинаковые узлы ребра, включая границу чанка.
+static func _wall_edge_material(data: ChunkData, cx: int, cz: int, edge: int) -> int:
+	for corner: int in _edge_corners(edge):
+		var x: int = cx + [0, 1, 1, 0][corner]
+		var z: int = cz + [0, 0, 1, 1][corner]
+		if data.get_density(x, z) >= ISO_LEVEL:
+			return data.get_material(x, z)
+	return ChunkData.MaterialType.ROCK
+
+
+static func _wall_color(mat: int, biome: BiomeConfig) -> Color:
+	var color := _material_color(mat, biome)
+	color.a = _material_roughness(mat)
+	return color
 
 
 static func _get_cell_case(data: ChunkData, cx: int, cz: int) -> int:
@@ -701,7 +781,7 @@ static func _offset_noise(base: Vector3, y: float, _noise: FastNoiseLite, streng
 	var dz: float = rn.get_noise_3d(wz + 57.3, y * 1.6, wx + 131.7)
 	var dy: float = 0.0
 	if y > 0.1 and y < CAP_Y - 0.1:
-		dy = rn.get_noise_3d(wx + 19.1, y * 1.8, wz + 83.4) * 0.22
+		dy = rn.get_noise_3d(wx + 19.1, y * 1.8, wz + 83.4) * 0.13
 	return Vector3(base.x + dx * strength, y + dy, base.z + dz * strength)
 
 
@@ -800,7 +880,7 @@ static func _add_cap(
 			var typ: int = polygon_raw[vi * 2]
 			var idx: int = polygon_raw[vi * 2 + 1]
 			var pos: Vector3 = corners[idx] if typ == 0 else edge_pts[idx]
-			var cp: Vector3 = _offset_noise(pos, CAP_Y, noise, LAYER_STRENGTH[3], chunk_origin)
+			var cp: Vector3 = _offset_noise(pos, CAP_Y, noise, LAYER_STRENGTH[-1], chunk_origin)
 			cp.y = _wall_top(_floor_y_at(data, pos.x, pos.z))
 			poly_verts.append(cp)
 

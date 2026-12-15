@@ -88,7 +88,7 @@ func _bake_all_async() -> void:
 		"ore_piroklast", "ore_kriolit", "ore_nekrit", "ore_singulit",
 		"mite_chitin", "mite_legs", "mite_venom", "bat_wing", "bat_echo_gland",
 		"mite_meat", "bat_meat", "ration", "water_pack",
-		"crawler_finger", "torn_cloth"
+		"crawler_finger", "crawler_resonator", "torn_cloth"
 	]
 
 	for item_id in ids:
@@ -174,7 +174,7 @@ static func _equipment_item_model(item_id: String, meta: Dictionary = {}) -> Nod
 			# Held model scale is 0.16. WorldPickup applies another 0.85,
 			# so use 0.1882 here to match the held battery size on the ground.
 			size = 0.1882
-		"backpack_basic":
+		"backpack_basic", "backpack_tactical", "backpack_heavy":
 			path = "res://assets/models/equipment/backpack.glb"
 			size = 0.35
 		_:
@@ -277,7 +277,14 @@ static func build_item_model(item_id: String, meta: Dictionary = {}) -> Node3D:
 			var echo_mat := _mat(Color(0.34, 0.76, 1.0), 0.20, 0.1, 2.0)
 			_cyl(r, 0.11, 0.11, 0.22, Vector3(0.0, 0.0, 0.0), echo_mat)
 			_cyl(r, 0.125, 0.125, 0.04, Vector3(0.0, 0.04, 0.0), _mat(Color(0.68, 0.45, 0.95), 0.3, 0.2, 1.0))
-		"backpack_basic":
+		"crawler_resonator":
+			var membrane := _mat(Color(0.25, 0.58, 0.48), 0.45, 0.0)
+			var bone := _mat(Color(0.83, 0.79, 0.66), 0.55, 0.0)
+			_cyl(r, 0.072, 0.085, 0.23, Vector3.ZERO, membrane, Vector3(0.0, 0.0, -32.0))
+			for i in range(-1, 2):
+				_cyl(r, 0.12 - absf(float(i)) * 0.02, 0.09, 0.026,
+					Vector3(float(i) * 0.04, float(i) * 0.064, 0.0), bone, Vector3(0.0, 0.0, -32.0))
+		"backpack_basic", "backpack_tactical", "backpack_heavy":
 			# Базовый шахтёрский ранец (коричневый, клапан, 2 ремешка, верхний свёрток)
 			var bag_col := _mat(Color(0.55, 0.40, 0.25), 0.78, 0.05)
 			var flap_col := _mat(Color(0.45, 0.31, 0.19), 0.80, 0.05)
@@ -290,29 +297,6 @@ static func build_item_model(item_id: String, meta: Dictionary = {}) -> Node3D:
 			_box(r, Vector3(0.045, 0.035, 0.04), Vector3(-0.07, 0.04, 0.10), metal)
 			_box(r, Vector3(0.045, 0.035, 0.04), Vector3(0.07, 0.04, 0.10), metal)
 			_cyl(r, 0.042, 0.042, 0.24, Vector3(0.0, 0.16, -0.01), _mat(Color(0.66, 0.56, 0.38), 0.85, 0.0), Vector3(0.0, 0.0, 90.0))
-		"backpack_tactical":
-			# Усиленный экспедиционный рюкзак (оливковый, боковые подсумки, каркас)
-			var tac := _mat(Color(0.30, 0.46, 0.33), 0.68, 0.12)
-			var tac_dark := _mat(Color(0.21, 0.33, 0.24), 0.72, 0.15)
-			_box(r, Vector3(0.28, 0.34, 0.18), Vector3(0.0, -0.01, 0.0), tac)
-			_box(r, Vector3(0.29, 0.09, 0.19), Vector3(0.0, 0.13, 0.01), tac_dark)
-			_box(r, Vector3(0.07, 0.18, 0.12), Vector3(-0.17, -0.03, 0.0), tac_dark)
-			_box(r, Vector3(0.07, 0.18, 0.12), Vector3(0.17, -0.03, 0.0), tac_dark)
-			_box(r, Vector3(0.20, 0.12, 0.06), Vector3(0.0, -0.07, 0.11), tac_dark)
-			_box(r, Vector3(0.04, 0.34, 0.04), Vector3(-0.11, 0.0, -0.10), metal)
-			_box(r, Vector3(0.04, 0.34, 0.04), Vector3(0.11, 0.0, -0.10), metal)
-			_box(r, Vector3(0.24, 0.03, 0.03), Vector3(0.0, 0.04, 0.10), dark)
-		"backpack_heavy":
-			# Тяжёлый грузовой экзо-ранец (стальной, силовой каркас, контейнеры и индикатор)
-			var hull := _mat(Color(0.28, 0.38, 0.50), 0.42, 0.50)
-			var trim := _mat(Color(0.16, 0.20, 0.26), 0.55, 0.45)
-			_box(r, Vector3(0.30, 0.36, 0.20), Vector3(0.0, -0.01, 0.0), hull)
-			_box(r, Vector3(0.32, 0.06, 0.22), Vector3(0.0, 0.16, 0.0), trim)
-			_box(r, Vector3(0.32, 0.06, 0.22), Vector3(0.0, -0.17, 0.0), trim)
-			_cyl(r, 0.055, 0.055, 0.26, Vector3(-0.18, 0.0, 0.0), metal)
-			_cyl(r, 0.055, 0.055, 0.26, Vector3(0.18, 0.0, 0.0), metal)
-			_box(r, Vector3(0.16, 0.035, 0.03), Vector3(0.0, 0.07, 0.11), cyan)
-			_box(r, Vector3(0.18, 0.14, 0.05), Vector3(0.0, -0.05, 0.11), trim)
 		"injector_adrenaline":
 			# Био-шприц «Адреналин» (красная светящаяся ампула, поршень, игла)
 			_build_syringe_mesh(r, _mat(Color(1.0, 0.22, 0.16), 0.18, 0.05, 2.0), dark, metal)

@@ -8,23 +8,23 @@
 
 | Канал | Как есть | Цель |
 |---|---|---|
-| 0 | управление (reliable), поза игрока (`unreliable`), бой, смерть, сундук, лифт, враги spawn/despawn/died | управление и события (reliable) |
-| 1 | `enemy_states` (`unreliable_ordered`) | потоки состояния: поза игроков + враги + props (`unreliable_ordered`) |
+| 0 | управление (reliable), бой, смерть, сундук, лифт, враги spawn/despawn/died | управление и события (reliable) |
+| 1 | `enemy_states` (`unreliable`), другие потоки состояния | состояние врагов с независимыми батчами |
 | 2 | `req_brush` / `brush_commit` / `brush_rejected` (reliable) | операции мира (reliable) |
 | 3 | `req_noise` (`unreliable`) | ненадёжные одиночные события (шум) |
-| 4 | — | крупные блоки `NetBlob` (reliable), диффы жидкостей — отдельный канал 5 |
+| 4 | позы игроков (`unreliable_ordered`) | отдельный канал поз игроков |
 
 При добавлении каналов проверить, что `create_server`/`create_client` не ограничивают число каналов (параметр `max_channels`) на версии Godot 4.7 проекта.
 
-### 6.4 Каталог сообщений (фактические RPC, protocol 26)
+### 6.4 Каталог сообщений (с изменениями T-37 в protocol 36)
 
 Направления: C — клиент, H — хост. «все» = все peers с handshake (после T-33).
 
 | Сообщение (RPC) | Направление | Канал / режим | Содержимое |
 |---|---|---|---|
-| `_rpc_handshake_request` / `_rpc_handshake_response` | C→H / H→C | 0 reliable | версия / accepted, версия, причина |
+| `_rpc_handshake_request` / `_rpc_handshake_response` | C→H / H→C | 0 reliable | версия / accepted, версия, причина, поколение движения |
 | `_rpc_shared_expedition_start` | H→все | 0 reliable | slot, seed (**см. D-01**) |
-| `_rpc_submit_player_pose` / `_rpc_replicate_player_pose` | C→H / H→все | 0 `unreliable` (**D-09**) | позиция, yaw, фонарь, moving, `equipped_tool`, `sneaking` |
+| `_rpc_submit_player_pose` / `_rpc_replicate_player_pose` | C→H / H→все | 4 `unreliable_ordered` | поколение последнего подтверждённого перехода, позиция, yaw и визуальные поля. Хост добавляет монотонную метку времени в ретрансляцию |
 | `_rpc_report_player_death` | C→H | 0 reliable | позиция, location, level, сериализованный инвентарь |
 | `_rpc_player_death_confirmed` / `_rpc_player_death_owner_committed` / `_rpc_player_death_report_rejected` | H→все / H→owner / H→owner | 0 reliable | peer_id, позиция, location, level / peer_id / причина |
 | `_rpc_player_hit` | H→owner | 0 reliable | урон целостности, шанс пробоины, отталкивание, тексты |
@@ -34,7 +34,7 @@
 | `_rpc_request_elevator_action` / `_rpc_elevator_state` | C→H / H→все | 0 reliable | `step \| unlock \| descend \| return`, value / выбранный и максимальный уровень |
 | `_rpc_enemy_spawn` / `_rpc_enemy_despawn` | H→все | 0 reliable | net_id, enemy_id, spawn_key, позиция, yaw / net_id, причина |
 | `_rpc_request_enemy_snapshot` / `_rpc_enemy_snapshot` | C→H / H→C | 0 reliable | — / ≤512 записей |
-| `_rpc_enemy_states` | H→все | 1 `unreliable_ordered` | sequence + записи: net_id, позиция, velocity, yaw, state, `attack_winding_up`, `health`, `max_health` |
+| `_rpc_enemy_states` | H→все | 1 `unreliable` | token, время хоста, sequence, до трёх записей: net_id, позиция, velocity, yaw, state, `attack_winding_up`, `health`, `max_health` |
 | `_rpc_request_enemy_combat` / `_rpc_enemy_combat_result` | C→H / H→C | 0 reliable | тип атаки, payload, request_id / accepted, причина |
 | `_rpc_enemy_damaged` | H→все | 0 reliable | net_id, урон, направление, точка, тип, crit, HP, max HP |
 | `_rpc_request_laser_shot` / `_rpc_laser_shot` | C→H / H→все (кроме инициатора) | 3 `unreliable` | мировая позиция дула, нормализованное направление; только косметический болт и impact FX, без урона |
@@ -49,6 +49,8 @@
 | `_rpc_request_chunk_checksum` / `_rpc_chunk_checksum` | C→H / H→C | 0 reliable | координата; хост отвечает `chunk_version` и SHA-256 checksum canonical arrays; при mismatch клиент запрашивает snapshot |
 | `_rpc_request_chunk_snapshot` / `_rpc_chunk_snapshot` | C→H / H→C | 0 reliable | координата чанка; хост проверяет ready peer и выдаёт Dictionary snapshot (coord, seed/generator version, `chunk_version`, arrays, SHA-256 checksum по последовательной конкатенации density/material/liquid type/liquid level) |
 | Raid: `_rpc_set_ready`, `_rpc_ready_state`, `_rpc_begin_loading`, `_rpc_load_result`, `_rpc_load_progress`, `_rpc_commit_transition`, `_rpc_abort_transition` | §7 | 0 reliable | token, состояние готовности, snapshot локации, spawn data / прогресс загрузки |
+
+Для `_rpc_liquid_cells` хост может добавить в запись клетки поле `flow: Vector2i` с суммарным направленным переносом воды за тик по X/Z. Клиент использует вектор для сноса локального игрока. При отсутствии поля ток в клетке равен нулю. После двух интервалов без пакетов эффект затухает. При поздней загрузке чанка применяются только уровни и материалы.
 
 **Запланированные (не реализованы):** `ping/pong` (T-37), `vitals` (P1), `chunk_audit` и автоматическое восстановление mismatch (T-43; protocol 23 checksum audit RPC добавлен: host отвечает canonical checksum/version, client при mismatch запрашивает snapshot; periodic audit scheduler подключён (до 4 активных чанков каждые 8 секунд), повторная проверка идёт следующим циклом audit), `liquid_diff` (T-42), `station_action`, `req_build/build_spawned` (T-62), `progression_state`.
 
@@ -84,3 +86,10 @@
 | 32 | T-62 | Запрос `station_filter` оплачивает перезарядку фильтра O₂ из общего сундука через журнал транзакций. Состояние генератора сохраняется вместе с оплатой. |
 | 33 | T-62 | Переносы могут адресовать слот по ключу станка или дополнительного сундука. Синтезатор принимает ID рецепта, а генератор может заправить зарезервированный баллон. Состояние цели и результат операции сохраняются в одном поколении A/B. |
 | 34 | T-71 | `shared_expedition_loaded` передаёт снимок мира и профиль получателя. `guest_profile_checkpoint` принимает снимок личного профиля для текущего мира, а UUID определяется по рукопожатию. |
+| 35 | T-37 | Поза игрока передаётся на канале 4 с token перехода. Снимки врагов несут token и время хоста. Канал 1, unreliable, до трёх врагов на RPC. Приёмник отбрасывает устаревшие записи отдельно по каждой сущности. |
+| 36 | T-37 | Handshake передаёт действующее поколение движения. Оно меняется при commit перехода, включая возвращение на базу с возрождением. Хост ограничивает перемещение гостя по времени приёма. |
+| 37 | Износ снаряжения | Запросы `laser`, `melee` и `flame` передают `efficiency` из инвентаря гостя. Хост принимает конечное число от 0,5 до 1,0 и умножает на него базовый урон и урон горения. |
+
+### Применение снимков движения T-37
+
+Время визуализации отстаёт на 220 мс от оценённой шкалы хоста. Смещение оценивается по минимальной разнице между локальным временем приёма и временем снимка. Время приёма не определяет расстояние между снимками. Враг экстраполируется максимум на 120 мс, игрок удерживает последнюю позицию при опустевшем буфере. Очистка буфера выполняется при переустановке позы и возрождении аватара. Поколение последнего commit отсеивает пакеты из предыдущей локации после возрождения. Подтверждённо мёртвый гость не обновляет позу. На хосте бюджет движения пополняется по времени приёма с пределами 15 м/с по горизонтали и 45 м/с по вертикали. Запас ограничен 300 мс движения. При commit бюджет начинается с позиции из результата загрузки, при первом входе — с первой принятой позы.

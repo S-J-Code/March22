@@ -1,4 +1,5 @@
-extends SceneTree
+extends Node
+# Запуск: godot --headless --path . res://tests/durability_check.tscn
 
 # Регрессия системы прочности предметов: износ, поломка с удалением предмета,
 # полоска прочности в слоте, строка прочности в тултипе, номера клавиш хотбара.
@@ -26,31 +27,32 @@ func ck(cond: bool, label: String) -> void:
 		print("  FAIL ", label)
 
 
-func _initialize() -> void:
-	var gdb: Node = root.get_node_or_null("GameDB")
+func _ready() -> void:
+	var gdb: Node = get_tree().root.get_node_or_null("GameDB")
 	if gdb != null and (gdb.items_db as Dictionary).is_empty():
 		gdb.reload_all()
 	inv = InventoryComponent.new()
-	root.add_child(inv)
+	add_child(inv)
 
 
-func _process(_delta: float) -> bool:
+func _process(_delta: float) -> void:
 	tick += 1
 	if tick == 2:
 		_fixture()
-		return false
+		return
 	if tick == 3:
 		_run()
 		print("RESULT checks=%d fails=%d" % [checks, fails])
-		return true
-	return false
+		get_tree().quit(1 if fails else 0)
+		return
+	return
 
 
 func _fixture() -> void:
 	# Пустой рюкзак, чтобы инструмент однозначно лёг в слот 0
 	for i in range(inv.backpack_slots.size()):
 		inv.set_slot_direct("backpack", i, inv._empty_slot())
-	var db: Node = root.get_node_or_null("GameDB")
+	var db: Node = get_tree().root.get_node_or_null("GameDB")
 	var drill: ItemData = null
 	if db != null:
 		for id in (db.items_db.get("items", {}) as Dictionary):
@@ -92,14 +94,14 @@ func _run() -> void:
 
 	# Тултип печатает прочность
 	tooltip = ItemTooltipUI.new()
-	root.add_child(tooltip)
+	add_child(tooltip)
 	tooltip.show_for_slot(inv.get_slot(drill_container, drill_idx))
 	ck(tooltip._stats_label.text.contains("Прочность: 70 / 100 (70%)"),
 		"тултип печатает прочность (%s)" % tooltip._stats_label.text.replace("\n", " | "))
 
 	# Полоска в слоте инвентаря
 	slot_ui = InventorySlotUI.new()
-	root.add_child(slot_ui)
+	add_child(slot_ui)
 	slot_ui.setup(drill_container, drill_idx, inv)
 	slot_ui.refresh()
 	ck(slot_ui.dur_bar_fill.visible and slot_ui.dur_bar_bg.visible, "полоска прочности видна в слоте")
@@ -117,7 +119,7 @@ func _run() -> void:
 
 	# Номер хотбара и подпись количества
 	hud = HotbarUI.new()
-	root.add_child(hud)
+	add_child(hud)
 	hud.bind_inventory(inv)
 	ck(hud._slot_key_labels.size() == InventoryComponent.HOTBAR_SIZE, "у всех слотов хотбара есть номер клавиши")
 	ck(hud._slot_key_labels[0].text == "1" and hud._slot_key_labels[4].text == "5",

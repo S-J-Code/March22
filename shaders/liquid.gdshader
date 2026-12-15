@@ -74,7 +74,8 @@ void fragment() {
 	float shore_amp = 0.26 * (1.0 - smoothstep(0.45, 0.70, level));
 	float shore_noise = (fbm(uv * 1.15 + vec2(3.7, -2.1)) - 0.5) * shore_amp;
 	float eff_level = clamp(level + shore_noise, 0.0, 1.0);
-	float edge_mask = smoothstep(0.10, 0.34, eff_level);
+	float edge_mask = mix(smoothstep(0.025, 0.17, eff_level) * smoothstep(0.015, 0.08, level),
+		smoothstep(0.10, 0.34, eff_level), is_lava);
 	if (edge_mask < 0.01) {
 		discard;
 	}
@@ -104,7 +105,7 @@ void fragment() {
 	vec3 water_col = mix(water_shallow, water_deep, deep_t);
 	// Тонкая тихая кромка у берега вместо бурной пены (в стоячей воде её почти нет)
 	// + слабые буруны только на воде под давлением в колодце.
-	float shore_foam = smoothstep(0.30, 0.10, eff_level) * smoothstep(0.42, 0.72, ripple);
+	float shore_foam = (1.0 - smoothstep(0.10, 0.30, eff_level)) * smoothstep(0.42, 0.72, ripple);
 	float well_foam = pressure_t * smoothstep(0.60, 0.82, ripple) * 0.30;
 	float foam = clamp(shore_foam + well_foam, 0.0, 1.0);
 	water_col = mix(water_col, vec3(0.52, 0.68, 0.76), foam * 0.26);

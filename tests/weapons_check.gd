@@ -1,4 +1,5 @@
-extends SceneTree
+extends Node
+# Запуск: godot --headless --path . res://tests/weapons_check.tscn
 # Проверка нового оружия и верстака: динамит (вырезает породу, бьёт врагов, пишется в сейв,
 # задевает игрока) и огнемёт (конус, расход топлива, поджог, заправка Вязником) + крафт.
 
@@ -36,7 +37,7 @@ func _finish_timed_action(player) -> void:
 
 
 func _crit_per_agi() -> float:
-	var db: Node = root.get_node_or_null("GameDB")
+	var db: Node = get_tree().root.get_node_or_null("GameDB")
 	if db == null:
 		return 0.01
 	return float((db.player_rpg.get("rpg_stats", {}) as Dictionary).get("crit_chance_per_agi", 0.01))
@@ -80,26 +81,26 @@ func _find_rock(wm, start: Vector2i, ring: int) -> Vector2i:
 	return Vector2i(-1, -1)
 
 
-func _initialize() -> void:
+func _ready() -> void:
 	main = load("res://scenes/main.tscn").instantiate()
-	root.add_child(main)
+	add_child(main)
 	started_ms = Time.get_ticks_msec()
 
 
-func _physics_process(_delta: float) -> bool:
+func _physics_process(_delta: float) -> void:
 	t += 1
 	if t < 5:
-		return false
+		return
 
 	if t == 5:
 		main.save_manager.create_new_game(TEST_SLOT, 777333)
 		main.save_menu.visible = false
 		main._enter_level_session(1)
 		phase = "mine"
-		return false
+		return
 
 	if main._is_transitioning:
-		return false
+		return
 
 	if phase == "mine" and main.current_level == 1 and main.world_manager != null:
 		phase = "mine_done"
@@ -113,7 +114,7 @@ func _physics_process(_delta: float) -> bool:
 		ck(rock.x >= 0, "найдена каменная порода для подрыва %s" % str(rock))
 		if rock.x < 0:
 			main._enter_level_session(0)
-			return false
+			return
 
 		var blast_pos := Vector3(float(rock.x), 0.3, float(rock.y))
 		var enemy = wm.spawn_enemy_at(blast_pos + Vector3(1.0, 0.0, 0.0), "wpn_enemy", "cave_mite")
@@ -157,7 +158,7 @@ func _physics_process(_delta: float) -> bool:
 		# Самоповреждение берётся из data/weapons_tools.json -> dynamite.self_damage
 		# (world_manager.spawn_dynamite перекрывает @export значением из конфига).
 		var self_dmg: float = 25.0
-		var db_node: Node = root.get_node_or_null("GameDB")
+		var db_node: Node = get_tree().root.get_node_or_null("GameDB")
 		if db_node != null:
 			self_dmg = float(db_node.get_weapon("dynamite").get("self_damage", self_dmg))
 		ck(is_equal_approx(player.survival.integrity, 100.0 - self_dmg),
@@ -299,7 +300,7 @@ func _physics_process(_delta: float) -> bool:
 		# ══════════ D. Верстак: крафт динамита и обслуживание оружия ══════════
 		phase = "to_base"
 		main._enter_level_session(0)
-		return false
+		return
 
 	if phase == "to_base" and main.current_level == 0 and main.base_world != null:
 		phase = "base_done"
@@ -311,9 +312,9 @@ func _physics_process(_delta: float) -> bool:
 		main.base_world.workbench.interact(main.player)   # окно привязывает инвентарь и сундук
 		ck(wb._inv == inv and wb._chest == chest, "окно верстака привязано к инвентарю и сундуку")
 
-		chest._add_to_chest(OC.make_ore_item(CD.MaterialType.ORE_VYAZNIK), 10, {})
-		chest._add_to_chest(OC.make_ore_item(CD.MaterialType.ORE_LUMIT), 10, {})
-		chest._add_to_chest(OC.make_ore_item(CD.MaterialType.ORE_KORIT), 10, {})
+		chest._add_to_chest(OC.make_ore_item(CD.MaterialType.ORE_VYAZNIK), 30, {})
+		chest._add_to_chest(OC.make_ore_item(CD.MaterialType.ORE_LUMIT), 30, {})
+		chest._add_to_chest(OC.make_ore_item(CD.MaterialType.ORE_KORIT), 30, {})
 
 		ck(CraftRecipes.get_categories().size() == 5, "у верстака 5 категорий")
 		ck(wb._tabs != null and wb._tabs.get_tab_count() == 6,
@@ -364,11 +365,13 @@ func _physics_process(_delta: float) -> bool:
 
 		DirAccess.remove_absolute("user://saves/%s.json" % TEST_SLOT)
 		print("RESULT checks=%d fails=%d" % [checks, fails])
-		return true
+		get_tree().quit(1 if fails else 0)
+		return
 
 	if Time.get_ticks_msec() - started_ms > 90000:
 		ck(false, "таймаут, фаза=%s lvl=%d" % [phase, main.current_level])
 		print("RESULT checks=%d fails=%d" % [checks, fails])
-		return true
+		get_tree().quit(1 if fails else 0)
+		return
 
-	return false
+	return

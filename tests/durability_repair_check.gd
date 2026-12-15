@@ -37,6 +37,7 @@ func _process(_delta: float) -> bool:
 	if tick == 3:
 		_run()
 		print("RESULT checks=%d fails=%d" % [checks, fails])
+		quit(1 if fails > 0 else 0)
 		return true
 	return false
 
@@ -67,10 +68,10 @@ func _run() -> void:
 	# ── 1. Кривая эффективности ──────────────────────────────
 	ck(is_equal_approx(InventoryComponent.get_efficiency_mult(_slot_with(drill, 100.0)), 1.0),
 		"прочность 100%% -> эффективность 1.0")
-	ck(is_equal_approx(InventoryComponent.get_efficiency_mult(_slot_with(drill, 70.0)), 1.0),
-		"прочность 70%% -> эффективность 1.0")
+	ck(is_equal_approx(InventoryComponent.get_efficiency_mult(_slot_with(drill, 70.0)), 0.892857),
+		"прочность 70%% -> эффективность около 89%%")
 	var e50: float = InventoryComponent.get_efficiency_mult(_slot_with(drill, 50.0))
-	ck(absf(e50 - 0.875) < 0.0001, "прочность 50%% -> эффективность 0.875 (%.4f)" % e50)
+	ck(is_equal_approx(e50, 0.821429), "прочность 50%% -> эффективность около 82%% (%.4f)" % e50)
 	var e30: float = InventoryComponent.get_efficiency_mult(_slot_with(drill, 30.0))
 	ck(absf(e30 - 0.75) < 0.0001, "прочность 30%% -> эффективность 0.75 (%.4f)" % e30)
 	var e0: float = InventoryComponent.get_efficiency_mult(_slot_with(drill, 0.0))
@@ -228,14 +229,70 @@ func _run() -> void:
 		ck(affordable, "ресурсов на ремонт пистолета достаточно")
 		if affordable:
 			for ing in laser_cost:
-				CraftRecipes.consume_item(str(ing["item_id"]), int(ing["count"]), inv, null)
+				inv.consume_item_id(str(ing["item_id"]), int(ing["count"]))
 			var ok: bool = inv.repair_item_in_slot("hand_left", 0)
 			ck(ok, "repair_item_in_slot вернул true")
-			var meta2: Dictionary = inv.get_slot("hand_left", 0).get("meta", {})
-			ck(is_equal_approx(float(meta2.get("durability", 0.0)), float(meta2.get("max_durability", 100.0))),
-				"прочность восстановлена до 100 (%.1f)" % float(meta2.get("durability", 0.0)))
-			ck(is_equal_approx(InventoryComponent.get_efficiency_mult(inv.get_slot("hand_left", 0)), 1.0),
-				"эффективность после ремонта 1.0")
+			var repaired: Dictionary = inv.get_slot("hand_left", 0)
+			ck(is_equal_approx(InventoryComponent.get_durability_ratio(repaired),
+				InventoryComponent.get_repair_limit_ratio()), "пистолет восстановлен до предела верстака")
+			ck(InventoryComponent.get_efficiency_mult(repaired) < 1.0,
+				"эффективность после ремонта ниже 100%")
+			ck(not inv.repair_item_in_slot("hand_left", 0), "повторный ремонт без износа недоступен")
+
+		var stations: Variant = load("res://scripts/base/base_stations_impl.gd")
+		var station: Variant = stations.WorkbenchStation.new()
+		var station_slot: Dictionary = _slot_with(drill, 70.0)
+		station.slots[station.REPAIR_SLOT_IDX] = station_slot
+		var repair_cost: Array[Dictionary] = InventoryComponent.get_repair_cost(station_slot)
+		var ore_id: String = repair_cost[0]["item_id"]
+		var ore_before: int = inv.count_item_id(ore_id)
+		station.repair_item_in_repair_slot(inv, null)
+		ck(is_equal_approx(InventoryComponent.get_durability_ratio(station_slot),
+			InventoryComponent.get_repair_limit_ratio())
+			and InventoryComponent.get_efficiency_mult(station_slot) < 1.0,
+			"ячейка верстака использует общий предел ремонта")
+		var ore_after: int = inv.count_item_id(ore_id)
+		station.repair_item_in_repair_slot(inv, null)
+		ck(ore_before - ore_after == int(repair_cost[0]["count"])
+			and inv.count_item_id(ore_id) == ore_after, "ячейка верстака списывает материалы один раз")
+		station.free()
+
+		var battery: ItemData = db.make_item_data("battery")
+		var spare: Dictionary = _slot_with(battery, 60.0)
+		spare.meta["charge"] = 100.0
+		spare.meta["max_charge"] = 100.0
+		inv.set_slot_direct("chest", 0, spare)
+		var pistol_slot: Dictionary = inv.get_slot("hand_left", 0)
+		pistol_slot.meta["has_battery"] = false
+		ck(inv.reload_pistol_ref("hand_left", 0), "пистолет принимает изношенный аккумулятор")
+		ck(inv.drain_pistol_shot_ref("hand_left", 0, 10.0)
+			and float(pistol_slot.meta["charge"]) < 90.0, "изношенный аккумулятор увеличивает расход заряда пистолета")
+		var fresh_battery: Dictionary = _slot_with(battery, 100.0)
+		fresh_battery.meta["charge"] = 100.0
+		inv.set_slot_direct("chest", 0, fresh_battery)
+		ck(inv.swap_battery_with_weapon_ref("chest", 0, "hand_left", 0)
+			and is_equal_approx(InventoryComponent.get_durability_ratio(fresh_battery), 0.595),
+			"снятый аккумулятор сохраняет исходный износ и износ от выстрела")
+
+		for item_id in db.items_db.get("items", {}):
+			var item: ItemData = db.make_item_data(item_id)
+			if item == null:
+				continue
+			var pristine: Dictionary = {"item": item, "count": 1, "meta": {}}
+			var worn: Dictionary = _slot_with(item, 60.0)
+			ck(InventoryComponent.get_efficiency_mult(pristine) == 1.0,
+				"%s: новый предмет или старое сохранение без метаданных износа" % item_id)
+			if InventoryComponent.has_durability_type(item.item_type):
+				var before: float = InventoryComponent.get_efficiency_mult(worn)
+				var restored: bool = InventoryComponent.restore_item_durability(worn)
+				var after: float = InventoryComponent.get_efficiency_mult(worn)
+				ck(restored and before < after and after < 1.0
+					and InventoryComponent.get_repair_cost(worn).is_empty(),
+					"%s: износ снижает эффективность, ремонт восстанавливает её частично" % item_id)
+			else:
+				ck(InventoryComponent.get_efficiency_mult(worn) == 1.0
+					and not InventoryComponent.restore_item_durability(worn),
+					"%s: предмет не участвует в механике износа" % item_id)
 
 	# ── 7. Поломка: удаление, очистка хотбара, сигнал ───────
 	var old_name: String = drill.display_name

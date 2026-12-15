@@ -62,6 +62,11 @@ func _build_rig() -> void:
 		super._build_rig()
 		return
 	is_glb = true
+	_inject_arm = Vector3(0.10, 0.0, 0.22)
+	_inject_fore = Vector3(1.45, 0.85, 0.0)
+	_patch_hold = Vector2(0.03, 0.41)
+	_patch_reach = Vector2(0.12, -0.52)
+	_patch_press = Vector2(-0.30, -1.38)
 	_torso_sock = _socket("spine", Transform3D(Basis.IDENTITY, Vector3(0.0, 0.88, 0.0)))
 	_head_sock = _socket("head", Transform3D(Basis.IDENTITY, Vector3(0.0, 1.38, 0.0)))
 	_arm_r_sock = _socket("arm_r", _limb_frame("arm_r", "forearm_r", "arm_r", 0.0))
@@ -501,6 +506,7 @@ func set_left_hand(left: bool) -> void:
 	if not is_glb or left == _left_hand:
 		return
 	_left_hand = left
+	_patch_stuck.position.x = 0.02 if left else -0.02
 	for item: Node3D in [_pistol_node, _drill_node, _flamer_node, _pickaxe_node, _held_item_node]:
 		item.reparent(_hand_sockets[int(left)], false)
 		if _grip_nodes.has(item):
@@ -527,7 +533,7 @@ func _apply_pose(skel: Skeleton3D) -> void:
 				var arm: Node3D = _arm_l if side == "l" else _arm_r
 				var fore: Node3D = _forearm_l if side == "l" else _forearm_r
 				var upper: Basis = torso * arm.basis.orthonormalized()
-				if _equipped_tool != EquippedTool.NONE and _action_anim == ActionAnim.NONE:
+				if _action_anim in [ActionAnim.PATCH_SUIT, ActionAnim.INJECT] or (_equipped_tool != EquippedTool.NONE and _action_anim == ActionAnim.NONE):
 					var dest: String = str(side)
 					var lower: Basis = upper * fore.basis
 					if _left_hand:

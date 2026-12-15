@@ -53,7 +53,14 @@ func _tick_leap(delta: float) -> void:
 	var step: float = minf(leap_speed * delta, _leap_dist_left)
 	_leap_dist_left -= step
 	_leap_left -= delta
-	host.global_position += _leap_dir * step
+	var next := host.global_position + _leap_dir * step
+	if host.world_manager != null and not host.world_manager.is_cell_walkable_cached(roundi(next.x), roundi(next.z)):
+		_end_leap()
+		leap_landed.emit(false)
+		strike_performed.emit(false)
+		finished.emit()
+		return
+	host.global_position = next
 
 	if _leap_dist_left <= 0.01 or _leap_left <= 0.0 or _target_in_radius():
 		_deliver_leap()

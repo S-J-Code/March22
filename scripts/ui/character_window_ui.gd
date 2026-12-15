@@ -1,5 +1,5 @@
 class_name CharacterWindowUI extends DraggableWindow
-# Окно диггера: «Инвентарь» (кукла с user_pic.png, нагрудные карманы, пояс 1+4,
+# Окно диггера: «Инвентарь» (3D-превью, нагрудные карманы, пояс 1+4,
 # динамический рюкзак-контейнер) и «Характеристики» (XP + 4 стата).
 
 signal closed()
@@ -7,7 +7,10 @@ signal slot_hovered(slot_data: Dictionary, is_loot: bool)
 signal slot_unhovered()
 signal slot_context_requested(context: Dictionary, screen_pos: Vector2)
 
-const USER_PIC_PATH: String = "res://assets/user_pic.png"
+var _preview_viewport: SubViewport
+var _preview_root: Node3D
+var _preview_model: PlayerModelRig
+
 
 var inventory: InventoryComponent = null
 var survival: SuitSurvivalComponent = null
@@ -56,6 +59,7 @@ func open_window() -> void:
 	call_deferred("_fit_compact")
 	# Полное обновление, отложенное пока окно было скрыто, делаем один раз
 	# в момент открытия — до этого сотни сигналов копились в одном флаге.
+	_ensure_preview_model()
 	if _refresh_pending:
 		_refresh_pending = false
 		_do_refresh_all()
@@ -129,7 +133,7 @@ func _build_layout() -> void:
 # ══════════════════════════════════════════════════════════════
 func _build_inventory_tab(host: MarginContainer) -> void:
 	var cols := HBoxContainer.new()
-	cols.add_theme_constant_override("separation", 14)
+	cols.add_theme_constant_override("separation", 12)
 	host.add_child(cols)
 
 	# ── Левая колонка: кукла + состояние + вес ──
@@ -158,22 +162,7 @@ func _build_inventory_tab(host: MarginContainer) -> void:
 	pic_frame.add_theme_stylebox_override("panel", UITheme.make_box(Color(0.06, 0.07, 0.10, 0.85), UITheme.COL_BORDER, 1, 6, 4, 4))
 	doll_row.add_child(pic_frame)
 
-	if ResourceLoader.exists(USER_PIC_PATH):
-		var tex := load(USER_PIC_PATH) as Texture2D
-		var pic_rect := TextureRect.new()
-		pic_rect.texture = tex
-		pic_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		pic_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		pic_rect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		pic_rect.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		pic_frame.add_child(pic_rect)
-	else:
-		var ph := Label.new()
-		ph.text = "ДИГГЕР"
-		ph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		ph.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		ph.modulate = UITheme.COL_TEXT_MUTED
-		pic_frame.add_child(ph)
+	_build_preview(pic_frame)
 
 	var right_slots := VBoxContainer.new()
 	right_slots.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -193,7 +182,7 @@ func _build_inventory_tab(host: MarginContainer) -> void:
 	_weight_card = PanelContainer.new()
 	_weight_card.mouse_filter = Control.MOUSE_FILTER_STOP
 	_weight_card.add_theme_stylebox_override("panel", UITheme.make_box(UITheme.COL_BG_CARD, UITheme.COL_BORDER, 1, 7, 12, 8))
-	col_left.add_child(_weight_card)
+	vb.add_child(_weight_card)
 
 	var wbox := VBoxContainer.new()
 	wbox.add_theme_constant_override("separation", 4)
@@ -285,13 +274,55 @@ func _build_inventory_tab(host: MarginContainer) -> void:
 	_bp_grid.add_theme_constant_override("v_separation", 6)
 	bp_scroll.add_child(_bp_grid)
 
-	var hint_lbl := Label.new()
-	hint_lbl.text = "Подсказка: наведите на предмет и нажмите 1–5 или перетащите прямо на панель внизу экрана."
-	hint_lbl.add_theme_font_size_override("font_size", 11)
-	hint_lbl.modulate = UITheme.COL_TEXT_MUTED
-	hint_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hint_lbl.custom_minimum_size = Vector2(330, 0)
-	col_right.add_child(hint_lbl)
+
+func _build_preview(frame: PanelContainer) -> void:
+	frame.mouse_filter = Control.MOUSE_FILTER_STOP
+	frame.mouse_default_cursor_shape = Control.CURSOR_DRAG
+	frame.gui_input.connect(_on_preview_input)
+	var container := SubViewportContainer.new()
+	container.stretch = true
+	container.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_child(container)
+	_preview_viewport = SubViewport.new()
+	_preview_viewport.own_world_3d = true
+	_preview_viewport.transparent_bg = false
+	_preview_viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
+	container.add_child(_preview_viewport)
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.045, 0.055, 0.075)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.65, 0.72, 0.82)
+	env.ambient_light_energy = 0.8
+	var world_env := WorldEnvironment.new()
+	world_env.environment = env
+	_preview_viewport.add_child(world_env)
+	var light := DirectionalLight3D.new()
+	light.rotation_degrees = Vector3(-30, 145, 0)
+	light.light_energy = 1.4
+	_preview_viewport.add_child(light)
+	_preview_root = Node3D.new()
+	_preview_viewport.add_child(_preview_root)
+	var camera := Camera3D.new()
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.size = 2.2
+	camera.position = Vector3(0.0, 0.9, -4.0)
+	camera.transform = Transform3D(Basis.IDENTITY, camera.position).looking_at(Vector3(0.0, 0.9, 0.0), Vector3.UP)
+	_preview_viewport.add_child(camera)
+
+
+func _ensure_preview_model() -> void:
+	if _preview_model != null or DisplayServer.get_name() == "headless":
+		return
+	_preview_model = PlayerModelRigGLB.new()
+	_preview_root.add_child(_preview_model)
+	_preview_model.set_equipped_tool(PlayerModelRig.EquippedTool.NONE)
+
+
+func _on_preview_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+		_preview_root.rotate_y(event.relative.x * 0.012)
+		accept_event()
 
 
 # ══════════════════════════════════════════════════════════════
@@ -384,9 +415,9 @@ func _add_stat_card(parent: GridContainer, stat_id: String, title: String, tip: 
 
 func _make_card(title_text: String) -> Dictionary:
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", UITheme.make_box(UITheme.COL_BG_CARD, UITheme.COL_BORDER, 1, 7, 12, 9))
+	panel.add_theme_stylebox_override("panel", UITheme.make_box(Color(0.075, 0.09, 0.115, 0.98), Color(0.24, 0.30, 0.38, 0.95), 1, 5, 12, 10))
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 5)
+	box.add_theme_constant_override("separation", 8)
 	panel.add_child(box)
 
 	var lbl := Label.new()

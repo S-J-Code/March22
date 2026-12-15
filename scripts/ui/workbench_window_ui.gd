@@ -940,9 +940,9 @@ func _make_craft_card(rec: Dictionary) -> PanelContainer:
 	var bio_desc: String = ""
 	match str(rec.get("id", "")):
 		"craft_adrenaline":
-			bio_desc = "СТИМУЛЯТОР • 45 сек\n+30% к скорости бега и +35% к бурению. Побочный эффект: расход O₂ увеличивается на 25%."
+			bio_desc = "СТИМУЛЯТОР • 60 сек\n+30% к скорости и +35% к бурению."
 		"craft_coagulant":
-			bio_desc = "ЭКСТРЕННАЯ ГЕРМЕТИЗАЦИЯ • 60 сек\nСнижает утечку кислорода через пробоины на 60% и защищает от спор."
+			bio_desc = "ПАУЗА УДУШЬЯ • 15 сек\nПриостанавливает отсчёт до смерти. Повторные инъекции добавляют время."
 		"craft_echolocator":
 			bio_desc = "СЕНСОРНОЕ УСИЛЕНИЕ\nУсиливает восприятие в темноте. Синтезируется из эхо-железы нетопыря."
 	if not bio_desc.is_empty():
@@ -1030,8 +1030,7 @@ func _make_upgrade_card(title_text: String, bonus_text: String, icon_id: String 
 func _swap_cost_to_chips(card: Dictionary, ingredients: Array) -> void:
 	var ing: Label = card["ing"]
 	var row: HBoxContainer = card["ing_row"]
-	if ing.get_parent() == row:
-		row.remove_child(ing)
+	ing.hide()
 	row.add_child(_make_ingredient_chips(ingredients))
 
 
@@ -1039,8 +1038,6 @@ func _swap_cost_to_chips(card: Dictionary, ingredients: Array) -> void:
 func _set_cost_text(card: Dictionary, text: String, col: Color) -> void:
 	var ing: Label = card["ing"]
 	var row: HBoxContainer = card["ing_row"]
-	if ing.get_parent() != row:
-		row.add_child(ing)
 	for ch in row.get_children():
 		if ch != ing:
 			ch.queue_free()
@@ -1453,7 +1450,9 @@ func _render_repair_list(target: VBoxContainer = null) -> void:
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 10)
 	var info := Label.new()
-	info.text = "Восстановление прочности снаряжения (инвентарь + сундук базы)"
+	info.text = "Ремонт снаряжения до %d%% прочности" % roundi(
+		InventoryComponent.get_repair_limit_ratio() * 100.0
+	)
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	info.add_theme_font_size_override("font_size", 11)
@@ -1474,7 +1473,7 @@ func _render_repair_list(target: VBoxContainer = null) -> void:
 	target.add_child(top)
 	if damaged.is_empty():
 		var ok_lbl := Label.new()
-		ok_lbl.text = "Всё снаряжение полностью исправно (100%)."
+		ok_lbl.text = "Снаряжение в инвентаре не требует ремонта."
 		ok_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		ok_lbl.modulate = UITheme.COL_GOOD
 		target.add_child(ok_lbl)
@@ -1736,6 +1735,8 @@ func _on_repair_single_pressed(cid: String, idx: int) -> void:
 	if item == null:
 		return
 	var cost: Array = InventoryComponent.get_repair_cost(sd)
+	if cost.is_empty():
+		return
 	if not _can_afford_cost(cost):
 		_status_lbl.text = "Недостаточно ресурсов для ремонта %s" % item.display_name
 		return
@@ -1743,7 +1744,9 @@ func _on_repair_single_pressed(cid: String, idx: int) -> void:
 		CraftRecipes.consume_item(str(ing["item_id"]), int(ing["count"]), _inv, _chest)
 	_inv.repair_item_in_slot(cid, idx)
 	_play_battery_click()
-	_status_lbl.text = "%s отремонтирован до 100%%" % item.display_name
+	_status_lbl.text = "%s отремонтирован до %d%% прочности" % [
+		item.display_name, roundi(InventoryComponent.get_durability_ratio(sd) * 100.0)
+	]
 	refresh()
 
 

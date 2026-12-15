@@ -47,11 +47,8 @@ var net_id: int = 0
 var last_attacker_peer_id: int = 1
 var network_death_broadcasted: bool = false
 var is_network_puppet: bool = false
-var _network_snapshot_buffer: Array[Dictionary] = []
+var _network_snapshot_buffer := preload("res://scripts/networking/net_motion_buffer.gd").new()
 var _network_attack_winding_up: bool = false
-const NETWORK_INTERPOLATION_DELAY: float = 0.10
-const NETWORK_MAX_EXTRAPOLATION: float = 0.15
-const NETWORK_MAX_BUFFERED_SNAPSHOTS: int = 6
 var spawn_key: String = ""
 var home_position: Vector3 = Vector3.ZERO
 var _home_set: bool = false
@@ -280,6 +277,7 @@ func _wire_components() -> void:
 		attack.windup_started.connect(_play_windup_fx)
 		attack.strike_performed.connect(_play_strike_fx)
 		attack.cancelled.connect(_play_cancel_fx)
+		attack.cancelled.connect(_on_attack_finished)
 		attack.finished.connect(_on_attack_finished)
 	if light_fear:
 		light_fear.scared.connect(_on_scared)
@@ -364,6 +362,9 @@ func receive_network_snapshot(record: Dictionary) -> void:
 	var raw_state: int = int(record.get("state", State.IDLE))
 	if raw_state < State.IDLE or raw_state >= State.DEAD:
 		return
+	if not _network_snapshot_buffer.push(int(record["stamp"]), Time.get_ticks_msec(),
+			snapshot_position, yaw, snapshot_velocity):
+		return
 	var next_state: State = State.IDLE
 	match raw_state:
 		State.CHASE:
@@ -381,14 +382,6 @@ func receive_network_snapshot(record: Dictionary) -> void:
 			float(record.get("max_health", health.max_health)))
 	var attack_winding: bool = bool(record.get("attack_winding_up", false))
 	_apply_network_visual_state(next_state, attack_winding)
-	_network_snapshot_buffer.append({
-		"received_at": Time.get_ticks_msec() / 1000.0,
-		"position": snapshot_position,
-		"velocity": snapshot_velocity,
-		"yaw": yaw,
-	})
-	while _network_snapshot_buffer.size() > NETWORK_MAX_BUFFERED_SNAPSHOTS:
-		_network_snapshot_buffer.pop_front()
 
 
 func _apply_network_visual_state(state_value: State, attack_winding: bool) -> void:
@@ -400,11 +393,11 @@ func _apply_network_visual_state(state_value: State, attack_winding: bool) -> vo
 		state = state_value
 		state_changed.emit(old_state, state)
 		_on_state_changed_fx(old_state, state)
-		if state == State.ATTACK:
-			_play_windup_fx(attack.windup_time if attack != null else 0.25)
 		if voice != null and is_instance_valid(voice) \
 				and (state == State.INVESTIGATE or (old_state == State.INVESTIGATE and state == State.CHASE)):
 			voice.on_alert()
+	if attack != null:
+		attack.is_winding_up = attack_winding
 	if attack_winding and not _network_attack_winding_up:
 		_play_windup_fx(attack.windup_time if attack != null else 0.25)
 		if voice != null and is_instance_valid(voice):
@@ -415,49 +408,15 @@ func _apply_network_visual_state(state_value: State, attack_winding: bool) -> vo
 
 
 func tick_network_interpolation() -> void:
-	if not is_network_puppet or state == State.DEAD or _network_snapshot_buffer.is_empty():
+	if not is_network_puppet or state == State.DEAD:
 		return
-	var now: float = Time.get_ticks_msec() / 1000.0
-	var render_time: float = now - NETWORK_INTERPOLATION_DELAY
-	var first: Dictionary = _network_snapshot_buffer[0]
-	var last: Dictionary = _network_snapshot_buffer.back()
-	var position: Vector3 = first["position"]
-	var velocity_value: Vector3 = first["velocity"]
-	var yaw: float = float(first["yaw"])
-	var found_pair: bool = false
-	for i in range(_network_snapshot_buffer.size() - 1):
-		var a: Dictionary = _network_snapshot_buffer[i]
-		var b: Dictionary = _network_snapshot_buffer[i + 1]
-		var time_a: float = float(a["received_at"])
-		var time_b: float = float(b["received_at"])
-		if render_time < time_a or render_time > time_b:
-			continue
-		var weight: float = clampf((render_time - time_a) / maxf(time_b - time_a, 0.001), 0.0, 1.0)
-		var a_position: Vector3 = a["position"]
-		var b_position: Vector3 = b["position"]
-		var a_velocity: Vector3 = a["velocity"]
-		var b_velocity: Vector3 = b["velocity"]
-		position = a_position.lerp(b_position, weight)
-		velocity_value = a_velocity.lerp(b_velocity, weight)
-		yaw = lerp_angle(float(a["yaw"]), float(b["yaw"]), weight)
-		found_pair = true
-		break
-	if not found_pair:
-		if render_time <= float(first["received_at"]):
-			position = first["position"]
-			velocity_value = first["velocity"]
-			yaw = float(first["yaw"])
-		else:
-			var extrapolation: float = clampf(render_time - float(last["received_at"]), 0.0, NETWORK_MAX_EXTRAPOLATION)
-			var last_position: Vector3 = last["position"]
-			var last_velocity: Vector3 = last["velocity"]
-			position = last_position + last_velocity * extrapolation
-			velocity_value = last_velocity
-			yaw = float(last["yaw"])
-	global_position = position
-	velocity = velocity_value
+	var pose: Dictionary = _network_snapshot_buffer.sample(Time.get_ticks_msec())
+	if pose.is_empty():
+		return
+	global_position = pose["position"]
+	velocity = pose["velocity"]
 	if visual != null:
-		visual.rotation.y = yaw
+		visual.rotation.y = pose["yaw"]
 
 
 # Внешний «пинг» (режиссёр страха приманивает моба в точку фантома).
@@ -1114,23 +1073,23 @@ func restore_as_corpse(pos: Vector3, yaw: float, saved_slots: Array[Dictionary])
 	loot_changed.emit()
 
 
-func apply_network_death(death_position: Vector3, yaw: float, dismembered: bool) -> void:
+func apply_network_death(death_position: Vector3, yaw: float, dismembered: bool,
+		animate: bool = true) -> void:
 	if not is_network_puppet or state == State.DEAD:
 		return
-	if not _network_snapshot_buffer.is_empty() and voice != null and is_instance_valid(voice):
-		voice.on_death()
 	_network_snapshot_buffer.clear()
 	_network_attack_winding_up = false
 	is_dismembered = dismembered
-	var empty_loot: Array[Dictionary] = []
-	restore_as_corpse(death_position, yaw, empty_loot)
-	if visual != null:
+	if animate:
+		global_position = death_position
+		visual.rotation.y = yaw
+		health.apply_network_state(0.0, health.max_health)
+		health.is_dead = true
+		_on_died()
+	else:
+		var empty_loot: Array[Dictionary] = []
+		restore_as_corpse(death_position, yaw, empty_loot)
 		visual.rotation.y = 0.0
-	# Keep the client corpse interactable; loot contents remain host-owned and
-	# are fetched through the corpse snapshot/transaction RPCs.
-	add_to_group("lootable_corpses")
-	collision_layer = 8
-	collision_mask = 3
 
 
 func _on_died() -> void:
@@ -1154,12 +1113,17 @@ func _on_died() -> void:
 	collision_layer = 8
 	collision_mask = 3
 
-	if death_sound_id != "" and SoundManager.instance != null:
+	if death_sound_id != "" and (voice == null or voice.death_sound != death_sound_id) and SoundManager.instance != null:
 		SoundManager.instance.play_3d(death_sound_id, global_position, -3.0)
-	_drop_loot()
-	died.emit(spawn_key)
+	if not is_network_puppet:
+		_drop_loot()
+		died.emit(spawn_key)
 	_play_death_fx()
 	_extinguish_corpse_glow(_model)
+	if is_network_puppet:
+		if is_dismembered:
+			_trigger_melee_dismemberment()
+		return
 	if _last_damage_type == HealthComponent.DamageType.MELEE:
 		is_dismembered = true
 		_trigger_melee_dismemberment()

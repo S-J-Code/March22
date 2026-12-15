@@ -1,7 +1,8 @@
 class_name WorldManager extends Node3D
 
 # Increment whenever procedural world generation rules change incompatibly.
-const GENERATOR_VERSION: int = 1
+const GENERATOR_VERSION: int = 2
+const TRAPPED_MINER_EVENT := preload("res://scripts/world/trapped_miner_event.gd")
 # Управление бесконечным миром: загрузка/выгрузка чанков,
 # процедурная генерация (массивы, тоннели, расщелины, комнаты и залы), кисть копания/шлака, симуляция воды и лавы.
 
@@ -104,6 +105,8 @@ const PLAIN_ROCK_HARDNESS_MULT: float = 2.0
 const SOLID_ORE_COMPENSATION: float = 2.0
 
 var _active_liquids: Dictionary = {}
+var _water_flux: Dictionary[Vector2i, Vector2i] = {}
+var _flux_age := 0.0
 # T-42: latest authoritative cell state waiting for reliable replication.
 var _network_liquid_cells: Dictionary = {}
 var _pending_network_liquid_cells: Dictionary = {}
@@ -126,7 +129,6 @@ var _network_enemies_by_id: Dictionary = {}
 const ENEMY_STATE_SNAPSHOT_INTERVAL: float = 1.0 / 12.0
 var _enemy_state_snapshot_accum: float = 0.0
 var _enemy_state_snapshot_sequence: int = 0
-var _last_enemy_state_snapshot_sequence: int = 0
 var _dead_spawns: Dictionary = {}
 var _corpse_records: Dictionary = {}
 var _delta_cells: Dictionary = {}
@@ -157,11 +159,13 @@ func _world_cfg() -> Dictionary:
 
 
 func _ready() -> void:
-	_configure_noise()
-
 	if not wall_material:
 		wall_material = ShaderMaterial.new()
 		wall_material.shader = preload("res://shaders/cave_wall.gdshader")
+		wall_material.set_shader_parameter("chip_normal", preload("res://assets/textures/cave_chips_normal.png"))
+	else:
+		wall_material = wall_material.duplicate() as ShaderMaterial
+	_configure_noise()
 
 	if not liquid_material:
 		liquid_material = ShaderMaterial.new()
@@ -186,11 +190,16 @@ func _ensure_audio_layer() -> void:
 	if dread_director == null or not is_instance_valid(dread_director):
 		var director := DreadDirector.new()
 		director.name = "DreadDirector"
+		director.world_manager = self
 		dread_director = director
 		add_child(director)
 
 
 func set_level_and_seed(lvl: int, seed_val: int) -> void:
+	_active_liquids.clear()
+	_water_flux.clear()
+	_network_liquid_cells.clear()
+	_pending_network_liquid_cells.clear()
 	_network_snapshot_requested_chunks.clear()
 	_network_chunk_audit_pending.clear()
 	_saved_chunk_versions.clear()
@@ -250,6 +259,11 @@ func _apply_floor_biome_colors() -> void:
 
 func _configure_noise() -> void:
 	biome = BiomeConfig.for_level(current_level)
+	if wall_material != null:
+		wall_material.set_shader_parameter("strata_slope", biome.strata_slope)
+		wall_material.set_shader_parameter("strata_strength", biome.strata_strength)
+		wall_material.set_shader_parameter("fracture_strength", biome.fracture_strength)
+		wall_material.set_shader_parameter("rock_roughness_offset", biome.roughness_offset)
 
 	_cave_noise = FastNoiseLite.new()
 	_cave_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
@@ -354,6 +368,9 @@ func _physics_process(_delta: float) -> void:
 
 
 func _process(delta: float) -> void:
+	_flux_age += delta
+	if not _water_flux.is_empty() and _flux_age > LIQUID_TICK_INTERVAL * 2.0:
+		_water_flux.clear()
 	var loaded_this_frame: int = 0
 	while loaded_this_frame < _MAX_LOAD_PER_FRAME and not _load_queue.is_empty():
 		var best_i: int = 0
@@ -508,10 +525,9 @@ func apply_network_enemy_hit(net_id: int, amount: float, direction: Vector3,
 		crit, current_health, max_health)
 
 
-func apply_network_enemy_states(sequence: int, states: Array) -> void:
-	if not NetUtil.is_client() or sequence <= _last_enemy_state_snapshot_sequence or states.size() > 512:
+func apply_network_enemy_states(_sequence: int, states: Array) -> void:
+	if not NetUtil.is_client() or states.size() > 512:
 		return
-	_last_enemy_state_snapshot_sequence = sequence
 	for raw_state in states:
 		if typeof(raw_state) != TYPE_DICTIONARY:
 			continue
@@ -835,6 +851,7 @@ func _generate_chunk_data(coord: Vector2i) -> ChunkData:
 				fh -= 0.36 * basin_t
 			data.set_floor_height(gx, gz, fh)
 
+	TRAPPED_MINER_EVENT.carve_room(data, _spawn_seed(coord) ^ 0x3B449F31, g.get("trapped_miner_event", {}))
 	data.is_dirty = true
 	data.is_liquid_dirty = true
 	_mark_wall_dirty(coord)
@@ -876,6 +893,9 @@ func _pick_rock_or_ore(wx: float, wz: float, ring: int, g: Dictionary = {}) -> i
 
 		if n_ore > ore_threshold:
 			var kind_val: float = _ore_sector_hash(wx, wz, 91, sector_size)
+			var configured_ore: int = biome.pick_configured_ore(ring, kind_val)
+			if configured_ore >= 0:
+				return configured_ore
 
 			if current_level >= 2 and not biome.prev_tier_ores.is_empty() and kind_val < 0.15:
 				var pick: int = floori(_ore_sector_hash(wx, wz, 133, sector_size) * biome.prev_tier_ores.size())
@@ -1187,6 +1207,8 @@ func _flush_network_liquid_cells() -> void:
 	var count: int = mini(keys.size(), MAX_NETWORK_LIQUID_CELLS_PER_PACKET)
 	for i in range(count):
 		var key: Vector2i = keys[i]
+		if _water_flux.has(key):
+			_network_liquid_cells[key]["flow"] = _water_flux[key]
 		cells.append(_network_liquid_cells[key])
 		_network_liquid_cells.erase(key)
 	if not cells.is_empty():
@@ -1221,6 +1243,9 @@ func _apply_pending_network_liquid_cells(coord: Vector2i, data: ChunkData) -> vo
 func apply_network_liquid_cells(cells: Array) -> void:
 	if not NetUtil.is_client() or cells.is_empty() or cells.size() > MAX_NETWORK_LIQUID_CELLS_PER_PACKET:
 		return
+	if _flux_age >= LIQUID_TICK_INTERVAL * 0.75:
+		_water_flux.clear()
+	_flux_age = 0.0
 	for raw_cell in cells:
 		if typeof(raw_cell) != TYPE_DICTIONARY:
 			continue
@@ -1242,6 +1267,11 @@ func apply_network_liquid_cells(cells: Array) -> void:
 		if data == null:
 			_pending_network_liquid_cells[Vector2i(gx, gz)] = cell.duplicate(true)
 			continue
+		var flow: Variant = cell.get("flow")
+		if flow is Vector2i:
+			_water_flux[Vector2i(gx, gz)] = flow
+		else:
+			_water_flux.erase(Vector2i(gx, gz))
 		var density_value: int = clampi(int(cell.get("density", data.get_density(lx, lz))), 0, 255)
 		var material_value: int = clampi(int(cell.get("material", data.get_material(lx, lz))), 0, ChunkData.MaterialType.ORE_SINGULIT)
 		var liquid_type_value: int = clampi(int(cell.get("type", 0)), ChunkData.LiquidType.NONE, ChunkData.LiquidType.LAVA)
@@ -1318,16 +1348,27 @@ func _wake_liquid_area(gx: int, gz: int, radius: int = 2) -> void:
 		for dx in range(-radius, radius + 1):
 			var nx: int = gx + dx
 			var nz: int = gz + dz
-			if _get_global_liquid(nx, nz).y > 0:
+			if _get_cached_liquid(nx, nz).y > 0:
 				_active_liquids[Vector2i(nx, nz)] = true
 
 
+# Вектор переноса за тик. Слабое выравнивание поверхности не сдвигает игрока.
+func water_current_at(pos: Vector3) -> Vector3:
+	var cell := Vector2i(roundi(pos.x), roundi(pos.z))
+	var flux: Vector2i = _water_flux.get(cell, Vector2i.ZERO)
+	var force := Vector3(flux.x, 0.0, flux.y)
+	return force.normalized() * smoothstep(5.0, 42.0, force.length())
+
+
 func _step_liquids() -> void:
+	_water_flux.clear()
+	_flux_age = 0.0
 	if _active_liquids.is_empty():
 		return
 
 	_liquid_tick_count += 1
 	_brush_data_cache.clear()
+	var reserve := clampi(int(_world_cfg().get("water_spill_reserve", 24)), 1, 128)
 	var keys: Array = _active_liquids.keys()
 	var processed: int = 0
 	var to_remove: Array[Vector2i] = []
@@ -1367,25 +1408,25 @@ func _step_liquids() -> void:
 		if l_type == ChunkData.LiquidType.LAVA and (_liquid_tick_count % 2) != 0:
 			continue
 
-		var min_flow_lvl: int = 10 if l_type == ChunkData.LiquidType.WATER else 22
+		var min_flow_lvl: int = reserve if l_type == ChunkData.LiquidType.WATER else 22
 		if l_lvl <= min_flow_lvl:
 			to_remove.append(cell)
 			continue
 
-		var flow_rate: float = 0.16 if l_type == ChunkData.LiquidType.LAVA else 0.28
-		if l_type == ChunkData.LiquidType.WATER:
-			if l_lvl > 155:
-				flow_rate = 0.44
-			elif l_lvl > 90:
-				flow_rate = 0.32
-		var moved_any: bool = false
-
+		var water := l_type == ChunkData.LiquidType.WATER
+		var reacted := false
+		var total_drop := 0
+		var max_drop := 0
+		var suppliers: Array[Vector2i] = []
 		var open_dirs: Array[Vector2i] = []
 		var open_lvls: Array[int] = []
 		for d: Vector2i in DIRS:
 			var nx: int = cell.x + d.x
 			var nz: int = cell.y + d.y
 
+			var neighbor_chunk := Vector2i(floori(float(nx) / ChunkData.CHUNK_SIZE), floori(float(nz) / ChunkData.CHUNK_SIZE))
+			if not active_chunks.has(neighbor_chunk):
+				continue
 			if _get_global_density(nx, nz) >= ChunkData.ISO_LEVEL:
 				continue
 
@@ -1398,39 +1439,44 @@ func _step_liquids() -> void:
 				_set_global_liquid(nx, nz, ChunkData.LiquidType.NONE, 0)
 				_set_global_density(nx, nz, 190, ChunkData.MaterialType.BASALT)
 				_spawn_steam_burst(Vector3(float(nx), 0.25, float(nz)))
-				moved_any = true
+				reacted = true
 				break
 
-			open_dirs.append(Vector2i(nx, nz))
-			open_lvls.append(n_lvl)
+			var drop := l_lvl - n_lvl
+			if drop > 2:
+				open_dirs.append(Vector2i(nx, nz))
+				open_lvls.append(n_lvl)
+				total_drop += drop
+				max_drop = maxi(max_drop, drop)
+			elif n_type == l_type and n_lvl > min_flow_lvl:
+				suppliers.append(Vector2i(nx, nz))
 
-		if not open_dirs.is_empty():
-			var lowest: int = 255
-			for n_lvl: int in open_lvls:
-				lowest = mini(lowest, n_lvl)
-			var surplus: int = l_lvl - lowest
-			if surplus > 2:
-				var pressure_boost: float = clampf((float(surplus) - 100.0) / 100.0, 0.0, 0.55)
-				var budget: int = maxi(1, int(float(surplus) * (flow_rate + pressure_boost)))
-				budget = mini(budget, l_lvl - min_flow_lvl)
-				var share: int = budget / open_dirs.size()
-				var rest: int = budget - share * open_dirs.size()
-				for i in range(open_dirs.size()):
-					var give: int = share + (1 if i < rest else 0)
-					give = mini(give, maxi(0, l_lvl - min_flow_lvl))
-					if give <= 0:
-						continue
-					l_lvl -= give
-					_set_global_liquid(open_dirs[i].x, open_dirs[i].y, l_type, open_lvls[i] + give)
-					to_wake.append(open_dirs[i])
-					moved_any = true
-
-		if moved_any:
-			_set_global_liquid(cell.x, cell.y, l_type, l_lvl)
-			if l_lvl > min_flow_lvl:
-				to_wake.append(cell)
-		else:
-			to_remove.append(cell)
+		to_remove.append(cell)
+		if reacted or open_dirs.is_empty():
+			continue
+		# Раздаём только вниз по перепаду. Остаток остаётся в клетке.
+		var rate := lerpf(0.36, 0.62, smoothstep(40.0, 180.0, float(max_drop))) if water else 0.16
+		var budget := mini(l_lvl - min_flow_lvl, maxi(1, int(max_drop * rate)))
+		var remaining := l_lvl
+		for i in range(open_dirs.size()):
+			var target := open_dirs[i]
+			var drop := l_lvl - open_lvls[i]
+			var give := mini(drop, roundi(float(budget * drop) / total_drop))
+			total_drop -= drop
+			if give <= 0:
+				continue
+			budget -= give
+			remaining -= give
+			_set_global_liquid(target.x, target.y, l_type, open_lvls[i] + give)
+			if water:
+				var transfer := (target - cell) * give
+				_water_flux[cell] = _water_flux.get(cell, Vector2i.ZERO) + transfer
+				_water_flux[target] = _water_flux.get(target, Vector2i.ZERO) + transfer
+			to_wake.append(target)
+		_set_global_liquid(cell.x, cell.y, l_type, remaining)
+		to_wake.append_array(suppliers)
+		if remaining > min_flow_lvl:
+			to_wake.append(cell)
 
 	for r: Vector2i in to_remove:
 		_active_liquids.erase(r)
@@ -1504,7 +1550,8 @@ func apply_brush(
 	rock_hardness_mult: float = -1.0,
 	material_whitelist: Array = [],
 	ore_strength_mult: float = 1.0,
-	op_seed: int = -1
+	op_seed: int = -1,
+	show_destruction_fx: bool = true
 ) -> Dictionary:
 	_brush_changed_chunks.clear()
 	_brush_version_tracking = true
@@ -1533,6 +1580,7 @@ func apply_brush(
 	var max_gz: int = ceili(cz + r)
 
 	var rock_removed: int = 0
+	var dust_emitted := not show_destruction_fx or DisplayServer.get_name() == "headless"
 	var ore_collected: Dictionary = {}
 	var blocked_rock: bool = false
 	var blocked_ore: bool = false
@@ -1612,6 +1660,11 @@ func apply_brush(
 					continue
 
 				new_density = clampi(current_density - step, 0, 255)
+				if not dust_emitted and is_solid and new_density < ChunkData.ISO_LEVEL:
+					var hit_chunk := active_chunks.get(coord) as ChunkNode
+					if hit_chunk != null:
+						hit_chunk.emit_wall_dust(Vector3(local_x, data.get_floor_height(local_x, local_z) + 0.85, local_z))
+						dust_emitted = true
 				if new_density == current_density:
 					continue
 
@@ -1868,7 +1921,7 @@ func _apply_pending_deltas_for_chunk(coord: Vector2i) -> void:
 		var strength: float = float(d.get("s", -220.0))
 		var mat: int = int(d.get("mat", -1))
 		var op_seed: int = int(d.get("op_seed", -1))
-		apply_brush(pos, rad, strength, mat, true, true, false, -1.0, [], 1.0, op_seed)
+		apply_brush(pos, rad, strength, mat, true, true, false, -1.0, [], 1.0, op_seed, false)
 
 
 func _max_active_flares() -> int:
@@ -2279,7 +2332,31 @@ func _spawn_chunk_enemies(coord: Vector2i) -> void:
 					list.append(e)
 				break
 
+	var miner: PlayerZombie = _spawn_trapped_miner(data, g.get("trapped_miner_event", {}))
+	if miner != null:
+		list.append(miner)
 	_chunk_enemies[coord] = list
+
+
+func _spawn_trapped_miner(data: ChunkData, cfg: Dictionary) -> PlayerZombie:
+	var center: Vector2i = data.trapped_miner_center
+	if center == ChunkData.NO_TRAPPED_MINER:
+		return null
+	var coord: Vector2i = data.chunk_coord
+	var key: String = PlayerZombie.MINE_EVENT_PREFIX + "%d_%d" % [coord.x, coord.y]
+	if is_spawn_killed(key) or _is_spawn_key_alive(key):
+		return null
+	# Дельты игрока могли затопить комнату или заполнить её шлаком.
+	var cell: Vector2i = coord * ChunkData.CHUNK_SIZE + center
+	if not is_cell_walkable_cached(cell.x, cell.y) or data.get_liquid_level(center.x, center.y) >= 30:
+		return null
+	var miner: PlayerZombie = spawn_enemy_at(Vector3(cell.x, 0.0, cell.y), key, "player_zombie") as PlayerZombie
+	if miner != null:
+		var db: Variant = _db()
+		if db != null:
+			miner.set_carried_loot(TRAPPED_MINER_EVENT.roll_loot(db, cfg, biome.tier_ore, _spawn_seed(coord) ^ 0x5E5D34A7))
+		_publish_enemy_spawn(miner)
+	return miner
 
 
 func _spawn_seed(coord: Vector2i) -> int:
@@ -2294,6 +2371,10 @@ func _is_spawn_cell_ok(data: ChunkData, lx: int, lz: int, ox: int, oz: int, safe
 	var cz: int = floori(float(oz) / float(ChunkData.CHUNK_SIZE))
 	if _is_delta_cell(cx, cz, lx, lz):
 		return false
+	if data.trapped_miner_center != ChunkData.NO_TRAPPED_MINER:
+		var room_offset: Vector2i = Vector2i(lx, lz) - data.trapped_miner_center
+		if absi(room_offset.x) <= TRAPPED_MINER_EVENT.WALL_OFFSET and absi(room_offset.y) <= TRAPPED_MINER_EVENT.WALL_OFFSET:
+			return false
 	for o: Vector2i in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
 		if data.get_density(lx + o.x, lz + o.y) >= ChunkData.ISO_LEVEL:
 			return false
@@ -2408,11 +2489,11 @@ func apply_network_enemy_snapshot(enemies: Array) -> void:
 			continue
 		spawn_network_enemy(net_id, enemy_id, spawn_key, position, yaw)
 		if bool(record.get("dead", false)):
-			apply_network_enemy_death(net_id, enemy_id, spawn_key, position, yaw, bool(record.get("dismembered", false)))
+			apply_network_enemy_death(net_id, enemy_id, spawn_key, position, yaw, bool(record.get("dismembered", false)), false)
 
 
 func apply_network_enemy_death(net_id: int, enemy_id: String, spawn_key: String,
-		death_position: Vector3, yaw: float, dismembered: bool) -> void:
+		death_position: Vector3, yaw: float, dismembered: bool, animate: bool = true) -> void:
 	if not NetUtil.is_client() or net_id <= 0 or not EnemyRegistry.SCRIPTS.has(enemy_id):
 		return
 	if not is_finite(death_position.x) or not is_finite(death_position.y) \
@@ -2424,7 +2505,7 @@ func apply_network_enemy_death(net_id: int, enemy_id: String, spawn_key: String,
 		enemy = _network_enemies_by_id.get(net_id) as EnemyBase
 	if enemy == null or not is_instance_valid(enemy) or enemy.is_dead():
 		return
-	enemy.apply_network_death(death_position, yaw, dismembered)
+	enemy.apply_network_death(death_position, yaw, dismembered, animate)
 
 
 func _broadcast_enemy_despawn(enemy: EnemyBase, reason: String) -> void:
@@ -2443,18 +2524,13 @@ func _on_enemy_died(key: String, enemy: Node = null) -> void:
 	if enemy != null and is_instance_valid(enemy):
 		var dead_enemy := enemy as EnemyBase
 		if dead_enemy != null and dead_enemy.net_id > 0 and NetUtil.is_authority() and not NetUtil.is_offline():
-			_broadcast_network_enemy_death_later(dead_enemy)
+			_broadcast_network_enemy_death.call_deferred(dead_enemy)
 			if dead_enemy.last_attacker_peer_id > 1:
 				Net.send_enemy_kill_xp(dead_enemy.last_attacker_peer_id, dead_enemy.enemy_id, dead_enemy.xp_reward)
 			else:
 				enemy_killed.emit(dead_enemy.enemy_id, dead_enemy.xp_reward)
 		else:
 			enemy_killed.emit(str(enemy.get("enemy_id")), int(enemy.get("xp_reward")))
-
-
-func _broadcast_network_enemy_death_later(enemy: EnemyBase) -> void:
-	await get_tree().create_timer(0.42).timeout
-	_broadcast_network_enemy_death(enemy)
 
 
 func _broadcast_network_enemy_death(enemy: EnemyBase) -> void:
@@ -2598,6 +2674,9 @@ func _despawn_chunk_enemies(coord: Vector2i) -> void:
 		if not is_instance_valid(e):
 			continue
 		var enemy := e as EnemyBase
+		# Труп остаётся доступен после повторной загрузки чанка, в том числе гостям.
+		if enemy is PlayerZombie and enemy.is_trapped_miner() and enemy.is_dead():
+			continue
 		if enemy != null and not enemy.is_dead():
 			var cur_coord: Vector2i = _world_to_chunk(enemy.global_position)
 			if cur_coord != coord and active_chunks.has(cur_coord):
@@ -2644,7 +2723,6 @@ func find_path(from_pos: Vector3, to_pos: Vector3, flying: bool = false) -> Pack
 	var result := PackedVector3Array()
 	if _pathfinds_this_tick >= MAX_PATHFINDS_PER_TICK:
 		return result
-	_pathfinds_this_tick += 1
 	var s := Vector2i(roundi(from_pos.x), roundi(from_pos.z))
 	var t := Vector2i(roundi(to_pos.x), roundi(to_pos.z))
 	const MARGIN: int = 4
@@ -2655,6 +2733,7 @@ func find_path(from_pos: Vector3, to_pos: Vector3, flying: bool = false) -> Pack
 	if size.x > MAX_SPAN or size.y > MAX_SPAN:
 		return result
 
+	_pathfinds_this_tick += 1
 	var astar := AStarGrid2D.new()
 	astar.region = Rect2i(min_p, size)
 	astar.cell_size = Vector2.ONE

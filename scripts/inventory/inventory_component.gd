@@ -103,16 +103,17 @@ static func get_durability_ratio(slot: Dictionary) -> float:
 	return clampf(cur_d / max_d, 0.0, 1.0)
 
 
-# Кривая эффективности: 70-100% -> 1.0; 30-70% -> 1.0..0.75; 0-30% -> 0.75..0.50
+# Кривая эффективности: 0–30% прочности → 50–75%, 30–100% → 75–100%.
 static func get_efficiency_mult(slot: Dictionary) -> float:
 	var it: ItemData = slot.get("item") as ItemData
 	if it == null or not has_durability_type(it.item_type):
 		return 1.0
-	var r: float = get_durability_ratio(slot)
-	if r >= 0.70:
-		return 1.0
+	return _efficiency_at_durability(get_durability_ratio(slot))
+
+
+static func _efficiency_at_durability(r: float) -> float:
 	if r >= 0.30:
-		return lerpf(0.75, 1.0, (r - 0.30) / 0.40)
+		return lerpf(0.75, 1.0, (r - 0.30) / 0.70)
 	return lerpf(0.50, 0.75, clampf(r / 0.30, 0.0, 1.0))
 
 
@@ -145,19 +146,27 @@ func get_equipped_efficiency(container_id: String) -> float:
 	return get_efficiency_mult(get_slot(container_id, 0))
 
 
-# Стоимость ремонта до 100% пропорционально потерянной прочности
+static func get_repair_limit_ratio() -> float:
+	var db: Variant = _db()
+	var config: Dictionary = db.recipes_db.get("item_repair", {}) if db != null else {}
+	return clampf(float(config.get("max_durability_ratio", 0.90)), 0.01, 0.99)
+
+
+static func _get_repairable_durability(slot: Dictionary) -> float:
+	var meta: Dictionary = slot.get("meta", {})
+	var max_d: float = maxf(float(meta.get("max_durability", DEFAULT_MAX_DURABILITY)), 1.0)
+	var cur_d: float = clampf(float(meta.get("durability", max_d)), 0.0, max_d)
+	return maxf(get_repair_limit_ratio() * max_d - cur_d, 0.0)
+
+
+# Стоимость зависит от прочности, которую верстак может восстановить.
 static func get_repair_cost(slot: Dictionary) -> Array[Dictionary]:
 	var it: ItemData = slot.get("item") as ItemData
 	if it == null or not has_durability_type(it.item_type):
 		return []
-	var ratio: float = get_durability_ratio(slot)
-	if ratio >= 0.999:
+	var missing: float = _get_repairable_durability(slot)
+	if missing <= 0.001:
 		return []
-
-	var m: Dictionary = slot.get("meta", {}) as Dictionary
-	var max_d: float = maxf(float(m.get("max_durability", DEFAULT_MAX_DURABILITY)), 1.0)
-	var cur_d: float = float(m.get("durability", max_d))
-	var missing: float = clampf(max_d - cur_d, 0.0, max_d)
 	var korit_cnt: int = maxi(1, ceili(missing / 10.0))
 	var out: Array[Dictionary] = [{"item_id": "ore_korit", "count": korit_cnt}]
 
@@ -196,11 +205,12 @@ func _append_if_damaged(out: Array[Dictionary], cid: String, idx: int, sd: Dicti
 	var it: ItemData = sd.get("item") as ItemData
 	if it == null or not has_durability_type(it.item_type):
 		return
+	var cost: Array[Dictionary] = get_repair_cost(sd)
+	if cost.is_empty():
+		return
 	var m: Dictionary = sd.get("meta", {}) as Dictionary
 	var max_d: float = maxf(float(m.get("max_durability", DEFAULT_MAX_DURABILITY)), 1.0)
 	var cur_d: float = float(m.get("durability", max_d))
-	if cur_d >= max_d - 0.1:
-		return
 	out.append({
 		"container": cid,
 		"index": idx,
@@ -210,25 +220,29 @@ func _append_if_damaged(out: Array[Dictionary], cid: String, idx: int, sd: Dicti
 		"max_durability": max_d,
 		"ratio": clampf(cur_d / max_d, 0.0, 1.0),
 		"efficiency": get_efficiency_mult(sd),
-		"cost": get_repair_cost(sd),
+		"cost": cost,
 	})
 
 
-# Восстановление прочности конкретного слота (amount < 0 -> полный ремонт до 100%)
-func repair_item_in_slot(container_id: String, idx: int, amount: float = -1.0) -> bool:
-	var norm_idx: int = 0 if container_id in SINGLE_EQUIP_CONTAINERS else idx
-	var sd: Dictionary = get_slot(container_id, norm_idx)
+static func restore_item_durability(sd: Dictionary, amount: float = -1.0) -> bool:
 	var it: ItemData = sd.get("item") as ItemData
-	if it == null or not has_durability_type(it.item_type):
+	if it == null or not has_durability_type(it.item_type) or is_zero_approx(amount):
+		return false
+	if _get_repairable_durability(sd) <= 0.001:
 		return false
 	var m: Dictionary = (sd.get("meta", {}) as Dictionary).duplicate(true)
 	var max_d: float = maxf(float(m.get("max_durability", DEFAULT_MAX_DURABILITY)), 1.0)
-	var cur_d: float = float(m.get("durability", max_d))
-	if cur_d >= max_d - 0.01:
-		return false
+	var limit: float = max_d * get_repair_limit_ratio()
+	var cur_d: float = get_durability_ratio(sd) * max_d
 	m["max_durability"] = max_d
-	m["durability"] = max_d if amount < 0.0 else minf(max_d, cur_d + amount)
+	m["durability"] = limit if amount < 0.0 else minf(limit, cur_d + amount)
 	sd["meta"] = m
+	return true
+
+
+func repair_item_in_slot(container_id: String, idx: int, amount: float = -1.0) -> bool:
+	if not restore_item_durability(get_slot(container_id, idx), amount):
+		return false
 	if container_id == "backpack":
 		sync_backpack_meta()
 	inventory_changed.emit()
@@ -304,7 +318,7 @@ func get_backpack_capacity() -> int:
 	var base_cap: int = maxi(1, int(round(it.max_capacity)))
 	var meta: Dictionary = backpack_equip_slot.get("meta", {}) as Dictionary
 	var bonus: int = clampi(int(meta.get("bonus_slots", 0)), 0, MAX_BACKPACK_BONUS_SLOTS)
-	return base_cap + bonus
+	return base_cap + bonus + maxi(0, int(meta.get("legacy_extra_slots", 0)))
 
 
 func get_equipped_backpack_bonus() -> int:
@@ -1018,15 +1032,21 @@ func drain_equipped_o2(amount: float) -> float:
 	return amount - drained
 
 
+func get_equipped_battery_loss_multiplier() -> float:
+	return _battery_loss_multiplier(get_efficiency_mult(battery_slot))
+
+
+static func _battery_loss_multiplier(efficiency: float) -> float:
+	return 1.0 + (1.0 - efficiency) * 0.70
+
+
 func drain_equipped_battery(amount: float) -> bool:
 	if not battery_slot.item:
 		return false
 	var charge: float = float(battery_slot.meta.get("charge", 0.0))
 	if charge <= 0.0:
 		return false
-	var eff: float = get_efficiency_mult(battery_slot)
-	var loss_mult: float = 1.0 + (1.0 - eff) * 0.70  # до +35% потерь при 50% эффективности
-	var real_drain: float = amount * loss_mult
+	var real_drain: float = amount * get_equipped_battery_loss_multiplier()
 	battery_slot.meta["charge"] = maxf(charge - real_drain, 0.0)
 	damage_item_durability("battery", 0, amount * 0.05)
 	inventory_changed.emit()
@@ -1293,12 +1313,24 @@ func drain_pistol_shot_ref(container_id: String, idx: int, percent: float = 1.0)
 		return false
 	var m: Dictionary = s.meta
 	var max_ch: float = float(m.get("max_charge", 100.0))
-	var cost: float = max_ch * percent * 0.01
+	var battery_meta: Dictionary = m.get("battery_durability", {})
+	var battery_max: float = maxf(float(battery_meta.get("max_durability", DEFAULT_MAX_DURABILITY)), 1.0)
+	var battery_dur: float = float(battery_meta.get("durability", battery_max))
+	var efficiency: float = _efficiency_at_durability(clampf(battery_dur / battery_max, 0.0, 1.0))
+	var base_cost: float = max_ch * percent * 0.01
+	var cost: float = base_cost * _battery_loss_multiplier(efficiency)
 	var charge: float = float(m.get("charge", 0.0))
 	if charge < cost - 0.0001:
 		return false
 	m["charge"] = maxf(charge - cost, 0.0)
 	m["has_battery"] = true
+	battery_dur -= base_cost * 0.05
+	if battery_dur <= 0.0:
+		m["charge"] = 0.0
+		m["has_battery"] = false
+		m.erase("battery_durability")
+	else:
+		m["battery_durability"] = {"durability": battery_dur, "max_durability": battery_max}
 	inventory_changed.emit()
 	return true
 
@@ -1334,22 +1366,7 @@ func reload_pistol_ref(container_id: String, idx: int) -> bool:
 	if best_i == -1:
 		return false
 
-	var max_ch: float = float(pm.get("max_charge", 100.0))
-	pm["charge"] = minf(best_ch, max_ch)
-	pm["max_charge"] = max_ch
-	pm["has_battery"] = true
-
-	if had_battery:
-		var bm: Dictionary = get_slot(best_c, best_i).meta
-		bm["charge"] = cur
-	else:
-		var b_slot: Dictionary = get_slot(best_c, best_i)
-		var old_id: String = (b_slot.item as ItemData).id if b_slot.item else ""
-		set_slot_direct(best_c, best_i, _empty_slot())
-		_relink_or_clear_empty_ref(best_c, best_i, old_id)
-
-	inventory_changed.emit()
-	return true
+	return swap_battery_with_weapon_ref(best_c, best_i, container_id, idx)
 
 
 func reload_pistol(bp_idx: int) -> bool:
@@ -1373,6 +1390,7 @@ func swap_battery_with_weapon_ref(bat_c: String, bat_i: int, wep_c: String, wep_
 	var had_battery: bool = has_weapon_battery(wep_slot)
 	var b_meta: Dictionary = (bat_slot.get("meta", {}) as Dictionary).duplicate(true)
 	var w_meta: Dictionary = (wep_slot.get("meta", {}) as Dictionary).duplicate(true)
+	var old_durability: Dictionary = w_meta.get("battery_durability", {})
 
 	var bat_charge: float = float(b_meta.get("charge", bat_item.max_charge))
 	var wep_charge: float = float(w_meta.get("charge", 0.0)) if had_battery else 0.0
@@ -1383,11 +1401,18 @@ func swap_battery_with_weapon_ref(bat_c: String, bat_i: int, wep_c: String, wep_
 	w_meta["charge"] = clampf(bat_charge, 0.0, wep_max)
 	w_meta["max_charge"] = wep_max
 	w_meta["has_battery"] = true
+	var battery_max: float = float(b_meta.get("max_durability", DEFAULT_MAX_DURABILITY))
+	w_meta["battery_durability"] = {
+		"max_durability": battery_max,
+		"durability": float(b_meta.get("durability", battery_max)),
+	}
 	wep_slot["meta"] = w_meta
 
 	if had_battery:
 		b_meta["charge"] = wep_charge
 		b_meta["max_charge"] = float(b_meta.get("max_charge", bat_item.max_charge))
+		b_meta["max_durability"] = float(old_durability.get("max_durability", DEFAULT_MAX_DURABILITY))
+		b_meta["durability"] = float(old_durability.get("durability", b_meta["max_durability"]))
 		bat_slot["meta"] = b_meta
 	else:
 		var old_id: String = bat_item.id
@@ -1417,13 +1442,17 @@ func unload_weapon_ref(container_id: String, idx: int) -> Dictionary:
 	if bat_item == null:
 		return {"ok": false, "msg": "Ошибка базы данных (battery)"}
 
-	var rem: int = add_item(bat_item, 1, {"charge": charge, "max_charge": max_ch})
+	var battery_meta: Dictionary = (meta.get("battery_durability", {}) as Dictionary).duplicate()
+	battery_meta["charge"] = charge
+	battery_meta["max_charge"] = max_ch
+	var rem: int = add_item(bat_item, 1, battery_meta)
 	if rem > 0:
 		return {"ok": false, "msg": "Нет свободного места под батарею"}
 
 	meta["charge"] = 0.0
 	meta["max_charge"] = max_ch
 	meta["has_battery"] = false
+	meta.erase("battery_durability")
 	slot["meta"] = meta
 	inventory_changed.emit()
 	return {"ok": true, "msg": "Батарея снята с оружия (заряд %d%%)" % int(round(charge))}

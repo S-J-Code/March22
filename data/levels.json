@@ -7,6 +7,21 @@
 		"enemy_safe_radius": 20.0,
 		"enemy_spawn_tries": 36.0,
 		"lift_safe_radius": 5.8,
+		"trapped_miner_event": {
+			"candidate_chance": 0.32,
+			"min_distance": 38.0,
+			"ore_canister_chance": 0.78,
+			"oxygen_tank_chance": 0.60,
+			"ore_fill_min": 0.12,
+			"ore_fill_max": 0.32,
+			"oxygen_fill_min": 0.20,
+			"oxygen_fill_max": 0.65,
+			"supplies": [
+				{"item_id": "patch_kit", "min": 1, "max": 2},
+				{"item_id": "flare", "min": 1, "max": 3},
+				{"item_id": "ration", "min": 1, "max": 2}
+			]
+		},
 		"max_floor_details_per_chunk": 16.0,
 		"max_floor_dust_per_chunk": 22.0,
 		"max_floor_rocks_per_chunk": 38.0,
@@ -26,7 +41,26 @@
 		"ravine_width": 0.068,
 		"ring_mid_radius": 300.0,
 		"ring_near_radius": 150.0,
-		"tunnel_width": 0.115
+		"tunnel_width": 0.115,
+		"water_full_depth": 1.25,
+		"water_spill_reserve": 24
+	},
+	"wall_profiles": {
+		"shale": {
+			"slope_x": 0.13, "slope_z": -0.08,
+			"strata_strength": 1.0, "fracture_strength": 0.8,
+			"roughness_offset": 0.0, "scree_chance": 0.23
+		},
+		"granite": {
+			"slope_x": -0.32, "slope_z": 0.24,
+			"strata_strength": 0.45, "fracture_strength": 1.0,
+			"roughness_offset": 0.08, "scree_chance": 0.32
+		},
+		"basalt": {
+			"slope_x": 0.04, "slope_z": 0.31,
+			"strata_strength": 0.58, "fracture_strength": 0.95,
+			"roughness_offset": -0.10, "scree_chance": 0.15
+		}
 	},
 	"levels": {
 		"1": {
@@ -41,7 +75,13 @@
 			"hard_rock_color": "#4a4f5c",
 			"lava_threshold": 2.0,
 			"next_tier_ore": "ore_valf",
-			"rock_color": "#705c47",
+			"ore_distribution_by_ring": [
+				{"ore_korit": 50, "ore_vyaznik": 25, "ore_lumit": 25},
+				{"ore_korit": 55, "ore_vyaznik": 25, "ore_lumit": 20},
+				{"ore_korit": 40, "ore_vyaznik": 25, "ore_lumit": 15, "ore_valf": 20}
+			],
+			"rock_color": "#505e69",
+			"wall_profile": "shale",
 			"spawn_table": [
 				{
 					"enemy_id": "cave_mite",
@@ -78,6 +118,7 @@
 			"lava_threshold": 2.0,
 			"next_tier_ore": "ore_piroklast",
 			"rock_color": "#47574d",
+			"wall_profile": "granite",
 			"spawn_table": [
 				{
 					"enemy_id": "cave_mite",
@@ -111,7 +152,8 @@
 			"hard_rock_color": "#382e33",
 			"lava_threshold": 0.56,
 			"next_tier_ore": "ore_kriolit",
-			"rock_color": "#5c3d33",
+			"rock_color": "#40383a",
+			"wall_profile": "basalt",
 			"spawn_table": [
 				{
 					"enemy_id": "cave_mite",
@@ -146,6 +188,7 @@
 			"lava_threshold": 0.5,
 			"next_tier_ore": "ore_nekrit",
 			"rock_color": "#454061",
+			"wall_profile": "granite",
 			"spawn_table": [
 				{
 					"enemy_id": "cave_mite",
@@ -179,6 +222,7 @@
 			"lava_threshold": 0.44,
 			"next_tier_ore": "",
 			"rock_color": "#4d2938",
+			"wall_profile": "basalt",
 			"spawn_table": [
 				{
 					"enemy_id": "cave_mite",

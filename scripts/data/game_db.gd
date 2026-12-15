@@ -243,6 +243,11 @@ func get_world_global() -> Dictionary:
 	return levels_db.get("global", {})
 
 
+func get_wall_profile(id: String) -> Dictionary:
+	var profiles: Dictionary = levels_db.get("wall_profiles", {})
+	return profiles.get(id, {})
+
+
 func get_noise_config() -> Dictionary:
 	return noise_db
 

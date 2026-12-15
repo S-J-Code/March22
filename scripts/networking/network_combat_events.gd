@@ -36,6 +36,17 @@ func handle_combat_request(main, peer_id: int, request_id: int,
 		Net.complete_enemy_combat_request(peer_id, request_id, false, "tool_mismatch")
 		return
 
+	var efficiency: float = 1.0
+	if attack_type != "dynamite":
+		var raw_efficiency: Variant = payload.get("efficiency")
+		if not (raw_efficiency is float or raw_efficiency is int):
+			Net.complete_enemy_combat_request(peer_id, request_id, false, "invalid_payload")
+			return
+		efficiency = float(raw_efficiency)
+		if not is_finite(efficiency) or efficiency < 0.5 or efficiency > 1.0:
+			Net.complete_enemy_combat_request(peer_id, request_id, false, "invalid_payload")
+			return
+
 	var minimum_interval_ms: int = 700
 	match attack_type:
 		"melee": minimum_interval_ms = 500
@@ -78,7 +89,7 @@ func handle_combat_request(main, peer_id: int, request_id: int,
 							var laser_damage: float = 5.0
 							if laser_db != null:
 								laser_damage = float(laser_db.get_weapon("laser_pistol").get("damage", laser_damage))
-							laser_enemy.take_laser_hit(laser_damage, laser_direction, laser_hit.get("position", laser_enemy.global_position), false)
+							laser_enemy.take_laser_hit(laser_damage * efficiency, laser_direction, laser_hit.get("position", laser_enemy.global_position), false)
 		"melee":
 			var melee_range: float = 1.85
 			var melee_angle: float = 50.0
@@ -105,7 +116,7 @@ func handle_combat_request(main, peer_id: int, request_id: int,
 						melee_enemy.global_position + Vector3.UP * melee_enemy.center_offset):
 					continue
 				melee_enemy.last_attacker_peer_id = peer_id
-				melee_enemy.take_damage(melee_damage, melee_to_enemy.normalized(), melee_enemy.global_position, HealthComponent.DamageType.MELEE)
+				melee_enemy.take_damage(melee_damage * efficiency, melee_to_enemy.normalized(), melee_enemy.global_position, HealthComponent.DamageType.MELEE)
 				melee_enemy.apply_knockback(melee_to_enemy.normalized() * melee_knockback)
 		"flame":
 			var flame_range: float = 5.5
@@ -135,8 +146,8 @@ func handle_combat_request(main, peer_id: int, request_id: int,
 						flame_enemy.global_position + Vector3.UP * flame_enemy.center_offset):
 					continue
 				flame_enemy.last_attacker_peer_id = peer_id
-				flame_enemy.take_damage(flame_dps * 0.10, Vector3.ZERO, flame_enemy.global_position, HealthComponent.DamageType.FIRE)
-				flame_enemy.apply_burn(burn_duration, burn_dps)
+				flame_enemy.take_damage(flame_dps * 0.10 * efficiency, Vector3.ZERO, flame_enemy.global_position, HealthComponent.DamageType.FIRE)
+				flame_enemy.apply_burn(burn_duration, burn_dps * efficiency)
 		"dynamite":
 			var aim_raw: Variant = payload.get("aim_position", null)
 			if not (aim_raw is Vector3) or not _vector_is_valid(aim_raw):

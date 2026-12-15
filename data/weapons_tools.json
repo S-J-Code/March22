@@ -45,7 +45,10 @@
 	},
 	"flashlight": {
 		"battery_drain_per_sec": 0.06,
-		"low_battery_threshold": 10.0,
+		"low_battery_flicker_duration_sec": 0.12,
+		"low_battery_flicker_energy_mult": 0.88,
+		"low_battery_flicker_interval_sec": 12.0,
+		"low_battery_threshold": 7.0,
 		"main_energy": 7.5,
 		"spill_angle_deg": 62.0,
 		"spill_energy": 7.0,

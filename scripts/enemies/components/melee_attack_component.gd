@@ -14,7 +14,7 @@ func _deliver(target: Node3D) -> bool:
 		return false
 	var d: Vector3 = target.global_position - host.global_position
 	d.y = 0.0
-	if d.length() > attack_range + hit_tolerance:
+	if d.length() > attack_range + hit_tolerance or not host.has_los_to(target.global_position + Vector3.UP * host.perception.target_eye_height):
 		return false
 
 	var local_player: PlayerController = target as PlayerController

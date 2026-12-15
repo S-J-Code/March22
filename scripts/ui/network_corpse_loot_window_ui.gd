@@ -250,6 +250,13 @@ func _on_take_all_pressed() -> void:
 func _request_next_take_all_slot() -> void:
 	if request_pending or corpse_revision < 0:
 		return
+	# A humanoid backpack can be transferred only after its storage is empty.
+	var bag := PlayerZombie.SLOT_BACKPACK_EQUIP
+	if corpse_slots.size() >= PlayerZombie.SLOT_BP_START and _slot_has_item(bag):
+		for i in range(PlayerZombie.SLOT_BP_START, corpse_slots.size()):
+			if _slot_has_item(i):
+				_request_slot(i, int(corpse_slots[i].get("count", 1)))
+				return
 	for i in range(corpse_slots.size()):
 		if _slot_has_item(i):
 			_request_slot(i, int(corpse_slots[i].get("count", 1)))

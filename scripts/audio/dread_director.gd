@@ -18,6 +18,7 @@ var enabled: bool = true
 var tension: float = 0.0
 var cooldown_left: float = 0.0
 var silence_elapsed: float = 0.0
+var _visited_events: Dictionary = {}
 var events_fired: int = 0
 var last_event_id: String = ""
 var last_event_pos: Vector3 = Vector3.ZERO
@@ -129,7 +130,8 @@ func _process(delta: float) -> void:
 		return
 	if _player_node() == null:
 		return
-	deep_elapsed += delta
+	if _ring_of_player() >= 2:
+		deep_elapsed += delta
 	silence_elapsed += delta
 	cooldown_left = maxf(cooldown_left - delta, 0.0)
 	evaluate_tension()
@@ -222,7 +224,12 @@ func fire_event(event_id: Variant = null) -> String:
 	if id.is_empty():
 		return ""
 	var spec: Dictionary = events.get(id, {})
-	var pos: Vector3 = _pick_phantom_point(player.global_position, cfg)
+	var point_cfg: Dictionary = cfg.duplicate()
+	if not _visited_events.has(id):
+		var distance_mult: float = clampf(float(spec.get("first_visit_distance_mult", 1.0)), 0.25, 1.0)
+		point_cfg["point_distance_min"] = float(cfg.get("point_distance_min", 8.0)) * distance_mult
+		point_cfg["point_distance_max"] = float(cfg.get("point_distance_max", 14.0)) * distance_mult
+	var pos: Vector3 = _pick_phantom_point(player.global_position, point_cfg)
 	var sm := SoundManager.instance
 	if sm != null:
 		if id == "phantom_silence_sting":
@@ -239,7 +246,7 @@ func fire_event(event_id: Variant = null) -> String:
 			})
 		else:
 			var bonus: float = float(spec.get("first_visit_bonus_db", 0.0))
-			var vol: float = float(spec.get("volume_db", -7.0)) + bonus if real_triggers == 0 else float(spec.get("volume_db", -7.0))
+			var vol: float = float(spec.get("volume_db", -7.0)) + (bonus if not _visited_events.has(id) else 0.0)
 			sm.play_3d_ex(id, pos, {
 				"bus": str(spec.get("bus", SoundManager.BUS_DREAD)),
 				"max_distance": 40.0,
@@ -248,6 +255,7 @@ func fire_event(event_id: Variant = null) -> String:
 				"priority": SoundManager.PRIO_PHANTOM,
 				"cooldown_ms": 350,
 			})
+	_visited_events[id] = true
 	events_fired += 1
 	last_event_id = id
 	last_event_pos = pos
@@ -329,6 +337,7 @@ func _pick_phantom_point(from: Vector3, cfg: Dictionary) -> Vector3:
 		var ang: float = rng.randf() * TAU
 		var dist: float = rng.randf_range(dmin, dmax)
 		var cand := Vector3(from.x + cos(ang) * dist, 0.0, from.z + sin(ang) * dist)
+		cand.y = from.y
 		if world_manager != null and is_instance_valid(world_manager):
 			if not world_manager.is_cell_walkable_cached(roundi(cand.x), roundi(cand.z)):
 				continue

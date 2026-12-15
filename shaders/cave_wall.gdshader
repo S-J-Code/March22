@@ -10,15 +10,23 @@ uniform float fog_start = 13.0;
 uniform float fog_end = 20.0;
 
 uniform float cutout_radius = 2.2;
-uniform float base_ao_height = 0.85;
-uniform float base_ao_strength = 0.72;
-// 0 — «гладкий» рубленый камень, 1 — полный процедурный микро-рельеф.
-uniform float strata_strength = 1.0;
+uniform float base_ao_height = 0.38;
+// LAYER_LIGHT уже задаёт подошве множитель 0.46. AO лишь подчёркивает контакт.
+uniform float base_ao_strength : hint_range(0.0, 1.0) = 0.66;
+// Контраст пластов. При нуле сохраняются базовая порода и зерно.
+uniform float strata_strength : hint_range(0.0, 1.5, 0.05) = 1.0;
+uniform vec2 strata_slope = vec2(0.13, -0.08);
+uniform float rock_roughness_offset = 0.0;
 // Сила процедурного 3D-рельефа боковых стен (нормали, не цвет).
-uniform float wall_bump_strength = 0.28;
+uniform float wall_bump_strength : hint_range(0.0, 1.5) = 0.75;
+uniform float fracture_strength : hint_range(0.0, 1.0) = 1.0;
+uniform float mineral_strength : hint_range(0.0, 1.0) = 1.0;
+uniform sampler2D wall_liquid : hint_default_black, repeat_disable, filter_linear;
+uniform sampler2D chip_normal : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
 
 varying vec3 world_pos;
 varying vec3 world_normal;
+varying vec4 rock_weights;
 
 float bayer4x4(vec2 pos) {
 	int x = int(mod(pos.x, 4.0));
@@ -58,13 +66,6 @@ float _wnoise3(vec3 p) {
 	);
 }
 
-// Плавный 3D-рельеф камня без резких высокочастотных скачков, чтобы не давать чёрных точек.
-float wall_rock_height(vec3 p) {
-	float strata = sin(p.y * 6.5 + _wnoise3(p * 0.65) * 2.4) * 0.22;
-	float chips = _wnoise3(p * 2.1) * 0.28 + _wnoise3(p * 4.2) * 0.10;
-	return strata + chips;
-}
-
 vec3 safe_norm3(vec3 v, vec3 fallback) {
 	float l2 = dot(v, v);
 	if (l2 < 1e-6 || l2 > 1e12) {
@@ -74,6 +75,9 @@ vec3 safe_norm3(vec3 v, vec3 fallback) {
 }
 
 void vertex() {
+	// ChunkData.MaterialType: HARD_ROCK, BEDROCK, SLAG, BASALT.
+	// Декодируем до интерполяции, чтобы на границе смешивались только соседние породы.
+	rock_weights = vec4(1.0) - step(vec4(0.5), abs(vec4(UV2.y) - vec4(2.0, 4.0, 5.0, 6.0)));
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	world_normal = safe_norm3((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz, vec3(0.0, 1.0, 0.0));
 }
@@ -105,33 +109,81 @@ void fragment() {
 	float is_top = step(0.72, world_normal.y);
 	float is_upper_band = step(2.38, world_pos.y);
 	float is_cap = clamp(max(is_top, is_upper_band), 0.0, 1.0);
-	float floor_ao = mix(1.0 - base_ao_strength, 1.0, smoothstep(0.0, max(base_ao_height, 0.01), world_pos.y));
+	float height_above_floor = world_pos.y - UV2.x;
+	float floor_ao = mix(1.0 - base_ao_strength, 1.0, smoothstep(0.0, max(base_ao_height, 0.01), height_above_floor));
 	float ao = mix(floor_ao, 1.0, is_cap);
 
 	// 3. Туман войны — гасим всё неизведанное в абсолютную темноту
 	float fog_vis = clamp(fog_visibility(world_pos.xz, fog_start, fog_end), 0.0, 1.0);
 
-	// 4. Плавная процедурная слоистость и зерно без грубых скачков по краям
-	float w_strata = sin(world_pos.y * 8.0 + sin(world_pos.x * 0.7 + world_pos.z * 0.7) * 1.8) * 0.05;
-	vec2 grain_cell = floor(mod(world_pos.xz * 6.0 + vec2(world_pos.y * 3.5), 256.0));
-	float w_grain = fract(sin(dot(grain_cell, vec2(12.9898, 78.233))) * 43758.5453);
-	float rock_detail = clamp((0.95 + w_strata + (w_grain - 0.5) * 0.08) * max(strata_strength, 0.0), 0.0, 1.5);
+	// 4. Общая для соседних чанков поверхность напластования.
+	// Длинная волна изгибает весь пласт, мелкая разбивает его кромку.
+	float fold = _wnoise3(vec3(world_pos.x * 0.23, 3.7, world_pos.z * 0.23));
+	float chips = _wnoise3(world_pos * 1.65 + vec3(8.3, 2.1, 5.7)) - 0.5;
+	float grain = _wnoise3(world_pos * 7.4 + vec3(3.2, 9.1, 1.7)) - 0.5;
+	float bed_y = world_pos.y + dot(world_pos.xz, strata_slope)
+		+ (fold - 0.5) * 0.95 + chips * 0.09 + grain * 0.018;
 
-	// Верхняя шапка остаётся гладкой, боковые грани — с мягким рельефом
-	float detail = mix(rock_detail, 1.0, is_cap);
-
+	// Вытянутое поле обрывает прослойки без периодических колец.
+	float bed = _wnoise3(vec3(world_pos.x * 0.28, bed_y * 2.4, world_pos.z * 0.28));
+	float edge = clamp(fwidth(bed), 0.025, 0.15);
+	float pale = smoothstep(0.57 - edge, 0.57 + edge, bed);
+	float dark = 1.0 - smoothstep(0.43 - edge, 0.43 + edge, bed);
+	float tone = (pale * 0.42 - dark * 0.46 + (bed - 0.5) * 0.16) * strata_strength;
+	float detail = 0.95 + (fold - 0.5) * 0.16 + chips * 0.09 + grain * 0.08 + tone;
 	vec3 base_rgb = clamp(COLOR.rgb, vec3(0.0), vec3(1.0));
+	// Холодный сланец в тени пласта, слегка тёплая светлая кромка.
+	vec3 layer_tint = vec3(1.0) + strata_strength *
+		(dark * vec3(-0.16, -0.04, 0.12) + pale * vec3(0.12, 0.05, -0.06));
+	vec3 col = base_rgb * layer_tint * ao * fog_vis * detail;
+	// Объёмные пятна раскрываются на новом срезе без повторяющихся линий.
+	float plate = smoothstep(-0.08, 0.14, chips + 0.20 * grain);
+	float flecks = smoothstep(0.16, 0.32, grain) * smoothstep(-0.12, 0.18, chips);
+	float pores = smoothstep(0.08, 0.29, grain + chips * 0.35);
+	vec3 hard_color = base_rgb * mix(vec3(0.62, 0.65, 0.70), vec3(1.55, 1.46, 1.34), plate);
+	vec3 basalt_color = base_rgb * (0.78 + 0.20 * chips)
+		+ vec3(0.14, 0.15, 0.16) * flecks;
+	float other = 1.0 - rock_weights.x - rock_weights.w;
+	col = col * other + (hard_color * rock_weights.x + basalt_color * rock_weights.w) * ao * fog_vis;
+	col *= 1.0 + rock_weights.y * (-0.42 + 0.16 * chips) + rock_weights.z * (0.15 - 0.64 * pores);
 
-	// Дополнительная многомасштабная окраска породы: только локальный контраст,
-	// без подъёма общей яркости и без изменения чёрного тумана.
-	float mineral_macro = _wnoise3(world_pos * vec3(0.34, 0.52, 0.34));
-	float mineral_mid = _wnoise3(world_pos * 1.65 + vec3(8.3, 2.1, 5.7));
-	float mineral_fine = _wnoise3(world_pos * 7.4 + vec3(3.2, 9.1, 1.7));
-	float mineral_mask = clamp((mineral_macro - 0.48) * 0.24
-		+ (mineral_mid - 0.5) * 0.11 + (mineral_fine - 0.5) * 0.045, -0.10, 0.10);
-	base_rgb *= 1.0 + mineral_mask * (1.0 - is_cap);
+	// Косые линзы пересекают пласты и сужаются к краям пятна минерализации.
+	float vein_phase = bed_y + dot(world_pos.xz, vec2(0.38, -0.29)) + chips * 0.34 - fold * 2.7;
+	float vein_distance = mod(vein_phase + 1.35, 2.7) - 1.35;
+	float vein_width = max(fwidth(vein_phase), 0.002);
+	float pocket = smoothstep(0.36, 0.60, fold + chips * 0.28);
+	float half_width = mix(0.025, 0.078, pocket);
+	float vein = 1.0 - smoothstep(half_width * 0.50, half_width + vein_width, abs(vein_distance));
+	vein *= pocket * mineral_strength * clamp(UV2.y, 0.0, 1.0) * (1.0 - is_cap)
+		* half_width / max(vein_width, half_width);
+	vein *= 1.0 - 0.80 * rock_weights.w;
+	vec3 mineral_color = mix(base_rgb, vec3(0.57, 0.53, 0.45), 0.65);
+	col = mix(col, mineral_color * ao * fog_vis * (0.92 + grain * 0.12), vein);
 
-	vec3 col = base_rgb * ao * fog_vis * detail;
+	// Узкая полоса вдоль наклонной плоскости; шум обрывает её между сколами.
+	vec3 fracture_axis = vec3(0.83, -0.44, 0.60);
+	float seam = fract(dot(world_pos, fracture_axis) * 0.69 + fold + chips * 0.13) - 0.5;
+	float aa = max(fwidth(dot(world_pos, fracture_axis) * 0.69 + fold + chips * 0.13), 0.001);
+	float coverage = fracture_strength * smoothstep(-0.12, 0.18, chips)
+		* (1.0 - is_cap) * (1.0 - smoothstep(0.012, 0.06, aa));
+	float groove = 1.0 - smoothstep(0.004, 0.018 + aa, abs(seam));
+	col *= 1.0 - 0.23 * coverage * groove;
+
+	// Красный канал — вода, зелёный — лава. У подошвы след шире, выше остаются узкие потёки.
+	vec2 liquid = texture(wall_liquid, UV).rg;
+	float lava = smoothstep(0.04, 0.32, liquid.g);
+	float water = smoothstep(0.025, 0.30, liquid.r) * (1.0 - lava);
+	float wetness = 0.0;
+	if (water > 0.0 && is_cap < 0.5) {
+		vec2 flow = world_pos.xz + vec2(chips * 0.035, grain * 0.012);
+		float streak = _wnoise3(vec3(flow * 6.5, world_pos.y * 0.52));
+		float trail = smoothstep(0.48, 0.78, streak + grain * 0.12);
+		float foot = 1.0 - smoothstep(0.02, 0.55 + chips * 0.25, height_above_floor);
+		float reach = 1.0 - smoothstep(0.38, 1.85 + chips * 0.6, height_above_floor);
+		wetness = water * max(foot * (0.56 + trail * 0.34), trail * reach);
+		col *= mix(vec3(1.0), vec3(0.55, 0.66, 0.73), wetness);
+	}
+	col = mix(col, vec3(0.85, 0.28, 0.06) * ao * fog_vis * detail, lava * 0.42);
 
 	// 5. Верхняя шапка породы И зона полного тумана — строго чистый чёрный.
 	float is_deep_fog = 1.0 - step(0.001, fog_vis);
@@ -142,17 +194,24 @@ void fragment() {
 	// 6. Мягкий процедурный 3D-рельеф боковых стен с жёстким ограничением амплитуды,
 	//    чтобы нормаль никогда не «заворачивалась» в чёрные точки.
 	if (is_cap < 0.5 && fog_vis > 0.02 && wall_bump_strength > 0.001) {
-		float eps = 0.06;
-		float h0 = wall_rock_height(world_pos);
-		vec3 grad = clamp(vec3(
-			(wall_rock_height(world_pos + vec3(eps, 0.0, 0.0)) - h0) / eps,
-			(wall_rock_height(world_pos + vec3(0.0, eps, 0.0)) - h0) / eps,
-			(wall_rock_height(world_pos + vec3(0.0, 0.0, eps)) - h0) / eps
-		), vec3(-3.0), vec3(3.0));
-		vec3 n_w = safe_norm3((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz, vec3(0.0, 0.0, 1.0));
-		vec3 grad_t = grad - n_w * dot(grad, n_w);
-		float bump_amt = clamp(wall_bump_strength * 0.08 * fog_vis, 0.0, 0.35);
-		vec3 n_bumped = safe_norm3(n_w - grad_t * bump_amt, n_w);
+		vec3 n_w = normalize(world_normal);
+		vec3 weights = pow(abs(n_w), vec3(4.0));
+		weights /= dot(weights, vec3(1.0));
+		// Длинная ось сколов идёт вдоль пласта на обеих вертикальных проекциях.
+		vec3 p = world_pos / 1.85;
+		p.y += (bed_y - world_pos.y) * 0.24;
+		vec2 zy = texture(chip_normal, p.zy).rg * 2.0 - 1.0;
+		vec2 zx = texture(chip_normal, p.zx).rg * 2.0 - 1.0;
+		vec2 xy = texture(chip_normal, p.xy).rg * 2.0 - 1.0;
+		vec3 slope = vec3(0.0, zy.y, zy.x) * weights.x + vec3(zx.y, 0.0, zx.x) * weights.y
+			+ vec3(xy, 0.0) * weights.z;
+		slope *= mix(0.42, 1.0, smoothstep(0.22, 0.78, bed));
+		// Края тонкой дочерней трещины ловят свет с противоположных сторон.
+		float hairline = seam - 0.034 - grain * 0.022;
+		float lip = 1.0 - smoothstep(0.002, 0.010 + aa, abs(hairline));
+		slope -= fracture_axis * (0.29 * coverage * lip * clamp(hairline / aa, -1.0, 1.0));
+		vec3 tangent_slope = slope - n_w * dot(n_w, slope);
+		vec3 n_bumped = normalize(n_w + tangent_slope * wall_bump_strength * fog_vis);
 		NORMAL = safe_norm3((VIEW_MATRIX * vec4(n_bumped, 0.0)).xyz, NORMAL);
 	}
 
@@ -176,12 +235,16 @@ void fragment() {
 
 	// 8. Фактуры пород: COLOR.a несёт запечённую шероховатость.
 	float base_rough = clamp(COLOR.a, 0.16, 0.98);
-	float dust_skirt = 1.0 - smoothstep(0.05, 0.42, world_pos.y);
+	float dust_skirt = 1.0 - smoothstep(0.05, 0.42, height_above_floor);
 	float rock_var = (_wnoise3(world_pos * 2.0) - 0.5) * 0.08;
-	float wall_rough = clamp(base_rough + rock_var + dust_skirt * 0.08, 0.14, 0.98);
-	float wall_metal = smoothstep(0.45, 0.20, base_rough) * 0.42;
+	float wall_rough = clamp(base_rough + rock_roughness_offset * clamp(UV2.y, 0.0, 1.0) + rock_var + dust_skirt * 0.08, 0.14, 0.98);
+	float wall_metal = (1.0 - smoothstep(0.20, 0.45, base_rough)) * 0.42;
+	float mineral_facet = smoothstep(0.12, 0.34, grain);
+	wall_rough = mix(wall_rough, mix(0.85, 0.56, mineral_facet), vein);
+	wall_rough = mix(wall_rough, min(wall_rough, 0.21), wetness);
+	wall_metal *= 1.0 - wetness;
 
 	ROUGHNESS = mix(mix(wall_rough, 0.98, is_cap), 1.0, blackout);
 	METALLIC = mix(wall_metal, 0.0, is_cap) * fog_vis * (1.0 - blackout);
-	SPECULAR = mix(0.65, 0.15, is_cap) * fog_vis * (1.0 - blackout);
+	SPECULAR = mix(0.65, 0.15, is_cap) * ao * fog_vis * (1.0 - blackout);
 }

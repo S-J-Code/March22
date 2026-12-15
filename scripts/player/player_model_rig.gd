@@ -12,10 +12,15 @@ var _action_anim_t: float = 0.0
 
 var _held_flare_rig: Dictionary = {}
 
-# ── Полевая заплатка: лоскут в правой руке и «прилепленный» на рукав левой ──
-const PATCH_CYCLE: float = 2.3
-var _patch_node: Node3D
+const INJECT_CONTACT := 0.45
+var _inject_arm := Vector3(0.29, 0.0, -0.29)
+var _inject_fore := Vector3(0.91, 1.01, 0.0)
+var _action_progress: float = 0.0
 var _patch_stuck: Node3D
+# Для каждой позы задаём отведение плеча (Z) и разворот предплечья (Y).
+var _patch_hold := Vector2(-0.23, 0.84)
+var _patch_reach := Vector2(0.31, -1.02)
+var _patch_press := Vector2(0.20, -1.43)
 
 const THROW_SWING_DUR: float = 0.30
 var _throw_swing_t: float = 0.0
@@ -299,6 +304,9 @@ func set_held_item(item: ItemData, lit: bool = false, burn_left: float = -1.0) -
 	if key != _held_key:
 		_held_key = key
 		_rebuild_held_item(item)
+		if item != null:
+			var injector := item.item_type in [ItemData.ItemType.INJECTOR_ADRENALINE, ItemData.ItemType.INJECTOR_COAGULANT]
+			_held_item_node.rotation.x = -0.55 if injector else -PI / 2.0
 
 	if not _held_flare_rig.is_empty():
 		FlareVisual.apply_state(_held_flare_rig, lit, false, burn_left, 8.0)
@@ -696,38 +704,8 @@ func _build_pickaxe() -> void:
 	_add_box(_pickaxe_node, Vector3(0.018, 0.11, 0.12), Vector3(0.0, 0.365, 0.10), _mat_metal, Vector3(6.0, 0.0, 0.0))
 
 
-# ── Полевая заплатка: лоскут в правой руке, прилепляется на торс ──
 func _build_patch() -> void:
-	# Лоскут в правой руке (forearm_r) — в районе кисти
-	_patch_node = Node3D.new()
-	_patch_node.name = "PatchInHand"
-	_patch_node.position = Vector3(0.0, -0.27, -0.09)
-	_patch_node.rotation_degrees = Vector3(-18.0, 0.0, 0.0)
-	_patch_node.visible = false
-	_forearm_r.add_child(_patch_node)
-
-	# Оранжевая кайма
-	_add_box(_patch_node, Vector3(0.145, 0.115, 0.010), Vector3(0.0, 0.0, 0.005), _mat_orange)
-	# Резиновый лоскут
-	_add_box(_patch_node, Vector3(0.115, 0.085, 0.014), Vector3(0.0, 0.0, -0.003), _mat_dark)
-	# Две металлические клипсы
 	var clip_mat := _make_mat(Color(0.55, 0.58, 0.62), 0.35, 0.72)
-	for sx in [-1.0, 1.0]:
-		var clip := MeshInstance3D.new()
-		var cm := CylinderMesh.new()
-		cm.top_radius = 0.010
-		cm.bottom_radius = 0.010
-		cm.height = 0.022
-		cm.radial_segments = 6
-		clip.mesh = cm
-		clip.material_override = clip_mat
-		clip.rotation_degrees = Vector3(90.0, 0.0, 0.0)
-		clip.position = Vector3(sx * 0.055, 0.0, -0.009)
-		_patch_node.add_child(clip)
-	# Металлическая полоска усиления
-	_add_box(_patch_node, Vector3(0.022, 0.10, 0.005), Vector3(0.0, 0.0, -0.011), _mat_metal, Vector3(0.0, 0.0, 35.0))
-
-	# Прилепленная заплатка на торсе (живот)
 	_patch_stuck = Node3D.new()
 	_patch_stuck.name = "PatchStuck"
 	_patch_stuck.position = Vector3(-0.02, 0.16, -0.163)
@@ -749,13 +727,6 @@ func _build_patch() -> void:
 		clip.position = Vector3(sx * 0.048, 0.0, -0.008)
 		_patch_stuck.add_child(clip)
 	_add_box(_patch_stuck, Vector3(0.020, 0.085, 0.004), Vector3(0.0, 0.0, -0.010), _mat_metal, Vector3(0.0, 0.0, 35.0))
-
-
-func _set_patch_visible(active: bool) -> void:
-	if _patch_node != null:
-		_patch_node.visible = active
-	if _patch_stuck != null:
-		_patch_stuck.visible = false
 
 
 func _build_leg(is_right: bool) -> Node3D:
@@ -798,7 +769,39 @@ func set_equipped_tool(tool: EquippedTool) -> void:
 	if _pickaxe_node:
 		_pickaxe_node.visible = show_tool and (tool == EquippedTool.PICKAXE)
 	if _held_item_node:
-		_held_item_node.visible = show_tool and (tool == EquippedTool.ITEM)
+		_held_item_node.visible = _action_anim in [ActionAnim.PATCH_SUIT, ActionAnim.INJECT] or (show_tool and tool == EquippedTool.ITEM)
+
+
+func discard_injector(left: bool) -> RigidBody3D:
+	if _action_anim != ActionAnim.INJECT or _held_item_node.get_child_count() == 0:
+		return null
+	# Только локальный визуальный эффект. Центр капсулы совпадает с серединой корпуса.
+	var spent := RigidBody3D.new()
+	spent.name = "SpentInjector"
+	spent.top_level = true
+	spent.collision_layer = 0
+	spent.collision_mask = 3
+	spent.continuous_cd = true
+	var collider := CollisionShape3D.new()
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = 0.019
+	capsule.height = 0.20
+	collider.shape = capsule
+	collider.rotation.x = PI / 2.0
+	spent.add_child(collider)
+	var visual := _held_item_node.duplicate() as Node3D
+	var center := Vector3(0, 0.02, -0.12)
+	visual.transform = Transform3D(Basis.IDENTITY, -center)
+	spent.add_child(visual)
+	add_child(spent)
+	spent.global_transform = _held_item_node.global_transform.translated_local(center).orthonormalized()
+	var side := -1.0 if left else 1.0
+	spent.linear_velocity = global_basis.orthonormalized() * Vector3(side * 1.45, 0.45, -1.1)
+	spent.angular_velocity = global_basis.orthonormalized() * Vector3(8.0, side * 5.0, 3.0)
+	spent.contact_monitor = true
+	spent.max_contacts_reported = 1
+	spent.create_tween().tween_callback(spent.queue_free).set_delay(15.0)
+	return spent
 
 
 func play_throw_swing() -> void:
@@ -809,25 +812,15 @@ func play_melee_swing() -> void:
 	_melee_swing_t = MELEE_SWING_DUR
 
 
-func set_action_anim(anim: ActionAnim) -> void:
+func set_action_anim(anim: ActionAnim, progress: float = 0.0) -> void:
 	if _action_anim != anim:
 		_action_anim = anim
 		_action_anim_t = 0.0
 	
-	# На время возни руками временно прячем инструмент, чтобы не торчал сквозь ладони
-	var hide_tool: bool = (_action_anim != ActionAnim.NONE)
-	if _held_item_node:
-		_held_item_node.visible = (not hide_tool) and (_equipped_tool == EquippedTool.ITEM)
-	if _pistol_node:
-		_pistol_node.visible = (not hide_tool) and (_equipped_tool == EquippedTool.PISTOL)
-	if _drill_node:
-		_drill_node.visible = (not hide_tool) and (_equipped_tool == EquippedTool.DRILL)
-	if _flamer_node:
-		_flamer_node.visible = (not hide_tool) and (_equipped_tool == EquippedTool.FLAMETHROWER)
-	if _pickaxe_node:
-		_pickaxe_node.visible = (not hide_tool) and (_equipped_tool == EquippedTool.PICKAXE)
-	# Полевая заплатка появляется только в анимации ремонта костюма
-	_set_patch_visible(_action_anim == ActionAnim.PATCH_SUIT)
+	_action_progress = progress
+	if _patch_stuck:
+		_patch_stuck.visible = anim == ActionAnim.PATCH_SUIT and progress >= 0.58
+	set_equipped_tool(_equipped_tool)
 
 
 func set_pistol_equipped(equipped: bool) -> void:
@@ -1209,6 +1202,9 @@ func update_animation_v2(
 	var sway: float = (sin(_walk_phase) * 0.04 if horiz_speed > 0.25 else sin(_idle_phase) * 0.015) * sway_scale
 
 	# Наклон головы «вниз, на руки» нужен только во время возни предметами
+	if _action_anim not in [ActionAnim.PATCH_SUIT, ActionAnim.INJECT]:
+		_forearm_l.rotation.y = lerpf(_forearm_l.rotation.y, 0.0, arm_blend)
+		_forearm_r.rotation.y = lerpf(_forearm_r.rotation.y, 0.0, arm_blend)
 	if _action_anim == ActionAnim.NONE:
 		_head.rotation.x = lerpf(_head.rotation.x, 0.0, clampf(10.0 * delta, 0.0, 1.0))
 
@@ -1321,74 +1317,44 @@ func _animate_free_right_arm(horiz_speed: float, is_sprinting: bool, blend: floa
 # ═══════════════════════════════════════════════════════════════
 #  Весёлые процедурные анимации применения предметов
 # ═══════════════════════════════════════════════════════════════
+func _animate_patch(p: float, blend: float) -> void:
+	var present := smoothstep(0.0, 0.19, p)
+	var reach := smoothstep(0.07, 0.29, p)
+	var peel := smoothstep(0.33, 0.46, p)
+	var press := smoothstep(0.45, 0.59, p)
+	var release := smoothstep(0.82, 0.91, p)
+	var lower := smoothstep(0.88, 1.0, p)
+	var rub := sin(smoothstep(0.61, 0.81, p) * TAU)
+
+	var kit_arm := Vector3(0.95, 0.0, -0.14)
+	var kit_fore := Vector3(1.25, 0.0, 0.0)
+	var arm_r := kit_arm.lerp(Vector3(0.72, 0.0, _patch_hold.x), present)
+	var fore_r := kit_fore.lerp(Vector3(1.20, _patch_hold.y, 0.0), present)
+	arm_r = arm_r.lerp(Vector3(0.21, 0.0, 0.23), peel)
+	fore_r = fore_r.lerp(Vector3(1.10, 0.12, 0.0), peel)
+	_arm_r.rotation = _arm_r.rotation.lerp(arm_r.lerp(kit_arm, lower), blend)
+	_forearm_r.rotation = _forearm_r.rotation.lerp(fore_r.lerp(kit_fore, lower), blend)
+
+	var free_arm := Vector3(0.0, 0.0, -0.08)
+	var free_fore := Vector3(0.14, 0.0, 0.0)
+	var arm_l := free_arm.lerp(Vector3(0.93, 0.0, _patch_reach.x), reach)
+	var fore_l := free_fore.lerp(Vector3(1.14, _patch_reach.y, 0.0), reach)
+	arm_l = arm_l.lerp(Vector3(0.91, 0.0, -0.14), peel)
+	fore_l = fore_l.lerp(Vector3(1.49, -0.77, 0.0), peel)
+	arm_l = arm_l.lerp(Vector3(0.61, 0.0, _patch_press.x + 0.09 * rub), press)
+	fore_l = fore_l.lerp(Vector3(1.37 + 0.04 * rub, _patch_press.y, 0.0), press)
+	arm_l = arm_l.lerp(Vector3(0.75, 0.0, -0.27), release)
+	fore_l = fore_l.lerp(Vector3(1.20, -0.57, 0.0), release)
+	_arm_l.rotation = _arm_l.rotation.lerp(arm_l.lerp(free_arm, lower), blend)
+	_forearm_l.rotation = _forearm_l.rotation.lerp(fore_l.lerp(free_fore, lower), blend)
+	_head.rotation.x = lerpf(_head.rotation.x, -(0.25 * present + 0.09 * press) * (1.0 - lower), blend)
+
+
 func _animate_action_hands(_delta: float, blend: float) -> void:
 	var t: float = _action_anim_t
 	match _action_anim:
 		ActionAnim.PATCH_SUIT:
-			# Спокойная полевая обработка пробоины: руки работают перед корпусом,
-			# без экстремального разворота плеч и кистей. Лоскут держит правая рука,
-			# левая помогает приложить и коротко разглаживает его.
-			var p: float = fmod(t, PATCH_CYCLE) / PATCH_CYCLE
-			# [phase, arm_r_x, arm_r_z, fore_r_x, arm_l_x, arm_l_z, fore_l_x, head_x, torso_x]
-			var keys: Array = [
-				[0.00, 0.00,  0.08, 0.14, 0.00, -0.08, 0.14,  0.00,  0.00],
-				[0.16, 0.28,  0.18, 0.62, 0.12,  0.02, 0.30, -0.08,  0.00],
-				[0.34, 0.34,  0.16, 0.70, 0.28,  0.24, 0.58, -0.14, -0.02],
-				[0.48, 0.36,  0.14, 0.72, 0.30,  0.28, 0.62, -0.16, -0.03],
-				[0.62, 0.36,  0.14, 0.72, 0.30,  0.28, 0.62, -0.16, -0.03],
-				[0.78, 0.30,  0.12, 0.60, 0.24,  0.22, 0.52, -0.12, -0.02],
-				[0.90, 0.16,  0.10, 0.38, 0.10,  0.04, 0.28, -0.06,  0.00],
-				[1.00, 0.00,  0.08, 0.14, 0.00, -0.08, 0.14,  0.00,  0.00],
-			]
-			var a: Array = keys[0]
-			var b: Array = keys[1]
-			for i in range(keys.size() - 1):
-				if p >= float(keys[i][0]) and p <= float(keys[i + 1][0]):
-					a = keys[i]
-					b = keys[i + 1]
-					break
-			var span: float = maxf(float(b[0]) - float(a[0]), 0.0001)
-			var k: float = clampf((p - float(a[0])) / span, 0.0, 1.0)
-			var e: float = k * k * (3.0 - 2.0 * k)
-
-			var arm_rx: float = lerpf(float(a[1]), float(b[1]), e)
-			var arm_rz: float = lerpf(float(a[2]), float(b[2]), e)
-			var fore_rx: float = lerpf(float(a[3]), float(b[3]), e)
-			var arm_lx: float = lerpf(float(a[4]), float(b[4]), e)
-			var arm_lz: float = lerpf(float(a[5]), float(b[5]), e)
-			var fore_lx: float = lerpf(float(a[6]), float(b[6]), e)
-			var head_rx: float = lerpf(float(a[7]), float(b[7]), e)
-			var torso_rx: float = lerpf(float(a[8]), float(b[8]), e)
-
-			# Два небольших движения ладонью по поверхности заплатки.
-			if p >= 0.48 and p <= 0.78:
-				var sk: float = (p - 0.48) / 0.30
-				arm_lz += sin(sk * TAU) * 0.035
-				fore_lx += sin(sk * TAU * 2.0) * 0.025
-
-			_arm_r.rotation.x = lerpf(_arm_r.rotation.x, arm_rx, blend)
-			_arm_r.rotation.z = lerpf(_arm_r.rotation.z, arm_rz, blend)
-			_forearm_r.rotation.x = lerpf(_forearm_r.rotation.x, fore_rx, blend)
-			_arm_l.rotation.x = lerpf(_arm_l.rotation.x, arm_lx, blend)
-			_arm_l.rotation.z = lerpf(_arm_l.rotation.z, arm_lz, blend)
-			_forearm_l.rotation.x = lerpf(_forearm_l.rotation.x, fore_lx, blend)
-			_head.rotation.x = lerpf(_head.rotation.x, head_rx, blend)
-			_torso.rotation.x = lerpf(_torso.rotation.x, torso_rx, blend)
-
-			# Лоскут виден в руке до приложения; после этого остаётся на костюме.
-			var in_hand: bool = p < 0.48 or p >= 0.90
-			if _patch_node != null:
-				_patch_node.visible = in_hand
-				var flat: float = clampf((p - 0.28) / 0.20, 0.0, 1.0)
-				_patch_node.rotation_degrees = Vector3(
-					lerpf(-18.0, 12.0, flat), 0.0, lerpf(0.0, -4.0, flat))
-				_patch_node.position = Vector3(
-					0.0, lerpf(-0.27, -0.255, flat), lerpf(-0.09, -0.065, flat))
-			if _patch_stuck != null:
-				if p >= 0.48:
-					_patch_stuck.visible = true
-					var pop: float = clampf((p - 0.48) / 0.08, 0.0, 1.0)
-					_patch_stuck.scale = Vector3.ONE * lerpf(1.08, 1.0, pop * pop * (3.0 - 2.0 * pop))
+			_animate_patch(_action_progress, blend)
 
 		ActionAnim.FIST_BUMP:
 			# Весёлый стук кулак об кулак (левая держит, правая бодро постукивает сверху)
@@ -1416,16 +1382,23 @@ func _animate_action_hands(_delta: float, blend: float) -> void:
 			_head.rotation.x = lerpf(_head.rotation.x, 0.12 + sip * 0.14, blend)
 
 		ActionAnim.INJECT:
-			# Левая рука выставлена вперёд, правая делает резкий укол в предплечье
-			var jab: float = clampf(sin(t * 9.0), 0.0, 1.0)
-			_arm_l.rotation.x = lerpf(_arm_l.rotation.x, 1.10, blend)
-			_arm_l.rotation.z = lerpf(_arm_l.rotation.z, 0.26, blend)
-			_forearm_l.rotation.x = lerpf(_forearm_l.rotation.x, 0.70, blend)
+			_animate_injection(_action_progress, blend)
 
-			_arm_r.rotation.x = lerpf(_arm_r.rotation.x, 1.15 + jab * 0.22, blend)
-			_arm_r.rotation.z = lerpf(_arm_r.rotation.z, -0.10 - jab * 0.38, blend)
-			_forearm_r.rotation.x = lerpf(_forearm_r.rotation.x, 0.65 + jab * 0.45, blend)
-			_head.rotation.x = lerpf(_head.rotation.x, -0.20, blend)
+
+func _animate_injection(p: float, blend: float) -> void:
+	# Подставить предплечье, прижать наконечник снизу, отвести и отбросить.
+	var press := smoothstep(0.27, INJECT_CONTACT, p) - smoothstep(0.65, 0.81, p)
+	var flick := smoothstep(0.79, 1.0, p)
+	var brace := smoothstep(0.0, 0.28, p) - smoothstep(0.71, 1.0, p)
+	var ready_arm := _inject_arm + Vector3(-0.05, 0.0, 0.16)
+	var ready_fore := _inject_fore - Vector3(0.38, 0.16, 0.0)
+	var arm := ready_arm.lerp(_inject_arm, press).lerp(Vector3(0.57, 0.0, 0.52), flick)
+	var fore := ready_fore.lerp(_inject_fore, press).lerp(Vector3(0.48, -0.28, 0.0), flick)
+	_arm_r.rotation = _arm_r.rotation.lerp(arm, blend)
+	_forearm_r.rotation = _forearm_r.rotation.lerp(fore, blend)
+	_arm_l.rotation = _arm_l.rotation.lerp(Vector3(1.10, 0.0, 0.08) * brace, blend)
+	_forearm_l.rotation = _forearm_l.rotation.lerp(Vector3(1.33, -1.28, 0.0) * brace, blend)
+	_head.rotation.x = lerpf(_head.rotation.x, -0.29 * brace, blend)
 
 
 # ═══════════════════════════════════════════════════════════════

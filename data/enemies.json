@@ -6,6 +6,7 @@
 			"attack_range": 1.4,
 			"audio": {
 				"alert": "bat_chirp",
+				"alert_alternate": "bat_echo_click",
 				"attack_windup": "bat_dive",
 				"death": "bat_die",
 				"idle": "bat_squeak",
@@ -140,6 +141,7 @@
 				"death": "crawler_death_rattle",
 				"flinch": "crawler_hiss",
 				"idle": "crawler_whisper_count",
+				"idle_alternate": "crawler_finger_twitch",
 				"move": "crawler_scuttle",
 				"pain": "crawler_hiss",
 				"silence_before_attack": 0.8
@@ -171,6 +173,12 @@
 					"chance": 0.7,
 					"item_id": "crawler_finger",
 					"max": 3.0,
+					"min": 1.0
+				},
+				{
+					"chance": 1.0,
+					"item_id": "crawler_resonator",
+					"max": 1.0,
 					"min": 1.0
 				},
 				{

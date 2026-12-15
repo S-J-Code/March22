@@ -58,6 +58,7 @@ var character_window: CharacterWindowUI
 var hotbar: HotbarUI
 var notification_feed: NotificationFeedUI
 var top_buff_bar: TopBuffBarUI
+var lift_beacon = preload("res://scripts/ui/lift_beacon_ui.gd").new()
 var icon_baker: ItemIconBaker
 var progression: ProgressionManager
 
@@ -279,6 +280,9 @@ func _ready() -> void:
 	top_buff_bar.name = "TopBuffBarUI"
 	ui_layer.add_child(top_buff_bar)
 	top_buff_bar.bind_sources(player.survival, inv, player.stats)
+	lift_beacon.name = "LiftBeaconUI"
+	lift_beacon.process_mode = Node.PROCESS_MODE_PAUSABLE
+	ui_layer.add_child(lift_beacon)
 
 	character_window = CharacterWindowUI.new()
 	character_window.name = "CharacterWindowUI"
@@ -852,12 +856,12 @@ func _start_loaded_game(restore_player_profile: bool) -> void:
 
 
 # ─── Переход между локациями ──────────────────────────────────
-func _enter_level_session(target_level: int, save_before_leave: bool = true) -> void:
+func _enter_level_session(target_level: int, save_before_leave: bool = true, initiator_id: int = 1) -> void:
 	var loc: Location = Location.MINE if target_level > 0 else Location.BASE
-	_enter_location_session(loc, maxi(0, target_level), save_before_leave)
+	_enter_location_session(loc, maxi(0, target_level), save_before_leave, false, initiator_id)
 
 
-func _enter_location_session(target_loc: Location, target_mine_level: int = 0, save_before_leave: bool = true, initial_session_load: bool = false) -> void:
+func _enter_location_session(target_loc: Location, target_mine_level: int = 0, save_before_leave: bool = true, initial_session_load: bool = false, initiator_id: int = 1) -> void:
 	if _is_transitioning:
 		return
 	if Net.mode == Net.MODE_CLIENT and not _applying_network_transition and not initial_session_load:
@@ -868,7 +872,7 @@ func _enter_location_session(target_loc: Location, target_mine_level: int = 0, s
 		var requested_level: int = maxi(1, target_mine_level) if target_loc == Location.MINE else 0
 		var transition_seed: int = save_manager.get_level_seed(requested_level) if target_loc == Location.MINE else (save_manager.get_surface_seed() if target_loc == Location.SURFACE else 0)
 		var location_snapshot: Dictionary = _build_network_location_snapshot(target_loc, requested_level, transition_seed)
-		if Net.raid != null and Net.raid.call("propose_transition", int(target_loc), requested_level, int(current_location), current_level, transition_seed, location_snapshot):
+		if Net.raid != null and Net.raid.call("propose_transition", int(target_loc), requested_level, int(current_location), current_level, transition_seed, location_snapshot, initiator_id):
 			return
 		return
 	if save_before_leave and _session_active:
@@ -1011,8 +1015,8 @@ func is_location_ready() -> bool:
 			return surface_world != null and is_instance_valid(surface_world) and surface_world.chunk_manager != null and is_instance_valid(surface_world.chunk_manager)
 	return false
 
-func _on_network_raid_proposal_received(token: int, location: int, mine_level_num: int, _ready_state: Dictionary) -> void:
-	if Net.mode != Net.MODE_CLIENT or _raid_ready_dialog == null:
+func _on_network_raid_proposal_received(token: int, location: int, mine_level_num: int, ready_state: Dictionary) -> void:
+	if Net.mode == Net.MODE_OFFLINE or _raid_ready_dialog == null or bool(ready_state.get(Net.get_local_peer_id(), false)):
 		return
 	_raid_pending_token = token
 	_network_transition_token = token
@@ -1021,7 +1025,7 @@ func _on_network_raid_proposal_received(token: int, location: int, mine_level_nu
 		label = "Покров"
 	elif location == Location.MINE:
 		label = "шахта, уровень %d" % mine_level_num
-	_raid_ready_dialog.dialog_text = "Хост предлагает переход: %s. Готовы начать загрузку?" % label
+	_raid_ready_dialog.dialog_text = "Предложен переход: %s. Готовы начать загрузку?" % label
 	_raid_ready_dialog.popup_centered()
 
 func _on_raid_ready_confirmed() -> void:
@@ -1454,7 +1458,7 @@ func _on_elevator_step_requested(delta_lvl: int) -> void:
 	_sync_elevator_ui()
 
 
-func _on_elevator_descend_requested(target_level: int) -> void:
+func _on_elevator_descend_requested(target_level: int, initiator_id: int = 1) -> void:
 	if Net.mode == Net.MODE_CLIENT:
 		Net.request_elevator_action("descend", target_level)
 		return
@@ -1467,10 +1471,10 @@ func _on_elevator_descend_requested(target_level: int) -> void:
 		if player:
 			player.status_message.emit("Уровень -%d закрыт: пробейте бур-лифт." % selected_mine_level, 2.5)
 		return
-	_enter_level_session(selected_mine_level)
+	_enter_level_session(selected_mine_level, true, initiator_id)
 
 
-func _on_return_to_base_requested() -> void:
+func _on_return_to_base_requested(initiator_id: int = 1) -> void:
 	if Net.mode == Net.MODE_CLIENT:
 		Net.request_elevator_action("return", 0)
 		return
@@ -1478,7 +1482,7 @@ func _on_return_to_base_requested() -> void:
 		return
 	if sound_manager:
 		sound_manager.play_2d("elevator_hum", -12.0, 0.04, 200)
-	_enter_level_session(0)
+	_enter_level_session(0, true, initiator_id)
 
 
 func _sync_elevator_ui() -> void:
@@ -1620,7 +1624,19 @@ func _handle_base_station_action(peer_id: int, world_id: String, station_key: St
 		return
 
 
+func _update_lift_beacon(delta: float) -> void:
+	if not _session_active or _is_transitioning or not is_instance_valid(player) or player.is_dead \
+			or not is_instance_valid(mine_return_pad):
+		lift_beacon.update_receiver(0.0, null, null, null, null, 1, 1.0)
+		return
+	var tier: int = progression.get_upgrade_tier("lift_beacon")
+	var multiplier: float = player.stats.get_battery_drain_mult() if player.stats else 1.0
+	lift_beacon.update_receiver(delta, player, mine_return_pad, player.survival, player.get_camera(), tier, multiplier)
+
+
 func _process(_delta: float) -> void:
+	if not get_tree().paused:
+		_update_lift_beacon(_delta)
 	if Net.is_client() and _session_active and not _is_transitioning:
 		_guest_profile_timer -= _delta
 		if _guest_profile_timer <= 0.0:
@@ -2368,15 +2384,16 @@ func _degrade_slot_durability(
 	max_loss: float = 10.0,
 	min_ratio: float = 0.25
 ) -> Dictionary:
-	if sd.get("item") == null:
+	var item: ItemData = sd.get("item") as ItemData
+	if item == null or not InventoryComponent.has_durability_type(item.item_type):
 		return sd
 	var copy_sd: Dictionary = sd.duplicate(true)
 	var meta: Dictionary = (copy_sd.get("meta", {}) as Dictionary).duplicate(true)
 	var max_dur: float = maxf(1.0, float(meta.get("max_durability", 100.0)))
-	var cur_dur: float = float(meta.get("durability", max_dur))
+	var cur_dur: float = clampf(float(meta.get("durability", max_dur)), 0.0, max_dur)
 	var loss: float = randf_range(min_loss, max_loss)
 	meta["max_durability"] = max_dur
-	meta["durability"] = clampf(cur_dur - loss, max_dur * min_ratio, max_dur)
+	meta["durability"] = maxf(cur_dur - loss, minf(cur_dur, max_dur * min_ratio))
 	copy_sd["meta"] = meta
 	return copy_sd
 
@@ -3479,8 +3496,8 @@ func _on_base_chest_changed() -> void:
 	elif Net.mode == Net.MODE_CLIENT:
 		Net.request_base_chest_change(snapshot, _base_chest_revision)
 
-func _on_network_player_pose_received(peer_id: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool, pistol_battery_present: bool, has_ore_canister: bool, ore_fill_ratio: float, has_slag_canister: bool, slag_fill_ratio: float, has_backpack: bool) -> void:
-	_network_session_events.player_pose_received(self, peer_id, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack)
+func _on_network_player_pose_received(peer_id: int, stamp: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool, pistol_battery_present: bool, has_ore_canister: bool, ore_fill_ratio: float, has_slag_canister: bool, slag_fill_ratio: float, has_backpack: bool) -> void:
+	_network_session_events.player_pose_received(self, peer_id, stamp, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack)
 
 func _on_network_peer_left(peer_id: int) -> void:
 	# Chest request IDs are scoped to a connected peer. Drop that peer's

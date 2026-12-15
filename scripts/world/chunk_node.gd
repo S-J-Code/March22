@@ -20,8 +20,11 @@ var _ore_lights: Array[Dictionary] = []
 var _pulse_t: float = 0.0
 var _floor_built: bool = false
 var _floor_has_collision: bool = false
+var _wall_source: ShaderMaterial
+var _wall_liquid_map: ImageTexture
 var _last_liquid_hash: int = -1
 var _last_liquid_fx_sig: int = -1
+var _wall_dust: GPUParticles3D
 
 const ARCH_CRYSTALS: int = 0
 const ARCH_METALS: int = 1
@@ -316,8 +319,11 @@ func rebuild(data: ChunkData, noise: FastNoiseLite, material: ShaderMaterial, li
 	var result: Dictionary = ChunkMesher.build_chunk(data, noise, biome)
 
 	mesh_instance.mesh = result["mesh"] as ArrayMesh
-	if material:
+	if material and material != _wall_source:
+		_wall_source = material
 		mesh_instance.material_override = material
+		_wall_liquid_map = null
+		_last_liquid_hash = -1
 
 	var faces: PackedVector3Array = result["collision_faces"] as PackedVector3Array
 	if faces.size() >= 3:
@@ -350,7 +356,7 @@ func rebuild(data: ChunkData, noise: FastNoiseLite, material: ShaderMaterial, li
 	_apply_ore_layer(floor_details_multimesh, result, "floor_details", "floor_detail_colors")
 	_apply_ore_lights(result.get("ore_lights", []))
 
-	rebuild_liquid(data, liquid_mat)
+	rebuild_liquid(data, liquid_mat, true)
 
 
 func set_floor_material(mat: ShaderMaterial) -> void:
@@ -414,18 +420,51 @@ func _apply_ore_lights(lights_data: Array) -> void:
 	set_process(not _ore_lights.is_empty())
 
 
-func rebuild_liquid(data: ChunkData, liquid_mat: ShaderMaterial) -> void:
+# Один тексель на узел, включая общий ряд соседних чанков.
+static func _wall_liquid_image(data: ChunkData) -> Image:
+	var pixels := PackedByteArray()
+	pixels.resize(data.liquid_level.size() * 2)
+	for i in range(data.liquid_level.size()):
+		match data.liquid_type[i]:
+			ChunkData.LiquidType.WATER:
+				pixels[i * 2] = data.liquid_level[i]
+			ChunkData.LiquidType.LAVA:
+				pixels[i * 2 + 1] = data.liquid_level[i]
+	return Image.create_from_data(ChunkData.GRID_SIZE, ChunkData.GRID_SIZE, false, Image.FORMAT_RG8, pixels)
+
+
+func _update_wall_liquid(data: ChunkData) -> void:
+	if _wall_source == null or DisplayServer.get_name() == "headless":
+		return
+	if data.liquid_level.count(0) != data.liquid_level.size():
+		var image := _wall_liquid_image(data)
+		if _wall_liquid_map == null:
+			_wall_liquid_map = ImageTexture.create_from_image(image)
+			var local := _wall_source.duplicate() as ShaderMaterial
+			local.set_shader_parameter("wall_liquid", _wall_liquid_map)
+			mesh_instance.material_override = local
+		else:
+			_wall_liquid_map.update(image)
+	elif _wall_liquid_map != null:
+		mesh_instance.material_override = _wall_source
+		_wall_liquid_map = null
+
+
+func rebuild_liquid(data: ChunkData, liquid_mat: ShaderMaterial, terrain_changed: bool = false) -> void:
 	var h: int = _liquid_signature(data)
 	if h == _last_liquid_hash:
+		if terrain_changed and data.liquid_type.has(ChunkData.LiquidType.WATER):
+			_rebuild_liquid_ambient_fx(data)
 		if liquid_mat != null and liquid_mesh_instance.material_override != liquid_mat:
 			liquid_mesh_instance.material_override = liquid_mat
 		return
 	_last_liquid_hash = h
+	_update_wall_liquid(data)
 	liquid_mesh_instance.mesh = ChunkMesher.build_liquid_mesh(data)
 	if liquid_mat:
 		liquid_mesh_instance.material_override = liquid_mat
 	var fx_sig: int = _liquid_fx_signature(data)
-	if fx_sig != _last_liquid_fx_sig:
+	if terrain_changed or fx_sig != _last_liquid_fx_sig:
 		_last_liquid_fx_sig = fx_sig
 		_rebuild_liquid_ambient_fx(data)
 
@@ -449,7 +488,7 @@ func _liquid_fx_signature(data: ChunkData) -> int:
 		if t == ChunkData.LiquidType.NONE:
 			continue
 		var band: int = 2 if int(levels[i]) >= 190 else (1 if int(levels[i]) >= 80 else 0)
-		acc = (acc ^ (t * 31 + band)) * 16777619
+		acc = (acc ^ (i * 97 + t * 31 + band)) * 16777619
 		acc &= 0x7FFFFFFF
 	return acc
 
@@ -535,8 +574,7 @@ func _build_well_drips(data: ChunkData) -> void:
 		for x in range(1, ChunkData.CHUNK_SIZE - 1):
 			if data.get_density(x, z) >= ChunkData.ISO_LEVEL:
 				continue
-			if data.get_liquid_level(x, z) >= 20:
-				continue
+			var wet: bool = data.get_liquid_type(x, z) == ChunkData.LiquidType.WATER and data.get_liquid_level(x, z) >= 80
 			for d: Vector2i in DIRS:
 				var wx: int = x + d.x
 				var wz: int = z + d.y
@@ -544,17 +582,14 @@ func _build_well_drips(data: ChunkData) -> void:
 					continue
 				var bx: int = wx + d.x
 				var bz: int = wz + d.y
-				if not data.is_valid(bx, bz):
+				var well: bool = data.get_liquid_type(x, z) == ChunkData.LiquidType.NONE and data.is_valid(bx, bz) and data.get_liquid_type(bx, bz) == ChunkData.LiquidType.WATER and data.get_liquid_level(bx, bz) >= 190
+				if not wet and not well:
 					continue
-				if data.get_liquid_type(bx, bz) != ChunkData.LiquidType.WATER:
-					continue
-				if data.get_liquid_level(bx, bz) < 190:
-					continue
-				var pos := Vector3(
-					float(wx) + 0.5 - float(d.x) * 0.42,
-					1.25,
-					float(wz) + 0.5 - float(d.y) * 0.42
-				)
+				var t := inverse_lerp(float(data.get_density(x, z)), float(data.get_density(wx, wz)), float(ChunkData.ISO_LEVEL))
+				var edge := Vector2(x, z) + Vector2(d) * t
+				var floor_y := ChunkMesher._floor_y_at(data, edge.x, edge.y)
+				var ledge_y := lerpf(floor_y, ChunkMesher._wall_top(floor_y), 1.25 / ChunkMesher.CAP_Y)
+				var pos := Vector3(edge.x - d.x * 0.14, ledge_y - 0.06, edge.y - d.y * 0.14)
 				_spawn_well_drip(pos)
 				placed += 1
 				break
@@ -566,8 +601,8 @@ func _spawn_well_drip(pos: Vector3) -> void:
 	var fx := GPUParticles3D.new()
 	fx.name = "WellDrip"
 	fx.position = pos
-	fx.amount = 6
-	fx.lifetime = 0.65
+	fx.amount = 1
+	fx.lifetime = 1.8
 	fx.preprocess = 0.6
 	fx.visibility_range_end = 26.0
 	fx.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -587,15 +622,51 @@ func _spawn_well_drip(pos: Vector3) -> void:
 	drop.height = 0.075
 	drop.radial_segments = 4
 	drop.rings = 2
-	var mat := StandardMaterial3D.new()
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = Color(0.45, 0.78, 0.95, 0.75)
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://shaders/cave_wall_fx.gdshader")
 	drop.material = mat
 	fx.draw_pass_1 = drop
 	fx.add_to_group("ambient_fx")
 	ambient_fx_root.add_child(fx)
 	fx.emitting = true
+
+
+func emit_wall_dust(at: Vector3) -> void:
+	if DisplayServer.get_name() == "headless" or is_instance_valid(_wall_dust):
+		return
+	_wall_dust = GPUParticles3D.new()
+	_wall_dust.position = at
+	_wall_dust.amount = 9
+	_wall_dust.lifetime = 0.55
+	_wall_dust.one_shot = true
+	_wall_dust.explosiveness = 0.9
+	_wall_dust.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var motion := ParticleProcessMaterial.new()
+	motion.direction = Vector3.UP
+	motion.spread = 85.0
+	motion.initial_velocity_min = 0.35
+	motion.initial_velocity_max = 1.1
+	motion.gravity = Vector3.DOWN * 1.8
+	motion.scale_min = 0.45
+	var fade := CurveTexture.new()
+	fade.curve = Curve.new()
+	fade.curve.add_point(Vector2(0.0, 1.0))
+	fade.curve.add_point(Vector2(1.0, 0.0))
+	motion.scale_curve = fade
+	_wall_dust.process_material = motion
+	var puff := SphereMesh.new()
+	puff.radius = 0.09
+	puff.height = 0.13
+	puff.radial_segments = 5
+	puff.rings = 2
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://shaders/cave_wall_fx.gdshader")
+	mat.set_shader_parameter("tint", Color(0.52, 0.48, 0.44, 0.36))
+	puff.material = mat
+	_wall_dust.draw_pass_1 = puff
+	add_child(_wall_dust)
+	_wall_dust.finished.connect(_wall_dust.queue_free)
+	_wall_dust.restart()
 
 
 func get_total_ore_instances() -> int:

@@ -1,11 +1,23 @@
 {
+	"lift_beacon": {
+		"near_drain_per_sec": 0.02,
+		"max_drain_per_sec": 0.15,
+		"interference_start_fraction": 0.75,
+		"reacquire_fraction": 0.98,
+		"sample_interval_sec": 0.4,
+		"max_bearing_error_deg": 85.0,
+		"max_distance_error_fraction": 0.30,
+		"tiers": {
+			"1": { "range_key": "ring_near_radius", "drain_multiplier": 1.0 },
+			"2": { "range_key": "ring_mid_radius", "drain_multiplier": 1.0 },
+			"3": { "range_key": "ring_mid_radius", "drain_multiplier": 0.70 }
+		}
+	},
 	"buffs": {
 		"adrenaline_dig_bonus": 0.35,
 		"adrenaline_duration": 60,
-		"adrenaline_o2_malus": 0.25,
 		"adrenaline_speed_bonus": 0.3,
-		"coagulant_breach_reduction": 0.6,
-		"coagulant_duration": 60
+		"coagulant_duration": 15
 	},
 	"encumbrance_tiers": [
 		{
@@ -76,6 +88,8 @@
 		"patch_walk_speed_mult": 0.5,
 		"water_breach_speed_mult": 0.52,
 		"water_no_breach_speed_mult": 0.7,
+		"water_current_speed": 5.5,
+		"water_current_response": 24.0,
 		"water_speed_mult": 0.74
 	},
 	"rpg_stats": {

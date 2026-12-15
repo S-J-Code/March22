@@ -401,6 +401,9 @@ static func deserialize_slot(raw: Variant) -> Dictionary:
 		item.usage_hint = str(idata.get("usage_hint", ""))
 
 	var meta: Dictionary = (d.get("meta", {}) as Dictionary).duplicate(true)
+	# Старые базовые рюкзаки сохраняли 10 ячеек. Оставляем их содержимое доступным.
+	if item_id == "backpack_basic" and float(idata.get("max_capacity", 0.0)) == 10.0 and item.max_capacity < 10.0:
+		meta["legacy_extra_slots"] = 10 - int(round(item.max_capacity))
 	if meta.has("ores") and meta["ores"] is Dictionary:
 		var int_ores: Dictionary = {}
 		for k in (meta["ores"] as Dictionary).keys():
@@ -498,7 +501,7 @@ func restore_player_inventory(inv: InventoryComponent) -> void:
 				inv.hotbar_links[i] = {"container": "backpack", "index": old_idx}
 
 	# Старые сейвы писали рюкзак фиксированного размера (20+ ячеек). Сейчас ёмкость
-	# рюкзака динамическая (10 у backpack_basic), поэтому ссылку на несуществующую
+	# рюкзака динамическая (5 у backpack_basic), поэтому ссылку на несуществующую
 	# ячейку надо сбросить — иначе UI и перенос вещей спотыкаются о невалидный индекс.
 	for i in range(InventoryComponent.HOTBAR_SIZE):
 		var lnk: Dictionary = inv.hotbar_links[i]
@@ -531,6 +534,7 @@ func capture_player_survival(surv: SuitSurvivalComponent) -> void:
 		"water": snappedf(surv.water, 0.1),
 		"stamina": snappedf(surv.stamina, 0.1),
 		"active_buffs": buffs_copy,
+		"suffocation_timer": surv.suffocation_timer,
 		"spore_contamination": snappedf(surv.spore_contamination, 0.01),
 	}
 
@@ -557,6 +561,9 @@ func restore_player_survival(surv: SuitSurvivalComponent) -> void:
 		var raw_buffs: Variant = saved.get("active_buffs", {})
 		if typeof(raw_buffs) == TYPE_DICTIONARY:
 			for k in (raw_buffs as Dictionary).keys():
+				# Старый коагулянт защищал от утечек и спор.
+				if str(k) == "coagulant" and not saved.has("suffocation_timer"):
+					continue
 				var rem: float = float(raw_buffs[k])
 				if rem > 0.0:
 					surv.active_buffs[str(k)] = rem
@@ -574,7 +581,7 @@ func restore_player_survival(surv: SuitSurvivalComponent) -> void:
 	surv.is_exhausted = false
 	surv.sprint_intent = false
 	surv.is_dead = false
-	surv.suffocation_timer = 0.0
+	surv.restore_suffocation_timer(float(saved.get("suffocation_timer", 0.0)))
 	surv.breaches_changed.emit(surv.breaches)
 	surv.buffs_changed.emit(surv.active_buffs.duplicate())
 	surv.contamination_changed.emit(surv.spore_contamination)

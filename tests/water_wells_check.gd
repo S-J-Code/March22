@@ -33,7 +33,9 @@ func _process(_delta: float) -> bool:
 		_scan_level(lvl)
 	_well_surface_height()
 	_well_breakthrough()
+	_spill_corridor()
 	print("")
+	_check(_checks > 0, "сценарии выполнены")
 	print("Проверок: %d, провалов: %d" % [_checks, _fails])
 	print("ALL CHECKS PASSED" if _fails == 0 else "FAILED CHECKS: %d" % _fails)
 	quit(1 if _fails > 0 else 0)
@@ -43,7 +45,7 @@ func _process(_delta: float) -> bool:
 # ── 1. Реки/озёра и колодцы в генерации ──────────────────────
 func _scan_level(lvl: int) -> void:
 	print("── Уровень -%d: реки, озёра, колодцы ──────────" % lvl)
-	var wm := WorldManager.new()
+	var wm: Node = load("res://scripts/world/world_manager.gd").new()
 	root.add_child(wm)
 	wm.set_level_and_seed(lvl, SEED)
 
@@ -130,7 +132,7 @@ func _scan_level(lvl: int) -> void:
 # ── 2. Визуальная высота воды в колодце ─────────────────────
 func _well_surface_height() -> void:
 	print("── Меш: высокая вода в колодце ──────────────")
-	var wm := WorldManager.new()
+	var wm: Node = load("res://scripts/world/world_manager.gd").new()
 	root.add_child(wm)
 	wm.set_level_and_seed(1, SEED)
 
@@ -145,24 +147,15 @@ func _well_surface_height() -> void:
 		floori(float(info["cz"]) / float(ChunkData.CHUNK_SIZE)))
 	var data: ChunkData = wm._get_or_create_data(cc)
 	# Вода стоит над утопленным дном чаши: абсолютная высота = пол + столб.
-	var well_fh: float = data.get_floor_height(
-		floori(float(info["cx"])) - cc.x * ChunkData.CHUNK_SIZE,
-		floori(float(info["cz"])) - cc.y * ChunkData.CHUNK_SIZE)
-	var mesh: ArrayMesh = ChunkMesher.build_liquid_mesh(data)
-	var max_y: float = 0.0
-	var min_y: float = 99.0
+	var mesh := ChunkMesher.build_liquid_mesh(data)
+	var depth := 0.0
 	if mesh.get_surface_count() > 0:
-		var arr: Array = mesh.surface_get_arrays(0)
-		var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var verts: PackedVector3Array = mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 		for v: Vector3 in verts:
-			max_y = maxf(max_y, v.y)
-			min_y = minf(min_y, v.y)
-	print("    дно чаши %.2f м, высота поверхности воды: %.2f .. %.2f м" % [well_fh, min_y, max_y])
-	# Вода поднимается над дном чаши не меньше чем на 1.0 м (столб под давлением),
-	# и при этом заметно ниже верхней кромки стены (2.6 м) — не «парящий лист».
-	_check(max_y - well_fh > 1.0, "в колодце столб воды выше дна чаши (%.2f м)" % (max_y - well_fh))
-	_check(max_y - well_fh > 1.0 and max_y - well_fh <= 1.32,
-		"полный колодец поднимается до ~1.25 м над дном (%.2f)" % (max_y - well_fh))
+			if data.get_liquid_level(roundi(v.x), roundi(v.z)) == 255:
+				depth = v.y - data.get_floor_height(roundi(v.x), roundi(v.z))
+				break
+	_check(is_equal_approx(depth, 1.25), "глубина полного колодца над дном в том же узле %.2f м" % depth)
 	_check(ChunkMesher.liquid_surface_offset(255) > 1.0 and ChunkMesher.liquid_surface_offset(255) <= 1.32,
 		"liquid_surface_offset(255) = %.2f м" % ChunkMesher.liquid_surface_offset(255))
 	_check(ChunkMesher.liquid_surface_offset(100) < 0.37,
@@ -175,7 +168,7 @@ func _well_surface_height() -> void:
 # ── 3. Прорыв: вода вырывается в тоннель и уровень падает ───
 func _well_breakthrough() -> void:
 	print("── Прорыв колодца ───────────────────────────")
-	var wm := WorldManager.new()
+	var wm: Node = load("res://scripts/world/world_manager.gd").new()
 	root.add_child(wm)
 	wm.set_level_and_seed(1, SEED)
 
@@ -226,7 +219,7 @@ func _well_breakthrough() -> void:
 
 
 # Ближайший зашитый колодец, у которого чанк чаши полностью отсканирован.
-func _find_well(wm: WorldManager) -> Dictionary:
+func _find_well(wm: Node) -> Dictionary:
 	var best: Dictionary = {}
 	var best_d: float = INF
 	var limit: float = float(SCAN_CHUNKS * ChunkData.CHUNK_SIZE)
@@ -252,7 +245,7 @@ func _find_well(wm: WorldManager) -> Dictionary:
 	return best
 
 
-func _count_full_in_well(wm: WorldManager, cx: float, cz: float, r: float) -> int:
+func _count_full_in_well(wm: Node, cx: float, cz: float, r: float) -> int:
 	var n: int = 0
 	var ri: int = ceili(r) + 1
 	for dz in range(-ri, ri + 1):
@@ -266,7 +259,7 @@ func _count_full_in_well(wm: WorldManager, cx: float, cz: float, r: float) -> in
 	return n
 
 
-func _max_level_in_well(wm: WorldManager, cx: float, cz: float, r: float) -> int:
+func _max_level_in_well(wm: Node, cx: float, cz: float, r: float) -> int:
 	var best: int = 0
 	var ri: int = ceili(r) + 1
 	for dz in range(-ri, ri + 1):
@@ -278,3 +271,38 @@ func _max_level_in_well(wm: WorldManager, cx: float, cz: float, r: float) -> int
 			if int(liq["type"]) == ChunkData.LiquidType.WATER:
 				best = maxi(best, int(round(float(liq["level"]) * 255.0)))
 	return best
+
+func _spill_corridor() -> void:
+	var wm: Node = load("res://scripts/world/world_manager.gd").new()
+	root.add_child(wm)
+	wm.set_level_and_seed(1, SEED)
+	var data := ChunkData.new(Vector2i.ZERO)
+	data.density.fill(255)
+	wm.chunk_data_map[Vector2i.ZERO] = data
+	wm.active_chunks[Vector2i.ZERO] = null
+	for x in range(2, 15):
+		if x < 7:
+			data.set_liquid(x, 8, ChunkData.LiquidType.WATER, 255)
+		if x != 7:
+			data.set_density(x, 8, 0)
+	wm._wake_liquid_area(6, 8, 2)
+	wm._step_liquids()
+	_check(data.get_liquid_level(8, 8) == 0 and wm.water_current_at(Vector3(6, 0, 8)) == Vector3.ZERO, "целая стенка удерживает воду")
+	data.set_density(7, 8, 0)
+	wm._wake_liquid_area(7, 8, 3)
+	var peak := 0.0
+	for tick in range(30):
+		wm._step_liquids()
+		var current: Vector3 = wm.water_current_at(Vector3(8, 0, 8))
+		if data.get_liquid_level(8, 8) > 30:
+			peak = maxf(peak, current.x)
+	_check(peak > 0.5, "поток направлен от пролома в тоннель, пик %.2f" % peak)
+	_check(data.get_liquid_level(12, 8) > 30, "вода достигла 5 м за проломом")
+	var total := 0
+	for level in data.liquid_level:
+		total += level
+	_check(total == 5 * 255, "объём воды в тоннеле сохранён (%d)" % total)
+	for tick in range(250):
+		wm._step_liquids()
+	_check(wm.water_current_at(Vector3(8, 0, 8)) == Vector3.ZERO, "после выравнивания снос прекращается")
+	wm.free()

@@ -72,9 +72,9 @@ func _initialize() -> void:
 	if items is Dictionary:
 		var idict: Dictionary = (items as Dictionary).get("items", {})
 		var bp: Dictionary = {
-			"backpack_basic": [10.0, 0.8],
-			"backpack_tactical": [20.0, 1.5],
-			"backpack_heavy": [30.0, 2.0],
+			"backpack_basic": [5.0, 0.8],
+			"backpack_tactical": [10.0, 1.5],
+			"backpack_heavy": [15.0, 2.0],
 		}
 		for k in bp:
 			var ok: bool = idict.has(k) \

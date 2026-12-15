@@ -51,10 +51,10 @@
 * **`BiomeConfig`:** профили уровней `1..5` (палитра, пороги воды/лавы, `tier_ore`, `next_tier_ore`, `cave_openness`) и 3 кольца (`RING_NEAR_RADIUS = 28 м`, `RING_MID_RADIUS = 64 м`).
 * **Геология (`_generate_chunk_data`):** 5 шумов — база породы (`_cave_noise`), макро-зоны (`_region_noise`), тоннели (`_tunnel_noise`), расщелины (`_ravine_noise`) и комнаты/залы с колоннами (`_chamber_noise`). Вокруг `(0, 0)` всегда вырезается стартовая площадка (`r = 5.8 м`).
 * **Моно-жилы и дефицит:** сектора `14×14 м` (`ORE_SECTOR_SIZE`). В одном секторе — максимум один тип руды; часть секторов пустая (`ORE_SECTOR_CHANCE_BY_RING = [0.24, 0.38, 0.54]`).
-* **Жидкости:** `_step_liquids()` каждые `0.12 с` (лимит `420` клеток/тик). `WATER + LAVA → BASALT`. Пробой стены в `apply_brush()` вызывает `_wake_liquid_area()`. Лава только с уровня `-3`.
+* **Жидкости:** `_step_liquids()` каждые `0.13 с` (лимит `450` клеток/тик, при загрузке чанка тик откладывается). `WATER + LAVA → BASALT`. Пробой стены в `apply_brush()` вызывает `_wake_liquid_area()`. Лава только с уровня `-3`. Глубина полного колодца и остаток воды задаются в levels.json, скорость и отклик сноса в player_rpg.json. Проверка — tests/water_wells_check.gd.
 
 ### Визуал, руды, декор и видимость
-* **`ChunkMesher` + `ChunkNode`:** Marching Squares → 3-слойная экструзия стен + верхняя крышка + `ConcavePolygonShape3D`.
+* **`ChunkMesher` + `ChunkNode`:** Marching Squares → 5-слойная визуальная экструзия стен с отдельной простой коллизией + верхняя крышка + `ConcavePolygonShape3D`.
 * **Руды:** 3 `MultiMeshInstance3D` архетипа (кристаллы, металлы, натёки), сила свечения в `COLOR.a`, мягкий `emission_energy` без выгорания в белый, до 3 слабых `OmniLight3D` без теней на чанк (`distance_fade_begin = 30.0`, т.к. расстояние считается от камеры).
 * **Декор пола:** 3 лёгких `MultiMeshInstance3D` без теней и коллизий (`FloorRocks`, `FloorDust`, `FloorDetails`) с лимитами на чанк (`16 / 10 / 6`) и `visibility_range_end = 26.0`.
 * **Туман войны и culling:** глобальные параметры `player_world_pos`, `fog_tex`, `fog_params` (`shaders/fog.gdshaderinc`). Отсечение врагов/трупов/предметов за стенами делает **`FogVisibility`** (дочерний узел `WorldManager`) через `has_grid_los()`. Не дублировать управление `.visible`.
@@ -152,7 +152,9 @@
 * **`weapons_tools.json`** — фонарик, дезинтегратор, лазерный пистолет, огнемёт, динамит, файеры.
 * **`enemies.json`** — статы, радиусы ИИ (`aggro_range`, `lose_range`, `leash_range`, `wander_radius`), урон, страх света, `xp_reward` и таблицы лута (`loot_table`) всех врагов.
 * **`levels.json`** — глобальные параметры генерации (`global`: кольца, плотность породы, ширина тоннелей/расщелин, дефицит руды, лимиты декора и света жил) + профили 5 уровней (`levels["1".."5"]`: палитры, вода/лава, `cave_openness`, тировые руды, `spawn_table`).
-* **`recipes.json`** — ремонт костюма (`suit_repair`), крафты верстака (`workbench`), пробитие бур-лифта (`elevator_unlocks`) и постоянные апгрейды (`base_upgrades`).
+* **`recipes.json`** — предел восстановления прочности предметов (`item_repair`), ремонт костюма (`suit_repair`), крафты верстака (`workbench`), пробитие бур-лифта (`elevator_unlocks`) и постоянные апгрейды (`base_upgrades`).
+
+Верстак восстанавливает до 90% номинальной прочности предмета. При этом эффективность составляет около 96%. Дезинтегратор изнашивается при бурении, кирка при попаданиях и добыче, пистолет при выстрелах, огнемёт во время работы, баллон и аккумулятор при расходе заряда, а обе канистры и все рюкзаки при повреждении экипировки.
 * **`noise.json`** — `base_radii` (14 id шума), `surface_multipliers` (по `GroundSurface.SurfaceType`), `encumbrance_multipliers` (5 тиров), `zone_multipliers` (кольца), `noise_dampener_mult`, `occlusion_meters_per_cell`, `continuous_interval`.
 * **`dread.json`** — `tension_weights`, `ring_tension`, пороги O2/целостности/тишины, `first_deep_grace_sec`, `cooldown_sec_min/max`, `real_trigger_chance`, `events` (веса, шина, громкость).
 * **`localization.json`** — словарь переводов `KEY -> {"ru": "...", "en": "..."}`. Регистрируется в `TranslationServer` при старте `GameDB`; выбранный язык хранится в `user://settings.cfg`.

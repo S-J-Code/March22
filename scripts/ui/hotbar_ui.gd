@@ -738,7 +738,7 @@ func _bind_icon_baker() -> void:
 		# Первый кадр локации: бейкер добавляется после UI — попробуем ещё раз.
 		if not _rebind_queued:
 			_rebind_queued = true
-			_retry_bind_icon_baker.call_deferred()
+			tree.process_frame.connect(_retry_bind_icon_baker, CONNECT_ONE_SHOT)
 		return
 	if not _icon_baker.icons_baked.is_connected(_on_icons_baked):
 		_icon_baker.icons_baked.connect(_on_icons_baked)

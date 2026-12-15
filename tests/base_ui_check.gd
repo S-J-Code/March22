@@ -73,7 +73,7 @@ func _physics_process(_delta: float) -> bool:
 
 		# ── A. Реестр рецептов ──
 		var recs: Array = CraftRecipes.get_all_recipes()
-		ck(recs.size() == 15, "в реестре 15 рецептов (got %d)" % recs.size())
+		ck(recs.size() == 18, "в реестре 18 рецептов (got %d)" % recs.size())
 		var ids_ok: bool = true
 		for r in recs:
 			if str(r.get("id", "")).is_empty() or (r.get("ingredients", []) as Array).is_empty() or not (r.get("make_item") is Callable):
@@ -109,7 +109,7 @@ func _physics_process(_delta: float) -> bool:
 		ck(CraftRecipes.count_item_available("ore_vyaznik", inv, null) == 0, "из рюкзака вязник ушёл полностью")
 		ck(CraftRecipes.count_item_available("ore_vyaznik", null, chest) == 1, "вязник в сундуке не тронут (нужно было 2, взяли 2 из рюкзака)")
 		ck(CraftRecipes.count_item_available("mite_chitin", inv, chest) == 0, "хитин израсходован")
-		ck(CraftRecipes.count_item_available("bat_wing", inv, chest) == 0, "перепонка израсходована")
+		ck(CraftRecipes.count_item_available("bat_wing", inv, chest) == 1, "перепонка осталась после крафта заплаток")
 
 		# ── C2. Сухпаёк из мяса клеща (категория «Еда и вода») ──
 		chest._add_to_chest(_loot("mite_meat", "Мясо клеща"), 2, {})

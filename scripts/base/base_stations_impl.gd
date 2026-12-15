@@ -1269,20 +1269,19 @@ class WorkbenchStation extends BaseStation:
 		var it: ItemData = sd.get("item") as ItemData
 		if it == null:
 			return "Положите предмет в ячейку ремонта"
-		if InventoryComponent.get_durability_ratio(sd) >= 0.999:
-			return "%s уже в полном порядке" % it.display_name
 		var cost: Array[Dictionary] = InventoryComponent.get_repair_cost(sd)
+		if cost.is_empty():
+			return "Ремонт предмета «%s» не требуется" % it.display_name
 		for ing in cost:
 			if CraftRecipes.count_item_available(str(ing["item_id"]), inv, chest) < int(ing["count"]):
 				return "Недостаточно ресурсов для ремонта %s" % it.display_name
 		for ing in cost:
 			CraftRecipes.consume_item(str(ing["item_id"]), int(ing["count"]), inv, chest)
-		var m: Dictionary = (sd.get("meta", {}) as Dictionary).duplicate(true)
-		m["durability"] = m.get("max_durability", InventoryComponent.DEFAULT_MAX_DURABILITY)
-		sd["meta"] = m
-		slots[REPAIR_SLOT_IDX] = sd
+		InventoryComponent.restore_item_durability(sd)
 		state_changed.emit()
-		return "%s отремонтирован до 100%%" % it.display_name
+		return "%s отремонтирован до %d%% прочности" % [
+			it.display_name, roundi(InventoryComponent.get_durability_ratio(sd) * 100.0)
+		]
 
 	func _refresh_indicator(working: bool) -> void:
 		if _indicator_mat == null:

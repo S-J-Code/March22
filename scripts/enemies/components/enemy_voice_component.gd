@@ -10,6 +10,8 @@ class_name EnemyVoiceComponent extends EnemyComponent
 const LOS_INTERVAL: float = 0.35
 
 var idle_sound: String = ""
+var idle_alternate: String = ""
+var alert_alternate: String = ""
 var move_sound: String = ""
 var alert_sound: String = ""
 var windup_sound: String = ""
@@ -68,6 +70,8 @@ func _load_config() -> void:
 		return
 	var a: Dictionary = ad
 	idle_sound = str(a.get("idle", idle_sound))
+	idle_alternate = str(a.get("idle_alternate", ""))
+	alert_alternate = str(a.get("alert_alternate", ""))
 	move_sound = str(a.get("move", move_sound))
 	alert_sound = str(a.get("alert", alert_sound))
 	windup_sound = str(a.get("attack_windup", windup_sound))
@@ -161,7 +165,8 @@ func tick(delta: float, allow_sound: bool = true) -> bool:
 			return false
 		if not allow_sound:
 			return false
-		if _play(idle_sound, SoundManager.PRIO_IDLE):
+		var chosen: String = idle_alternate if not idle_alternate.is_empty() and randf() < 0.20 else idle_sound
+		if _play(chosen, SoundManager.PRIO_IDLE):
 			last_voice_reason = "idle"
 			return true
 
@@ -171,7 +176,8 @@ func tick(delta: float, allow_sound: bool = true) -> bool:
 # Одиночные реакции на фазы боя (вызываются из EnemyBase).
 func on_alert() -> void:
 	if alert_sound != "":
-		_play(alert_sound, SoundManager.PRIO_ATTACK)
+		var chosen: String = alert_alternate if not alert_alternate.is_empty() and randf() < 0.35 else alert_sound
+		_play(chosen, SoundManager.PRIO_ATTACK)
 		last_voice_reason = "alert"
 
 

@@ -58,9 +58,9 @@ func refresh() -> void:
 				continue
 			match str(bid):
 				"adrenaline":
-					buffs.append({"text": "⚡ АДРЕНАЛИН %dс" % ceili(left), "tip": "+30% скорость, +35% бур (+25% расход O2)", "col": Color(0.28, 0.88, 0.62)})
+					buffs.append({"text": "⚡ АДРЕНАЛИН %dс" % ceili(left), "tip": "+30% скорость, +35% бурение", "col": Color(0.28, 0.88, 0.62)})
 				"coagulant":
-					buffs.append({"text": "🛡 КОАГУЛЯНТ %dс" % ceili(left), "tip": "-60% утечка O2 от пробоин, защита от спор", "col": Color(0.25, 0.82, 0.96)})
+					buffs.append({"text": "🛡 КОАГУЛЯНТ %dс" % ceili(left), "tip": "Отсчёт до смерти приостановлен", "col": Color(0.25, 0.82, 0.96)})
 				_:
 					buffs.append({"text": "✦ %s %dс" % [str(bid).to_upper(), ceili(left)], "tip": "Активный бафф", "col": Color(0.35, 0.90, 0.55)})
 

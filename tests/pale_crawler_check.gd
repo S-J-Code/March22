@@ -264,7 +264,7 @@ func _test_flashlight_trigger() -> void:
 
 # ─── 5. Рывок-удар ────────────────────────────────────────────
 func _test_leap() -> void:
-	var c := _make(Vector3(30.0, 0.0, 30.0))
+	var c := _make(Vector3(8.0, 0.0, 8.0))
 	var leap := c.attack as LeapAttackComponent
 	var started: Array = []
 	leap.leap_started.connect(func(from_pos: Vector3, to_pos: Vector3) -> void:
@@ -273,7 +273,7 @@ func _test_leap() -> void:
 	# Держим ссылку на сам Node3D: после освобождения Engine.translation (C++) моб
 	# может остаться в дереве как «простое» тело, и global_position перестаёт писаться.
 	var body: Node3D = c
-	body.global_position = Vector3(30.0, 0.0, 30.0)
+	body.global_position = Vector3(8.0, 0.0, 8.0)
 	var before3: Vector3 = body.global_position
 	leap._start_leap()
 	ck(leap.is_leaping and leap.stop_move(), "рывок запущен, хост не двигает сам")
@@ -306,7 +306,7 @@ func _test_dismemberment() -> void:
 	await _frames(2)
 	var hidden: int = _count_hidden_limbs(m._model)
 	ck(hidden >= 2, "MELEE: скрыты оторванные части (%d)" % hidden)
-	ck(_count_gibs(_holder) >= 3, "MELEE: созданы EnemyGib (%d)" % _count_gibs(_holder))
+	ck(_count_gibs(_wm) >= 3, "MELEE: созданы EnemyGib (%d)" % _count_gibs(_wm))
 
 	var x := _make(Vector3(48.0, 0.0, 40.0))
 	x.health.take_damage(999.0, Vector3.FORWARD, Vector3.ZERO, HC.DamageType.EXPLOSION, false)

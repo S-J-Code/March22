@@ -16,6 +16,8 @@ const LOADING_TIMEOUT_SEC: float = 90.0
 
 var step: int = Step.IDLE
 var token: int = 0
+# Only a committed transition changes the movement epoch, including return-to-base revival.
+var motion_epoch: int = 0
 var proposal: Dictionary = {}
 var transition_snapshot: Dictionary = {}
 var ready_by_peer: Dictionary = {}
@@ -46,10 +48,12 @@ func in_barrier() -> bool:
 	return step == Step.LOADING or step == Step.COMMITTING
 
 
-func propose_transition(location: int, level: int, old_location: int, old_level: int, seed: int = 0, location_snapshot: Dictionary = {}) -> bool:
+func propose_transition(location: int, level: int, old_location: int, old_level: int, seed: int = 0, location_snapshot: Dictionary = {}, initiator_id: int = 1) -> bool:
 	if Net.mode != Net.MODE_HOST or not Net.handshake_complete or step != Step.IDLE:
 		return false
 	if location < 0 or location > 2 or (location == 2 and (level < 1 or level > 5)):
+		return false
+	if initiator_id != 1 and not Net.handshake_peers.has(initiator_id):
 		return false
 
 	token += 1
@@ -70,9 +74,11 @@ func propose_transition(location: int, level: int, old_location: int, old_level:
 			expected_peers.append(peer_id)
 
 	for peer_id in expected_peers:
-		ready_by_peer[peer_id] = peer_id == 1
+		ready_by_peer[peer_id] = peer_id == initiator_id
 
 	_broadcast_ready_state()
+	if initiator_id != 1:
+		proposal_received.emit(token, location, level, ready_by_peer.duplicate(true))
 	_check_ready()
 	return true
 
@@ -225,6 +231,8 @@ func _try_commit() -> void:
 	var spawn_points: Dictionary = spawn_by_peer.duplicate(true)
 	var server_time: float = Time.get_ticks_msec() / 1000.0
 	Net._send_to_ready_peers(_rpc_commit_transition, [token, spawn_points, server_time])
+	motion_epoch = token
+	Net.reset_guest_motion(spawn_points)
 	commit_received.emit(token, spawn_points, server_time)
 	_clear_transition()
 
@@ -233,6 +241,7 @@ func _try_commit() -> void:
 func _rpc_commit_transition(commit_token: int, spawn_points: Dictionary, server_time: float) -> void:
 	if Net.mode != Net.MODE_CLIENT or commit_token != token or step != Step.LOADING:
 		return
+	motion_epoch = commit_token
 	commit_received.emit(commit_token, spawn_points, server_time)
 	_clear_transition()
 

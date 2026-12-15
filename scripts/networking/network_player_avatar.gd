@@ -83,8 +83,15 @@ func _ready() -> void:
 	visuals.add_child(model_rig)
 	model_rig.set_suit_powered(true)
 
-func apply_network_pose(world_position: Vector3, yaw: float, flashlight_on: bool = true, moving: bool = false, equipped_tool: int = PlayerModelRig.EquippedTool.NONE, sneaking: bool = false, pistol_battery_present: bool = false, has_ore_canister: bool = false, ore_fill_ratio: float = 0.0, has_slag_canister: bool = false, slag_fill_ratio: float = 0.0, has_backpack: bool = false) -> void:
+var _motion := preload("res://scripts/networking/net_motion_buffer.gd").new()
+
+
+func apply_network_pose(world_position: Vector3, yaw: float, flashlight_on: bool = true, moving: bool = false, equipped_tool: int = PlayerModelRig.EquippedTool.NONE, sneaking: bool = false, pistol_battery_present: bool = false, has_ore_canister: bool = false, ore_fill_ratio: float = 0.0, has_slag_canister: bool = false, slag_fill_ratio: float = 0.0, has_backpack: bool = false, stamp: int = -1) -> void:
 	if is_network_dead:
+		return
+	if stamp < 0:
+		_motion.clear()
+	elif not _motion.push(stamp, Time.get_ticks_msec(), world_position, yaw, Vector3.ZERO):
 		return
 	target_position = world_position
 	target_yaw = yaw
@@ -107,8 +114,13 @@ func _process(delta: float) -> void:
 	if not has_network_pose:
 		return
 	var old_position: Vector3 = global_position
-	global_position = global_position.lerp(target_position, minf(delta * 12.0, 1.0))
-	visuals.rotation.y = lerp_angle(visuals.rotation.y, target_yaw, minf(delta * 12.0, 1.0))
+	var pose: Dictionary = _motion.sample(Time.get_ticks_msec())
+	if not pose.is_empty():
+		global_position = pose["position"]
+		visuals.rotation.y = pose["yaw"]
+	else:
+		global_position = global_position.lerp(target_position, minf(delta * 12.0, 1.0))
+		visuals.rotation.y = lerp_angle(visuals.rotation.y, target_yaw, minf(delta * 12.0, 1.0))
 	if model_rig != null:
 		var move_velocity: Vector3 = (global_position - old_position) / maxf(delta, 0.001)
 		velocity = move_velocity
@@ -136,6 +148,7 @@ func _update_network_loop_occlusion() -> void:
 
 func apply_network_death(death_position: Vector3) -> void:
 	_stop_network_audio_loops()
+	_motion.clear()
 	is_network_dead = true
 	velocity = Vector3.ZERO
 	target_position = death_position
@@ -149,6 +162,7 @@ func apply_network_death(death_position: Vector3) -> void:
 
 
 func apply_network_revive(world_position: Vector3, yaw: float = 0.0) -> void:
+	_motion.clear()
 	is_network_dead = false
 	target_position = world_position
 	target_yaw = yaw

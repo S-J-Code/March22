@@ -82,7 +82,6 @@ static func _fallback_recipes() -> Array[Dictionary]:
 			"category": "Расходники",
 			"ingredients": [
 				{"item_id": "mite_chitin", "name": "Хитин клеща", "count": 1},
-				{"item_id": "bat_wing", "name": "Перепонка крыла", "count": 1},
 				{"item_id": "ore_vyaznik", "name": "Вязник", "count": 2},
 			],
 			"out_count": 2,
@@ -98,8 +97,9 @@ static func _fallback_recipes() -> Array[Dictionary]:
 			"title": "Файеры ×4",
 			"category": "Расходники",
 			"ingredients": [
-				{"item_id": "ore_vyaznik", "name": "Вязник", "count": 2},
-				{"item_id": "ore_lumit", "name": "Люмит", "count": 1},
+				{"item_id": "ore_vyaznik", "name": "Вязник", "count": 1},
+				{"item_id": "ore_lumit", "name": "Люмит", "count": 2},
+				{"item_id": "ore_korit", "name": "Корит", "count": 4},
 			],
 			"out_count": 4,
 			"make_item": func() -> ItemData:

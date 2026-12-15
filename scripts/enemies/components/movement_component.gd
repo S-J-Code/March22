@@ -68,11 +68,18 @@ func navigate_to(target: Vector3, speed: float, delta: float) -> void:
 	if _repath_cd <= 0.0:
 		_repath_cd = repath_interval
 		var cell := Vector2i(roundi(target.x), roundi(target.z))
-		if not _goal_valid or cell != _goal_cell or not has_path():
+		if not _goal_valid or cell != _goal_cell or not _next_waypoint_walkable():
 			_goal_cell = cell
 			_goal_valid = true
 			set_path_to(target)
 	follow_path(speed, delta)
+
+
+func _next_waypoint_walkable() -> bool:
+	if not has_path() or host.world_manager == null:
+		return false
+	var next := _path[_path_idx]
+	return host.world_manager.is_cell_walkable_cached(roundi(next.x), roundi(next.z), can_cross_liquids)
 
 
 func set_path_to(target: Vector3) -> void:

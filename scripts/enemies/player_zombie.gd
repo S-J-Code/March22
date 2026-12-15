@@ -4,6 +4,7 @@ class_name PlayerZombie extends EnemyBase
 
 const INFECTED_RADIUS: float = 6.0
 const DOUBLE_LOOT_SLOTS: int = 24
+const MINE_EVENT_PREFIX: String = "trapped_miner_"
 
 # ── Фиксированная гуманоидная карта слотов трупа ──
 const SLOT_ORE: int = 0
@@ -66,6 +67,11 @@ func _apply_db_config() -> void:
 	if db == null:
 		return
 	var d: Dictionary = db.get_enemy_def(enemy_id)
+	if is_trapped_miner():
+		corpse_display_name = db.t("ENEMY_TRAPPED_MINER_NAME", "Пропавший шахтёр")
+		var melee := attack as MeleeAttackComponent
+		melee.hit_text = db.t("TRAPPED_MINER_HIT", "Шахтёр бьёт по скафандру!")
+		melee.breach_text = db.t("TRAPPED_MINER_BREACH", "Шахтёр пробил обшивку скафандра!")
 	infected_radius = float(d.get("infected_radius", INFECTED_RADIUS))
 	infected_o2_drain = float(d.get("infected_o2_drain", 3.5))
 
@@ -274,6 +280,10 @@ func is_humanoid_corpse() -> bool:
 	return true
 
 
+func is_trapped_miner() -> bool:
+	return spawn_key.begins_with(MINE_EVENT_PREFIX)
+
+
 static func make_empty_loot_slots(bp_cap: int = 0) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var n: int = SLOT_BP_START + maxi(bp_cap, 0)
@@ -288,7 +298,7 @@ static func backpack_capacity_from_slot(sd: Dictionary) -> int:
 	if item == null or item.item_type != ItemData.ItemType.BACKPACK:
 		return 0
 	var meta: Dictionary = sd.get("meta", {}) as Dictionary
-	return maxi(1, int(round(item.max_capacity))) + int(meta.get("bonus_slots", 0))
+	return maxi(1, int(round(item.max_capacity))) + int(meta.get("bonus_slots", 0)) + maxi(0, int(meta.get("legacy_extra_slots", 0)))
 
 
 func get_zombie_backpack_capacity() -> int:
@@ -300,6 +310,8 @@ func get_zombie_backpack_capacity() -> int:
 func _looks_like_humanoid_layout(items: Array[Dictionary]) -> bool:
 	if items.size() < SLOT_BP_START:
 		return false
+	if is_trapped_miner():
+		return true
 	var expected := {
 		SLOT_ORE: ItemData.ItemType.ORE_CANISTER,
 		SLOT_SLAG: ItemData.ItemType.SLAG_CANISTER,
@@ -478,12 +490,14 @@ func _process(delta: float) -> void:
 			var p := players[0] as Node3D
 			if p and global_position.distance_to(p.global_position) <= infected_radius:
 				if "survival" in p and p.survival and p.survival.breaches > 0:
-					if not p.survival.active_buffs.has("coagulant"):
-						var drain: float = infected_o2_drain * delta
-						if "inventory" in p and p.inventory:
-							p.inventory.drain_equipped_o2(drain)
-						p.survival.oxygen = maxf(0.0, p.survival.oxygen - drain)
-						p.survival.stats_changed.emit()
+					if is_trapped_miner() and world_manager != null \
+						and not world_manager.has_grid_los(global_position, p.global_position):
+						return
+					var drain: float = infected_o2_drain * delta
+					if "inventory" in p and p.inventory:
+						p.inventory.drain_equipped_o2(drain)
+					p.survival.oxygen = maxf(0.0, p.survival.oxygen - drain)
+					p.survival.stats_changed.emit()
 
 
 func get_gore_spec() -> Dictionary:
@@ -593,4 +607,5 @@ func _on_died() -> void:
 	super._on_died()
 	if _rig is PlayerModelRigGLB:
 		(_rig as PlayerModelRigGLB).freeze_corpse()
-	doppelganger_killed.emit(world_manager.current_level if world_manager else 1)
+	if not is_network_puppet and not is_trapped_miner():
+		doppelganger_killed.emit(world_manager.current_level if world_manager else 1)

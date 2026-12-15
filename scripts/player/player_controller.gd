@@ -109,10 +109,10 @@ var _dig_xp_accum: float = 0.0
 var locomotion: PlayerLocomotion = PlayerLocomotion.new()
 var progression: ProgressionManager = null
 var _liquid_type: int = 0
+var _water_drift := Vector3.ZERO
 var _model_rig: PlayerModelRig
 var _contact_shadow: Decal
 var _lava_damage_timer: float = 0.0
-var _in_water_with_breach: bool = false
 var _camera_pivot: Node3D
 var _camera: Camera3D
 var _visuals: Node3D
@@ -160,7 +160,11 @@ var _hovered_in_range: bool = false
 var _dig_battery_per_sec: float = 0.65
 var _ore_intake_rate: float = ORE_INTAKE_RATE
 var _flash_drain_per_sec: float = 0.06
-var _flash_low_bat: float = 15.0
+var _flash_low_bat: float = 7.0
+var _flash_flicker_interval: float = 12.0
+var _flash_flicker_duration: float = 0.12
+var _flash_flicker_energy_mult: float = 0.88
+var _flash_low_bat_elapsed: float = 0.0
 var _laser_damage: float = 5.0
 var _flame_light_energy: float = 4.5
 var _rock_density_per_xp: float = 200.0
@@ -304,10 +308,19 @@ func _burn_out_held_flare() -> void:
 	status_message.emit("Файер догорел", 1.5)
 
 
+func _timed_action_item() -> ItemData:
+	if inventory == null or _action_data.is_empty():
+		return null
+	var slot: Dictionary = inventory.get_slot(_action_data["container"], _action_data["index"])
+	var item := slot.get("item") as ItemData
+	return item if item != null and item.id == _action_data["item_id"] else null
+
+
 func _sync_held_item_visual() -> void:
 	if _model_rig == null:
 		return
-	var it: ItemData = _selected_item()
+	var use_action_item := _action_anim in [PlayerModelRig.ActionAnim.PATCH_SUIT, PlayerModelRig.ActionAnim.INJECT]
+	var it := _timed_action_item() if use_action_item else _selected_item()
 	_model_rig.set_held_item(it if _is_holdable_item(it) else null, _flare_lit, _flare_time_left)
 
 func _ready() -> void:
@@ -548,7 +561,10 @@ func _apply_db_config() -> void:
 	var fl: Dictionary = db.get_weapon("flashlight")
 	if not fl.is_empty():
 		_flash_drain_per_sec = float(fl.get("battery_drain_per_sec", 0.06))
-		_flash_low_bat = float(fl.get("low_battery_threshold", 15.0))
+		_flash_low_bat = float(fl.get("low_battery_threshold", _flash_low_bat))
+		_flash_flicker_interval = float(fl.get("low_battery_flicker_interval_sec", _flash_flicker_interval))
+		_flash_flicker_duration = float(fl.get("low_battery_flicker_duration_sec", _flash_flicker_duration))
+		_flash_flicker_energy_mult = float(fl.get("low_battery_flicker_energy_mult", _flash_flicker_energy_mult))
 		_base_flash_energy = float(fl.get("main_energy", _base_flash_energy))
 		_base_spill_energy = float(fl.get("spill_energy", _base_spill_energy))
 		_base_flash_range = float(fl.get("spot_range", _base_flash_range))
@@ -765,7 +781,13 @@ func _cancel_timed_action(msg: String = "") -> void:
 func _tick_timed_action(delta: float) -> void:
 	if _action_timer <= 0.0:
 		return
+	var previous_time := _action_timer
 	_action_timer -= delta
+	if _action_anim == PlayerModelRig.ActionAnim.INJECT:
+		var contact_time := _action_duration * (1.0 - PlayerModelRig.INJECT_CONTACT)
+		if previous_time > contact_time and _action_timer <= contact_time:
+			if SoundManager.instance != null and _timed_action_item() != null:
+				SoundManager.instance.play_2d("injector_use", -5.0, 0.05, 120)
 	var progress: float = clampf(1.0 - _action_timer / maxf(_action_duration, 0.01), 0.0, 1.0)
 	action_progress.emit(progress, _action_label)
 	if _action_timer <= 0.0:
@@ -807,24 +829,26 @@ func _complete_timed_action(data: Dictionary) -> void:
 				var rv: Vector2 = _get_item_restore(it.id, 0.0, 50.0)
 				survival.restore_food_water(rv.x, rv.y)
 				status_message.emit("Вода выпита", 1.5)
-		"adrenaline":
-			if inventory.consume_from_slot(c_id, c_idx, 1):
-				if SoundManager.instance != null:
-					SoundManager.instance.play_2d("injector_use", -5.0, 0.05, 120)
-				survival.apply_buff("adrenaline", _get_buff_dur("adrenaline_duration", 45.0))
-				status_message.emit("Адреналин: +скорость, +расход O2", 2.0)
-		"echolocator":
-			if inventory.consume_from_slot(c_id, c_idx, 1):
-				if SoundManager.instance != null:
-					SoundManager.instance.play_2d("injector_use", -5.0, 0.05, 120)
-				survival.apply_buff("echolocator", 35.0)
-				status_message.emit("Био-эхолокатор: слабое ночное зрение активировано", 2.5)
-		"coagulant":
-			if inventory.consume_from_slot(c_id, c_idx, 1):
-				if SoundManager.instance != null:
-					SoundManager.instance.play_2d("injector_use", -5.0, 0.05, 120)
-				survival.apply_buff("coagulant", _get_buff_dur("coagulant_duration", 60.0))
-				status_message.emit("Коагулянт: утечка O2 замедлена", 2.0)
+		"adrenaline", "echolocator", "coagulant":
+			if kind == "coagulant" and not survival.can_use_coagulant():
+				status_message.emit("Коагулянт нужен только при удушье", 1.5)
+				return
+			if not inventory.consume_from_slot(c_id, c_idx, 1):
+				return
+			if _model_rig:
+				var spent := _model_rig.discard_injector(c_id == "hand_left")
+				if spent != null:
+					spent.body_entered.connect(_on_injector_landed.bind(spent), CONNECT_ONE_SHOT)
+			match kind:
+				"adrenaline":
+					survival.apply_buff("adrenaline", _get_buff_dur("adrenaline_duration", SuitSurvivalComponent.ADRENALINE_DUR))
+					status_message.emit("Адреналин: скорость и бурение усилены", 2.0)
+				"echolocator":
+					survival.apply_buff("echolocator", 35.0)
+					status_message.emit("Био-эхолокатор: слабое ночное зрение активировано", 2.5)
+				"coagulant":
+					survival.extend_coagulant(_get_buff_dur("coagulant_duration", SuitSurvivalComponent.COAGULANT_DUR))
+					status_message.emit("Коагулянт: отсчёт удушья приостановлен", 2.0)
 		"o2_swap":
 			if inventory.quick_swap_equipment_from(c_id, c_idx):
 				_play_battery_click()
@@ -855,6 +879,11 @@ func _complete_timed_action(data: Dictionary) -> void:
 				status_message.emit("Огнемёт заправлен Вязником (+%d%%)" % int(flame_refuel_amount), 1.6)
 			else:
 				status_message.emit("Нужен Вязник в инвентаре", 1.5)
+
+
+func _on_injector_landed(_body: Node, spent: RigidBody3D) -> void:
+	if SoundManager.instance != null:
+		SoundManager.instance.play_3d("drop_rock", spent.global_position, -18.0)
 
 
 func use_slot_item(container_id: String, idx: int, from_hotbar: bool = false) -> void:
@@ -896,6 +925,9 @@ func use_slot_item(container_id: String, idx: int, from_hotbar: bool = false) ->
 			_start_timed_action("adrenaline", 0.9, "Вводим Адреналин...", PlayerModelRig.ActionAnim.INJECT, c_id, c_idx, item.id, from_hotbar)
 		ItemData.ItemType.INJECTOR_COAGULANT:
 			var injector_action: String = "echolocator" if item.id == "injector_echolocator" else "coagulant"
+			if injector_action == "coagulant" and not survival.can_use_coagulant():
+				status_message.emit("Коагулянт нужен только при удушье", 1.5)
+				return
 			var injector_label: String = "Вводим Био-эхолокатор..." if injector_action == "echolocator" else "Вводим Коагулянт..."
 			_start_timed_action(injector_action, 0.9, injector_label, PlayerModelRig.ActionAnim.INJECT, c_id, c_idx, item.id, from_hotbar)
 		ItemData.ItemType.PATCH_KIT:
@@ -1142,18 +1174,18 @@ func _physics_process(delta: float) -> void:
 		# Тяжёлый скафандр: тихий шаг вдвое медленнее, стамину не тратит.
 		effective_speed *= _sneak_speed_mult
 
-	_in_water_with_breach = false
 	_liquid_type = 0
+	var current := Vector3.ZERO
 	if world_manager:
-		var liq: Dictionary = world_manager.get_liquid_at(global_position)
+		var liq: Dictionary = world_manager.peek_liquid_at(global_position)
 		var l_type: int = liq.get("type", 0)
 		var l_lvl: float = liq.get("level", 0.0)
 		if l_lvl > 0.12:
 			_liquid_type = l_type
 			if l_type == ChunkData.LiquidType.WATER:
+				current = world_manager.water_current_at(global_position) * float(mov_cfg.get("water_current_speed", 5.5))
 				if survival and survival.breaches > 0:
 					effective_speed *= float(mov_cfg.get("water_breach_speed_mult", 0.52))
-					_in_water_with_breach = true
 				else:
 					effective_speed *= float(mov_cfg.get("water_no_breach_speed_mult", 0.70))
 			elif l_type == ChunkData.LiquidType.LAVA:
@@ -1180,7 +1212,7 @@ func _physics_process(delta: float) -> void:
 	var enc_tier: int = int(enc.get("tier", 0))
 
 	var wall_n: Vector3 = get_wall_normal() if is_on_wall() else Vector3.ZERO
-	if _knockback.length_squared() < 0.001:
+	if _knockback.length_squared() < 0.001 and _water_drift.is_zero_approx():
 		_loco_vel = Vector3(velocity.x, 0.0, velocity.z)
 	_loco_vel = locomotion.compute_horizontal_velocity(
 		_loco_vel, direction, effective_speed, enc_tier, _liquid_type, delta, is_sneaking, wall_n)
@@ -1197,8 +1229,9 @@ func _physics_process(delta: float) -> void:
 				if _loco_vel.length() < target_slide_vel.length() * 0.8:
 					_loco_vel = _loco_vel.move_toward(target_slide_vel, effective_speed * 8.0 * delta)
 
-	velocity.x = _loco_vel.x + _knockback.x
-	velocity.z = _loco_vel.z + _knockback.z
+	_water_drift = _water_drift.move_toward(current, float(mov_cfg.get("water_current_response", 24.0)) * delta)
+	velocity.x = _loco_vel.x + _knockback.x + _water_drift.x
+	velocity.z = _loco_vel.z + _knockback.z + _water_drift.z
 	move_and_slide()
 	_knockback = _knockback.move_toward(Vector3.ZERO, 14.0 * delta)
 	var anim_vel: Vector3 = get_real_velocity()
@@ -1387,9 +1420,13 @@ func _physics_process(delta: float) -> void:
 	_tick_held_flare(delta)
 	_sync_held_item_visual()
 	if _model_rig:
-		_model_rig.set_action_anim(_action_anim if _action_timer > 0.0 else PlayerModelRig.ActionAnim.NONE)
+		var action_progress_ratio := 1.0 - _action_timer / _action_duration if _action_duration > 0.0 else 0.0
+		_model_rig.set_action_anim(_action_anim, action_progress_ratio)
 		if _model_rig is PlayerModelRigGLB and inventory != null:
-			(_model_rig as PlayerModelRigGLB).set_left_hand(inventory.get_selected_target().get("container") == "hand_left")
+			var hand: String = inventory.get_selected_target().get("container", "")
+			if _action_anim == PlayerModelRig.ActionAnim.INJECT:
+				hand = _action_data["container"]
+			(_model_rig as PlayerModelRigGLB).set_left_hand(hand == "hand_left")
 		_model_rig.set_equipped_tool(_resolve_equipped_tool())
 		_model_rig.set_pistol_battery_visible(has_selected_pistol_battery())
 		_model_rig.update_animation_v2(
@@ -1820,7 +1857,7 @@ func _try_fire_laser() -> void:
 		bolt.damage *= stats.get_crit_damage_mult()
 	bolt.is_crit = is_crit
 	if NetUtil.is_client():
-		bolt.network_target_hit.connect(_on_client_laser_target_hit.bind(shot_dir, muzzle))
+		bolt.network_target_hit.connect(_on_client_laser_target_hit.bind(shot_dir, muzzle, pistol_eff))
 		Net.request_laser_shot(muzzle, shot_dir)
 	elif NetUtil.is_authority() and not NetUtil.is_offline():
 		Net.broadcast_laser_shot(muzzle, shot_dir)
@@ -1836,13 +1873,14 @@ func _try_fire_laser() -> void:
 	NoiseBus.emit_noise(muzzle, "laser", 1.0, self)
 
 
-func _on_client_laser_target_hit(net_id: int, direction: Vector3, origin: Vector3) -> void:
+func _on_client_laser_target_hit(net_id: int, direction: Vector3, origin: Vector3, efficiency: float) -> void:
 	if not NetUtil.is_client() or net_id <= 0:
 		return
 	Net.request_enemy_combat("laser", {
 		"direction": direction,
 		"target_net_id": net_id,
-		"origin": origin
+		"origin": origin,
+		"efficiency": efficiency,
 	})
 
 
@@ -1998,7 +2036,7 @@ func _try_swing_pickaxe() -> void:
 
 	if hit_any_enemy:
 		if NetUtil.is_client():
-			Net.request_enemy_combat("melee", {"direction": forward})
+			Net.request_enemy_combat("melee", {"direction": forward, "efficiency": pick_eff})
 		if survival != null and network_brush_mode:
 			survival.consume_stamina(_pickaxe_stamina_cost)
 		inventory.damage_item_durability("hotbar", inventory.selected_index, 1.2)
@@ -2406,7 +2444,7 @@ func _damage_flame_cone(delta: float, eff: float = 1.0) -> void:
 		_network_flame_request_timer += delta
 		if _network_flame_request_timer >= 0.10:
 			_network_flame_request_timer = 0.0
-			Net.request_enemy_combat("flame", {"direction": forward})
+			Net.request_enemy_combat("flame", {"direction": forward, "efficiency": eff})
 		return
 	forward.y = 0.0
 	if forward.length_squared() < 0.001:
@@ -2501,6 +2539,7 @@ func _tick_flashlight(delta: float) -> void:
 		_base_flashlight_configured = true
 
 	if not is_flashlight_on:
+		_flash_low_bat_elapsed = 0.0
 		flash.visible = false
 		spill.visible = false
 		return
@@ -2514,27 +2553,20 @@ func _tick_flashlight(delta: float) -> void:
 	survival.consume_battery(_flash_drain_per_sec * _battery_mult() * delta)
 
 	var bat: float = survival.battery
-	if bat <= 0.0:
-		flash.visible = false
-		spill.visible = false
-	elif bat < _flash_low_bat:
-		var flicker: float = 1.0 + sin(Time.get_ticks_msec() * 0.03) * 0.25
-		var ratio: float = bat / maxf(_flash_low_bat, 1.0)
-		flash.light_energy = _base_flash_energy * _flashlight_energy_mult() * flicker * ratio
-		spill.light_energy = _base_spill_energy * _flashlight_energy_mult() * flicker * ratio
-		flash.visible = true
-		spill.visible = true
-	elif _in_water_with_breach:
-		var short_flicker: float = 0.25 if sin(Time.get_ticks_msec() * 0.045) > 0.35 else 1.0
-		flash.visible = true
-		spill.visible = true
-		flash.light_energy = _base_flash_energy * _flashlight_energy_mult() * short_flicker
-		spill.light_energy = _base_spill_energy * _flashlight_energy_mult() * short_flicker
+	var has_charge: bool = bat > 0.0
+	flash.visible = has_charge
+	spill.visible = has_charge
+	var energy_mult: float = _flashlight_energy_mult()
+	if has_charge and bat < _flash_low_bat:
+		energy_mult *= bat / _flash_low_bat
+		if _flash_flicker_interval > 0.0:
+			_flash_low_bat_elapsed = fposmod(_flash_low_bat_elapsed + delta, _flash_flicker_interval)
+			if _flash_low_bat_elapsed >= _flash_flicker_interval - _flash_flicker_duration:
+				energy_mult *= _flash_flicker_energy_mult
 	else:
-		flash.visible = true
-		spill.visible = true
-		flash.light_energy = _base_flash_energy * _flashlight_energy_mult()
-		spill.light_energy = _base_spill_energy * _flashlight_energy_mult()
+		_flash_low_bat_elapsed = 0.0
+	flash.light_energy = _base_flash_energy * energy_mult
+	spill.light_energy = _base_spill_energy * energy_mult
 
 
 func _on_player_died() -> void:

@@ -8,6 +8,7 @@ class_name SoundManager extends Node
 # (фантомы режиссёра страха), duck_ambient() для «тишины перед атакой», play_3d_ex()
 # для EnemyAudioScheduler и DreadDirector.
 
+const Soundscape = preload("res://scripts/audio/ambient_soundscape.gd")
 const SFX_DIR: String = "res://assets/sfx"
 const POOL_3D_SIZE: int = 16
 const POOL_2D_SIZE: int = 6
@@ -47,6 +48,7 @@ var _idx_2d: int = 0
 
 # Постоянные луп-каналы с плавным изменением громкости
 var _loops: Dictionary = {}          # loop_id -> {player, base_db, target_db, active}
+var _soundscape: Node
 var _ambient_duck_until: int = 0     # msec, до которого Ambient приглушён
 
 
@@ -57,11 +59,32 @@ func _ready() -> void:
 	_build_pools()
 	_preload_sfx()
 	_setup_loops()
+	_soundscape = Soundscape.new()
+	_soundscape.name = "AmbientSoundscape"
+	_soundscape.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(_soundscape)
+	get_tree().node_added.connect(_on_node_added)
+	for button in get_tree().root.find_children("*", "BaseButton", true, false):
+		_connect_button(button)
 
+
+func _on_node_added(node: Node) -> void:
+	if node is BaseButton:
+		_connect_button(node)
+
+func _connect_button(node: Node) -> void:
+	var button := node as BaseButton
+	if button != null and not button.pressed.is_connected(_on_button_pressed):
+		button.pressed.connect(_on_button_pressed)
+
+func _on_button_pressed() -> void:
+	play_2d("ui_click", -12.0, 0.04, 70)
 
 func bind_context(p_world: WorldManager, p_listener: Node3D) -> void:
 	world_manager = p_world
 	listener_node = p_listener
+	if _soundscape != null:
+		_soundscape.call("bind_context", self, p_world, p_listener)
 
 
 func has_sound(sound_id: String) -> bool:
@@ -389,6 +412,9 @@ func play_3d(
 	_last_3d_player = p
 	p.stream = st
 	p.global_position = world_pos
+	p.max_distance = 26.0
+	p.unit_size = 6.5
+	p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
 	p.bus = BUS_OCCLUDED if occluded else (BUS_CAVE if in_mine else BUS_UI)
 	p.volume_db = volume_db - (6.0 if occluded else 0.0)
 	p.pitch_scale = randf_range(1.0 - pitch_jitter, 1.0 + pitch_jitter)

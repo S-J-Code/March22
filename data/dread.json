@@ -25,6 +25,13 @@
 	"point_distance_max": 14.0,
 	"point_tries": 26,
 	"events": {
+		"horror_stinger_soft": {
+			"weight": 0.35,
+			"bus": "Dread",
+			"volume_db": -13.0,
+			"first_visit_bonus_db": 0.0,
+			"first_visit_distance_mult": 1.0
+		},
 		"phantom_step_behind": {
 			"weight": 1.0,
 			"bus": "Dread",

@@ -8,7 +8,7 @@ const RING_MID_RADIUS: float = 64.0
 var level: int = 1
 var biome_name: String = "Сырые катакомбы"
 
-var rock_color: Color = Color(0.42, 0.35, 0.28)
+var rock_color: Color = Color("#505e69")
 var hard_rock_color: Color = Color(0.28, 0.31, 0.38)
 var bedrock_color: Color = Color(0.08, 0.08, 0.10)
 var floor_primary: Color = Color(0.19, 0.17, 0.15)
@@ -22,10 +22,18 @@ var tier_ore: int = ChunkData.MaterialType.ORE_KORIT
 var next_tier_ore: int = ChunkData.MaterialType.ORE_VALF
 var main_ores: Array[int] = []
 var prev_tier_ores: Array[int] = []
+## Для каждого кольца хранит материал и накопленную долю от 0 до 1.
+var ore_distribution_by_ring: Array[Dictionary] = []
 var allow_singulit: bool = false
 
 var hard_rock_bias: float = 0.0
 var cave_openness: float = 0.0
+var strata_slope := Vector2(0.13, -0.08)
+var strata_strength := 1.0
+var fracture_strength := 1.0
+var roughness_offset := 0.0
+const DEFAULT_SCREE_CHANCE := 0.23
+var scree_chance := DEFAULT_SCREE_CHANCE
 
 
 static func _db() -> Variant:
@@ -55,6 +63,45 @@ static func _resolve_ore_list(db: Variant, ids: Variant, fallback: Array[int]) -
 	return out if not out.is_empty() else fallback
 
 
+static func _resolve_ore_distribution(db: Variant, raw: Variant) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	if not (raw is Array) or (raw as Array).size() != 3:
+		return result
+	for ring_data in raw:
+		if not (ring_data is Dictionary):
+			return []
+		var weights: Dictionary = {}
+		var total: float = 0.0
+		for ore_id in ring_data:
+			var mat: int = _resolve_ore_mat(db, str(ore_id), -1)
+			var weight: float = float(ring_data[ore_id])
+			if not ChunkData.is_ore(mat) or weight <= 0.0:
+				return []
+			weights[mat] = weight
+			total += weight
+		if total <= 0.0:
+			return []
+		var thresholds: Dictionary = {}
+		var cumulative: float = 0.0
+		for mat in weights:
+			cumulative += float(weights[mat]) / total
+			thresholds[mat] = cumulative
+		result.append(thresholds)
+	return result
+
+
+func pick_configured_ore(ring: int, roll: float) -> int:
+	if ring < 0 or ring >= ore_distribution_by_ring.size():
+		return -1
+	var thresholds: Dictionary = ore_distribution_by_ring[ring]
+	var last_mat: int = -1
+	for mat in thresholds:
+		last_mat = int(mat)
+		if roll < float(thresholds[mat]):
+			return last_mat
+	return last_mat
+
+
 static func for_level(lvl: int) -> BiomeConfig:
 	var cfg := BiomeConfig.new()
 	cfg.level = clampi(lvl, 1, 5)
@@ -63,7 +110,7 @@ static func for_level(lvl: int) -> BiomeConfig:
 	match cfg.level:
 		1:
 			cfg.biome_name = "Сырые катакомбы"
-			cfg.rock_color = Color(0.44, 0.36, 0.28)
+			cfg.rock_color = Color("#505e69")
 			cfg.hard_rock_color = Color(0.29, 0.31, 0.36)
 			cfg.floor_primary = Color(0.22, 0.19, 0.16)
 			cfg.floor_secondary = Color(0.13, 0.14, 0.15)
@@ -135,6 +182,12 @@ static func for_level(lvl: int) -> BiomeConfig:
 		var d: Dictionary = db.get_level_def(cfg.level)
 		if not d.is_empty():
 			cfg.biome_name = db.get_biome_display_name(cfg.level)
+			var profile: Dictionary = db.get_wall_profile(str(d.get("wall_profile", "")))
+			cfg.strata_slope = Vector2(profile.get("slope_x", cfg.strata_slope.x), profile.get("slope_z", cfg.strata_slope.y))
+			cfg.strata_strength = clampf(profile.get("strata_strength", cfg.strata_strength), 0.0, 1.5)
+			cfg.fracture_strength = clampf(profile.get("fracture_strength", cfg.fracture_strength), 0.0, 1.0)
+			cfg.roughness_offset = clampf(profile.get("roughness_offset", cfg.roughness_offset), -1.0, 1.0)
+			cfg.scree_chance = clampf(profile.get("scree_chance", cfg.scree_chance), 0.0, 1.0)
 			if d.has("rock_color"): cfg.rock_color = Color(str(d["rock_color"]))
 			if d.has("hard_rock_color"): cfg.hard_rock_color = Color(str(d["hard_rock_color"]))
 			if d.has("bedrock_color"): cfg.bedrock_color = Color(str(d["bedrock_color"]))
@@ -147,6 +200,7 @@ static func for_level(lvl: int) -> BiomeConfig:
 			cfg.next_tier_ore = _resolve_ore_mat(db, str(d.get("next_tier_ore", "")), cfg.next_tier_ore) if str(d.get("next_tier_ore", "")) != "" else -1
 			cfg.main_ores = _resolve_ore_list(db, d.get("main_ores", []), cfg.main_ores)
 			cfg.prev_tier_ores = _resolve_ore_list(db, d.get("prev_tier_ores", []), cfg.prev_tier_ores)
+			cfg.ore_distribution_by_ring = _resolve_ore_distribution(db, d.get("ore_distribution_by_ring", []))
 			cfg.allow_singulit = bool(d.get("allow_singulit", cfg.allow_singulit))
 			cfg.hard_rock_bias = float(d.get("hard_rock_bias", cfg.hard_rock_bias))
 			cfg.cave_openness = float(d.get("cave_openness", cfg.cave_openness))

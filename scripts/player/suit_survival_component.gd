@@ -54,12 +54,10 @@ const SPRINT_O2_MULT: float = 1.6
 const EXHAUST_RECOVER_RATIO: float = 0.20
 const SPRINT_SPEED_BONUS: float = 0.55
 
-const ADRENALINE_DUR: float = 45.0
-const COAGULANT_DUR: float = 60.0
+const ADRENALINE_DUR: float = 60.0
+const COAGULANT_DUR: float = 15.0
 const ADRENALINE_SPEED_BONUS: float = 0.30
 const ADRENALINE_DIG_BONUS: float = 0.35
-const ADRENALINE_O2_MALUS: float = 0.25
-const COAGULANT_BREACH_REDUCTION: float = 0.60
 
 var breaches: int = 0
 var is_dead: bool = false
@@ -162,6 +160,8 @@ func _process(delta: float) -> void:
 		return
 
 	var scfg: Dictionary = _surv_cfg()
+	# Учитываем остаток до обновления баффов, чтобы точно обработать их окончание.
+	var suffocation_pause: float = get_buff_time_remaining("coagulant")
 	var buffs_updated: bool = _tick_buffs(delta)
 	_update_stamina(delta)
 
@@ -195,7 +195,7 @@ func _process(delta: float) -> void:
 
 		var grace: float = float(scfg.get("suffocation_grace_sec", SUFFOCATION_GRACE))
 		if oxygen <= 0.0:
-			suffocation_timer += delta
+			suffocation_timer += maxf(delta - suffocation_pause, 0.0)
 			_was_suffocating = true
 			var left: float = maxf(grace - suffocation_timer, 0.0)
 			suffocation_changed.emit(true, left, grace)
@@ -316,6 +316,19 @@ func has_buff(buff_id: String) -> bool:
 
 func get_buff_time_remaining(buff_id: String) -> float:
 	return active_buffs.get(buff_id, 0.0)
+
+func can_use_coagulant() -> bool:
+	if is_dead or safe_zone or not _was_suffocating:
+		return false
+	var current_oxygen: float = inventory.get_o2_fill().x if inventory != null else oxygen
+	return current_oxygen <= 0.0
+
+func extend_coagulant(duration: float) -> void:
+	apply_buff("coagulant", get_buff_time_remaining("coagulant") + duration)
+
+func restore_suffocation_timer(elapsed: float) -> void:
+	suffocation_timer = maxf(elapsed, 0.0) if oxygen <= 0.0 else 0.0
+	_was_suffocating = oxygen <= 0.0 and (suffocation_timer > 0.0 or has_buff("coagulant"))
 
 
 func take_suit_hit(integrity_damage: float, add_breach: bool = true) -> void:
@@ -485,18 +498,9 @@ func _tick_buffs(delta: float) -> bool:
 
 func _compute_o2_drain(delta: float) -> float:
 	var scfg: Dictionary = _surv_cfg()
-	var bcfg: Dictionary = _buff_cfg()
 	var drain: float = float(scfg.get("base_o2_drain", BASE_O2_DRAIN)) * env_o2_drain_mult
 	var breach_leak: float = float(scfg.get("breach_o2_leak", BREACH_O2_LEAK))
-
-	if active_buffs.has("coagulant"):
-		var red: float = float(bcfg.get("coagulant_breach_reduction", COAGULANT_BREACH_REDUCTION))
-		drain += breaches * breach_leak * (1.0 - red)
-	else:
-		drain += breaches * breach_leak
-
-	if active_buffs.has("adrenaline"):
-		drain *= (1.0 + float(bcfg.get("adrenaline_o2_malus", ADRENALINE_O2_MALUS)))
+	drain += breaches * breach_leak
 
 	var thr: float = float(scfg.get("food_water_penalty_threshold", FOOD_WATER_PENALTY_THRESHOLD))
 	if food < thr or water < thr:

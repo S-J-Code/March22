@@ -14,6 +14,7 @@ var armor_tier: int = 1
 var flashlight_tier: int = 1
 var boots_tier: int = 1
 var sorter_tier: int = 1
+var lift_beacon_tier: int = 1
 
 const ELEVATOR_UNLOCK_RECIPES: Dictionary = {
 	2: [
@@ -110,6 +111,7 @@ func get_upgrade_tier(upgrade_id: String) -> int:
 		"flashlight": return flashlight_tier
 		"boots": return boots_tier
 		"sorter": return sorter_tier
+		"lift_beacon": return lift_beacon_tier
 		_: return 1
 
 
@@ -253,6 +255,7 @@ func get_save_data() -> Dictionary:
 		"flashlight_tier": flashlight_tier,
 		"boots_tier": boots_tier,
 		"sorter_tier": sorter_tier,
+		"lift_beacon_tier": lift_beacon_tier,
 	}
 
 
@@ -265,4 +268,5 @@ func load_save_data(d: Dictionary) -> void:
 	flashlight_tier = clampi(int(d.get("flashlight_tier", 1)), 1, mt)
 	boots_tier = clampi(int(d.get("boots_tier", 1)), 1, mt)
 	sorter_tier = clampi(int(d.get("sorter_tier", 1)), 1, mt)
+	lift_beacon_tier = clampi(int(d.get("lift_beacon_tier", 1)), 1, 3)
 	progression_changed.emit()
