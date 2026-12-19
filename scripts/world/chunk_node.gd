@@ -653,7 +653,6 @@ func _build_lava_steam(data: ChunkData) -> void:
 				break
 		if pts.size() >= 2:
 			break
-	_update_lava_heat(pts)
 	# Prefer water/lava contact and hot shore cells within the existing emitter budget.
 	var contact := _find_hot_shore(data, true)
 	var shore := _find_hot_shore(data, false)
@@ -667,6 +666,7 @@ func _build_lava_steam(data: ChunkData) -> void:
 			pts.append(shore)
 		else:
 			pts[1] = shore
+	_update_lava_heat(pts)
 	for index in range(pts.size()):
 		var p: Vector3 = pts[index]
 		if index < _lava_steam.size():
@@ -754,11 +754,17 @@ static func _ensure_steam_resources() -> void:
 	img.generate_mipmaps()
 	var mat := StandardMaterial3D.new()
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
 	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
 	mat.vertex_color_use_as_albedo = true
 	mat.albedo_color = Color(0.55, 0.34, 0.24, 0.22)
-	mat.albedo_texture = ImageTexture.create_from_image(img)
+	var puff_texture := ImageTexture.create_from_image(img)
+	mat.albedo_texture = puff_texture
+	# Warm self-light suggests nearby lava without adding lights per emitter.
+	mat.emission_enabled = true
+	mat.emission = Color(0.32, 0.12, 0.045)
+	mat.emission_energy_multiplier = 0.18
+	mat.emission_texture = puff_texture
 	_steam_mesh = QuadMesh.new()
 	_steam_mesh.size = Vector2(0.85, 0.85)
 	_steam_mesh.material = mat

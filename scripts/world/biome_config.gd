@@ -116,7 +116,7 @@ static func for_level(lvl: int) -> BiomeConfig:
 			cfg.floor_secondary = Color(0.13, 0.14, 0.15)
 			cfg.floor_accent = Color(0.10, 0.18, 0.20)
 			cfg.water_threshold = 0.42
-			cfg.lava_threshold = 2.0
+			cfg.lava_threshold = 0.35
 			cfg.tier_ore = ChunkData.MaterialType.ORE_KORIT
 			cfg.next_tier_ore = ChunkData.MaterialType.ORE_VALF
 			cfg.hard_rock_bias = -0.05

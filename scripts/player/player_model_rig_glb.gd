@@ -1,6 +1,6 @@
 class_name PlayerModelRigGLB extends PlayerModelRig
 # GLB-тело поверх PlayerModelRig. Родитель по-прежнему считает позы, но на невидимых
-# «прокси»-узлах; ноги берутся из клипов, а руки, голова и доворот торса переносятся
+# «прокси»-узлах; ноги берутся из клипов или IK, а руки, голова и доворот торса переносятся
 # с прокси на кости. Инструменты, рюкзак и колбы строит код родителя.
 # Нет файла или нужных костей: строится старый процедурный риг.
 
@@ -10,6 +10,7 @@ static var idle_animation_path: String = "res://animations/player_idle.tres"
 static var walk_animation_path: String = "res://animations/player_walk.tres"
 
 const LIMB_CUTTER = preload("res://scripts/player/skinned_limb_cutter.gd")
+const ProceduralMotion = preload("res://scripts/player/player_procedural_motion.gd")
 const BACKPACK_MODEL_PATH := "res://assets/models/equipment/backpack.glb"
 const DRILL_MODEL_PATH := "res://assets/models/equipment/disintegrator.glb"
 const BATTERY_MODEL_PATH := "res://assets/models/equipment/battery.glb"
@@ -54,6 +55,22 @@ var _cut: Dictionary = {}              # ключи уже отрезанных 
 var _left_grips: Dictionary = {}
 var _grip_nodes: Dictionary = {}
 var _hand_scene_grips: Dictionary = {} # трансформации Grip_* из редакторской сцены
+var _motion: ProceduralMotion
+var _pelvis: int
+var _legs: Array[LegChain] = []
+var _skel_to_gait: Transform3D
+var _gait_to_skel: Transform3D
+var _hands_busy: bool = false
+
+
+class LegChain:
+	var thigh: int
+	var shin: int
+	var foot: int
+	var upper_length: float
+	var lower_length: float
+	var upper_direction: Vector3
+	var lower_direction: Vector3
 
 
 func _headlamp_parent() -> Node3D:
@@ -122,6 +139,7 @@ func _build_rig() -> void:
 	_apply_hand_scene_grip("Grip_Pickaxe", _pickaxe_node)
 
 	_build_proxies()
+	_setup_motion()
 	var mod := PoseModifier.new()
 	mod.rig = self
 	_skel.add_child(mod)
@@ -303,6 +321,65 @@ func _skel_to_rig() -> Transform3D:
 
 func _rest_pos(key: String) -> Vector3:
 	return _skel_to_rig() * _skel.get_bone_global_rest(_bones[key]).origin
+
+
+func _find_leg_bone(names: Array[String]) -> int:
+	for bare_name in names:
+		for prefix in ["", "mixamorig_", "mixamorig:"]:
+			var index: int = _skel.find_bone(prefix + bare_name)
+			if index >= 0:
+				return index
+	return -1
+
+
+func _setup_motion() -> void:
+	_pelvis = _find_leg_bone(["Hips", "Pelvis"])
+	_skel_to_gait = _skel_to_rig()
+	_gait_to_skel = _skel_to_gait.affine_inverse()
+	var motion := ProceduralMotion.new()
+	var half_stride: float = INF
+	for side: String in ["Left", "Right"]:
+		var leg := LegChain.new()
+		leg.thigh = _find_leg_bone([side + "UpLeg", side + "Thigh"])
+		leg.shin = _find_leg_bone([side + "Leg", side + "Shin", side + "Calf"])
+		leg.foot = _find_leg_bone([side + "Foot"])
+		var toe: int = _find_leg_bone([side + "ToeBase", side + "Toe"])
+		if _pelvis < 0 or min(leg.thigh, leg.shin, leg.foot, toe) < 0 \
+				or _skel.get_bone_parent(leg.thigh) != _pelvis \
+				or _skel.get_bone_parent(leg.shin) != leg.thigh \
+				or _skel.get_bone_parent(leg.foot) != leg.shin \
+				or _skel.get_bone_parent(toe) != leg.foot:
+			push_warning("PlayerModelRigGLB: неполная цепь ноги %s, используется анимация из клипов" % side)
+			_legs.clear()
+			return
+		var hip: Vector3 = _skel_to_gait * _skel.get_bone_global_rest(leg.thigh).origin
+		var knee: Vector3 = _skel_to_gait * _skel.get_bone_global_rest(leg.shin).origin
+		var foot: Vector3 = _skel_to_gait * _skel.get_bone_global_rest(leg.foot).origin
+		leg.upper_length = hip.distance_to(knee)
+		leg.lower_length = knee.distance_to(foot)
+		if minf(leg.upper_length, leg.lower_length) < 0.001:
+			push_warning("PlayerModelRigGLB: нулевая длина кости ноги %s" % side)
+			_legs.clear()
+			return
+		leg.upper_direction = (knee - hip).normalized()
+		leg.lower_direction = (foot - knee).normalized()
+		var reach: float = ProceduralMotion.MAX_REACH * (leg.upper_length + leg.lower_length)
+		var dy: float = maxf(0.0, hip.y - foot.y - ProceduralMotion.STAND_DROP - ProceduralMotion.SNEAK_DROP)
+		half_stride = minf(half_stride, sqrt(maxf(reach * reach - dy * dy, 0.0025)))
+		_legs.append(leg)
+		motion.rest_ankle.append(foot)
+		motion.rest_toe.append(_skel_to_gait * _skel.get_bone_global_rest(toe).origin)
+	motion.half_stride = half_stride
+	_motion = motion
+	_reset_motion()
+
+
+func _reset_motion() -> void:
+	if _motion == null:
+		return
+	var has_idle: bool = clips.has("idle")
+	_motion.reset(not has_idle)
+	_motion.update(0.0, Vector3.ZERO, false, true, 0.0, has_idle, false)
 
 
 # Смещаем точку хвата от запястья к ладони, используя кость кончика пальца.
@@ -577,10 +654,20 @@ func _apply_pose(skel: Skeleton3D) -> void:
 	var to_skel: Basis = _skel_to_rig().basis.orthonormalized().inverse()
 	if not _is_dead_pose:
 		var up: Vector3 = (to_skel * Vector3.UP).normalized()
+		var procedural: float = _motion.weight if _motion != null else 0.0
+		if procedural > 0.0:
+			_apply_procedural_legs(skel, procedural)
 		_rotate_bone(skel, _bones["spine"], Basis(up, _torso.rotation.y))
-		var w: float = _arm_weight
+		var torso_rotation: Vector3 = _torso.rotation
+		if procedural > 0.0:
+			var lean_axis: Vector3 = _gait_to_skel.basis * Vector3.RIGHT
+			_rotate_bone(skel, _bones["spine"], Basis(lean_axis.normalized(), -_motion.lean * procedural))
+			_rotate_bone(skel, _bones["head"], Basis(up, _motion.head_yaw * procedural))
+			if not _hands_busy:
+				torso_rotation.x = lerpf(torso_rotation.x, -_motion.lean, procedural)
+		var w: float = maxf(_arm_weight, procedural)
 		if w > 0.001:
-			var torso: Basis = _hips.basis * _torso.basis
+			var torso: Basis = _hips.basis * Basis.from_euler(torso_rotation, _torso.rotation_order)
 			for side in ["l", "r"]:
 				var arm: Node3D = _arm_l if side == "l" else _arm_r
 				var fore: Node3D = _forearm_l if side == "l" else _forearm_r
@@ -602,6 +689,10 @@ func _apply_pose(skel: Skeleton3D) -> void:
 					_orient_arm(skel, "forearm_" + dest, to_skel * lower, w)
 					_orient_arm(skel, "hand_" + dest, to_skel * lower, w)
 					continue
+				if procedural > 0.0 and not _hands_busy:
+					var spread: float = -1.0 if side == "l" else 1.0
+					var jump_pose := Vector3(_motion.arm_lift * 0.85, 0.0, _motion.arm_spread * spread * 0.45)
+					upper = torso * Basis.from_euler(jump_pose) * arm.basis.orthonormalized()
 				_aim_bone(skel, _bones["arm_" + side], _bones["forearm_" + side],
 					to_skel * (upper * Vector3.DOWN), w)
 				_aim_bone(skel, _bones["forearm_" + side], _bones["hand_" + side],
@@ -615,6 +706,54 @@ func _apply_pose(skel: Skeleton3D) -> void:
 	_posed.resize(skel.get_bone_count())
 	for i in skel.get_bone_count():
 		_posed[i] = skel.get_bone_global_pose(i)
+
+
+func _apply_procedural_legs(skel: Skeleton3D, weight: float) -> void:
+	var pelvis: Transform3D = skel.get_bone_global_pose(_pelvis)
+	var rest: Transform3D = skel.get_bone_global_rest(_pelvis)
+	var target: Vector3 = rest.origin + _gait_to_skel.basis * _motion.hips_offset
+	pelvis.origin = pelvis.origin.lerp(target, weight)
+	skel.set_bone_global_pose(_pelvis, pelvis)
+	for side in 2:
+		_solve_leg(skel, _legs[side], side, weight)
+
+
+func _solve_leg(skel: Skeleton3D, leg: LegChain, side: int, weight: float) -> void:
+	var hip: Vector3 = _skel_to_gait * skel.get_bone_global_pose(leg.thigh).origin
+	var offset: Vector3 = _motion.ankle[side] - hip
+	var axis: Vector3 = offset.normalized() if offset.length_squared() > 0.000001 else Vector3.DOWN
+	var l1: float = leg.upper_length
+	var l2: float = leg.lower_length
+	var distance: float = clampf(offset.length(), absf(l1 - l2) + 0.0001, (l1 + l2) * ProceduralMotion.MAX_REACH)
+	var pole := Vector3(-0.12 if side == 0 else 0.12, 0.0, -1.0)
+	var bend: Vector3 = pole.slide(axis).normalized()
+	if bend.is_zero_approx():
+		bend = Vector3.UP.slide(axis).normalized()
+	var along: float = (l1 * l1 - l2 * l2 + distance * distance) / (2.0 * distance)
+	var knee: Vector3 = axis * along + bend * sqrt(maxf(0.0, l1 * l1 - along * along))
+	var upper: Basis = Basis(Quaternion(leg.upper_direction, knee.normalized()))
+	var lower: Basis = Basis(Quaternion(leg.lower_direction, (axis * distance - knee).normalized()))
+	# Сначала вычисляем полную IK-позу, затем смешиваем локальные повороты с клипом.
+	var thigh_clip: Quaternion = skel.get_bone_pose_rotation(leg.thigh)
+	var shin_clip: Quaternion = skel.get_bone_pose_rotation(leg.shin)
+	var foot_clip: Quaternion = skel.get_bone_pose_rotation(leg.foot)
+	_set_leg_rotation(skel, leg.thigh, upper)
+	_set_leg_rotation(skel, leg.shin, lower)
+	_set_leg_rotation(skel, leg.foot, Basis(Vector3.RIGHT, -_motion.roll[side]))
+	var thigh_ik: Quaternion = skel.get_bone_pose_rotation(leg.thigh)
+	var shin_ik: Quaternion = skel.get_bone_pose_rotation(leg.shin)
+	var foot_ik: Quaternion = skel.get_bone_pose_rotation(leg.foot)
+	skel.set_bone_pose_rotation(leg.thigh, thigh_clip.slerp(thigh_ik, weight))
+	skel.set_bone_pose_rotation(leg.shin, shin_clip.slerp(shin_ik, weight))
+	skel.set_bone_pose_rotation(leg.foot, foot_clip.slerp(foot_ik, weight))
+
+
+func _set_leg_rotation(skel: Skeleton3D, bone: int, rotation: Basis) -> void:
+	var pose: Transform3D = skel.get_bone_global_pose(bone)
+	var to_skel: Basis = _gait_to_skel.basis.orthonormalized()
+	var rest: Basis = skel.get_bone_global_rest(bone).basis
+	pose.basis = to_skel * rotation * to_skel.inverse() * rest
+	skel.set_bone_global_pose(bone, pose)
 
 
 func _rotate_bone(skel: Skeleton3D, bone: int, rot: Basis) -> void:
@@ -656,6 +795,31 @@ func _drive_legs(speed: float, sprinting: bool, sneaking: bool, backward: bool, 
 		_play("walk", sign_ * speed / WALK_REF_SPEED)
 
 
+func _drive_motion(delta: float, velocity: Vector3, sprinting: bool, sneaking: bool,
+		backward: bool, on_floor: bool, vel_y: float, starved: bool = false) -> void:
+	var speed: float = velocity.length()
+	if _motion == null:
+		_drive_legs(speed, sprinting, sneaking, backward, starved)
+		return
+	_model.rotation.y = MODEL_YAW + _hips.rotation.y
+	var moving: bool = speed > 0.25
+	var key: String = "idle"
+	var reference_speed: float = WALK_REF_SPEED
+	if moving:
+		key = "walk"
+		if starved and clips.has("unsteady_walk"):
+			key = "unsteady_walk"
+		elif sprinting and clips.has("run"):
+			key = "run"
+			reference_speed = RUN_REF_SPEED
+	var gait_velocity: Vector3 = Basis(Vector3.UP, -_hips.rotation.y) * velocity
+	_motion.update(delta, gait_velocity, sneaking, on_floor, vel_y, clips.has(key), moving)
+	if _motion.weight >= 1.0:
+		_rest_pose()
+	elif clips.has(key):
+		_play(key, speed / reference_speed * (-1.0 if backward else 1.0) if moving else 1.0)
+
+
 func update_animation_v2(
 	delta: float,
 	move_vel: Vector3,
@@ -673,10 +837,12 @@ func update_animation_v2(
 		is_drilling, is_firing_flamer, is_sneaking, is_exhausted)
 	if not is_glb or _is_dead_pose:
 		return
-	var busy: bool = _equipped_tool != EquippedTool.NONE or _action_anim != ActionAnim.NONE \
+	_hands_busy = _equipped_tool != EquippedTool.NONE or _action_anim != ActionAnim.NONE \
 		or _throw_swing_t > 0.0 or _melee_swing_t > 0.0
-	_arm_weight = lerpf(_arm_weight, 1.0 if busy else 0.0, clampf(12.0 * delta, 0.0, 1.0))
-	_drive_legs(Vector2(move_vel.x, move_vel.z).length(), is_sprinting, is_sneaking, _walk_phase < phase, oxygen_starved)
+	_arm_weight = lerpf(_arm_weight, float(_hands_busy), clampf(12.0 * delta, 0.0, 1.0))
+	var local_velocity: Vector3 = global_transform.basis.orthonormalized().inverse() * Vector3(move_vel.x, 0.0, move_vel.z)
+	local_velocity.y = 0.0
+	_drive_motion(delta, local_velocity, is_sprinting, is_sneaking, _walk_phase < phase, on_floor, vel_y, oxygen_starved)
 
 
 func update_zombie_animation(delta: float, horiz_speed: float, is_sprinting: bool,
@@ -684,8 +850,9 @@ func update_zombie_animation(delta: float, horiz_speed: float, is_sprinting: boo
 	super.update_zombie_animation(delta, horiz_speed, is_sprinting, is_winding_up, strike_timer)
 	if not is_glb:
 		return
+	_hands_busy = true
 	_arm_weight = 1.0
-	_drive_legs(horiz_speed, is_sprinting, false, false)
+	_drive_motion(delta, Vector3.FORWARD * horiz_speed, is_sprinting, false, false, true, 0.0)
 
 
 # Труп зомби: анимация больше не тикает, поэтому замораживаем позу.
@@ -711,6 +878,8 @@ func play_death_fall() -> void:
 func reset_death_pose() -> void:
 	super.reset_death_pose()
 	if is_glb:
+		_reset_motion()
+		_hands_busy = false
 		_arm_weight = 0.0
 		_clip = ""
 		if not _play("idle", 1.0):

@@ -1,5 +1,6 @@
 extends Node
 
+const STEP: float = 1.0 / 60.0
 var failures := 0
 
 func check(c: bool, label: String) -> void:
@@ -17,7 +18,92 @@ func _ready() -> void:
 	check(player._model_rig is PlayerModelRigGLB and player._model_rig.is_glb, "player scene loads real GLB")
 	check(player.collision_layer == 4, "player physics layer is unchanged")
 	check(player._model_rig._backpack_node != null and player._model_rig._ore_canister_node != null and player._model_rig._slag_canister_node != null, "backpack and canisters are built")
+	await _check_motion(player._model_rig as PlayerModelRigGLB)
 	player.queue_free()
 	await get_tree().process_frame
 	print("FAILURES: ", failures)
 	get_tree().quit(failures)
+
+
+func _tick(rig: PlayerModelRigGLB, velocity: Vector3, on_floor: bool = true,
+		vel_y: float = 0.0, sneak: bool = false, sprint: bool = false) -> void:
+	rig.update_animation_v2(STEP, velocity, -rig.global_transform.basis.z, sprint, on_floor,
+		vel_y, false, false, sneak)
+	await get_tree().process_frame
+
+
+func _pelvis_height(rig: PlayerModelRigGLB) -> float:
+	return (rig._skel_to_gait * rig._posed[rig._pelvis].origin).y
+
+
+func _toe(rig: PlayerModelRigGLB, side: int) -> Vector3:
+	var name_: String = "Left" if side == 0 else "Right"
+	var index: int = rig._skel.find_bone("mixamorig_" + name_ + "ToeBase")
+	return rig._skel_to_gait * rig._posed[index].origin
+
+
+func _check_motion(rig: PlayerModelRigGLB) -> void:
+	check(rig._motion != null and rig._legs.size() == 2, "all nine motion bones resolved on player.glb")
+	if rig._motion == null:
+		return
+	var motion := rig._motion
+	var stand_height: float = _pelvis_height(rig)
+	var contact_count: Array[int] = [0]
+	motion.foot_planted.connect(func(_side: int) -> void: contact_count[0] += 1)
+	for direction in [Vector3.FORWARD, Vector3.BACK, Vector3.LEFT, Vector3.RIGHT]:
+		var velocity: Vector3 = rig.global_transform.basis * direction * 1.82
+		for i in 30:
+			await _tick(rig, velocity, true, 0.0, true)
+		var contact_error: float = 0.0
+		var length_error: float = 0.0
+		var planted_speed_error: float = 0.0
+		var planted_samples: int = 0
+		var previous: Vector3 = _toe(rig, 0)
+		for i in 60:
+			var last_roll: float = motion.roll[0]
+			await _tick(rig, velocity, true, 0.0, true)
+			var toe: Vector3 = _toe(rig, 0)
+			if motion.roll[0] < 0.001 and last_roll < 0.001:
+				var phase: float = motion._phase
+				if phase > 0.22 and phase < 0.43:
+					contact_error = maxf(contact_error, absf(toe.y - motion.rest_toe[0].y))
+					var local_velocity: Vector3 = Basis(Vector3.UP, -rig._hips.rotation.y) * direction * 1.82
+					planted_speed_error = maxf(planted_speed_error, ((toe - previous) / STEP + local_velocity).length())
+					planted_samples += 1
+			previous = toe
+			var leg := rig._legs[0]
+			var length: float = rig._posed[leg.thigh].origin.distance_to(rig._posed[leg.shin].origin)
+			length_error = maxf(length_error, absf(length - leg.upper_length))
+		check(planted_samples > 0 and contact_error < 0.015 and planted_speed_error < 0.15,
+			"planted foot %s: height error %.4f m, slip %.4f m/s" % [direction, contact_error, planted_speed_error])
+		check(length_error < 0.001, "thigh length preserved during sneak %s" % direction)
+	check(contact_count[0] > 0 and _pelvis_height(rig) < stand_height - 0.04 and not rig._anim.is_playing(),
+		"sneak lowers hips and produces contacts without a clip")
+	for i in 30:
+		await _tick(rig, Vector3.ZERO)
+	var before_jump: float = _pelvis_height(rig)
+	var contacts_before_jump: int = contact_count[0]
+	var apex: float = 0.0
+	for i in 42:
+		var vy: float = 5.6 - 16.0 * STEP * i
+		await _tick(rig, Vector3.ZERO, false, vy)
+		if absf(vy) < 0.3:
+			apex = maxf(apex, _toe(rig, 0).y - motion.rest_toe[0].y)
+	check(apex > 0.24 and motion.in_air and motion.arm_lift >= 0.0, "apex tucks feet %.3f m" % apex)
+	var landing: float = before_jump
+	for i in 25:
+		await _tick(rig, Vector3.ZERO)
+		landing = minf(landing, _pelvis_height(rig))
+	check(before_jump - landing > 0.09 and before_jump - landing < 0.26,
+		"landing lowers hips %.3f m" % (before_jump - landing))
+	check(contact_count[0] == contacts_before_jump and absf(_toe(rig, 0).y - motion.rest_toe[0].y) < 0.005,
+		"landing keeps feet on the floor without emitting gait contacts")
+	for i in 45:
+		await _tick(rig, Vector3.ZERO)
+	check(rig._anim.current_animation == "Idle_Relaxed" and motion.weight == 0.0, "settles back to authored idle")
+	await _tick(rig, Vector3.ZERO, false, -0.4)
+	await _tick(rig, Vector3.ZERO, true)
+	check(not motion.in_air and motion.dip == 0.0, "short floor gap is ignored")
+	for i in 16:
+		await _tick(rig, Vector3.ZERO, false, -0.3 - i * 0.24)
+	check(motion.in_air and _toe(rig, 0).y > motion.rest_toe[0].y + 0.02, "fall without a jump tucks feet")
