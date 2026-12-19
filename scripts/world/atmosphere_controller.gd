@@ -13,7 +13,26 @@ var _air_proc: ParticleProcessMaterial = null
 var _air_mat: StandardMaterial3D = null
 var _current_level: int = -1
 var _local_mist: FogVolume
-var _mist_material: FogMaterial
+var _mist_material: ShaderMaterial
+const MIST_SHADER_CODE: String = """
+shader_type fog;
+uniform sampler3D density_noise : repeat_enable, filter_linear;
+uniform vec4 mist_color : source_color = vec4(0.42, 0.45, 0.50, 1.0);
+uniform float mist_density = 0.025;
+void fog() {
+	// World-space advection keeps clouds continuous when the volume is recentered.
+	vec3 flow = vec3(0.18, 0.015, 0.09) * TIME;
+	vec3 sample_pos = (WORLD_POSITION - flow) * vec3(0.085, 0.22, 0.085);
+	float cloud = texture(density_noise, sample_pos).r;
+	float shape = smoothstep(0.24, 0.76, cloud);
+	vec3 edge = abs(UVW * 2.0 - 1.0);
+	float border = 1.0 - smoothstep(0.55, 1.0, max(edge.x, edge.z));
+	float height = smoothstep(0.0, 0.16, UVW.y) * (1.0 - smoothstep(0.32, 0.90, UVW.y));
+	DENSITY = mist_density * shape * border * height;
+	ALBEDO = mist_color.rgb;
+	EMISSION = vec3(0.0);
+}
+"""
 var _grade_target := Vector4(1.05, 1.06, 0.98, 0.55)
 var _grade_current := Vector4(1.05, 1.06, 0.98, 0.55)
 
@@ -428,11 +447,11 @@ func _build_local_mist() -> void:
 		_mist_cache.depth = 64
 		_mist_cache.seamless = true
 		_mist_cache.noise = noise
-	_mist_material = FogMaterial.new()
-	_mist_material.density = 0.025
-	_mist_material.density_texture = _mist_cache
-	_mist_material.edge_fade = 0.35
-	_mist_material.height_falloff = 0.8
+	var shader := Shader.new()
+	shader.code = MIST_SHADER_CODE
+	_mist_material = ShaderMaterial.new()
+	_mist_material.shader = shader
+	_mist_material.set_shader_parameter("density_noise", _mist_cache)
 	_local_mist = FogVolume.new()
 	_local_mist.name = "LocalBiomeMist"
 	_local_mist.shape = RenderingServer.FOG_VOLUME_SHAPE_BOX
@@ -449,8 +468,8 @@ func _update_local_mist(level_num: int) -> void:
 	if level_num <= 0:
 		return
 	var preset: Dictionary = _mine_preset(level_num)
-	_mist_material.albedo = preset["fog_albedo"] as Color
-	_mist_material.density = float(preset["fog_density"]) * 0.65
+	_mist_material.set_shader_parameter("mist_color", preset["fog_albedo"] as Color)
+	_mist_material.set_shader_parameter("mist_density", float(preset["fog_density"]) * 0.65)
 
 
 func _process(delta: float) -> void:
