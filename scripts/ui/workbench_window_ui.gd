@@ -806,7 +806,7 @@ func _make_item_icon(item_id: String, px: int = 40, badge_count: int = 1, custom
 		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		holder.add_child(badge)
 
-	panel.tooltip_text = custom_tooltip if not custom_tooltip.is_empty() else _item_display_name(item_id)
+	panel.tooltip_text = _item_tooltip_text(item_id, custom_tooltip)
 	return panel
 
 
@@ -855,7 +855,8 @@ func _make_ingredient_chips(ingredients: Array) -> HFlowContainer:
 		cnt.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		hb.add_child(cnt)
 
-		chip.tooltip_text = "%s: %d / %d" % [ing_name, have, need]
+		chip.tooltip_text = _item_tooltip_text(iid, "%s: %d / %d" % [ing_name, have, need])
+		cnt.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		flow.add_child(chip)
 	return flow
 
@@ -875,6 +876,28 @@ func _item_display_name(item_id: String) -> String:
 	if db != null:
 		return str(db.call("get_item_display_name", item_id))
 	return item_id
+
+
+# Единый источник описания для карточек и подсказок верстака.
+func _item_description(item: ItemData) -> String:
+	if item == null:
+		return ""
+	var lines := PackedStringArray()
+	for value: String in [item.short_description, item.detailed_description, item.usage_hint]:
+		var line: String = value.strip_edges()
+		if not line.is_empty() and not lines.has(line):
+			lines.append(line)
+	return "\n".join(lines)
+
+
+func _item_tooltip_text(item_id: String, heading: String = "") -> String:
+	var title: String = heading if not heading.is_empty() else _item_display_name(item_id)
+	var db: Variant = _db()
+	if db == null:
+		return title
+	var item: ItemData = db.call("make_item_data", item_id) as ItemData
+	var description: String = _item_description(item)
+	return title if description.is_empty() else title + "\n" + description
 
 
 # ── Карточки крафта ──────────────────────────────────────────
@@ -936,21 +959,14 @@ func _make_craft_card(rec: Dictionary) -> PanelContainer:
 	title.add_theme_font_size_override("font_size", 13)
 	info.add_child(title)
 
-	# Био-лаборатория: назначение препарата видно прямо в карточке крафта.
-	var bio_desc: String = ""
-	match str(rec.get("id", "")):
-		"craft_adrenaline":
-			bio_desc = "СТИМУЛЯТОР • 60 сек\n+30% к скорости и +35% к бурению."
-		"craft_coagulant":
-			bio_desc = "ПАУЗА УДУШЬЯ • 15 сек\nПриостанавливает отсчёт до смерти. Повторные инъекции добавляют время."
-		"craft_echolocator":
-			bio_desc = "СЕНСОРНОЕ УСИЛЕНИЕ\nУсиливает восприятие в темноте. Синтезируется из эхо-железы нетопыря."
-	if not bio_desc.is_empty():
+	# Назначение результата берём из той же базы, что и подсказки.
+	var description: String = _item_description(out_item)
+	if not description.is_empty():
 		var desc := Label.new()
-		desc.text = bio_desc
+		desc.text = description
 		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		desc.add_theme_font_size_override("font_size", 11)
-		desc.modulate = Color(0.55, 0.88, 0.92)
+		desc.modulate = Color(0.55, 0.88, 0.92) if is_bio else UITheme.COL_TEXT_MUTED
 		info.add_child(desc)
 
 	var can_craft: bool = true
