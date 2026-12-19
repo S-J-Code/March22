@@ -587,55 +587,72 @@ func _ready() -> void:
 	header_c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vb_c.add_child(header_c)
 
-	var h_ore := HBoxContainer.new()
-	h_ore.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var l_ore := Label.new()
-	l_ore.text = "ORE"
-	l_ore.custom_minimum_size = Vector2(32, 0)
-	l_ore.modulate = Color(0.25, 0.75, 1.0)
-	l_ore.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	h_ore.add_child(l_ore)
-	_ore_bar = ProgressBar.new()
-	_ore_bar.custom_minimum_size = Vector2(100, 16)
-	_ore_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_ore_bar.show_percentage = false
-	_ore_bar.max_value = 100.0
-	_ore_bar.value = 0.0
-	_ore_bar.modulate = Color(0.25, 0.75, 1.0)
-	_ore_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	h_ore.add_child(_ore_bar)
-	_ore_label = Label.new()
-	_ore_label.custom_minimum_size = Vector2(110, 0)
-	_ore_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_ore_label.modulate = Color(0.7, 0.9, 1.0)
-	_ore_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	h_ore.add_child(_ore_label)
-	vb_c.add_child(h_ore)
+	var ore_row: Array = _make_canister_row(vb_c, "ore_canister", Color("52c9ff"))
+	_ore_bar = ore_row[0] as ProgressBar
+	_ore_label = ore_row[1] as Label
+	var slag_row: Array = _make_canister_row(vb_c, "slag_canister", Color("f5a04c"))
+	_slag_bar = slag_row[0] as ProgressBar
+	_slag_label = slag_row[1] as Label
 
-	var h_slag := HBoxContainer.new()
-	h_slag.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var l_slag := Label.new()
-	l_slag.text = "SLG"
-	l_slag.custom_minimum_size = Vector2(32, 0)
-	l_slag.modulate = Color(0.95, 0.5, 0.18)
-	l_slag.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	h_slag.add_child(l_slag)
-	_slag_bar = ProgressBar.new()
-	_slag_bar.custom_minimum_size = Vector2(100, 16)
-	_slag_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_slag_bar.show_percentage = false
-	_slag_bar.max_value = 100.0
-	_slag_bar.value = 0.0
-	_slag_bar.modulate = Color(0.95, 0.5, 0.18)
-	_slag_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	h_slag.add_child(_slag_bar)
-	_slag_label = Label.new()
-	_slag_label.custom_minimum_size = Vector2(110, 0)
-	_slag_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_slag_label.modulate = Color(1.0, 0.75, 0.35)
-	_slag_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	h_slag.add_child(_slag_label)
-	vb_c.add_child(h_slag)
+
+func _make_canister_row(parent: VBoxContainer, item_id: String, accent: Color) -> Array:
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 8)
+	parent.add_child(row)
+	var icon := Control.new()
+	icon.custom_minimum_size = Vector2(34, 40)
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(icon)
+	# Силуэт контейнера остаётся видимым до завершения запекания 3D-иконок.
+	icon.draw.connect(func() -> void:
+		var body := Rect2(7, 9, 20, 27)
+		icon.draw_rect(body, accent.darkened(0.75))
+		icon.draw_rect(body, accent, false, 1.5)
+		icon.draw_rect(Rect2(11, 4, 12, 5), accent)
+		for y: int in [15, 21, 27]:
+			icon.draw_line(Vector2(10, y), Vector2(24, y), accent.darkened(0.2), 1.0)
+	)
+	var texture := TextureRect.new()
+	texture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	texture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	texture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	texture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	icon.add_child(texture)
+	var refresh_icon := func() -> void:
+		texture.texture = ItemIconBaker.get_icon(item_id)
+		icon.queue_redraw()
+	refresh_icon.call()
+	var baker: Node = ItemIconBaker.instance()
+	if baker != null:
+		baker.connect("icons_baked", refresh_icon)
+	var info := VBoxContainer.new()
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(info)
+	var title := Label.new()
+	title.text = GameDB.get_item_display_name(item_id)
+	title.modulate = accent.lightened(0.25)
+	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	GameDB.locale_changed.connect(func(_locale: String): title.text = GameDB.get_item_display_name(item_id))
+	info.add_child(title)
+	var meter := HBoxContainer.new()
+	meter.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info.add_child(meter)
+	var bar := ProgressBar.new()
+	bar.custom_minimum_size = Vector2(78, 10)
+	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.show_percentage = false
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.add_theme_stylebox_override("background", UITheme.make_box(Color("17232c"), Color("35434c"), 1, 3, 0, 0))
+	bar.add_theme_stylebox_override("fill", UITheme.make_box(accent.darkened(0.15), accent, 1, 3, 0, 0))
+	meter.add_child(bar)
+	var value := Label.new()
+	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	value.add_theme_font_size_override("font_size", 12)
+	value.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	meter.add_child(value)
+	return [bar, value]
 
 
 func _process(delta: float) -> void:
@@ -891,12 +908,12 @@ func _update_canisters(ore_fill: Vector2, slag_fill: Vector2) -> void:
 
 
 # Подпись полоски контейнера: различаем «не установлен» и «полон», иначе — заполнение.
-func _canister_state_text(prefix: String, fill: Vector2, equipped: bool) -> String:
+func _canister_state_text(_prefix: String, fill: Vector2, equipped: bool) -> String:
 	if not equipped:
-		return prefix + (": НЕТ КАНИСТРЫ" if prefix == "РУДА" else ": НЕТ БАКА")
+		return GameDB.t("HUD_CANISTER_MISSING", "Не установлен")
 	var cap: float = maxf(fill.y, 1.0)
 	if fill.x >= cap * 0.995:
-		return prefix + (": ПОЛНА" if prefix == "РУДА" else ": ПОЛОН")
+		return "%d/%d" % [int(fill.x), int(fill.y)]
 	return "%d/%d" % [int(fill.x), int(fill.y)]
 
 
