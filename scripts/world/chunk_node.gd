@@ -51,15 +51,19 @@ render_mode diffuse_burley, specular_schlick_ggx;
 uniform float emission_energy = 0.46;
 uniform float ore_roughness = 0.25;
 uniform float ore_metallic = 0.15;
+uniform float crystal_optics = 0.0;
+uniform float mineral_coat = 0.0;
 uniform float fog_start = 11.0;
 uniform float fog_end = 22.0;
 
 varying vec3 world_pos;
 varying float local_y;
+varying vec3 ore_local;
 
 void vertex() {
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	local_y = VERTEX.y;
+	ore_local = VERTEX;
 }
 
 void fragment() {
@@ -73,11 +77,21 @@ void fragment() {
 
 	vec3 rich_col = pow(max(COLOR.rgb, vec3(0.001)), vec3(1.25));
 
-	ALBEDO = COLOR.rgb * mix(0.42, 1.0, base_ao) * vis;
-	EMISSION = rich_col * (COLOR.a * emission_energy * pulse) * (tip_glow + fresnel * 0.30) * vis;
-	ROUGHNESS = ore_roughness;
-	METALLIC = ore_metallic;
-	SPECULAR = smoothstep(0.0, 0.25, vis);
+	// Opaque crystal optics: preserve depth writes and instancing.
+	float footprint = max(length(dFdx(ore_local)), length(dFdy(ore_local)));
+	float detail = 1.0 - smoothstep(0.025, 0.10, footprint);
+	float bands = sin(dot(ore_local, vec3(19.0, 31.0, -13.0)) + phase);
+	float inclusion = smoothstep(0.80, 0.98, bands) * detail * crystal_optics;
+	float core = mix(0.82, 1.12, base_ao) * (1.0 - inclusion * 0.22);
+	vec3 body = COLOR.rgb * mix(0.42, 1.0, base_ao);
+	ALBEDO = body * mix(1.0, core, crystal_optics) * vis;
+	float glow_profile = mix(tip_glow + fresnel * 0.30, tip_glow * (0.82 + fresnel * 0.42) * (1.0 - inclusion * 0.18), crystal_optics);
+	EMISSION = rich_col * (COLOR.a * emission_energy * pulse) * glow_profile * vis;
+	ROUGHNESS = mix(1.0, clamp(ore_roughness + inclusion * 0.19, 0.08, 0.95), vis);
+	METALLIC = ore_metallic * vis;
+	SPECULAR = mix(0.5, 0.65, crystal_optics) * smoothstep(0.0, 0.25, vis);
+	CLEARCOAT = mineral_coat * vis * base_ao;
+	CLEARCOAT_ROUGHNESS = 0.16;
 }
 """
 
@@ -288,7 +302,9 @@ static func get_ore_material(archetype: int) -> ShaderMaterial:
 		ARCH_CRYSTALS:
 			mat.set_shader_parameter("emission_energy", float(g.get("ore_emission_crystals", 0.46)))
 			mat.set_shader_parameter("ore_roughness", 0.22)
-			mat.set_shader_parameter("ore_metallic", 0.18)
+			mat.set_shader_parameter("ore_metallic", 0.0)
+			mat.set_shader_parameter("crystal_optics", 1.0)
+			mat.set_shader_parameter("mineral_coat", 0.55)
 		ARCH_METALS:
 			mat.set_shader_parameter("emission_energy", float(g.get("ore_emission_metals", 0.22)))
 			mat.set_shader_parameter("ore_roughness", 0.24)
@@ -296,7 +312,8 @@ static func get_ore_material(archetype: int) -> ShaderMaterial:
 		_:
 			mat.set_shader_parameter("emission_energy", float(g.get("ore_emission_blobs", 0.34)))
 			mat.set_shader_parameter("ore_roughness", 0.16)
-			mat.set_shader_parameter("ore_metallic", 0.20)
+			mat.set_shader_parameter("ore_metallic", 0.0)
+			mat.set_shader_parameter("mineral_coat", 0.30)
 	_materials[archetype] = mat
 	return mat
 
