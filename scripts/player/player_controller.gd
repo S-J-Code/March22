@@ -642,8 +642,13 @@ func drop_from_drag_data(drag_data: Dictionary) -> void:
 	drop_specific_slot(from_c, from_i)
 
 
-func drop_specific_slot(container_id: String, idx: int) -> void:
+func drop_specific_slot(container_id: String, idx: int, service_complete: bool = false) -> void:
 	if inventory == null or world_manager == null:
+		return
+	if container_id == "o2_tank" and not service_complete:
+		var tank: ItemData = inventory.get_slot(container_id, idx).get("item") as ItemData
+		if tank != null:
+			_start_timed_action("o2_drop", 1.5, "Снятие баллона O2...", PlayerModelRig.ActionAnim.O2_REMOVE, container_id, idx, tank.id)
 		return
 	var extracted: Dictionary = inventory.extract_slot_for_drop(container_id, idx)
 	if extracted.is_empty():
@@ -830,6 +835,8 @@ func _complete_timed_action(data: Dictionary) -> void:
 				"coagulant":
 					survival.try_apply_effect("coagulant")
 					status_message.emit("Коагулянт: отсчёт удушья приостановлен", 2.0)
+		"o2_drop":
+			drop_specific_slot(c_id, c_idx, true)
 		"o2_swap":
 			if inventory.quick_swap_equipment_from(c_id, c_idx):
 				_play_battery_click()
@@ -919,7 +926,7 @@ func use_slot_item(container_id: String, idx: int, from_hotbar: bool = false) ->
 			var dur: float = float(db.get_rpg_section("survival").get("patch_duration_sec", 1.5)) if db != null else 1.5
 			_start_timed_action("patch", dur, "Заклеивание пробоины...", PlayerModelRig.ActionAnim.PATCH_SUIT, c_id, c_idx, item.id, from_hotbar)
 		ItemData.ItemType.O2_TANK:
-			_start_timed_action("o2_swap", 1.6, "Замена баллона O2...", PlayerModelRig.ActionAnim.FIST_BUMP, c_id, c_idx, item.id, from_hotbar)
+			_start_timed_action("o2_swap", 3.0, "Замена баллона O2...", PlayerModelRig.ActionAnim.O2_SWAP, c_id, c_idx, item.id, from_hotbar)
 		ItemData.ItemType.BATTERY:
 			_start_timed_action("battery_swap", 1.3, "Замена аккумулятора...", PlayerModelRig.ActionAnim.FIST_BUMP, c_id, c_idx, item.id, from_hotbar)
 		ItemData.ItemType.ORE_CANISTER, ItemData.ItemType.SLAG_CANISTER, ItemData.ItemType.BACKPACK:
