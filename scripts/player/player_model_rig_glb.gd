@@ -26,10 +26,12 @@ const BONES: Dictionary = {
 }
 const CLIP_HINTS: Dictionary = {
 	"idle": ["idle"], "walk": ["walking", "walk"], "run": ["run"],
+	"unsteady_walk": ["unsteady_walk", "unsteady walk"],
 	"sneak_idle": ["crouch_idle", "sneak_idle"], "sneak_walk": ["crouch_walk", "sneak"],
 	"death": ["death", "dead", "dying"],
 }
 
+var oxygen_starved: bool = false
 var use_custom_idle: bool = true      # зомби оставляем прежнюю стойку
 var use_custom_walk: bool = true      # зомби оставляем прежнюю походку
 var clips: Dictionary = {}             # можно задать вручную: ключ -> имя клипа
@@ -254,7 +256,7 @@ func _detect_clips() -> void:
 			for anim_name in _anim.get_animation_list():
 				var low := String(anim_name).to_lower()
 				var crouch: bool = low.contains("crouch") or low.contains("sneak")
-				if not clips.has(key) and low.contains(hint) and (key.begins_with("sneak") or not crouch):
+				if not clips.has(key) and low.contains(hint) and (key.begins_with("sneak") or not crouch) and (key != "walk" or not low.contains("unsteady")):
 					clips[key] = String(anim_name)
 		if clips.has(key) and key != "death":
 			_anim.get_animation(clips[key]).loop_mode = Animation.LOOP_LINEAR
@@ -262,7 +264,7 @@ func _detect_clips() -> void:
 
 # Убираем горизонтальное перемещение только у циклов движения, не у смерти.
 func _lock_locomotion_hips() -> void:
-	for key in ["walk", "run", "sneak_walk", "sneak_idle", "idle"]:
+	for key in ["walk", "unsteady_walk", "run", "sneak_walk", "sneak_idle", "idle"]:
 		if not clips.has(key):
 			continue
 		var anim: Animation = _anim.get_animation(clips[key])
@@ -638,12 +640,14 @@ func _play(key: String, speed: float) -> bool:
 	return true
 
 
-func _drive_legs(speed: float, sprinting: bool, sneaking: bool, backward: bool) -> void:
+func _drive_legs(speed: float, sprinting: bool, sneaking: bool, backward: bool, oxygen_starved: bool = false) -> void:
 	_model.rotation.y = MODEL_YAW + _hips.rotation.y
 	var sign_: float = -1.0 if backward else 1.0
 	if speed <= 0.25:
 		if not (sneaking and _play("sneak_idle", 1.0)) and not _play("idle", 1.0):
 			_rest_pose()
+	elif oxygen_starved and _play("unsteady_walk", sign_ * speed / WALK_REF_SPEED):
+		pass
 	elif sneaking and _play("sneak_walk", sign_ * speed / WALK_REF_SPEED):
 		pass
 	elif sprinting and _play("run", sign_ * speed / RUN_REF_SPEED):
@@ -672,7 +676,7 @@ func update_animation_v2(
 	var busy: bool = _equipped_tool != EquippedTool.NONE or _action_anim != ActionAnim.NONE \
 		or _throw_swing_t > 0.0 or _melee_swing_t > 0.0
 	_arm_weight = lerpf(_arm_weight, 1.0 if busy else 0.0, clampf(12.0 * delta, 0.0, 1.0))
-	_drive_legs(Vector2(move_vel.x, move_vel.z).length(), is_sprinting, is_sneaking, _walk_phase < phase)
+	_drive_legs(Vector2(move_vel.x, move_vel.z).length(), is_sprinting, is_sneaking, _walk_phase < phase, oxygen_starved)
 
 
 func update_zombie_animation(delta: float, horiz_speed: float, is_sprinting: bool,
