@@ -6,6 +6,7 @@ signal stats_changed()
 signal breaches_changed(count: int)
 signal buffs_changed(buffs: Dictionary)
 signal player_died()
+signal talent_hit()
 signal environment_changed(kind: int, drain_mult: float)
 signal contamination_changed(value: float)
 
@@ -380,6 +381,8 @@ func restore_suffocation_timer(elapsed: float) -> void:
 
 
 func take_suit_hit(integrity_damage: float, add_breach: bool = true) -> void:
+	if integrity_damage > 0:
+		talent_hit.emit()
 	if is_dead:
 		return
 

@@ -1,0 +1,96 @@
+{
+	"progression": {
+		"budget_xp": 2250,
+		"perk_rank": 9,
+		"lead_xp": 40,
+		"support_factor": 3,
+		"death_loss_pct": 25,
+		"free_loss_pct": 100
+	},
+	"ranks": {
+		"rank_1": 0,
+		"rank_2": 20,
+		"rank_3": 60,
+		"rank_4": 120,
+		"rank_5": 200,
+		"rank_6": 320,
+		"rank_7": 480,
+		"rank_8": 700,
+		"rank_9": 1000,
+		"rank_10": 1360
+	},
+	"rewards": {
+		"rock_density": 1000,
+		"rock_xp": 1,
+		"ore_pct": 50,
+		"kill_pct": 20,
+		"kill_max_xp": 10,
+		"ore_max_xp": 2
+	},
+	"exoframe": {
+		"extra_slots": 12,
+		"frame_kg": 5,
+		"carry_kg": 15,
+		"inertia_relief_pct": 25,
+		"moving_drain_pct": 10,
+		"boost_sec": 8,
+		"boost_cooldown_sec": 90,
+		"boost_cost_pct": 5,
+		"boost_relief_pct": 50
+	},
+	"echo": {
+		"prepare_sec": 1,
+		"listen_sec": 4,
+		"range_m": 16,
+		"near_m": 8,
+		"targets": 3,
+		"cooldown_sec": 30,
+		"cost_pct": 2,
+		"samples_hz": 2
+	},
+	"workshop": {
+		"craft_sec": 5,
+		"crafts_per_raid": 2,
+		"flare_material": "bat_wing",
+		"flare_count": 2,
+		"patch_material": "mite_chitin",
+		"patch_count": 2,
+		"cloth_each": 1
+	},
+	"outdoors": {
+		"cap_xp": 120,
+		"fade_xp": 80,
+		"rate_pct": 50,
+		"tail_pct": 25
+	},
+	"depth_1": {
+		"cap_xp": 320,
+		"fade_xp": 220,
+		"rate_pct": 100,
+		"tail_pct": 25
+	},
+	"depth_2": {
+		"cap_xp": 760,
+		"fade_xp": 560,
+		"rate_pct": 110,
+		"tail_pct": 25
+	},
+	"depth_3": {
+		"cap_xp": 1240,
+		"fade_xp": 960,
+		"rate_pct": 125,
+		"tail_pct": 25
+	},
+	"depth_4": {
+		"cap_xp": 1780,
+		"fade_xp": 1480,
+		"rate_pct": 140,
+		"tail_pct": 25
+	},
+	"depth_5": {
+		"cap_xp": 2250,
+		"fade_xp": 2250,
+		"rate_pct": 155,
+		"tail_pct": 100
+	}
+}

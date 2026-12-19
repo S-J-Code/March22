@@ -149,7 +149,7 @@ func _setup_death() -> void:
 	ck((slots_50[PlayerZombie.SLOT_HAND_RIGHT] as Dictionary).get("item") == null, "правая рука в карте трупа пуста")
 	ck((slots_50[PlayerZombie.SLOT_HAND_LEFT] as Dictionary).get("item") == null, "левая рука в карте трупа пуста")
 
-	main.player.stats.add_xp(120, "test")
+	main.player.stats.load_save_data({"xp":120})
 	_xp_before = main.player.stats.xp
 	ck(_xp_before == 120, "опыт набран перед смертью (120)")
 
@@ -179,7 +179,7 @@ func _death_checks() -> void:
 	ck(main.current_level == 0, "игрок вернулся на базу")
 	ck(main.player.survival.is_dead == false, "костюм восстановлен после смерти")
 	ck(main.player.survival.safe_zone, "на базе включена безопасная атмосфера")
-	ck(main.player.stats.xp == _xp_before, "опыт сохранён при смерти (%d)" % main.player.stats.xp)
+	ck(main.player.stats.xp == 0, "свободный опыт сброшен при смерти (%d)" % main.player.stats.xp)
 	ck(main.save_manager.get_resonance() == 1, "Резонанс Сущности вырос до 1")
 
 	# Аварийный набор: кирка в правой руке + полный баллон O2, всё остальное потеряно.
@@ -339,7 +339,7 @@ func _kill_checks() -> void:
 	ck(main._live_doppelgangers.is_empty(), "координатор сбросил ссылку на двойника")
 	ck(main.save_manager.get_doppelgangers_for_level(1).is_empty(), "запись двойника очищена из сейва")
 	ck(main.save_manager.get_resonance() == 0, "Резонанс Сущности вернулся к 0")
-	ck(main.player.stats.xp >= _xp_before + 60, "за убийство двойника начислено 60 XP (всего %d)" % main.player.stats.xp)
+	ck(main.player.stats.xp == 0, "за убийство двойника нет XP (всего %d)" % main.player.stats.xp)
 	if _zombie == null or not is_instance_valid(_zombie):
 		ck(false, "труп двойника существует")
 		return

@@ -29,7 +29,8 @@ func compute_horizontal_velocity(
 	liquid_type: int,
 	delta: float,
 	is_sneaking: bool = false,
-	wall_normal: Vector3 = Vector3.ZERO
+	wall_normal: Vector3 = Vector3.ZERO,
+	frame_active: bool = false
 ) -> Vector3:
 	var db: Variant = _db()
 	var mov: Dictionary = db.get_rpg_section("movement") if db != null else {}
@@ -41,6 +42,8 @@ func compute_horizontal_velocity(
 		if idx < tiers.size() and tiers[idx] is Dictionary:
 			weight_inertia = float((tiers[idx] as Dictionary).get("inertia", weight_inertia))
 
+	if frame_active:
+		weight_inertia += (1.0 - weight_inertia) * float(db.talents.exoframe.inertia_relief_pct) / 100.0
 	var liquid_mult: float = 1.0
 	if liquid_type == ChunkData.LiquidType.WATER:
 		liquid_mult = float(mov.get("water_speed_mult", 0.74))

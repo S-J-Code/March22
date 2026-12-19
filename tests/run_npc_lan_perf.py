@@ -59,7 +59,8 @@ def run_pair(args, folder, count, port):
             else:
                 launch += ["--headless"]
             launch += ["res://tests/npc_lan_perf.tscn", "--", role, str(port), str(count),
-                       str(folder / f"{role}.json")]
+                       str(folder / f"{role}.json"), args.spawn_mode,
+                       f"--mine-s0={folder / (role + '-trace.jsonl')}"]
             processes.append(subprocess.Popen(launch, cwd=ROOT, env=env, stdout=log,
                                               stderr=subprocess.STDOUT))
             if role == "host":
@@ -98,6 +99,8 @@ def main():
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--port", type=int, default=38920)
     parser.add_argument("--visible", action="store_true")
+    parser.add_argument("--spawn-mode",
+                        choices=("burst", "stagger", "hidden", "warm", "warm-stagger"), default="burst")
     args = parser.parse_args()
     output = args.out.resolve()
     output.mkdir(parents=True)

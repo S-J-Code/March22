@@ -9,6 +9,33 @@ var conditional_chunk_sync: bool = OS.get_cmdline_user_args().has("--mine-condit
 var limit_heavy_builds: bool = OS.get_cmdline_user_args().has("--mine-s3")
 var _prefer_wall_build: bool = false
 var _use_wall_worker: bool = OS.get_cmdline_user_args().has("--mine-s4")
+var _liquid_task: int = -1
+var _liquid_job: LiquidMeshJob
+
+class LiquidMeshJob extends RefCounted:
+	var snapshot: ChunkData
+	var depth: float
+	var node_id: int
+	var arrays: Array
+	var elapsed_us: int
+
+	func _init(data: ChunkData, source_depth: float, source_node_id: int) -> void:
+		snapshot = ChunkData.new(data.chunk_coord)
+		snapshot.liquid_type = data.liquid_type.duplicate()
+		snapshot.liquid_level = data.liquid_level.duplicate()
+		snapshot.floor_height = data.floor_height.duplicate()
+		depth = source_depth
+		node_id = source_node_id
+
+	func run() -> void:
+		var started: int = Time.get_ticks_usec()
+		arrays = ChunkMesher.calculate_liquid_mesh(snapshot, depth)
+		elapsed_us = Time.get_ticks_usec() - started
+
+	func matches(data: ChunkData) -> bool:
+		return snapshot.liquid_type == data.liquid_type and snapshot.liquid_level == data.liquid_level \
+			and snapshot.floor_height == data.floor_height
+
 var _wall_task: int = -1
 var _wall_job: ChunkMeshJob
 var _wall_job_node_id: int
@@ -61,7 +88,6 @@ var _saved_chunk_versions: Dictionary = {}
 var _dirty_wall_set: Dictionary = {}
 var _dirty_liquid_set: Dictionary = {}
 var _rebuild_list: Array[Vector2i] = []
-var _liquid_rebuild_list: Array[Vector2i] = []
 
 # Шаговое накопление мелких изменений кисти (копание / шлак):
 # копим силу и смещение, применяем батчем при достижении шага или интервала.
@@ -74,7 +100,6 @@ const BRUSH_STEP_INTERVAL: float = 0.06
 # Сколько мешей стен и жидкостей пересобираем за кадр. Меш стены дороже
 # (marching squares + 512-треугольная коллизия), поэтому стен меньше.
 const _MAX_REBUILD_PER_FRAME: int = 3
-const _MAX_LIQUID_REBUILD_PER_FRAME: int = 4
 # Кэш «координата чанка -> ChunkData» на время одного прохода кисти:
 # apply_brush трогает десятки клеток одного-двух чанков, и без кэша
 # каждая клетка заново хеширует Dictionary и строит Vector2i.
@@ -137,6 +162,10 @@ const ENEMY_SAFE_RADIUS: float = 20.0
 const ENEMY_SPAWN_TRIES: int = 36
 var _chunk_enemies: Dictionary = {}
 var _active_spawn_keys: Dictionary = {}
+var stage_enemy_spawns: bool = false
+var enemy_visuals_loading: bool = false
+var _staged_chunk_enemies: Dictionary[Vector2i, Array] = {}
+var _staged_network_enemies: Dictionary[int, Dictionary] = {}
 var _network_enemies_by_id: Dictionary = {}
 const ENEMY_STATE_SNAPSHOT_INTERVAL: float = 1.0 / 12.0
 var _enemy_state_snapshot_accum: float = 0.0
@@ -210,6 +239,8 @@ func _ensure_audio_layer() -> void:
 func set_level_and_seed(lvl: int, seed_val: int) -> void:
 	_world_epoch += 1
 	_stream_spawn_queue.clear()
+	_staged_chunk_enemies.clear()
+	_staged_network_enemies.clear()
 	_active_liquids.clear()
 	_water_flux.clear()
 	_network_liquid_cells.clear()
@@ -236,6 +267,32 @@ func set_level_and_seed(lvl: int, seed_val: int) -> void:
 		MineTrace.seed_value = world_seed
 	_configure_noise()
 	_apply_floor_biome_colors()
+
+
+func warmup_enemy_visuals(camera: Camera3D, report_progress: Callable) -> void:
+	if not is_instance_valid(camera) or DisplayServer.get_name() == "headless":
+		return
+	var tree: SceneTree = get_tree()
+	var warmups := Node3D.new()
+	warmups.name = "EnemyVisualWarmups"
+	add_child(warmups)
+	warmups.global_transform = camera.global_transform.translated_local(Vector3(0, -0.5, -3.5))
+	for enemy_id: String in EnemyRegistry.SCRIPTS:
+		if enemy_id == "player_zombie" and OS.get_cmdline_user_args().has("--mine-zombie-warmup-off"):
+			continue
+		var sample: EnemyBase = EnemyRegistry.create(enemy_id)
+		sample.visual_warmup_only = true
+		sample.process_mode = Node.PROCESS_MODE_DISABLED
+		var started: int = MineTrace.start()
+		warmups.add_child(sample)
+		for frame in range(2):
+			await tree.process_frame
+			if not is_instance_valid(sample) or is_queued_for_deletion():
+				return
+		sample.hide()
+		if started >= 0:
+			MineTrace.span(&"npc_warmup", started, {"species": enemy_id})
+		report_progress.call()
 
 
 func warmup_wall_dust(camera: Camera3D) -> void:
@@ -383,25 +440,53 @@ func _process(delta: float) -> void:
 			data.is_liquid_dirty = false
 			rebuilt += 1
 
-	var max_liq_rebuilds: int = 1 if (loaded_this_frame > 0 or rebuilt > 0) else _MAX_LIQUID_REBUILD_PER_FRAME
-	var liq_rebuilt: int = 0
-	for coord: Vector2i in _liquid_rebuild_list:
-		if liq_rebuilt >= max_liq_rebuilds:
-			break
-		if MineTrace.enabled and _dirty_liquid_set.has(coord):
-			MineTrace.mark(&"liquid_dequeue", MineTrace.chunk_fields(coord, get_chunk_version(coord)))
-		_dirty_liquid_set.erase(coord)
-		var data: ChunkData = chunk_data_map.get(coord) as ChunkData
-		if data and data.is_liquid_dirty:
-			var node: ChunkNode = active_chunks.get(coord) as ChunkNode
-			if node:
-				node.rebuild_liquid(data, liquid_material)
-				data.is_liquid_dirty = false
-				liq_rebuilt += 1
+	var liq_rebuilt: int = int(_advance_liquid_mesh())
 
+
+	_drain_enemy_spawn_queue()
 	_tick_network_enemy_states(delta)
 	if MineTrace.enabled:
 		MineTrace.mark(&"world_frame", {"load_queue": _load_queue.size(), "wall_queue": _dirty_wall_set.size(), "liquid_queue": _dirty_liquid_set.size(), "brush_queue": _brush_queue.size(), "loaded": loaded_this_frame, "wall_rebuilt": rebuilt, "liquid_rebuilt": liq_rebuilt})
+
+
+func _advance_liquid_mesh() -> bool:
+	var published: bool = false
+	if _liquid_task >= 0:
+		if not WorkerThreadPool.is_task_completed(_liquid_task):
+			return false
+		WorkerThreadPool.wait_for_task_completion(_liquid_task)
+		_liquid_task = -1
+		var job: LiquidMeshJob = _liquid_job
+		_liquid_job = null
+		var coord: Vector2i = job.snapshot.chunk_coord
+		var data: ChunkData = chunk_data_map.get(coord) as ChunkData
+		var node: ChunkNode = active_chunks.get(coord) as ChunkNode
+		if MineTrace.enabled:
+			MineTrace.mark(&"liquid_mesh_worker", {"elapsed_us": job.elapsed_us, "coord": coord})
+		if node != null and node.get_instance_id() == job.node_id and data != null \
+				and data.is_liquid_dirty and not _dirty_wall_set.has(coord) and job.matches(data):
+			if MineTrace.enabled:
+				MineTrace.mark(&"liquid_dequeue", MineTrace.chunk_fields(coord, data.chunk_version))
+			node.rebuild_liquid(data, liquid_material, false, job.arrays)
+			data.is_liquid_dirty = false
+			_dirty_liquid_set.erase(coord)
+			published = true
+		elif _dirty_liquid_set.has(coord):
+			# Let other chunks proceed when this one changed during the build.
+			_dirty_liquid_set.erase(coord)
+			_dirty_liquid_set[coord] = true
+
+	for coord: Vector2i in _dirty_liquid_set:
+		if _dirty_wall_set.has(coord):
+			continue
+		var data: ChunkData = chunk_data_map.get(coord) as ChunkData
+		var node: ChunkNode = active_chunks.get(coord) as ChunkNode
+		if node == null or data == null or not data.is_liquid_dirty:
+			continue
+		_liquid_job = LiquidMeshJob.new(data, float(_world_cfg().get("water_full_depth", 1.25)), node.get_instance_id())
+		_liquid_task = WorkerThreadPool.add_task(_liquid_job.run, false, "Mine liquid geometry")
+		break
+	return published
 
 
 func _poll_wall_job() -> void:
@@ -453,6 +538,10 @@ func _wall_build_ready(node: ChunkNode, data: ChunkData) -> bool:
 
 
 func _exit_tree() -> void:
+	if _liquid_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_liquid_task)
+		_liquid_task = -1
+		_liquid_job = null
 	if _stream_task >= 0:
 		WorkerThreadPool.wait_for_task_completion(_stream_task)
 		_stream_task = -1
@@ -506,6 +595,10 @@ func apply_network_enemy_hit(net_id: int, amount: float, direction: Vector3,
 		current_health: float, max_health: float) -> void:
 	if not NetUtil.is_client() or net_id <= 0:
 		return
+	if _staged_network_enemies.has(net_id):
+		_staged_network_enemies[net_id]["hit"] = [amount, direction, hit_position, damage_type,
+			crit, current_health, max_health]
+		return
 	var enemy: EnemyBase = _network_enemies_by_id.get(net_id) as EnemyBase
 	if enemy == null or not is_instance_valid(enemy):
 		return
@@ -521,6 +614,12 @@ func apply_network_enemy_states(_sequence: int, states: Array) -> void:
 			continue
 		var record: Dictionary = raw_state
 		var net_id: int = int(record.get("net_id", 0))
+		if _staged_network_enemies.has(net_id):
+			var pending: Dictionary = _staged_network_enemies[net_id]
+			var previous: Dictionary = pending.get("state", {})
+			if previous.is_empty() or int(record.get("stamp", 0)) >= int(previous.get("stamp", 0)):
+				pending["state"] = record
+			continue
 		var enemy: EnemyBase = _network_enemies_by_id.get(net_id) as EnemyBase
 		if enemy == null or not is_instance_valid(enemy):
 			continue
@@ -542,7 +641,6 @@ func _mark_liquid_dirty(coord: Vector2i) -> void:
 # Собираем очереди пересборки из накопленных «грязных» чанков.
 func _collect_dirty_chunks() -> void:
 	_rebuild_list.clear()
-	_liquid_rebuild_list.clear()
 
 	var wall_keys: Array = _dirty_wall_set.keys()
 	for k in wall_keys:
@@ -571,9 +669,7 @@ func _collect_dirty_chunks() -> void:
 			_dirty_liquid_set.erase(coord)
 			continue
 		var data: ChunkData = chunk_data_map.get(coord) as ChunkData
-		if data != null and data.is_liquid_dirty:
-			_liquid_rebuild_list.append(coord)
-		else:
+		if data == null or not data.is_liquid_dirty:
 			if MineTrace.enabled:
 				MineTrace.mark(&"liquid_discard", MineTrace.chunk_fields(coord, -1))
 			_dirty_liquid_set.erase(coord)
@@ -888,6 +984,7 @@ func _activate_chunk(coord: Vector2i, data: ChunkData, node: ChunkNode, stage_sp
 
 func _unload_chunk(coord: Vector2i) -> void:
 	_stream_spawn_queue.erase(coord)
+	_staged_chunk_enemies.erase(coord)
 	var s0_started: int = MineTrace.start()
 	_network_snapshot_requested_chunks.erase(coord)
 	_network_initial_checksum_pending.erase(coord)
@@ -1145,13 +1242,15 @@ func _flush_network_liquid_cells() -> void:
 			MineTrace.span(&"liquid_flush", s0_started, {})
 		return
 	var cells: Array = []
-	var keys: Array = _network_liquid_cells.keys()
-	var count: int = mini(keys.size(), MAX_NETWORK_LIQUID_CELLS_PER_PACKET)
-	for i in range(count):
-		var key: Vector2i = keys[i]
+	var sent_keys: Array[Vector2i] = []
+	for key: Vector2i in _network_liquid_cells:
+		if sent_keys.size() >= MAX_NETWORK_LIQUID_CELLS_PER_PACKET:
+			break
 		if _water_flux.has(key):
 			_network_liquid_cells[key]["flow"] = _water_flux[key]
 		cells.append(_network_liquid_cells[key])
+		sent_keys.append(key)
+	for key: Vector2i in sent_keys:
 		_network_liquid_cells.erase(key)
 	if not cells.is_empty():
 		Net.broadcast_liquid_cells(cells)
@@ -1160,26 +1259,16 @@ func _flush_network_liquid_cells() -> void:
 
 
 func _apply_pending_network_liquid_cells(coord: Vector2i, data: ChunkData) -> void:
-	var pending_keys: Array = _pending_network_liquid_cells.keys()
-	for raw_key in pending_keys:
-		var cell_key: Vector2i = raw_key as Vector2i
-		var cell_coord := Vector2i(
-			floori(float(cell_key.x) / float(ChunkData.CHUNK_SIZE)),
-			floori(float(cell_key.y) / float(ChunkData.CHUNK_SIZE))
-		)
-		if cell_coord != coord:
-			continue
-		var cell: Dictionary = _pending_network_liquid_cells[cell_key]
-		var lx: int = cell_key.x - coord.x * ChunkData.CHUNK_SIZE
-		var lz: int = cell_key.y - coord.y * ChunkData.CHUNK_SIZE
-		var idx: int = data.get_index(lx, lz)
+	var pending: Dictionary = _pending_network_liquid_cells.get(coord, {})
+	_pending_network_liquid_cells.erase(coord)
+	for idx: int in pending:
+		var cell: Dictionary = pending[idx]
 		data.density[idx] = clampi(int(cell.get("density", data.density[idx])), 0, 255)
 		data.material_id[idx] = clampi(int(cell.get("material", data.material_id[idx])), 0, ChunkData.MaterialType.ORE_SINGULIT)
 		var level: int = clampi(int(cell.get("level", 0)), 0, 255)
 		var liquid_type: int = clampi(int(cell.get("type", 0)), ChunkData.LiquidType.NONE, ChunkData.LiquidType.LAVA)
 		data.liquid_level[idx] = level
 		data.liquid_type[idx] = liquid_type if level > 0 else ChunkData.LiquidType.NONE
-		_pending_network_liquid_cells.erase(cell_key)
 		data.is_dirty = true
 		data.is_liquid_dirty = true
 
@@ -1212,7 +1301,10 @@ func apply_network_liquid_cells(cells: Array) -> void:
 		var coord := Vector2i(cx, cz)
 		var data: ChunkData = chunk_data_map.get(coord) as ChunkData
 		if data == null:
-			_pending_network_liquid_cells[Vector2i(gx, gz)] = cell.duplicate(true)
+			if not _pending_network_liquid_cells.has(coord):
+				_pending_network_liquid_cells[coord] = {}
+			var pending: Dictionary = _pending_network_liquid_cells[coord]
+			pending[lz * ChunkData.GRID_SIZE + lx] = cell.duplicate(true)
 			continue
 		var flow: Variant = cell.get("flow")
 		if flow is Vector2i:
@@ -1321,17 +1413,19 @@ func _step_liquids() -> void:
 	_liquid_tick_count += 1
 	_brush_data_cache.clear()
 	var reserve := clampi(int(_world_cfg().get("water_spill_reserve", 24)), 1, 128)
-	var keys: Array = _active_liquids.keys()
 	var processed: int = 0
 	var to_remove: Array[Vector2i] = []
 	var to_wake: Array[Vector2i] = []
+	var suppliers: Array[Vector2i] = []
+	var open_dirs: Array[Vector2i] = []
+	var open_lvls: Array[int] = []
 
 	const DIRS: Array[Vector2i] = [
 		Vector2i(1, 0), Vector2i(-1, 0),
 		Vector2i(0, 1), Vector2i(0, -1),
 	]
 
-	for cell: Vector2i in keys:
+	for cell: Vector2i in _active_liquids:
 		if processed >= MAX_LIQUID_CELLS_PER_TICK:
 			break
 		processed += 1
@@ -1344,15 +1438,19 @@ func _step_liquids() -> void:
 			to_remove.append(cell)
 			continue
 
-		if _get_global_density(cell.x, cell.y) >= ChunkData.ISO_LEVEL:
+		var data: ChunkData = chunk_data_map.get(cc) as ChunkData
+		if data == null:
+			to_remove.append(cell)
+			continue
+		var local := cell - cc * ChunkData.CHUNK_SIZE
+		var idx := data.get_index(local.x, local.y)
+		if data.density[idx] >= ChunkData.ISO_LEVEL:
 			_set_global_liquid(cell.x, cell.y, ChunkData.LiquidType.NONE, 0)
 			to_remove.append(cell)
 			continue
 
-		var liq: Vector2i = _get_global_liquid(cell.x, cell.y)
-		var l_type: int = liq.x
-		var l_lvl: int = liq.y
-
+		var l_type: int = data.liquid_type[idx]
+		var l_lvl: int = data.liquid_level[idx]
 		if l_type == ChunkData.LiquidType.NONE or l_lvl < 8:
 			to_remove.append(cell)
 			continue
@@ -1369,9 +1467,9 @@ func _step_liquids() -> void:
 		var reacted := false
 		var total_drop := 0
 		var max_drop := 0
-		var suppliers: Array[Vector2i] = []
-		var open_dirs: Array[Vector2i] = []
-		var open_lvls: Array[int] = []
+		suppliers.clear()
+		open_dirs.clear()
+		open_lvls.clear()
 		for d: Vector2i in DIRS:
 			var nx: int = cell.x + d.x
 			var nz: int = cell.y + d.y
@@ -1379,12 +1477,14 @@ func _step_liquids() -> void:
 			var neighbor_chunk := Vector2i(floori(float(nx) / ChunkData.CHUNK_SIZE), floori(float(nz) / ChunkData.CHUNK_SIZE))
 			if not active_chunks.has(neighbor_chunk):
 				continue
-			if _get_global_density(nx, nz) >= ChunkData.ISO_LEVEL:
+			var neighbor: ChunkData = data if neighbor_chunk == cc else chunk_data_map.get(neighbor_chunk) as ChunkData
+			if neighbor == null:
 				continue
-
-			var n_liq: Vector2i = _get_global_liquid(nx, nz)
-			var n_type: int = n_liq.x
-			var n_lvl: int = n_liq.y
+			var neighbor_idx := neighbor.get_index(nx - neighbor_chunk.x * ChunkData.CHUNK_SIZE, nz - neighbor_chunk.y * ChunkData.CHUNK_SIZE)
+			if neighbor.density[neighbor_idx] >= ChunkData.ISO_LEVEL:
+				continue
+			var n_type: int = neighbor.liquid_type[neighbor_idx]
+			var n_lvl: int = neighbor.liquid_level[neighbor_idx]
 
 			if n_type != ChunkData.LiquidType.NONE and n_type != l_type and n_lvl >= 12:
 				_set_global_liquid(cell.x, cell.y, ChunkData.LiquidType.NONE, 0)
@@ -1436,7 +1536,7 @@ func _step_liquids() -> void:
 		_active_liquids[w] = true
 	_brush_data_cache.clear()
 	if s0_started >= 0:
-		MineTrace.span(&"liquid_step", s0_started, {})
+		MineTrace.span(&"liquid_step", s0_started, {"processed": processed, "active": _active_liquids.size()})
 
 
 # ─── Очистка игл и кисть копания/шлака ────────────────────────
@@ -2290,6 +2390,7 @@ func _spawn_chunk_enemies(coord: Vector2i) -> void:
 		count = rng.randi_range(1, max_per_chunk)
 
 	var list: Array = []
+	var staged: Array = []
 	var ox: int = coord.x * ChunkData.CHUNK_SIZE
 	var oz: int = coord.y * ChunkData.CHUNK_SIZE
 
@@ -2308,18 +2409,62 @@ func _spawn_chunk_enemies(coord: Vector2i) -> void:
 			BiomeConfig.get_ring_index(wx, wz))
 		for c: Vector2i in cands:
 			if _is_spawn_cell_ok(data, c.x, c.y, ox, oz, safe_r):
-				var e: EnemyBase = spawn_enemy_at(Vector3(ox + c.x, 0.0, oz + c.y), key, enemy_id)
-				if e:
-					_publish_enemy_spawn(e)
-					list.append(e)
+				if stage_enemy_spawns:
+					staged.append({"cell": c, "key": key, "enemy_id": enemy_id, "safe_r": safe_r})
+				else:
+					var e: EnemyBase = spawn_enemy_at(Vector3(ox + c.x, 0.0, oz + c.y), key, enemy_id)
+					if e:
+						_publish_enemy_spawn(e)
+						list.append(e)
 				break
 
-	var miner: PlayerZombie = _spawn_trapped_miner(data, g.get("trapped_miner_event", {}))
-	if miner != null:
-		list.append(miner)
+	if stage_enemy_spawns:
+		if data.trapped_miner_center != ChunkData.NO_TRAPPED_MINER:
+			staged.append({"miner": g.get("trapped_miner_event", {})})
+		if not staged.is_empty():
+			_staged_chunk_enemies[coord] = staged
+	else:
+		var miner: PlayerZombie = _spawn_trapped_miner(data, g.get("trapped_miner_event", {}))
+		if miner != null:
+			list.append(miner)
 	_chunk_enemies[coord] = list
 	if s0_started >= 0:
 		MineTrace.span(&"spawn_enemies", s0_started, MineTrace.chunk_fields(coord, -1))
+
+
+func _drain_enemy_spawn_queue() -> void:
+	if enemy_visuals_loading:
+		return
+	if NetUtil.is_client():
+		if not _staged_network_enemies.is_empty():
+			_materialize_network_enemy(_staged_network_enemies.keys().front())
+		return
+	if not NetUtil.is_authority():
+		return
+	for coord: Vector2i in _staged_chunk_enemies.keys():
+		var staged: Array = _staged_chunk_enemies[coord]
+		var request: Dictionary = staged.pop_front()
+		if staged.is_empty():
+			_staged_chunk_enemies.erase(coord)
+		var data: ChunkData = chunk_data_map.get(coord) as ChunkData
+		if data == null or not active_chunks.has(coord):
+			return
+		var enemy: EnemyBase
+		if request.has("miner"):
+			enemy = _spawn_trapped_miner(data, request["miner"])
+		else:
+			var key: String = request["key"]
+			var cell: Vector2i = request["cell"]
+			var origin: Vector2i = coord * ChunkData.CHUNK_SIZE
+			if (not is_spawn_killed(key) and not _is_spawn_key_alive(key)
+					and _is_spawn_cell_ok(data, cell.x, cell.y, origin.x, origin.y, request["safe_r"])):
+				enemy = spawn_enemy_at(Vector3(origin.x + cell.x, 0.0, origin.y + cell.y),
+					key, request["enemy_id"])
+				if enemy != null:
+					_publish_enemy_spawn(enemy)
+		if enemy != null:
+			(_chunk_enemies[coord] as Array).append(enemy)
+		return
 
 
 func _spawn_trapped_miner(data: ChunkData, cfg: Dictionary) -> PlayerZombie:
@@ -2368,6 +2513,7 @@ func _is_spawn_cell_ok(data: ChunkData, lx: int, lz: int, ox: int, oz: int, safe
 
 func spawn_enemy_at(pos: Vector3, key: String = "", enemy_id: String = "cave_mite",
 		net_id: int = 0, position_is_final: bool = false, rotation_y: float = 0.0) -> EnemyBase:
+	var npc_started: int = MineTrace.start()
 	var e: EnemyBase = EnemyRegistry.create(enemy_id)
 	if e == null:
 		return null
@@ -2388,6 +2534,8 @@ func spawn_enemy_at(pos: Vector3, key: String = "", enemy_id: String = "cave_mit
 		(e as PlayerZombie).prepare_ground_spawn()
 	if e.net_id > 0:
 		_network_enemies_by_id[e.net_id] = e
+	if npc_started >= 0:
+		MineTrace.span(&"npc_create", npc_started, {"species": enemy_id, "id": net_id, "key": key})
 	return e
 
 
@@ -2407,11 +2555,7 @@ func _publish_enemy_spawn(enemy: EnemyBase) -> void:
 
 func spawn_network_enemy(net_id: int, enemy_id: String, spawn_key: String,
 		position: Vector3, yaw: float) -> void:
-	if not NetUtil.is_client() or net_id <= 0 or not EnemyRegistry.SCRIPTS.has(enemy_id):
-		return
-	if not is_finite(position.x) or not is_finite(position.y) or not is_finite(position.z) or absf(position.x) > 100000.0 or absf(position.y) > 100000.0 or absf(position.z) > 100000.0:
-		return
-	if spawn_key.length() > 128 or not is_finite(yaw):
+	if not NetUtil.is_client() or not _valid_network_spawn(net_id, enemy_id, spawn_key, position, yaw):
 		return
 	var existing: EnemyBase = _network_enemies_by_id.get(net_id) as EnemyBase
 	if existing != null and is_instance_valid(existing):
@@ -2426,7 +2570,49 @@ func spawn_network_enemy(net_id: int, enemy_id: String, spawn_key: String,
 	enemy.set_network_puppet(true)
 
 
+func queue_network_enemy_spawn(net_id: int, enemy_id: String, spawn_key: String,
+		position: Vector3, yaw: float) -> void:
+	if not stage_enemy_spawns:
+		spawn_network_enemy(net_id, enemy_id, spawn_key, position, yaw)
+		return
+	if not NetUtil.is_client() or not _valid_network_spawn(net_id, enemy_id, spawn_key, position, yaw):
+		return
+	if _staged_network_enemies.has(net_id) or is_instance_valid(_network_enemies_by_id.get(net_id)):
+		return
+	_staged_network_enemies[net_id] = {
+		"enemy_id": enemy_id, "spawn_key": spawn_key, "position": position, "yaw": yaw,
+	}
+
+
+func _valid_network_spawn(net_id: int, enemy_id: String, spawn_key: String,
+		position: Vector3, yaw: float) -> bool:
+	return (net_id > 0 and EnemyRegistry.SCRIPTS.has(enemy_id) and spawn_key.length() <= 128
+		and position.is_finite() and is_finite(yaw)
+		and maxf(absf(position.x), maxf(absf(position.y), absf(position.z))) <= 100000.0)
+
+
+func _materialize_network_enemy(net_id: int) -> void:
+	var pending: Dictionary = _staged_network_enemies[net_id]
+	_staged_network_enemies.erase(net_id)
+	var species: String = pending["enemy_id"]
+	var key: String = pending["spawn_key"]
+	spawn_network_enemy(net_id, species, key, pending["position"], pending["yaw"])
+	var enemy: EnemyBase = _network_enemies_by_id.get(net_id) as EnemyBase
+	if not is_instance_valid(enemy):
+		return
+	if pending.has("death"):
+		var death: Array = pending["death"]
+		enemy.apply_network_death(death[0], death[1], death[2], death[3])
+		return
+	if pending.has("hit"):
+		enemy.apply_network_hit_feedback.callv(pending["hit"])
+	if pending.has("state"):
+		enemy.receive_network_snapshot(pending["state"])
+		enemy.tick_network_interpolation()
+
+
 func remove_network_enemy(net_id: int, _reason: String = "") -> void:
+	_staged_network_enemies.erase(net_id)
 	if net_id <= 0:
 		return
 	var enemy: EnemyBase = _network_enemies_by_id.get(net_id) as EnemyBase
@@ -2461,8 +2647,9 @@ func get_network_enemy_snapshot() -> Array:
 func apply_network_enemy_snapshot(enemies: Array) -> void:
 	if not NetUtil.is_client():
 		return
-	for raw_id in _network_enemies_by_id.keys().duplicate():
-		remove_network_enemy(int(raw_id), "snapshot_replace")
+	_staged_network_enemies.clear()
+	var retained: Dictionary[int, bool] = {}
+	var previous_ids: Array = _network_enemies_by_id.keys()
 	for raw_enemy in enemies:
 		if typeof(raw_enemy) != TYPE_DICTIONARY:
 			continue
@@ -2472,11 +2659,15 @@ func apply_network_enemy_snapshot(enemies: Array) -> void:
 		var spawn_key: String = str(record.get("spawn_key", ""))
 		var position: Variant = record.get("position", null)
 		var yaw: float = float(record.get("yaw", 0.0))
-		if not (position is Vector3):
+		if not (position is Vector3) or not _valid_network_spawn(net_id, enemy_id, spawn_key, position, yaw):
 			continue
-		spawn_network_enemy(net_id, enemy_id, spawn_key, position, yaw)
+		retained[net_id] = true
+		queue_network_enemy_spawn(net_id, enemy_id, spawn_key, position, yaw)
 		if bool(record.get("dead", false)):
 			apply_network_enemy_death(net_id, enemy_id, spawn_key, position, yaw, bool(record.get("dismembered", false)), false)
+	for net_id: int in previous_ids:
+		if not retained.has(net_id):
+			remove_network_enemy(net_id, "snapshot_replace")
 
 
 func apply_network_enemy_death(net_id: int, enemy_id: String, spawn_key: String,
@@ -2487,7 +2678,12 @@ func apply_network_enemy_death(net_id: int, enemy_id: String, spawn_key: String,
 			or not is_finite(death_position.z) or not is_finite(yaw):
 		return
 	var enemy: EnemyBase = _network_enemies_by_id.get(net_id) as EnemyBase
-	if enemy == null or not is_instance_valid(enemy):
+	if not is_instance_valid(enemy):
+		if stage_enemy_spawns:
+			queue_network_enemy_spawn(net_id, enemy_id, spawn_key, death_position, yaw)
+			if _staged_network_enemies.has(net_id):
+				_staged_network_enemies[net_id]["death"] = [death_position, yaw, dismembered, animate]
+			return
 		spawn_network_enemy(net_id, enemy_id, spawn_key, death_position, yaw)
 		enemy = _network_enemies_by_id.get(net_id) as EnemyBase
 	if enemy == null or not is_instance_valid(enemy) or enemy.is_dead():
@@ -2636,6 +2832,10 @@ func restore_level_entities(ent_data: Dictionary) -> void:
 			enemy.apply_dismembered_corpse_visuals()
 		if not key.is_empty():
 			_active_spawn_keys.erase(key)
+		if stage_enemy_spawns:
+			await get_tree().process_frame
+			if is_queued_for_deletion():
+				return
 
 	# Saved world pickups are authority-owned in multiplayer. Clients receive
 	# their current state from the host prop snapshot instead of issuing drops.

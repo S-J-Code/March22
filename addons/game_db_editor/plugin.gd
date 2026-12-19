@@ -6,6 +6,7 @@ extends EditorPlugin
 const TAB_DEFS: Array[Dictionary] = [
 	{"key": "player_rpg", "title": "Игрок и RPG", "path": "res://data/player_rpg.json", "mode": "sections"},
 	{"key": "items", "title": "Предметы", "path": "res://data/items.json", "mode": "dict_items", "root_key": "items"},
+	{"key": "talents", "title": "Таланты", "path": "res://data/talents.json", "mode": "sections"},
 	{"key": "ores", "title": "Руды и породы", "path": "res://data/ores.json", "mode": "mixed", "root_key": "ores", "extra_key": "rock_hardness"},
 	{"key": "weapons", "title": "Оружие и инструменты", "path": "res://data/weapons_tools.json", "mode": "sections"},
 	{"key": "enemies", "title": "Монстры", "path": "res://data/enemies.json", "mode": "dict_items", "root_key": "enemies"},
@@ -18,6 +19,18 @@ const TAB_DEFS: Array[Dictionary] = [
 
 # Человеческие названия секций в левом списке и заголовке
 const SECTION_TITLES: Dictionary = {
+	"progression": "Бюджет и смерть",
+	"ranks": "Пороги рангов",
+	"rewards": "Награды за действия",
+	"exoframe": "Сила · Экзорама",
+	"echo": "Ловкость · Эхолокация",
+	"workshop": "Инженерия · Полевая мастерская",
+	"outdoors": "XP · Поверхность",
+	"depth_1": "XP · Шахта 1",
+	"depth_2": "XP · Шахта 2",
+	"depth_3": "XP · Шахта 3",
+	"depth_4": "XP · Шахта 4",
+	"depth_5": "XP · Шахта 5",
 	"movement": "Движение и жидкости",
 	"sprint_and_dodge": "Спринт, стамина и восстановление",
 	"sneak": "Скрытное передвижение (Ctrl)",
@@ -50,6 +63,46 @@ const SECTION_TITLES: Dictionary = {
 
 # Полный справочник подсказок на русском для всех полей во всех 8 JSON-файлах
 const FIELD_HINTS: Dictionary = {
+	"budget_xp": "Общий предел вложений, XP. Синхронизируйте с потолком пятого уровня.",
+	"perk_rank": "Ранг открытия единственного перка.",
+	"lead_xp": "Сколько XP можно вложить без поддержки.",
+	"support_factor": "Множитель меньшей из двух других веток.",
+	"death_loss_pct": "Потеря вложений по каждой ветке при смерти, %.",
+	"free_loss_pct": "Потеря свободного опыта при смерти, %.",
+	"rock_density": "Плотность снятой породы на одну награду.",
+	"rock_xp": "XP за одну полную порцию породы.",
+	"ore_pct": "Доля награды из вкладки руд, %.",
+	"kill_pct": "Доля награды из вкладки монстров, %.",
+	"kill_max_xp": "Ограничение за убийство до поправки глубины.",
+	"ore_max_xp": "Ограничение за вид руды до поправки глубины.",
+	"extra_slots": "Дополнительные ячейки рамы.",
+	"frame_kg": "Собственная масса, кг.",
+	"carry_kg": "Прибавка к комфортному весу, кг.",
+	"inertia_relief_pct": "Снижение штрафа инерции, %.",
+	"moving_drain_pct": "Надбавка к расходу батареи в движении, %.",
+	"boost_sec": "Длительность усиления по T, с.",
+	"boost_cooldown_sec": "Перезарядка усиления, с.",
+	"boost_cost_pct": "Стоимость усиления в процентах ёмкости батареи.",
+	"boost_relief_pct": "Снижение штрафа скорости при усилении, %.",
+	"prepare_sec": "Подготовка без движения, с.",
+	"listen_sec": "Прослушивание, с.",
+	"range_m": "Радиус обнаружения, м.",
+	"near_m": "Граница близкого шума, м.",
+	"targets": "Максимум источников звука.",
+	"cooldown_sec": "Перезарядка сонара, с.",
+	"cost_pct": "Расход заряда батареи, %.",
+	"samples_hz": "Проверок источников в секунду.",
+	"craft_sec": "Время непрерывной сборки, с.",
+	"crafts_per_raid": "Успешных сборок за всю вылазку.",
+	"flare_material": "ID материала для огня (flare).",
+	"flare_count": "Количество материала для огня.",
+	"patch_material": "ID материала для заплаты (patch_kit).",
+	"patch_count": "Количество материала для заплаты.",
+	"cloth_each": "Дополнительный расход torn_cloth на каждую сборку.",
+	"cap_xp": "Потолок суммы свободного и вложенного XP. Выше наград нет.",
+	"fade_xp": "Начало плавного снижения награды, XP.",
+	"rate_pct": "Начальная награда в процентах базовой.",
+	"tail_pct": "Доля начальной ставки у потолка, %.",
 	"integrity_ratio_per_step": "Доля максимальной целостности за один оплаченный ремонт костюма. Предел 0.25 (25%).",
 	# ── player_rpg.json: movement ──
 	"move_speed": "Базовая скорость ходьбы игрока без модификаторов (м/с).",
@@ -660,6 +713,11 @@ func _reload_all_data() -> void:
 
 
 func _save_all_data() -> void:
+	if _dirty_files.get(_path_for_key("talents"), false):
+		var problem := _check_talent_balance()
+		if not problem.is_empty():
+			_set_status("Сохранение отменено. Таланты — " + problem, Color.ORANGE)
+			return
 	DirAccess.make_dir_recursive_absolute("res://data")
 	var saved: int = 0
 	var skipped: int = 0
@@ -917,6 +975,8 @@ func _on_item_selected(tab_key: String, idx: int) -> void:
 	form.add_child(hdr)
 
 	if target is Dictionary:
+		if tab_key == "talents":
+			_build_talent_preview(form, str(meta["id"]))
 		_build_dict_form(form, target as Dictionary, str(meta.get("kind", "")) == "loc", tab_key)
 	elif target is Array:
 		var aid: String = str(meta.get("id", "list"))
@@ -1007,6 +1067,44 @@ func _on_delete_entry(tab_key: String) -> void:
 func _clear_form(box: VBoxContainer) -> void:
 	for ch in box.get_children():
 		ch.queue_free()
+
+
+func _check_talent_balance() -> String:
+	var cfg: Dictionary = _db_cache.get("talents", {})
+	var problem: String = preload("res://scripts/data/talent_rules.gd").validate(cfg)
+	if not problem.is_empty():
+		return problem
+	for material in [cfg.workshop.flare_material, cfg.workshop.patch_material]:
+		if not _db_cache.get("items", {}).get("items", {}).has(material):
+			return "Неизвестный материал " + str(material)
+	return ""
+
+
+func _build_talent_preview(form: VBoxContainer, section: String) -> void:
+	var output := Label.new()
+	output.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var check := Button.new()
+	check.text = "Проверить баланс и пересчитать пример"
+	form.add_child(check)
+	form.add_child(output)
+	var refresh := func() -> void:
+		var problem := _check_talent_balance()
+		output.text = problem
+		output.modulate = Color.ORANGE
+		if not problem.is_empty():
+			return
+		var cfg: Dictionary = _db_cache.talents
+		var rules := preload("res://scripts/data/talent_rules.gd")
+		var goal := roundi(cfg.ranks["rank_%d" % int(cfg.progression.perk_rank)] * 1000)
+		var support: int = rules.support_milli(cfg, goal)
+		output.modulate = Color.AQUAMARINE
+		output.text = "Перк от %.3f XP суммарно. Поддержка каждой ветки от %.3f XP." % [(goal + support * 2) / 1000.0, support / 1000.0]
+		if section in rules.AREAS:
+			for fraction: float in [0.0, 0.9, 1.0]:
+				var held := roundi(cfg[section].cap_xp * fraction * 1000)
+				output.text += "\nПри %.1f XP • порода %.3f • руда (1) %.3f • враг (25) %.3f" % [held / 1000.0, rules.reward(cfg, section, held, "rock", 1) / 1000.0, rules.reward(cfg, section, held, "ore", 1) / 1000.0, rules.reward(cfg, section, held, "kill", 25) / 1000.0]
+	check.pressed.connect(refresh)
+	refresh.call()
 
 
 func _build_dict_form(parent: VBoxContainer, dict: Dictionary, multiline_strings: bool = false, owner_key: String = "") -> void:

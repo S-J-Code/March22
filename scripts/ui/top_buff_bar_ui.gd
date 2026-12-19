@@ -133,7 +133,7 @@ func refresh() -> void:
 				"speed": roundi(float(definition.get("speed_bonus", 0.0)) * 100.0),
 				"dig": roundi(float(definition.get("dig_bonus", 0.0)) * 100.0),
 				"strength": int(definition.get("stats", {}).get("strength", 0)),
-				"endurance": int(definition.get("stats", {}).get("endurance", 0))
+				"agility": int(definition.get("stats", {}).get("agility", 0))
 			})
 			var seconds: int = ceili(left)
 			buffs.append({"id": str(bid), "text": "+ %s %02d:%02d" % [title, seconds / 60, seconds % 60], "tip": tip, "col": Color(0.35, 0.9, 0.55)})

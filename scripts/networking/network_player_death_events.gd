@@ -27,6 +27,7 @@ func report_received(main, peer_id: int, death_pos: Vector3, location: int, leve
 		return
 
 	# Confirm only after the world-side loot/corpse/doppelganger result is stored.
+	main.talents.death(peer_id)
 	Net.resolve_player_death(peer_id, death_pos, location, level)
 
 
@@ -47,7 +48,7 @@ func death_confirmed(main, peer_id: int, death_pos: Vector3, location: int, leve
 	main._pending_death_pos = death_pos
 	main._set_gameplay_active(false)
 	if main.death_screen:
-		main.death_screen.show_death(main.current_level, true)
+		main.death_screen.show_death(main.current_level, true, main.player.stats.death_summary())
 
 
 func death_owner_committed(main, peer_id: int) -> void:

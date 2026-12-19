@@ -13,6 +13,7 @@ static var _deadline: int
 static var _previous_frame_us: int = 0
 static var _previous_tick: int = 0
 static var _net: Node
+static var _draw_started: int
 
 
 static func configure(net: Node) -> void:
@@ -32,6 +33,28 @@ static func configure(net: Node) -> void:
 		_deadline += Time.get_ticks_usec()
 	net.get_tree().process_frame.connect(_sample_frame)
 	net.tree_exiting.connect(finish)
+	if DisplayServer.get_name() != "headless":
+		RenderingServer.viewport_set_measure_render_time(net.get_tree().root.get_viewport_rid(), true)
+		RenderingServer.frame_pre_draw.connect(_draw_begin)
+		RenderingServer.frame_post_draw.connect(_draw_end)
+
+
+static func _draw_begin() -> void:
+	_draw_started = start()
+
+
+static func _draw_end() -> void:
+	if not enabled:
+		return
+	var viewport: RID = _net.get_tree().root.get_viewport_rid()
+	span(&"render_frame", _draw_started, {
+		"viewport_cpu_ms": RenderingServer.viewport_get_measured_render_time_cpu(viewport),
+		"viewport_gpu_ms": RenderingServer.viewport_get_measured_render_time_gpu(viewport),
+		"draw_pipelines": RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_DRAW),
+		"mesh_pipelines": RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_MESH),
+		"surface_pipelines": RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_SURFACE),
+		"specialization_pipelines": RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_SPECIALIZATION),
+	})
 
 
 static func start() -> int:

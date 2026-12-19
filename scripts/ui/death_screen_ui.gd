@@ -246,7 +246,7 @@ func update_suffocation(active: bool, time_left: float, total: float) -> void:
 		move_to_front()
 
 
-func show_death(mine_level: int, spectator: bool = false) -> void:
+func show_death(mine_level: int, spectator: bool = false, losses: String = "") -> void:
 	_death_shown = true
 	_spectator_exit_btn.visible = spectator
 	_spectator_exit_btn.disabled = true
@@ -257,6 +257,7 @@ func show_death(mine_level: int, spectator: bool = false) -> void:
 		_death_note_lbl.text = "Ты остаёшься у своего тела-зомби и наблюдаешь за отрядом. Возвращение к игре — только после выхода команды на базу."
 		_death_card.visible = false
 		_death_overlay.color = Color(0.015, 0.02, 0.028, 0.12)
+		_spectator_hint.text = GameDB.t("TAL_WATCH") + "\n" + losses
 		_spectator_hint.visible = true
 		_respawn_btn.visible = false
 		_menu_btn.visible = false
@@ -266,10 +267,9 @@ func show_death(mine_level: int, spectator: bool = false) -> void:
 		_spectator_hint.visible = false
 		_respawn_btn.visible = true
 		_menu_btn.visible = true
+		_death_note_lbl.text = losses
 		if mine_level > 0:
-			_death_note_lbl.text = "Опыт и улучшения сохранены. Твой оживший труп останется бродить на уровне -%d." % mine_level
-		else:
-			_death_note_lbl.text = "Опыт и улучшения сохранены."
+			_death_note_lbl.text += "\n" + GameDB.t("TAL_CORPSE") % mine_level
 
 	_death_overlay.visible = true
 	_death_overlay.modulate.a = 0.0

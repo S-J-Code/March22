@@ -41,7 +41,8 @@ var authoritative_level: int = -1
 var pending_death_peers: Dictionary = {}
 var confirmed_death_peers: Dictionary = {}
 
-const PROTOCOL_VERSION: int = 42
+const PROTOCOL_VERSION: int = 44
+const LiquidPacket = preload("res://scripts/networking/liquid_packet.gd")
 const GuestMotionBudget = preload("res://scripts/networking/net_guest_motion_budget.gd")
 var _guest_motion_by_peer: Dictionary = {}
 var GAME_VERSION: String = str(ProjectSettings.get_setting("application/config/version", "0.0.1"))
@@ -119,7 +120,9 @@ signal enemy_snapshot_received(enemies: Array)
 signal enemy_states_received(sequence: int, states: Array)
 signal doppel_beacon_received(level: int, target_position: Vector3)
 signal enemy_died_received(net_id: int, enemy_id: String, spawn_key: String, position: Vector3, yaw: float, dismembered: bool)
-signal enemy_kill_xp_received(enemy_id: String, xp_reward: int)
+signal talent_command(peer: int, action: String, revision: int, plan: Array)
+signal talent_update(snapshot: Dictionary, action: String, payload: Array)
+signal talent_kill(peer: int, enemy: String, amount: int)
 signal enemy_combat_request_received(peer_id: int, request_id: int, attack_type: String, payload: Dictionary)
 signal enemy_combat_result_received(request_id: int, accepted: bool, reason: String)
 signal enemy_damaged_received(net_id: int, amount: float, direction: Vector3, hit_position: Vector3, damage_type: int, crit: bool, current_health: float, max_health: float)
@@ -1636,16 +1639,37 @@ func _rpc_enemy_died(net_id: int, enemy_id: String, spawn_key: String,
 func send_enemy_kill_xp(peer_id: int, enemy_id: String, xp_reward: int) -> void:
 	if mode != MODE_HOST or not handshake_complete or peer_id <= 1 or not connected_peers.has(peer_id):
 		return
-	_rpc_enemy_kill_xp.rpc_id(peer_id, enemy_id.substr(0, 64), clampi(xp_reward, 0, 100000))
+	talent_kill.emit(peer_id, enemy_id, xp_reward)
+
+
+func talent_uuid(peer: int) -> String:
+	return str(_peer_uuid_by_id.get(peer, ""))
+
+
+func request_talent(action: String, revision: int, plan: Array) -> void:
+	if is_client() and handshake_complete:
+		_rpc_talent_command.rpc_id(1, raid.motion_epoch, action, revision, plan)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_talent_command(epoch: int, action: String, revision: int, plan: Array) -> void:
+	var peer := multiplayer.get_remote_sender_id()
+	if mode != MODE_HOST or not handshake_peers.has(peer) or epoch != raid.motion_epoch:
+		return
+	if plan.size() <= 3 and action in ["allocate", "strength", "agility", "flare", "patch_kit"]:
+		talent_command.emit(peer, action, revision, plan)
+
+
+func send_talents(peer: int, snapshot: Dictionary, action: String, payload: Array = []) -> void:
+	if mode == MODE_HOST and handshake_peers.has(peer):
+		_rpc_talent_update.rpc_id(peer, raid.motion_epoch, snapshot, action, payload)
 
 
 @rpc("authority", "call_remote", "reliable")
-func _rpc_enemy_kill_xp(enemy_id: String, xp_reward: int) -> void:
-	if mode != MODE_CLIENT or not handshake_complete:
-		return
-	if enemy_id.is_empty() or enemy_id.length() > 64 or xp_reward < 0 or xp_reward > 100000:
-		return
-	enemy_kill_xp_received.emit(enemy_id, xp_reward)
+func _rpc_talent_update(epoch: int, snapshot: Dictionary, action: String, payload: Array) -> void:
+	if is_client() and handshake_complete and epoch == raid.motion_epoch:
+		talent_update.emit(snapshot, action, payload)
+
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -1836,17 +1860,18 @@ func _rpc_brush_commit(commit: Dictionary) -> void:
 
 # T-42: reliable ordered authoritative liquid cell stream.
 func broadcast_liquid_cells(cells: Array) -> void:
-	if mode != MODE_HOST or not handshake_complete or cells.is_empty() or cells.size() > 450:
+	if mode != MODE_HOST or not handshake_complete or cells.is_empty() or cells.size() > LiquidPacket.MAX_CELLS:
 		return
 	_liquid_state_sequence += 1
-	_send_to_ready_peers(_rpc_liquid_cells, [_liquid_state_sequence, cells.duplicate(true)])
+	_send_to_ready_peers(_rpc_liquid_cells, [_liquid_state_sequence, LiquidPacket.encode(cells)])
 
 
 @rpc("authority", "call_remote", "reliable", 3)
-func _rpc_liquid_cells(sequence: int, cells: Array) -> void:
-	if mode != MODE_CLIENT or not handshake_complete or sequence <= 0 or cells.is_empty() or cells.size() > 450:
+func _rpc_liquid_cells(sequence: int, payload: PackedByteArray) -> void:
+	if mode != MODE_CLIENT or not handshake_complete or sequence <= _last_liquid_state_sequence:
 		return
-	if sequence <= _last_liquid_state_sequence:
+	var cells: Array = LiquidPacket.decode(payload)
+	if cells.is_empty():
 		return
 	_last_liquid_state_sequence = sequence
 	liquid_cells_received.emit(cells)

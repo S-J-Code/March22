@@ -40,7 +40,6 @@ var _zone_decal: MeshInstance3D
 var _zone_mat: ShaderMaterial
 static var _gas_draw_mesh: QuadMesh
 static var _gas_process_template: ParticleProcessMaterial
-static var _visuals_warmed: bool = false
 var _gas_particles: GPUParticles3D
 var _blink_t: float = 0.0
 var _zone_active: bool = true
@@ -107,10 +106,13 @@ func _build_collision() -> void:
 
 
 func _build_model(root: Node3D) -> void:
+	var rig_started: int = NpcTrace.start()
 	_rig = PlayerModelRigGLB.new()
 	(_rig as PlayerModelRigGLB).use_custom_idle = false
 	(_rig as PlayerModelRigGLB).use_custom_walk = false
 	root.add_child(_rig)
+	if rig_started >= 0:
+		NpcTrace.span(&"npc_zombie_rig", rig_started, {"key": spawn_key})
 	call_deferred("_apply_zombie_visuals")
 
 	_flash = SpotLight3D.new()
@@ -219,31 +221,6 @@ static func _prepare_gas_resources() -> void:
 	_gas_draw_mesh = draw_mesh
 
 
-static func warmup_visuals(host: Node3D, camera: Camera3D) -> void:
-	if _visuals_warmed or camera == null or DisplayServer.get_name() == "headless":
-		return
-	_visuals_warmed = true
-	var warmup := Node3D.new()
-	warmup.name = "ZombieVisualWarmup"
-	host.add_child(warmup)
-	warmup.global_position = camera.global_position - camera.global_transform.basis.z * 2.5
-	warmup.scale = Vector3.ONE * 0.002
-	var rig := PlayerModelRigGLB.new()
-	rig.use_custom_idle = false
-	rig.use_custom_walk = false
-	warmup.add_child(rig)
-	rig.apply_zombie_visuals()
-	var gas: GPUParticles3D = _make_gas_emitter(1.0)
-	gas.local_coords = true
-	warmup.add_child(gas)
-	var tree: SceneTree = host.get_tree()
-	for draw in range(3):
-		await tree.process_frame
-		if not is_instance_valid(warmup):
-			return
-	warmup.queue_free()
-
-
 static func _make_soft_particle_texture() -> GradientTexture2D:
 	var grad := Gradient.new()
 	grad.set_color(0, Color(1.0, 1.0, 1.0, 0.85))
@@ -261,7 +238,10 @@ static func _make_soft_particle_texture() -> GradientTexture2D:
 func _apply_zombie_visuals() -> void:
 	if _rig == null:
 		return
+	var started: int = NpcTrace.start()
 	_rig.apply_zombie_visuals()
+	if started >= 0:
+		NpcTrace.span(&"npc_deferred_visuals", started, {"species": enemy_id, "key": spawn_key})
 
 
 # Рюкзак и колбы на спине отражают то, что реально осталось в слотах трупа

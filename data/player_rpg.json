@@ -8,7 +8,7 @@
 			"well_fed": {
 				"duration_sec": 180.0,
 				"stats": {
-					"endurance": 1.0,
+					"agility": 1.0,
 					"strength": 1.0
 				}
 			}
@@ -180,7 +180,7 @@
 			"polarity": "positive",
 			"reapply": "refresh",
 			"stats": {
-				"endurance": 1.0,
+				"agility": 1.0,
 				"strength": 1.0
 			}
 		}

@@ -1,7 +1,9 @@
-extends SceneTree
+extends Node
+
+@onready var root := get_tree().root
 # Проверка пакета UI/графики: 3 архетипа руды, летящие цифры урона, чат-лента оповещений,
 # верхняя панель баффов/дебаффов, 2 вкладки окна персонажа и чёрный фон мира шахты.
-# Запуск: godot --headless --path <proj> --script res://tests/ui_pack_check.gd
+# Запуск: godot --headless --path <proj> res://tests/ui_pack_check.tscn
 
 var checks: int = 0
 var fails: int = 0
@@ -22,12 +24,23 @@ func ck(cond: bool, label: String) -> void:
 		print("  FAIL ", label)
 
 
+func _ready() -> void:
+	set_physics_process(false)
+	_initialize.call_deferred()
+
+
 func _initialize() -> void:
+	set_physics_process(true)
 	print("── Пакет UI/графики: руды, урон, лента, баффы, вкладки, фон ──")
 	_stage = 1
 
 
-func _physics_process(_delta: float) -> bool:
+func _physics_process(_delta: float) -> void:
+	if _step():
+		get_tree().quit(1 if fails else 0)
+
+
+func _step() -> bool:
 	if _stage == 1:
 		_stage = 2
 		_ore_checks()
@@ -266,44 +279,30 @@ func _ui_checks() -> void:
 	win.bind_inventory(_inv)
 	win.bind_survival(_surv)
 	win.bind_stats(_stats)
+	win._do_refresh_all()
 	ck(win.tabs != null and win.tabs.get_tab_count() == 2, "окно персонажа собрало 2 вкладки (%d)" % (win.tabs.get_tab_count() if win.tabs else -1))
 	ck(win.tabs != null and win.tabs.get_tab_title(0) == "Инвентарь", "вкладка 1 — «Инвентарь»")
-	ck(win.tabs != null and win.tabs.get_tab_title(1) == "Характеристики", "вкладка 2 — «Характеристики»")
+	ck(win.tabs != null and win.tabs.get_tab_title(1) == "Таланты", "вкладка 2 — «Таланты»")
 	ck(win._fixed_slot_uis.size() == InventoryComponent.CHEST_SIZE + InventoryComponent.BELT_SIZE + 1 + 6,
 		"на вкладке инвентаря %d фиксированных слотов (2 кармана + 4 пояс + батарея + 6 плиток снаряжения)" % win._fixed_slot_uis.size())
 	ck(win._bp_slot_uis.size() == _inv.get_backpack_capacity(),
 		"сетка рюкзака построена по ёмкости предмета (%d ячеек)" % win._bp_slot_uis.size())
-	ck(win._stat_rows.size() == 4, "на вкладке характеристик 4 карточки")
+	ck(win.talent_panel.cards.size() == 3, "на вкладке талантов 3 карточки")
 	win.show_stats_tab()
 	ck(win.tabs.current_tab == 1, "окно переключается на вкладку характеристик")
 	win.show_inventory_tab()
 	ck(win.tabs.current_tab == 0, "окно возвращается на вкладку инвентаря")
 
-	_stats.add_xp(200, "test")
-	win._refresh_all()
-	var row: Dictionary = win._stat_rows.get("strength", {})
-	ck(not row.is_empty(), "карточка Силы найдена")
-	var lvl_lbl: Label = row["lvl_lbl"] as Label
-	var eff_lbl: Label = row["effect_lbl"] as Label
-	var nxt_lbl: Label = row["next_lbl"] as Label
-	var btn: Button = row["btn"] as Button
-	ck(lvl_lbl.text == "Сила: 1", "карточка показывает текущий уровень (%s)" % lvl_lbl.text)
-	ck(eff_lbl.text.contains("Лимит веса: 20.0") and eff_lbl.text.contains("Дальность броска"),
-		"карточка показывает текущий эффект (%s)" % eff_lbl.text)
-	var up_cost: int = _stats.get_upgrade_cost("strength")
-	var gdbn: Node = root.get_node_or_null("GameDB")
-	var wps: float = float((gdbn.player_rpg.get("rpg_stats", {}) as Dictionary).get("weight_per_str", 1.5)) if gdbn != null else 1.5
-	ck(nxt_lbl.text.contains("След. уровень (+1)") and nxt_lbl.text.contains("+%.1f кг" % wps),
-		"карточка показывает прибавку следующего уровня (%s)" % nxt_lbl.text)
-	ck(btn.text.contains("Улучшить (+1)") and btn.text.contains("%d XP" % up_cost), "кнопка апгрейда подписана (%s)" % btn.text)
-	ck(not btn.disabled, "апгрейд доступен при 200 XP")
-	btn.pressed.emit()
-	ck(_stats.strength == 2, "кнопка повысила Силу до 2")
-	ck(_stats.xp == 200 - up_cost, "списано %d XP (осталось %d)" % [up_cost, _stats.xp])
-	ck(eff_lbl.text.contains("Лимит веса: %.1f" % _stats.get_max_comfortable_weight()), "текущий эффект пересчитан (%s)" % eff_lbl.text)
-	ck(win._xp_lbl.text.contains("%d XP" % _stats.xp), "шапка вкладки показывает свободный опыт (%s)" % win._xp_lbl.text)
-	ck(win._xp_total_lbl.text.contains("200 XP"), "шапка вкладки показывает всего заработано (%s)" % win._xp_total_lbl.text)
-	ck(win._xp_hint_lbl.text.contains("Источники XP"), "в шапке есть подсказка об источниках XP")
+	_stats.load_save_data({"xp": 200})
+	win.talent_panel.reset()
+	var panel := win.talent_panel
+	ck(panel.cards[0].text.contains("Сила"), "карточка Силы")
+	ck(panel.detail.text.contains("Экзорама"), "описание перка")
+	panel._add(true)
+	ck(panel.plan[0] == 20000 and not panel.confirm.disabled, "план первого ранга")
+	ck(_stats.xp == 200, "черновик не тратит XP")
+	panel.reset()
+	ck(panel.confirm.disabled, "сброс плана")
 	root.remove_child(win)
 	win.free()
 	root.remove_child(bar)

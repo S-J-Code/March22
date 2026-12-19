@@ -9,7 +9,7 @@ func spawn_received(main, net_id: int, enemy_id: String, spawn_key: String,
 		position: Vector3, yaw: float) -> void:
 	if not NetUtil.is_client() or not _has_mine_world(main):
 		return
-	main.world_manager.spawn_network_enemy(net_id, enemy_id, spawn_key, position, yaw)
+	main.world_manager.queue_network_enemy_spawn(net_id, enemy_id, spawn_key, position, yaw)
 
 func despawn_received(main, net_id: int, reason: String) -> void:
 	if not NetUtil.is_client() or not _has_mine_world(main):
@@ -48,11 +48,6 @@ func damaged_received(main, net_id: int, amount: float, direction: Vector3,
 		return
 	main.world_manager.apply_network_enemy_hit(net_id, amount, direction, hit_position,
 		damage_type, crit, current_health, max_health)
-
-func kill_xp_received(main, enemy_id: String, xp_reward: int) -> void:
-	if not NetUtil.is_client() or main.player == null or main.player.stats == null:
-		return
-	main.player.stats.add_xp(xp_reward if xp_reward > 0 else 25, "kill:" + enemy_id)
 
 func combat_result_received(main, request_id: int, accepted: bool, reason: String) -> void:
 	if main.player != null:

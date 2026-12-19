@@ -7,6 +7,7 @@ signal locale_changed(new_locale: String)
 const SETTINGS_PATH: String = "user://settings.cfg"
 
 const FILES: Dictionary = {
+	"talents": "res://data/talents.json",
 	"player_rpg": "res://data/player_rpg.json",
 	"items": "res://data/items.json",
 	"ores": "res://data/ores.json",
@@ -21,6 +22,7 @@ const FILES: Dictionary = {
 }
 
 var player_rpg: Dictionary = {}
+var talents: Dictionary = {}
 var items_db: Dictionary = {}
 var ores_db: Dictionary = {}
 var weapons_db: Dictionary = {}
@@ -43,6 +45,11 @@ func _ready() -> void:
 
 
 func reload_all() -> void:
+	talents = _load_json(FILES["talents"])
+	var talent_error: String = preload("res://scripts/data/talent_rules.gd").validate(talents)
+	if not talent_error.is_empty():
+		push_error("talents.json: " + talent_error)
+		talents = {}
 	player_rpg = _load_json(FILES["player_rpg"])
 	items_db = _load_json(FILES["items"])
 	ores_db = _load_json(FILES["ores"])
@@ -184,6 +191,9 @@ func make_item_data(item_id: String) -> ItemData:
 		it.weight = float(d.get("weight", 0.5))
 		it.can_drop = bool(d.get("can_drop", true))
 		it.max_capacity = float(d.get("max_capacity", 100.0))
+		if item_id == "backpack_exoframe" and not talents.is_empty():
+			it.max_capacity = float(items_db.items.backpack_heavy.max_capacity) + talents.exoframe.extra_slots
+			it.weight = float(talents.exoframe.frame_kg)
 		it.max_charge = float(d.get("max_charge", 100.0))
 		it.short_description = t("ITEM_%s_SHORT" % uk, str(d.get("short_description", "")))
 		it.detailed_description = t("ITEM_%s_DETAIL" % uk, str(d.get("detailed_description", "")))
@@ -350,7 +360,7 @@ func validate_all() -> PackedStringArray:
 			errors.append("player_rpg.json: бафф '%s' не содержит характеристик" % buff_id)
 			continue
 		for stat_id: String in values:
-			if stat_id not in ["strength", "agility", "endurance", "engineering"] or float(values[stat_id]) <= 0.0 or float(values[stat_id]) != floorf(float(values[stat_id])):
+			if stat_id not in ["strength", "agility", "engineering"] or float(values[stat_id]) <= 0.0 or float(values[stat_id]) != floorf(float(values[stat_id])):
 				errors.append("player_rpg.json: неверный бонус '%s' в '%s'" % [stat_id, buff_id])
 	for item_id: String in (items_db.get("items", {}) as Dictionary):
 		var item: Dictionary = items_db["items"][item_id]

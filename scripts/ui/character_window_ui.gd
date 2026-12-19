@@ -1,6 +1,6 @@
 class_name CharacterWindowUI extends DraggableWindow
 # Окно диггера: «Инвентарь» (3D-превью, нагрудные карманы, пояс 1+4,
-# динамический рюкзак-контейнер) и «Характеристики» (XP + 4 стата).
+# динамический рюкзак-контейнер) и «Таланты» (XP и специализация).
 
 signal closed()
 signal slot_hovered(slot_data: Dictionary, is_loot: bool)
@@ -36,17 +36,12 @@ var _weight_bar: ProgressBar
 
 # Характеристики и XP
 var tabs: TabContainer
-var _xp_lbl: Label
-var _xp_total_lbl: Label
-var _xp_hint_lbl: Label
-var _stat_rows: Dictionary = {}
-
-const STAT_IDS: PackedStringArray = ["strength", "agility", "endurance", "engineering"]
+var talent_panel := preload("res://scripts/ui/talent_panel.gd").new()
 
 
 func _init() -> void:
 	window_id = "character_window"
-	window_title = "Диггер — Инвентарь и характеристики"
+	window_title = GameDB.t("TAL_TITLE")
 	super._init()
 	UITheme.apply_to(self)
 	visible = false
@@ -55,6 +50,7 @@ func _init() -> void:
 
 
 func open_window() -> void:
+	talent_panel.reset()
 	super.open_window()
 	call_deferred("_fit_compact")
 	# Полное обновление, отложенное пока окно было скрыто, делаем один раз
@@ -119,7 +115,7 @@ func _build_layout() -> void:
 	_build_inventory_tab(inv_tab)
 
 	var st_tab := MarginContainer.new()
-	st_tab.name = "Характеристики"
+	st_tab.name = GameDB.t("TAL_TAB", "Таланты")
 	st_tab.add_theme_constant_override("margin_left", 6)
 	st_tab.add_theme_constant_override("margin_right", 6)
 	st_tab.add_theme_constant_override("margin_top", 8)
@@ -329,88 +325,7 @@ func _on_preview_input(event: InputEvent) -> void:
 #  Вкладка 2 — Характеристики
 # ══════════════════════════════════════════════════════════════
 func _build_stats_tab(host: MarginContainer) -> void:
-	var root_box := VBoxContainer.new()
-	root_box.add_theme_constant_override("separation", 10)
-	host.add_child(root_box)
-
-	var xp_card := _make_card("ОПЫТ (XP)")
-	root_box.add_child(xp_card["panel"])
-	var xb: VBoxContainer = xp_card["box"]
-
-	_xp_lbl = Label.new()
-	_xp_lbl.text = "Свободный опыт: 0 XP"
-	_xp_lbl.modulate = UITheme.COL_ACCENT
-	_xp_lbl.add_theme_font_size_override("font_size", 18)
-	xb.add_child(_xp_lbl)
-
-	_xp_total_lbl = Label.new()
-	_xp_total_lbl.text = "Всего заработано: 0 XP"
-	_xp_total_lbl.add_theme_font_size_override("font_size", 14)
-	_xp_total_lbl.modulate = UITheme.COL_TEXT
-	xb.add_child(_xp_total_lbl)
-
-	_xp_hint_lbl = Label.new()
-	_xp_hint_lbl.text = "Источники XP: копка породы, добыча руды и убийство врагов в шахте."
-	_xp_hint_lbl.add_theme_font_size_override("font_size", 12)
-	_xp_hint_lbl.modulate = UITheme.COL_TEXT_MUTED
-	xb.add_child(_xp_hint_lbl)
-
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	grid.add_theme_constant_override("h_separation", 10)
-	grid.add_theme_constant_override("v_separation", 10)
-	root_box.add_child(grid)
-
-	_add_stat_card(grid, "strength", "Сила", "Лимит веса (+3 кг), дальность броска (+10%) и смягчение штрафов перегруза (-8%).")
-	_add_stat_card(grid, "agility", "Ловкость", "Скорость (+3.5%), экономия стамины/еды/воды/O2 при беге (-5%) и шанс крита (+2.5%, урон x2).")
-	_add_stat_card(grid, "endurance", "Выносливость", "Запас стамины (+15), регенерация стамины (+8%) и базовый расход еды/воды/O2 (-4%).")
-	_add_stat_card(grid, "engineering", "Инженерия", "Скорость бурения (+6%) и экономия заряда батареи (-4%).")
-
-
-func _add_stat_card(parent: GridContainer, stat_id: String, title: String, tip: String) -> void:
-	var card := _make_card(title.to_upper())
-	card["panel"].size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card["panel"].tooltip_text = tip
-	parent.add_child(card["panel"])
-	var box: VBoxContainer = card["box"]
-
-	var lvl_lbl := Label.new()
-	lvl_lbl.text = "%s: 1" % title
-	lvl_lbl.add_theme_font_size_override("font_size", 15)
-	lvl_lbl.modulate = UITheme.COL_TEXT
-	box.add_child(lvl_lbl)
-
-	var effect_lbl := Label.new()
-	effect_lbl.text = "—"
-	effect_lbl.add_theme_font_size_override("font_size", 12)
-	effect_lbl.modulate = UITheme.COL_TEXT_MUTED
-	effect_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	effect_lbl.custom_minimum_size = Vector2(310, 34)
-	box.add_child(effect_lbl)
-
-	var next_lbl := Label.new()
-	next_lbl.text = "—"
-	next_lbl.add_theme_font_size_override("font_size", 12)
-	next_lbl.modulate = UITheme.COL_GOOD
-	next_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	next_lbl.custom_minimum_size = Vector2(310, 34)
-	box.add_child(next_lbl)
-
-	var btn := Button.new()
-	btn.text = "Улучшить (+1) — 50 XP"
-	btn.custom_minimum_size = Vector2(0, 28)
-	btn.focus_mode = Control.FOCUS_NONE
-	btn.tooltip_text = tip
-	btn.pressed.connect(func():
-		if stats and stats.upgrade_stat(stat_id):
-			_refresh_all()
-	)
-	box.add_child(btn)
-
-	_stat_rows[stat_id] = {
-		"lvl_lbl": lvl_lbl, "effect_lbl": effect_lbl, "next_lbl": next_lbl, "btn": btn, "title": title,
-	}
+	host.add_child(talent_panel)
 
 
 func _make_card(title_text: String) -> Dictionary:
@@ -516,6 +431,7 @@ func bind_survival(surv: SuitSurvivalComponent) -> void:
 
 func bind_stats(st: PlayerStatsComponent) -> void:
 	stats = st
+	talent_panel.stats = st
 	if stats == null:
 		return
 	if not stats.stats_changed.is_connected(_on_stats_changed):
@@ -523,10 +439,9 @@ func bind_stats(st: PlayerStatsComponent) -> void:
 	_refresh_all()
 
 
-# Статы изменились (апгрейд, перезагрузка сейв-данных): кэш строк сбрасываем,
-# чтобы не показать устаревший текст эффекта/следующего уровня.
 func _on_stats_changed() -> void:
-	clear_stat_text_cache()
+	if visible:
+		talent_panel.refresh()
 	_refresh_all()
 
 
@@ -583,94 +498,7 @@ func _do_refresh_all() -> void:
 	_weight_card.tooltip_text = str(enc["tooltip"])
 
 	if stats:
-		_xp_lbl.text = "Свободный опыт: %d XP" % stats.xp
-		_xp_total_lbl.text = "Всего заработано: %d XP" % stats.total_xp_earned
-		for stat_id in _stat_rows.keys():
-			var row: Dictionary = _stat_rows[stat_id]
-			var lvl: int = stats.get_stat_level(stat_id)
-			var cost: int = stats.get_upgrade_cost(stat_id)
-			var title: String = str(row["title"])
-			var effective: int = stats.get_effective_stat_level(stat_id)
-			(row["lvl_lbl"] as Label).text = ("%s: %d (+%d)" % [title, lvl, effective - lvl]) if effective > lvl else ("%s: %d" % [title, lvl])
-			(row["effect_lbl"] as Label).text = _cached_stat_text(0, stat_id, effective)
-			(row["next_lbl"] as Label).text = _cached_stat_text(1, stat_id, effective)
-			var btn: Button = row["btn"] as Button
-			btn.text = "Улучшить (+1) — %d XP" % cost
-			btn.disabled = not stats.can_upgrade(stat_id)
-
-
-# Строки эффекта и «следующего уровня» зависят только от (stat_id, level):
-# при каждом обновлении окна они собирались заново и дёргали десятки
-# db_rpg_val на строку. Кэш живёт на процесс и переживает закрытие окна.
-static var _stat_text_cache: Dictionary = {}
-
-
-static func clear_stat_text_cache() -> void:
-	_stat_text_cache.clear()
-
-
-static func _cached_stat_text(kind: int, stat_id: String, lvl: int) -> String:
-	var key: String = "%d|%s|%d" % [kind, stat_id, lvl]
-	var hit: Variant = _stat_text_cache.get(key)
-	if hit != null:
-		return hit as String
-	var out: String = _stat_effect_text(stat_id, lvl) if kind == 0 else _stat_next_text(stat_id, lvl)
-	_stat_text_cache[key] = out
-	return out
-
-
-static func _stat_effect_text(stat_id: String, lvl: int) -> String:
-	var steps: int = maxi(0, lvl - 1)
-	# Коэффициенты берём из GameDB (источник правды), константы — только фолбэк
-	var base_w: float = PlayerStatsComponent.db_rpg_val("base_weight_limit", PlayerStatsComponent.BASE_WEIGHT_LIMIT)
-	var per_str: float = PlayerStatsComponent.db_rpg_val("weight_per_str", PlayerStatsComponent.WEIGHT_PER_STR)
-	var agi_speed: float = PlayerStatsComponent.db_rpg_val("agi_speed_bonus_per_lvl", 0.01) * 100.0
-	var agi_sprint: float = PlayerStatsComponent.db_rpg_val("agi_sprint_cost_reduction_per_lvl", 0.02) * 100.0
-	var crit_agi: float = PlayerStatsComponent.db_rpg_val("crit_chance_per_agi", 0.01)
-	var crit_max: float = PlayerStatsComponent.db_rpg_val("crit_chance_max", PlayerStatsComponent.CRIT_CHANCE_MAX)
-	var base_st: float = PlayerStatsComponent.db_rpg_val("base_stamina", PlayerStatsComponent.BASE_STAMINA)
-	var per_end: float = PlayerStatsComponent.db_rpg_val("stamina_per_end", PlayerStatsComponent.STAMINA_PER_END)
-	var end_regen: float = PlayerStatsComponent.db_rpg_val("end_stamina_regen_per_lvl", 0.05) * 100.0
-	var end_drain: float = PlayerStatsComponent.db_rpg_val("end_survival_drain_reduction_per_lvl", 0.02) * 100.0
-	var eng_dig: float = PlayerStatsComponent.db_rpg_val("eng_dig_speed_per_lvl", 0.05) * 100.0
-	var eng_bat: float = PlayerStatsComponent.db_rpg_val("eng_battery_reduction_per_lvl", 0.02) * 100.0
-	match stat_id:
-		"strength":
-			var limit: float = base_w + float(steps) * per_str
-			return "Лимит веса: %.1f кг | Дальность броска: +%d%% | Штраф перегруза: -%d%%" % [limit, roundi(float(steps) * PlayerStatsComponent.db_rpg_val("str_throw_bonus_per_lvl", 0.05) * 100.0), mini(56, steps * 8)]
-		"agility":
-			return "Скорость: +%.1f%% | Расход при беге: -%d%% | Шанс крита: %.1f%%" % [
-				float(steps) * agi_speed, mini(50, roundi(float(steps) * agi_sprint)),
-				minf(crit_max, float(steps) * crit_agi) * 100.0]
-		"endurance":
-			var stam: float = base_st + float(steps) * per_end
-			return "Запас стамины: %.0f | Реген стамины: +%d%% | Базовый расход: -%d%%" % [stam, roundi(float(steps) * end_regen), mini(45, roundi(float(steps) * end_drain))]
-		"engineering":
-			return "Скорость бура: +%d%% | Расход батареи: -%d%%" % [roundi(float(steps) * eng_dig), mini(45, roundi(float(steps) * eng_bat))]
-	return ""
-
-
-static func _stat_next_text(stat_id: String, lvl: int) -> String:
-	var d: int = maxi(0, lvl - 1)
-	var per_str: float = PlayerStatsComponent.db_rpg_val("weight_per_str", PlayerStatsComponent.WEIGHT_PER_STR)
-	var crit_agi: float = PlayerStatsComponent.db_rpg_val("crit_chance_per_agi", 0.01)
-	var crit_max: float = PlayerStatsComponent.db_rpg_val("crit_chance_max", PlayerStatsComponent.CRIT_CHANCE_MAX)
-	match stat_id:
-		"strength":
-			return "След. уровень (+1): +%.1f кг веса, +%d%% дальность броска, -%d%% к штрафам" % [
-				per_str, roundi(PlayerStatsComponent.db_rpg_val("str_throw_bonus_per_lvl", 0.05) * 100.0), 8 if d < 7 else 0]
-		"agility":
-			var d_crit: float = 0.0 if d >= int(crit_max / maxf(crit_agi, 0.0001)) else crit_agi * 100.0
-			return "След. уровень (+1): +%.1f%% скорость, -%d%% расход при беге, +%.1f%% шанс крита" % [
-				PlayerStatsComponent.db_rpg_val("agi_speed_bonus_per_lvl", 0.01) * 100.0, 5 if d < 10 else 0, d_crit]
-		"endurance":
-			return "След. уровень (+1): +%.0f стамины, +%d%% реген, -%d%% базовый расход" % [
-				PlayerStatsComponent.db_rpg_val("stamina_per_end", PlayerStatsComponent.STAMINA_PER_END),
-				roundi(PlayerStatsComponent.db_rpg_val("end_stamina_regen_per_lvl", 0.05) * 100.0), 4 if d < 11 else 0]
-		"engineering":
-			return "След. уровень (+1): +%d%% скорость бура, -%d%% расход батареи" % [
-				roundi(PlayerStatsComponent.db_rpg_val("eng_dig_speed_per_lvl", 0.05) * 100.0), 4 if d < 11 else 0]
-	return ""
+		talent_panel.refresh()
 
 
 func show_stats_tab() -> void:

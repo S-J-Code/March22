@@ -311,6 +311,14 @@ func is_equipped_backpack_non_empty() -> bool:
 	return false
 
 
+var frame_allowed := false
+
+
+func frame_locked() -> bool:
+	var item: ItemData = backpack_equip_slot.get("item")
+	return not frame_allowed and item != null and item.id == "backpack_exoframe"
+
+
 func get_backpack_capacity() -> int:
 	var it: ItemData = backpack_equip_slot.get("item") as ItemData
 	if it == null or it.item_type != ItemDataGd.ItemType.BACKPACK:
@@ -603,7 +611,7 @@ func get_add_capacity(item: ItemData, amount: int, meta_data: Dictionary = {}) -
 	if item == null or amount <= 0:
 		return 0
 	if item.item_type == ItemDataGd.ItemType.BACKPACK:
-		if backpack_equip_slot.get("item") == null:
+		if backpack_equip_slot.get("item") == null and can_accept_in_container("backpack_equip", item):
 			return mini(amount, 1)
 		if is_backpack_non_empty({"item": item, "meta": meta_data}):
 			return 0
@@ -612,6 +620,8 @@ func get_add_capacity(item: ItemData, amount: int, meta_data: Dictionary = {}) -
 	var stackable: bool = item.max_stack > 1 and meta_data.is_empty()
 	if stackable:
 		for c_id in ["belt", "chest", "backpack"]:
+			if c_id == "backpack" and frame_locked():
+				continue
 			var arr: Array[Dictionary] = _get_array_for_container(c_id)
 			for s in arr:
 				if s.get("item") != null and (s["item"] as ItemData).id == item.id \
@@ -622,6 +632,8 @@ func get_add_capacity(item: ItemData, amount: int, meta_data: Dictionary = {}) -
 						return amount
 
 	for c_id in ["backpack", "belt", "chest"]:
+		if c_id == "backpack" and frame_locked():
+			continue
 		var arr: Array[Dictionary] = _get_array_for_container(c_id)
 		for s in arr:
 			if s.get("item") == null:
@@ -696,7 +708,7 @@ func add_item(item, amount: int, meta_data: Dictionary = {}) -> int:
 		return 0
 
 	# Если подбираем рюкзак, а слот рюкзака пуст — сразу надеваем его
-	if item.item_type == ItemDataGd.ItemType.BACKPACK and backpack_equip_slot.get("item") == null:
+	if item.item_type == ItemDataGd.ItemType.BACKPACK and backpack_equip_slot.get("item") == null and can_accept_in_container("backpack_equip", item):
 		var m: Dictionary = meta_data.duplicate(true)
 		if not m.has("bonus_slots"): m["bonus_slots"] = 0
 		if not m.has("slots"): m["slots"] = []
@@ -715,6 +727,8 @@ func add_item(item, amount: int, meta_data: Dictionary = {}) -> int:
 	# 1. Добиваем существующие стаки: пояс -> грудь -> рюкзак
 	if stackable:
 		for c_id in ["belt", "chest", "backpack"]:
+			if c_id == "backpack" and frame_locked():
+				continue
 			var arr: Array[Dictionary] = _get_array_for_container(c_id)
 			for i in range(arr.size()):
 				var s: Dictionary = arr[i]
@@ -729,6 +743,8 @@ func add_item(item, amount: int, meta_data: Dictionary = {}) -> int:
 
 	# 2. Кладём в пустые слоты: рюкзак -> пояс -> грудь
 	for c_id in ["backpack", "belt", "chest"]:
+		if c_id == "backpack" and frame_locked():
+			continue
 		var arr: Array[Dictionary] = _get_array_for_container(c_id)
 		for i in range(arr.size()):
 			var s: Dictionary = arr[i]
@@ -1102,12 +1118,14 @@ func _init_reusable_meta(s: Dictionary) -> void:
 func can_accept_in_container(container_id: String, item, slot_meta: Dictionary = {}) -> bool:
 	if item == null:
 		return true
+	if container_id == "backpack" and frame_locked():
+		return false
 	match container_id:
 		"ore_canister": return item.item_type == ItemDataGd.ItemType.ORE_CANISTER
 		"slag_canister": return item.item_type == ItemDataGd.ItemType.SLAG_CANISTER
 		"o2_tank": return item.item_type == ItemDataGd.ItemType.O2_TANK
 		"battery": return item.item_type == ItemDataGd.ItemType.BATTERY
-		"backpack_equip": return item.item_type == ItemDataGd.ItemType.BACKPACK
+		"backpack_equip": return item.item_type == ItemDataGd.ItemType.BACKPACK and (item.id != "backpack_exoframe" or frame_allowed)
 		"hand_right", "hand_left": return is_hand_weapon_type(item.item_type)
 		"hotbar": return item.item_type != ItemDataGd.ItemType.BACKPACK
 		"backpack", "belt", "chest":

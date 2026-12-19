@@ -729,6 +729,14 @@ static func build_liquid_mesh(data: ChunkData) -> ArrayMesh:
 	var s0_started: int = MineTrace.start()
 	var db: Variant = _db()
 	var depth := float(db.get_world_global().get("water_full_depth", 1.25)) if db != null else 1.25
+	var arrays := calculate_liquid_mesh(data, depth)
+	var mesh := publish_liquid_mesh(data, arrays)
+	if s0_started >= 0:
+		MineTrace.span(&"build_liquid_mesh", s0_started, MineTrace.chunk_fields(data.chunk_coord, data.chunk_version))
+	return mesh
+
+
+static func calculate_liquid_mesh(data: ChunkData, depth: float) -> Array:
 	var vertices: PackedVector3Array = PackedVector3Array()
 	var normals: PackedVector3Array = PackedVector3Array()
 	var colors: PackedColorArray = PackedColorArray()
@@ -778,23 +786,24 @@ static func build_liquid_mesh(data: ChunkData) -> ArrayMesh:
 			normals.append(Vector3.UP); normals.append(Vector3.UP); normals.append(Vector3.UP)
 			colors.append(c0); colors.append(c2); colors.append(c3)
 
-	var mesh := ArrayMesh.new()
-	if vertices.size() == 0:
-		if s0_started >= 0:
-			MineTrace.span(&"build_liquid_mesh", s0_started, MineTrace.chunk_fields(data.chunk_coord, data.chunk_version))
-		return mesh
-
+	if vertices.is_empty():
+		return []
 	var arrays: Array = []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_COLOR] = colors
+	return arrays
+
+
+static func publish_liquid_mesh(data: ChunkData, arrays: Array) -> ArrayMesh:
+	var mesh := ArrayMesh.new()
+	if arrays.is_empty():
+		return mesh
 	var s0_upload: int = MineTrace.start()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	if s0_upload >= 0:
 		MineTrace.span(&"array_mesh_build_liquid_mesh", s0_upload, MineTrace.chunk_fields(data.chunk_coord, data.chunk_version))
-	if s0_started >= 0:
-		MineTrace.span(&"build_liquid_mesh", s0_started, MineTrace.chunk_fields(data.chunk_coord, data.chunk_version))
 	return mesh
 
 

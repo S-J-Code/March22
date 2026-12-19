@@ -39,6 +39,12 @@ enabled=PackedStringArray("res://addons/game_db_editor/plugin.cfg")
 
 [input]
 
+talent_ability={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"physical_keycode":84)
+]
+}
+
 move_forward={
 "deadzone": 0.5,
 "events": [{

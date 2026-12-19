@@ -1,7 +1,9 @@
-extends SceneTree
+extends Node
+
+@onready var root := get_tree().root
 # Проверка RPG-слоя: XP и цена апгрейда, стамина/бег, прогрессирующий перегруз,
 # прыжок клеща, таблица весов предметов и сохранение характеристик.
-# Запуск: godot --headless --path <proj> --script res://tests/rpg_stats_check.gd
+# Запуск: godot --headless --path <proj> res://tests/rpg_stats_check.tscn
 
 const TEST_SLOT: String = "__rpg_stats_test"
 const MITE_SPAWN_Z: float = 3.5
@@ -44,7 +46,13 @@ func _on_stats_changed() -> void:
 	_stats_signal_hits += 1
 
 
+func _ready() -> void:
+	set_physics_process(false)
+	_initialize.call_deferred()
+
+
 func _initialize() -> void:
+	set_physics_process(true)
 	print("── RPG: XP, характеристики, стамина, перегруз, прыжок ──")
 	_inv = InventoryComponent.new()
 	_inv.name = "TestInventory"
@@ -93,7 +101,12 @@ func _initialize() -> void:
 	_stage = 1
 
 
-func _physics_process(_delta: float) -> bool:
+func _physics_process(_delta: float) -> void:
+	if _step():
+		get_tree().quit(1 if fails else 0)
+
+
+func _step() -> bool:
 	if _stage == 1:
 		_stage = 2
 		_data_checks()
@@ -146,72 +159,60 @@ func _data_checks() -> void:
 	st.stats_changed.connect(_on_stats_changed)
 
 	ck(st.xp == 0 and st.total_xp_earned == 0, "новый диггер: 0 XP")
-	ck(st.strength == 1 and st.agility == 1 and st.endurance == 1 and st.engineering == 1, "все характеристики стартуют с 1")
+	ck(st.strength == 1 and st.agility == 1 and st.engineering == 1, "все характеристики стартуют с 1")
 	var rpg: Dictionary = _rpg_cfg()
-	var base_cost: int = roundi(float(rpg.get("upgrade_base_cost", 20.0)))
-	var growth: float = float(rpg.get("upgrade_cost_growth", 1.5))
+	var base_cost: int = roundi(GameDB.talents.ranks.rank_2)
+
 	var base_w: float = float(rpg.get("base_weight_limit", 20.0))
 	var wps: float = float(rpg.get("weight_per_str", 1.5))
 	ck(st.get_upgrade_cost("strength") == base_cost,
-		"первый апгрейд стоит %d XP (upgrade_base_cost из GameDB)" % base_cost)
+		"первый апгрейд стоит %d XP (порог GameDB)" % base_cost)
 
-	st.add_xp(0, "zero")
-	st.add_xp(-10, "neg")
+	st.set_area("depth_1")
+	st.award("kill", 0)
+	st.award("kill", -10)
 	ck(st.xp == 0 and _xp_signal_hits == 0, "нулевой и отрицательный XP игнорируются")
-
-	st.add_xp(base_cost, "test")
-	ck(st.xp == base_cost and st.total_xp_earned == base_cost, "XP начислен (%d)" % base_cost)
-	ck(_xp_signal_hits == 1 and _stats_signal_hits == 1, "add_xp шлёт xp_gained и stats_changed")
-	ck(st.can_upgrade("strength"), "%d XP хватает на апгрейд" % base_cost)
-	ck(not st.upgrade_stat("no_such_stat"), "неизвестная характеристика не апгрейдится")
-	ck(st.xp == base_cost, "неудачный апгрейд не списывает XP")
-	ck(st.upgrade_stat("strength"), "апгрейд Силы прошёл")
-	ck(st.strength == 2 and st.xp == 0, "Сила = 2, XP списан ровно в 0")
-
-	var c1: int = st.get_upgrade_cost("strength")
-	var exp1: int = roundi(float(base_cost) * pow(growth, 1.0))
-	ck(c1 == exp1, "цена растёт %d -> %d (получено %d)" % [base_cost, exp1, c1])
-	st.add_xp(100000, "seed")
-	st.upgrade_stat("strength")
-	var c2: int = st.get_upgrade_cost("strength")
-	var exp2: int = roundi(float(base_cost) * pow(growth, 2.0))
-	ck(c2 == exp2, "цена растёт %d -> %d (получено %d)" % [exp1, exp2, c2])
-	st.upgrade_stat("strength")
-	var c3: int = st.get_upgrade_cost("strength")
-	var exp3: int = roundi(float(base_cost) * pow(growth, 3.0))
-	ck(c3 == exp3, "цена растёт %d -> %d (получено %d)" % [exp2, exp3, c3])
-	ck(st.strength == 4, "Сила = 4 после трёх апгрейдов")
+	for i in 4:
+		st.award("kill", 25)
+	ck(st.xp == base_cost and _xp_signal_hits == 4, "XP начислен")
+	ck(not st.allocate([20000,0,0], st.revision), "в рейде нельзя тратить XP")
+	st.set_area("base")
+	ck(st.allocate([20000,0,0], st.revision), "вложение в силу")
+	ck(st.strength == 2 and st.xp == 0, "сила 2")
+	ck(st.get_upgrade_cost("strength") == 40, "до следующего ранга 40 XP")
+	st.load_save_data({"schema_version":2,"invested":[120000,30000,30000]})
+	ck(st.strength == 4, "сила 4 по порогу")
 
 	ck(is_equal_approx(st.get_max_comfortable_weight(), base_w + wps * float(st.strength - 1)),
 		"комфортный вес: %.0f + %.1f/ур. Силы = %.1f кг" % [base_w, wps, st.get_max_comfortable_weight()])
-	ck(is_equal_approx(st.get_max_stamina(), 100.0), "запас стамины при Выносливости 1 = 100")
+	ck(is_equal_approx(st.get_max_stamina(), 106.0), "стамина от силы")
 
 	st.load_save_data({})
 	ck(st.strength == 1 and st.xp == 0, "load_save_data({}) сбрасывает диггера к старту (новая игра)")
 	st.load_save_data({"strength": 1, "endurance": 2, "xp": 40, "total_xp_earned": 90})
-	ck(st.strength == 1 and st.endurance == 2 and st.xp == 40, "load_save_data читает значения")
+	ck(st.strength == 1 and st.agility == 1 and st.xp == 90, "load_save_data читает значения")
 	var base_st: float = float(rpg.get("base_stamina", 100.0))
 	var per_end: float = float(rpg.get("stamina_per_end", 2.0))
-	ck(is_equal_approx(st.get_max_stamina(), base_st + per_end * float(st.endurance - 1)),
+	ck(is_equal_approx(st.get_max_stamina(), base_st + per_end * float(st.strength - 1)),
 		"Выносливость 2 даёт %.0f стамины" % st.get_max_stamina())
 	var regen_lvl: float = float(rpg.get("end_stamina_regen_per_lvl", 0.05))
-	ck(is_equal_approx(st.get_stamina_regen_mult(), 1.0 + regen_lvl * float(st.endurance - 1)),
+	ck(is_equal_approx(st.get_stamina_regen_mult(), 1.0 + regen_lvl * float(st.agility - 1)),
 		"реген стамины +%.0f%%/ур. Выносливости" % (regen_lvl * 100.0))
 
-	st.load_save_data({"agility": 2, "engineering": 2, "strength": 1, "endurance": 1})
+	st.load_save_data({"schema_version":2,"invested":[0,20000,20000]})
 	ck(is_equal_approx(st.get_agility_speed_mult(), 1.0 + float(rpg.get("agi_speed_bonus_per_lvl", 0.01))),
 		"Ловкость 2: +%.0f%% скорости" % (float(rpg.get("agi_speed_bonus_per_lvl", 0.01)) * 100.0))
 	ck(is_equal_approx(st.get_dig_speed_mult(), 1.0 + float(rpg.get("eng_dig_speed_per_lvl", 0.05))),
 		"Инженерия 2: +%.0f%% к бурению" % (float(rpg.get("eng_dig_speed_per_lvl", 0.05)) * 100.0))
 	ck(is_equal_approx(st.get_battery_drain_mult(), 1.0 - float(rpg.get("eng_battery_reduction_per_lvl", 0.02))),
 		"Инженерия 2: -%.0f%% к расходу батареи" % (float(rpg.get("eng_battery_reduction_per_lvl", 0.02)) * 100.0))
-	ck(is_equal_approx(st.get_base_survival_drain_mult(), 1.0), "Выносливость 1: базовый расход без бонуса")
+	ck(is_equal_approx(st.get_base_survival_drain_mult(), 0.98), "инженерия снижает расход")
 
 	# ── Ловкость: шанс крита (x2 урон) ──
 	st.load_save_data({"agility": 1})
 	ck(is_equal_approx(st.get_crit_chance(), 0.0), "Ловкость 1: шанса крита нет")
 	var per_agi: float = float(rpg.get("crit_chance_per_agi", 0.01))
-	st.load_save_data({"agility": 3})
+	st.load_save_data({"schema_version":2,"invested":[10000,60000,10000]})
 	ck(is_equal_approx(st.get_crit_chance(), per_agi * 2.0),
 		"Ловкость 3: шанс крита %.1f%% (получено %.3f)" % [per_agi * 200.0, st.get_crit_chance()])
 	ck(is_equal_approx(st.get_crit_damage_mult(), 2.0), "критический удар бьёт вдвое сильнее")
@@ -224,10 +225,11 @@ func _data_checks() -> void:
 	ck(float(crits) > expected_crits * 0.5 and float(crits) < expected_crits * 1.5,
 		"на 4000 выстрелов крит срабатывает ~%.1f%% (%d)" % [per_agi * 200.0, crits])
 	var cap_agi: int = int(ceil(float(rpg.get("crit_chance_max", 0.5)) / maxf(per_agi, 0.0001))) + 5
-	st.load_save_data({"agility": cap_agi})
+	st.set_stat_bonuses({"agility":cap_agi})
 	ck(is_equal_approx(st.get_crit_chance(), float(rpg.get("crit_chance_max", 0.5))),
 		"шанс крита упирается в потолок %.0f%%" % (float(rpg.get("crit_chance_max", 0.5)) * 100.0))
-	st.load_save_data({"agility": 1, "engineering": 1, "strength": 1, "endurance": 1})
+	st.set_stat_bonuses({})
+	st.load_save_data({})
 
 	# Перегруз: границы 5 ступеней при лимите 20 кг (Сила 1)
 	var e0: Dictionary = st.get_encumbrance_info(16.0)
@@ -248,7 +250,7 @@ func _data_checks() -> void:
 	# Сила смягчает штрафы
 	var strong := PlayerStatsComponent.new()
 	root.add_child(strong)
-	strong.load_save_data({"strength": 5})
+	strong.load_save_data({"schema_version":2,"invested":[200000,60000,60000]})
 	var se4: Dictionary = strong.get_encumbrance_info(31.0)
 	ck(float(se4["speed_mult"]) > float(e4["speed_mult"]), "Сила 5 смягчает штраф скорости (%.3f > %.3f)" % [float(se4["speed_mult"]), float(e4["speed_mult"])])
 	ck(is_equal_approx(strong.get_max_comfortable_weight(), base_w + wps * 4.0),
@@ -326,7 +328,7 @@ func _stamina_checks() -> void:
 # ── Таблица весов ─────────────────────────────────────────────
 func _weight_checks() -> void:
 	var drill: ItemData = _inv.hand_right_slot.get("item") as ItemData
-	ck(drill != null and drill.id == "tool_drill" and is_equal_approx(drill.weight, 1.4), "вес дезинтегратора 1.4 кг (лежит в правой руке)")
+	ck(drill != null and drill.id == "tool_drill" and is_equal_approx(drill.weight, _item_w("tool_drill")), "вес дезинтегратора из GameDB (лежит в правой руке)")
 	ck(is_equal_approx((_inv.belt_slots[0].get("item") as ItemData).weight, 0.06), "вес файера 0.06 кг (пояс)")
 	ck(is_equal_approx((_inv.belt_slots[1].get("item") as ItemData).weight, 0.08), "вес заплатки 0.08 кг (пояс)")
 	ck(is_equal_approx((_inv.hand_left_slot.get("item") as ItemData).weight, 1.2), "вес лазерного пистолета 1.2 кг (левая рука)")
@@ -399,22 +401,23 @@ func _ui_checks() -> void:
 	win.bind_inventory(_inv)
 	win.bind_survival(_surv)
 	win.bind_stats(_stats)
+	win._do_refresh_all()
 
 	ck(win._fixed_slot_uis.size() == InventoryComponent.CHEST_SIZE + InventoryComponent.BELT_SIZE + 1 + 6,
 		"окно персонажа собрало %d фиксированных слотов (2 кармана + 4 пояс + батарея + 6 плиток снаряжения)" % win._fixed_slot_uis.size())
 	ck(win._bp_slot_uis.size() == _inv.get_backpack_capacity(),
 		"сетка рюкзака построена по ёмкости предмета (%d ячеек)" % win._bp_slot_uis.size())
-	ck(win._stat_rows.size() == 4, "в окне 4 строки характеристик")
+	ck(win.talent_panel.cards.size() == 3, "три ветки талантов")
 	ck(str(win._weight_lbl.text).contains("Вес:"), "полоска веса подписана (%s)" % str(win._weight_lbl.text))
 	ck(str(win._weight_lbl.text).contains("Норма"), "стартовый вес — Норма")
 	ck(str(win._sta_lbl.text).contains("Энергия бега"), "строка энергии бега заполнена")
-	ck(str(win._xp_lbl.text).contains("XP"), "строка опыта заполнена (%s)" % str(win._xp_lbl.text))
+	ck(str(win.talent_panel.status.text).contains("XP"), "строка опыта заполнена (%s)" % str(win.talent_panel.status.text))
 	ck(str(win._int_lbl.text).contains("Костюм"), "строка состояния костюма заполнена (%s)" % str(win._int_lbl.text))
 
 	# Перегруз делает строку веса красной и добавляет дебафф на верхнюю панель
 	_inv.ore_canister_slot.meta.total = 100.0
 	_inv.slag_canister_slot.meta.slag = 100.0
-	win._refresh_all()
+	win._do_refresh_all()
 	ck(str(win._weight_lbl.text).contains("Перегруз"), "при перегрузе подпись меняется (%s)" % str(win._weight_lbl.text))
 
 	# Баффы и дебаффы переехали на верхнюю панель HUD (в окне персонажа их больше нет)
@@ -431,7 +434,7 @@ func _ui_checks() -> void:
 	ck(buff_bar.get_buff_count() == 0, "после снятия бафф исчез")
 	_inv.ore_canister_slot.meta.total = 0.0
 	_inv.slag_canister_slot.meta.slag = 0.0
-	win._refresh_all()
+	win._do_refresh_all()
 	root.remove_child(buff_bar)
 	buff_bar.free()
 
@@ -441,16 +444,18 @@ func _ui_checks() -> void:
 	hud.bind_inventory(_inv)
 	hud.bind_survival(_surv)
 	hud.bind_stats(_stats)
+	hud.set_gameplay_active(true)
+	hud._do_refresh_survival_hud()
 	ck(hud._sta_bar != null, "в HUD появилась полоска STA")
 	ck(hud._sta_bar != null and is_equal_approx(hud._sta_bar.value, _surv.stamina), "полоска STA показывает стамину (%.1f)" % _surv.stamina)
 	ck(hud._enc_label != null and not hud._enc_label.visible, "бейдж перегруза скрыт без перегруза")
 	_inv.ore_canister_slot.meta.total = 100.0
 	_inv.slag_canister_slot.meta.slag = 100.0
-	hud._refresh_survival_hud()
+	hud._do_refresh_survival_hud()
 	ck(hud._enc_label.visible and str(hud._enc_label.text).contains("ПЕРЕГРУЗ"), "бейдж перегруза виден и подписан")
 	_inv.ore_canister_slot.meta.total = 0.0
 	_inv.slag_canister_slot.meta.slag = 0.0
-	hud._refresh_survival_hud()
+	hud._do_refresh_survival_hud()
 
 	root.remove_child(win)
 	win.free()
@@ -462,8 +467,8 @@ func _ui_checks() -> void:
 func _save_checks() -> void:
 	var st := PlayerStatsComponent.new()
 	root.add_child(st)
-	st.add_xp(300, "seed")
-	st.upgrade_stat("agility")
+	st.load_save_data({"xp":300})
+	st.allocate([0,20000,0], st.revision)
 	var xp_now: int = st.xp
 	var total_now: int = st.total_xp_earned
 
@@ -477,13 +482,13 @@ func _save_checks() -> void:
 	_sm.restore_player_stats(restored)
 	ck(restored.xp == xp_now and restored.agility == 2, "XP и Ловкость пережили JSON-круг (xp=%d, agi=%d)" % [restored.xp, restored.agility])
 	ck(restored.total_xp_earned == total_now, "total_xp_earned сохранён")
-	ck(restored.strength == 1 and restored.endurance == 1 and restored.engineering == 1, "остальные характеристики остались 1")
+	ck(restored.strength == 1 and restored.engineering == 1, "остальные характеристики остались 1")
 
 	# Старый сейв без раздела player_stats
-	_sm.data.erase("player_stats")
+	_sm.player_profile.erase("player_stats")
 	_sm.save_game()
 	_sm.load_game(TEST_SLOT)
-	ck(_sm.data.has("player_stats"), "старый сейв бэкфиллится разделом player_stats")
+	ck(not _sm.data.has("player_stats"), "характеристики не дублируются в мире")
 	var legacy := PlayerStatsComponent.new()
 	root.add_child(legacy)
 	_sm.restore_player_stats(legacy)
@@ -491,7 +496,7 @@ func _save_checks() -> void:
 
 	var st2 := PlayerStatsComponent.new()
 	root.add_child(st2)
-	st2.add_xp(137, "raw")
+	st2.load_save_data({"xp":137})
 	var d: Dictionary = st2.get_save_data()
 	var round: Variant = JSON.parse_string(JSON.stringify(d))
 	var st3 := PlayerStatsComponent.new()

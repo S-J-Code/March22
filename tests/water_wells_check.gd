@@ -34,6 +34,7 @@ func _process(_delta: float) -> bool:
 	_well_surface_height()
 	_well_breakthrough()
 	_spill_corridor()
+	_liquid_mesh_worker()
 	print("")
 	_check(_checks > 0, "сценарии выполнены")
 	print("Проверок: %d, провалов: %d" % [_checks, _fails])
@@ -305,4 +306,31 @@ func _spill_corridor() -> void:
 	for tick in range(250):
 		wm._step_liquids()
 	_check(wm.water_current_at(Vector3(8, 0, 8)) == Vector3.ZERO, "после выравнивания снос прекращается")
+	wm.free()
+
+func _liquid_mesh_worker() -> void:
+	var wm: Node = load("res://scripts/world/world_manager.gd").new()
+	root.add_child(wm)
+	var coord := Vector2i.ZERO
+	var data := ChunkData.new(coord)
+	var chunk: Node = load("res://scripts/world/chunk_node.gd").new()
+	wm.add_child(chunk)
+	wm.active_chunks[coord] = chunk
+	wm.chunk_data_map[coord] = data
+	data.set_liquid(8, 8, ChunkData.LiquidType.WATER, 255)
+	wm._mark_liquid_dirty(coord)
+	wm._collect_dirty_chunks()
+	wm._advance_liquid_mesh()
+	data.set_liquid(8, 8, ChunkData.LiquidType.WATER, 200)
+	var deadline := Time.get_ticks_msec() + 2000
+	while not WorkerThreadPool.is_task_completed(wm._liquid_task) and Time.get_ticks_msec() < deadline:
+		OS.delay_msec(1)
+	_check(not wm._advance_liquid_mesh() and data.is_liquid_dirty, "устаревший меш не публикуется")
+	while not WorkerThreadPool.is_task_completed(wm._liquid_task) and Time.get_ticks_msec() < deadline:
+		OS.delay_msec(1)
+	_check(wm._advance_liquid_mesh() and not data.is_liquid_dirty, "актуальный меш публикуется")
+	var actual := chunk.liquid_mesh_instance.mesh as ArrayMesh
+	var expected := ChunkMesher.build_liquid_mesh(data)
+	_check(actual != null and actual.get_surface_count() == 1 and actual.surface_get_arrays(0) == expected.surface_get_arrays(0),
+		"фоновая и синхронная сборки дают одинаковую поверхность")
 	wm.free()

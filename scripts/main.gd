@@ -130,6 +130,9 @@ var _location_load_generation: int = 0
 @onready var player: PlayerController = get_node_or_null("Player") as PlayerController
 
 
+var talents := preload("res://scripts/player/talent_session.gd").new()
+
+
 func _ready() -> void:
 	if player == null:
 		return
@@ -186,7 +189,7 @@ func _ready() -> void:
 	Net.doppel_beacon_received.connect(_on_network_doppel_beacon_received)
 	Net.enemy_damaged_received.connect(_on_network_enemy_damaged_received)
 	Net.enemy_died_received.connect(_on_network_enemy_died_received)
-	Net.enemy_kill_xp_received.connect(_on_network_enemy_kill_xp_received)
+
 	Net.enemy_combat_request_received.connect(_on_network_enemy_combat_request_received)
 	Net.enemy_combat_result_received.connect(_on_network_enemy_combat_result_received)
 	Net.noise_requested.connect(_on_network_noise_requested)
@@ -307,6 +310,8 @@ func _ready() -> void:
 		character_window.bind_survival(player.survival)
 	if player.stats:
 		character_window.bind_stats(player.stats)
+		add_child(talents)
+		talents.setup(self)
 
 	loot_window = LootWindowUI.new()
 	loot_window.name = "LootWindowUI"
@@ -610,6 +615,11 @@ func _on_guest_profile_received(world_id: String, uuid: String, profile: Diction
 	if not _session_active or Net.mode != Net.MODE_HOST or save_manager.data.get("world_id", "") != world_id:
 		return
 	var previous: Dictionary = save_manager.guest_profiles.get(uuid, {})
+	var confirmed: Dictionary = previous.get("player_stats", {})
+	var receipt := str(confirmed.get("last_craft", ""))
+	if not receipt.is_empty() and str(profile.get("player_stats", {}).get("last_craft", "")) != receipt:
+		return
+	profile["player_stats"] = confirmed
 	if previous == profile:
 		return
 	save_manager.guest_profiles[uuid] = profile
@@ -848,16 +858,21 @@ func _on_load_game(slot: String) -> void:
 
 
 func _start_loaded_game(restore_player_profile: bool) -> void:
+	var in_raid: bool = int(save_manager.data.get("current_level", 0)) > 0 or save_manager.data.get("current_location", "") == "surface"
 	if restore_player_profile:
 		if player and player.inventory:
 			save_manager.restore_player_inventory(player.inventory)
 		if player and player.stats:
-			save_manager.restore_player_stats(player.stats)
+			player.stats.load_save_data(save_manager.player_profile.get("player_stats", {}), in_raid)
 	else:
 		# The local journal and its inventory snapshot must stay paired on reconnect.
 		if Net.is_client():
 			var checkpoint := CLIENT_CHEST_RECOVERY.load_checkpoint(Net.client_chest_world_id)
 			var saved_inventory: Dictionary = checkpoint.get("player_inventory", {})
+			var receipt := str(save_manager.player_profile.get("player_stats", {}).get("last_craft", ""))
+			if not receipt.is_empty() and not CLIENT_CHEST_RECOVERY.has_applied(checkpoint, receipt):
+				# The host committed a craft before the client received its result.
+				saved_inventory = {}
 			if not saved_inventory.is_empty():
 				save_manager.player_profile["player_inventory"] = saved_inventory.duplicate(true)
 				var saved_survival: Dictionary = checkpoint.get("player_survival", {})
@@ -866,7 +881,11 @@ func _start_loaded_game(restore_player_profile: bool) -> void:
 		if player and player.inventory:
 			save_manager.restore_player_inventory(player.inventory)
 		if player and player.stats:
-			player.stats.load_save_data(save_manager.player_profile.get("player_stats", {}))
+			player.stats.load_save_data(save_manager.player_profile.get("player_stats", {}), in_raid)
+			if Net.is_client() and not player.stats.last_craft.is_empty():
+				var journal := CLIENT_CHEST_RECOVERY.load_checkpoint(Net.client_chest_world_id)
+				if not CLIENT_CHEST_RECOVERY.has_applied(journal, player.stats.last_craft):
+					CLIENT_CHEST_RECOVERY.commit_inventory(save_manager, player.inventory, player.stats.last_craft, Net.client_chest_world_id)
 	if progression:
 		save_manager.restore_progression(progression)
 	_apply_progression()
@@ -944,6 +963,7 @@ func _enter_location_session(target_loc: Location, target_mine_level: int = 0, s
 	_previous_level = current_level
 	current_location = target_loc
 	current_level = clean_lvl
+	talents.enter_area()
 	if Net.mode == Net.MODE_HOST:
 		Net.set_authoritative_location_state(int(current_location), current_level)
 	save_manager.data["current_level"] = current_level
@@ -951,7 +971,7 @@ func _enter_location_session(target_loc: Location, target_mine_level: int = 0, s
 	if progression:
 		save_manager.data["max_unlocked_level"] = progression.max_unlocked_level
 	if player:
-		player.report_death_without_world = (target_loc == Location.SURFACE)
+		player.report_death_without_world = (target_loc != Location.MINE)
 
 	loading_screen.set_progress("Выгрузка предыдущей локации...", 35.0)
 	if _applying_network_transition and Net.raid != null:
@@ -985,7 +1005,9 @@ func _enter_location_session(target_loc: Location, target_mine_level: int = 0, s
 			await get_tree().process_frame
 			if load_generation != _location_load_generation:
 				return
-			_load_mine_level(current_level)
+			await _load_mine_level(current_level, load_generation)
+			if load_generation != _location_load_generation:
+				return
 			if not OS.get_cmdline_user_args().has("--mine-stage-show-off") and DisplayServer.get_name() != "headless":
 				await _wait_for_mine_spawn_chunks(load_generation)
 				if load_generation != _location_load_generation:
@@ -1018,9 +1040,6 @@ func _wait_for_mine_spawn_chunks(load_generation: int) -> void:
 	await get_tree().process_frame
 	if load_generation != _location_load_generation or not is_instance_valid(world):
 		return
-	if not OS.get_cmdline_user_args().has("--mine-zombie-warmup-off"):
-		var camera: Camera3D = player.get_node_or_null("CameraPivot/Camera3D") as Camera3D
-		PlayerZombie.warmup_visuals(world, camera)
 	for z in range(focus.y - radius, focus.y + radius + 1):
 		for x in range(focus.x - radius, focus.x + radius + 1):
 			var coord := Vector2i(x, z)
@@ -1399,7 +1418,7 @@ func _on_base_atmosphere_changed(is_outside: bool) -> void:
 		)
 
 
-func _load_mine_level(level_num: int) -> void:
+func _load_mine_level(level_num: int, load_generation: int) -> void:
 	var lvl_seed: int = save_manager.get_level_seed(level_num)
 
 	var instance: Node = MINE_SCENE.instantiate()
@@ -1415,6 +1434,9 @@ func _load_mine_level(level_num: int) -> void:
 	add_child(mine_level)
 
 	world_manager = mine_level.world_manager
+	var world: WorldManager = world_manager
+	world.stage_enemy_spawns = not NetUtil.is_offline()
+	world.enemy_visuals_loading = true
 	world_manager.terrain_modified.connect(_on_terrain_modified)
 	world_manager.enemy_killed.connect(_on_enemy_killed)
 	mine_return_pad = mine_level.return_pad
@@ -1424,8 +1446,6 @@ func _load_mine_level(level_num: int) -> void:
 		_heal_tunnels(level_num)
 	save_manager.apply_saved_deltas_to_world(level_num, world_manager)
 	save_manager.restore_level_flares(level_num, world_manager)
-	save_manager.restore_level_entities(level_num, world_manager)
-	_spawn_doppelgangers(level_num)
 
 	if sound_manager:
 		sound_manager.stop_all_3d()
@@ -1438,20 +1458,37 @@ func _load_mine_level(level_num: int) -> void:
 		if player.survival:
 			player.survival.set_environment(SuitSurvivalComponent.EnvKind.MINE, 1.0)
 		player.global_position = mine_level.get_spawn_position()
-		var staged: bool = DisplayServer.get_name() != "headless" and not OS.get_cmdline_user_args().has("--mine-stage-show-off")
-		world_manager.update_chunks_around([player.global_position], true, 0 if staged else 1)
-		var cam: Camera3D = player.get_node_or_null("CameraPivot/Camera3D") as Camera3D
-		world_manager.warmup_wall_dust(cam)
-		if not staged and not OS.get_cmdline_user_args().has("--mine-zombie-warmup-off"):
-			PlayerZombie.warmup_visuals(world_manager, cam)
-		GoreFX.warmup(world_manager, cam)
-		ExplosionFX.warmup(world_manager, cam)
-		player.status_message.emit("Уровень %d (сид %d)" % [level_num, lvl_seed], 2.2)
 	if atmosphere:
 		atmosphere.apply_level(level_num)
+	if player and DisplayServer.get_name() != "headless" and not OS.get_cmdline_user_args().has("--mine-enemy-warmup-off"):
+		var camera: Camera3D = player.get_node_or_null("CameraPivot/Camera3D") as Camera3D
+		await world.warmup_enemy_visuals(camera, _report_enemy_warmup_progress.bind(load_generation))
+		if load_generation != _location_load_generation or not is_instance_valid(world):
+			return
+
+	await save_manager.restore_level_entities(level_num, world)
+	if load_generation != _location_load_generation or not is_instance_valid(world):
+		return
+	await _spawn_doppelgangers(level_num, load_generation)
+	if load_generation != _location_load_generation or not is_instance_valid(world):
+		return
+	world.enemy_visuals_loading = false
+	if player:
+		var staged: bool = DisplayServer.get_name() != "headless" and not OS.get_cmdline_user_args().has("--mine-stage-show-off")
+		world.update_chunks_around([player.global_position], true, 0 if staged else 1)
+		var cam: Camera3D = player.get_node_or_null("CameraPivot/Camera3D") as Camera3D
+		world.warmup_wall_dust(cam)
+		GoreFX.warmup(world, cam)
+		ExplosionFX.warmup(world, cam)
+		player.status_message.emit("Уровень %d (сид %d)" % [level_num, lvl_seed], 2.2)
 
 	if Net.mode == Net.MODE_CLIENT:
 		Net.request_prop_snapshot()
+
+
+func _report_enemy_warmup_progress(load_generation: int) -> void:
+	if load_generation == _location_load_generation and _applying_network_transition and Net.raid != null:
+		Net.raid.call("report_load_progress", _network_transition_token)
 
 
 func _load_surface_world() -> void:
@@ -1903,7 +1940,7 @@ func _base_chest_ref() -> BaseStationsImpl.BaseChest:
 func _on_enemy_killed(enemy_id: String, xp_reward: int) -> void:
 	if player == null or player.stats == null:
 		return
-	player.stats.add_xp(xp_reward if xp_reward > 0 else 25, "kill:" + enemy_id)
+	talents.kill(1, enemy_id, xp_reward)
 
 
 # ── Цена смерти: потеря снаряжения, двойники, Резонанс Сущности ──
@@ -1920,6 +1957,7 @@ func _on_player_died_in_mine(death_pos: Vector3) -> void:
 			_death_report_pending = false
 		return
 
+	talents.death(1)
 	_is_player_dead = true
 	for win in [character_window, loot_window, humanoid_loot_window, chest_window, sorter_window, workbench_window, o2_window, ration_window]:
 		if win != null and win.visible:
@@ -1930,7 +1968,7 @@ func _on_player_died_in_mine(death_pos: Vector3) -> void:
 		world_hover_ui.hide_world_hint()
 
 	if death_screen:
-		death_screen.show_death(current_level)
+		death_screen.show_death(current_level, false, player.stats.death_summary())
 
 
 func _make_network_death_inventory_snapshot() -> Dictionary:
@@ -2297,10 +2335,6 @@ func _on_network_player_hit_received(integrity_damage: float, breach_chance: flo
 		player.apply_knockback(knockback)
 
 
-func _on_network_enemy_kill_xp_received(enemy_id: String, xp_reward: int) -> void:
-	_network_enemy_events.kill_xp_received(self, enemy_id, xp_reward)
-
-
 func _on_network_enemy_combat_result_received(request_id: int, accepted: bool, reason: String) -> void:
 	_network_enemy_events.combat_result_received(self, request_id, accepted, reason)
 
@@ -2611,7 +2645,7 @@ func _heal_tunnels(level_num: int) -> void:
 		player.status_message.emit("Сущность затянула часть старых тоннелей (%d ходов)." % healed, 3.5)
 
 
-func _spawn_doppelgangers(level_num: int) -> void:
+func _spawn_doppelgangers(level_num: int, load_generation: int) -> void:
 	_live_doppelgangers.clear()
 	_remote_doppel_beacon = Vector3.INF
 	_remote_doppel_beacon_level = 0
@@ -2654,6 +2688,11 @@ func _spawn_doppelgangers(level_num: int) -> void:
 			)
 		_live_doppelgangers.append(z)
 		spawned_any = true
+		if world_manager.stage_enemy_spawns:
+			_report_enemy_warmup_progress(load_generation)
+			await get_tree().process_frame
+			if load_generation != _location_load_generation or not is_instance_valid(world_manager):
+				return
 
 	if spawned_any and player:
 		player.status_message.emit("Маячок костюма ловит сигнал двойников на уровне.", 3.0)
@@ -3293,6 +3332,8 @@ func _on_network_brush_request_received(peer_id: int, request_id: int, operation
 		true, -1.0, material_whitelist, ore_strength_mult, op_seed
 	)
 
+	if kind in ["pickaxe", "drill"]:
+		talents.dig(peer_id, result)
 	var ore_drops: Array = []
 	if kind == "pickaxe":
 		var peer_accum: Dictionary = (_network_pickaxe_ore_accum.get(peer_id, {}) as Dictionary).duplicate(true)

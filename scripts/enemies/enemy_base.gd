@@ -11,6 +11,7 @@ signal loot_changed()
 enum State { IDLE, CHASE, ATTACK, FLEE, RETURN, INVESTIGATE, DEAD }
 enum IdleAction { STAND, LOOK, WALK }
 
+const NpcTrace = preload("res://scripts/world/mine_s0_trace.gd")
 const LOOT_SLOT_COUNT: int = 8
 
 @export var enemy_id: String = ""
@@ -47,6 +48,7 @@ var net_id: int = 0
 var last_attacker_peer_id: int = 1
 var network_death_broadcasted: bool = false
 var is_network_puppet: bool = false
+var visual_warmup_only: bool = false
 var _network_snapshot_buffer := preload("res://scripts/networking/net_motion_buffer.gd").new()
 var _network_attack_winding_up: bool = false
 var spawn_key: String = ""
@@ -165,17 +167,18 @@ func _play_death_fx() -> void:
 #  Сборка + применение настроек из GameDB
 # ═══════════════════════════════════════════════════════════════
 func _ready() -> void:
+	if visual_warmup_only:
+		collision_layer = 0
+		collision_mask = 0
+		_create_visual_root()
+		_build_model(_model)
+		return
 	collision_layer = 16
 	collision_mask = 3
 	add_to_group("enemies")
 
-	visual = Node3D.new()
-	visual.name = "Visual"
+	_create_visual_root()
 	visual.rotation.y = randf() * TAU
-	add_child(visual)
-	_model = Node3D.new()
-	_model.name = "Model"
-	visual.add_child(_model)
 
 	if not _home_set:
 		home_position = global_position
@@ -189,7 +192,10 @@ func _ready() -> void:
 	_strafe_switch_cd = randf_range(0.0, 1.0)
 
 	_build_collision()
+	var model_started: int = NpcTrace.start()
 	_build_model(_model)
+	if model_started >= 0:
+		NpcTrace.span(&"npc_model", model_started, {"species": enemy_id, "id": net_id, "key": spawn_key})
 	_create_components()
 
 	if health == null or movement == null or perception == null:
@@ -200,6 +206,15 @@ func _ready() -> void:
 	_apply_db_config()
 	_wire_components()
 	_attach_audio_components()
+
+
+func _create_visual_root() -> void:
+	visual = Node3D.new()
+	visual.name = "Visual"
+	add_child(visual)
+	_model = Node3D.new()
+	_model.name = "Model"
+	visual.add_child(_model)
 
 
 func _apply_db_config() -> void:

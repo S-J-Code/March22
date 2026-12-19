@@ -317,7 +317,7 @@ func restore_level_entities(level_num: int, world_mgr: WorldManager) -> void:
 		return
 	var all_ent: Dictionary = data.get("level_entities", {})
 	var ent: Dictionary = all_ent.get(str(clampi(level_num, 1, MAX_MINE_LEVEL)), {})
-	world_mgr.restore_level_entities(ent)
+	await world_mgr.restore_level_entities(ent)
 
 
 # ── Сериализация слотов и предметов ──────────────────────────

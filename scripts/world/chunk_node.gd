@@ -26,6 +26,11 @@ var _wall_source: ShaderMaterial
 var _wall_liquid_map: ImageTexture
 var _last_liquid_hash: int = -1
 var _last_liquid_fx_sig: int = -1
+const LIQUID_FX_REFRESH_MS: int = 500
+var _liquid_fx_next_ms: int
+var _pending_liquid_fx: ChunkData
+var _lava_steam: Array[GPUParticles3D] = []
+var _well_drips: Array[GPUParticles3D] = []
 
 const ARCH_CRYSTALS: int = 0
 const ARCH_METALS: int = 1
@@ -169,6 +174,8 @@ func _init() -> void:
 
 
 func _process(delta: float) -> void:
+	if _pending_liquid_fx != null and Time.get_ticks_msec() >= _liquid_fx_next_ms:
+		_refresh_liquid_ambient_fx()
 	_pulse_t += delta
 	for item in _ore_lights:
 		var light := item["node"] as OmniLight3D
@@ -457,7 +464,7 @@ func _apply_ore_lights(lights_data: Array) -> void:
 			"phase": ph,
 		})
 
-	set_process(not _ore_lights.is_empty())
+	set_process(not _ore_lights.is_empty() or _pending_liquid_fx != null)
 
 
 # Один тексель на узел, включая общий ряд соседних чанков.
@@ -501,12 +508,12 @@ func invalidate_liquid_snapshot() -> void:
 	_last_liquid_fx_sig = -1
 
 
-func rebuild_liquid(data: ChunkData, liquid_mat: ShaderMaterial, terrain_changed: bool = false) -> void:
+func rebuild_liquid(data: ChunkData, liquid_mat: ShaderMaterial, terrain_changed: bool = false, prepared_arrays: Variant = null) -> void:
 	var s0_started: int = MineTrace.start()
 	var h: int = _liquid_signature(data)
 	if h == _last_liquid_hash:
 		if terrain_changed and data.liquid_type.has(ChunkData.LiquidType.WATER):
-			_rebuild_liquid_ambient_fx(data)
+			_queue_liquid_ambient_fx(data)
 		if liquid_mat != null and liquid_mesh_instance.material_override != liquid_mat:
 			liquid_mesh_instance.material_override = liquid_mat
 		if s0_started >= 0:
@@ -514,13 +521,16 @@ func rebuild_liquid(data: ChunkData, liquid_mat: ShaderMaterial, terrain_changed
 		return
 	_last_liquid_hash = h
 	_update_wall_liquid(data)
-	liquid_mesh_instance.mesh = ChunkMesher.build_liquid_mesh(data)
+	if prepared_arrays == null:
+		liquid_mesh_instance.mesh = ChunkMesher.build_liquid_mesh(data)
+	else:
+		liquid_mesh_instance.mesh = ChunkMesher.publish_liquid_mesh(data, prepared_arrays)
 	if liquid_mat:
 		liquid_mesh_instance.material_override = liquid_mat
 	var fx_sig: int = _liquid_fx_signature(data)
 	if terrain_changed or fx_sig != _last_liquid_fx_sig:
 		_last_liquid_fx_sig = fx_sig
-		_rebuild_liquid_ambient_fx(data)
+		_queue_liquid_ambient_fx(data)
 	if s0_started >= 0:
 		MineTrace.span(&"rebuild_liquid", s0_started, MineTrace.chunk_fields(data.chunk_coord, data.chunk_version))
 
@@ -549,22 +559,34 @@ func _liquid_fx_signature(data: ChunkData) -> int:
 	return acc
 
 
-func _rebuild_liquid_ambient_fx(data: ChunkData) -> void:
-	var s0_started: int = MineTrace.start()
-	if ambient_fx_root == null:
-		if s0_started >= 0:
-			MineTrace.span(&"liquid_fx", s0_started, MineTrace.chunk_fields(data.chunk_coord, data.chunk_version))
+func _queue_liquid_ambient_fx(data: ChunkData) -> void:
+	if ambient_fx_root == null or DisplayServer.get_name() == "headless":
 		return
-	for ch in ambient_fx_root.get_children():
-		ch.queue_free()
-	if DisplayServer.get_name() == "headless" or data == null:
-		if s0_started >= 0:
-			MineTrace.span(&"liquid_fx", s0_started, MineTrace.chunk_fields(data.chunk_coord, data.chunk_version))
-		return
+	_pending_liquid_fx = data
+	if Time.get_ticks_msec() >= _liquid_fx_next_ms:
+		_refresh_liquid_ambient_fx()
+	else:
+		set_process(true)
+
+
+func _refresh_liquid_ambient_fx() -> void:
+	var started: int = MineTrace.start()
+	var data: ChunkData = _pending_liquid_fx
+	_pending_liquid_fx = null
+	_liquid_fx_next_ms = Time.get_ticks_msec() + LIQUID_FX_REFRESH_MS
 	_build_lava_steam(data)
 	_build_well_drips(data)
-	if s0_started >= 0:
-		MineTrace.span(&"liquid_fx", s0_started, MineTrace.chunk_fields(data.chunk_coord, data.chunk_version))
+	set_process(not _ore_lights.is_empty())
+	if started >= 0:
+		MineTrace.span(&"liquid_fx", started, MineTrace.chunk_fields(data.chunk_coord, data.chunk_version))
+
+
+func _update_liquid_emitter(fx: GPUParticles3D, pos: Vector3) -> void:
+	if fx.emitting and fx.position.is_equal_approx(pos):
+		return
+	fx.position = pos
+	fx.restart()
+	fx.emitting = true
 
 
 func _build_lava_steam(data: ChunkData) -> void:
@@ -589,7 +611,11 @@ func _build_lava_steam(data: ChunkData) -> void:
 				break
 		if pts.size() >= 2:
 			break
-	for p: Vector3 in pts:
+	for index in range(pts.size()):
+		var p: Vector3 = pts[index]
+		if index < _lava_steam.size():
+			_update_liquid_emitter(_lava_steam[index], p)
+			continue
 		var fx := GPUParticles3D.new()
 		fx.name = "LavaSteam"
 		fx.position = p
@@ -625,6 +651,9 @@ func _build_lava_steam(data: ChunkData) -> void:
 		fx.add_to_group("ambient_fx")
 		ambient_fx_root.add_child(fx)
 		fx.emitting = true
+		_lava_steam.append(fx)
+	for index in range(pts.size(), _lava_steam.size()):
+		_lava_steam[index].emitting = false
 
 
 func _build_well_drips(data: ChunkData) -> void:
@@ -653,14 +682,19 @@ func _build_well_drips(data: ChunkData) -> void:
 				var floor_y := ChunkMesher._floor_y_at(data, edge.x, edge.y)
 				var ledge_y := lerpf(floor_y, ChunkMesher._wall_top(floor_y), 1.25 / ChunkMesher.CAP_Y)
 				var pos := Vector3(edge.x - d.x * 0.14, ledge_y - 0.06, edge.y - d.y * 0.14)
-				_spawn_well_drip(pos)
+				_place_well_drip(placed, pos)
 				placed += 1
 				break
 			if placed >= 2:
 				return
+	for index in range(placed, _well_drips.size()):
+		_well_drips[index].emitting = false
 
 
-func _spawn_well_drip(pos: Vector3) -> void:
+func _place_well_drip(index: int, pos: Vector3) -> void:
+	if index < _well_drips.size():
+		_update_liquid_emitter(_well_drips[index], pos)
+		return
 	var fx := GPUParticles3D.new()
 	fx.name = "WellDrip"
 	fx.position = pos
@@ -692,6 +726,7 @@ func _spawn_well_drip(pos: Vector3) -> void:
 	fx.add_to_group("ambient_fx")
 	ambient_fx_root.add_child(fx)
 	fx.emitting = true
+	_well_drips.append(fx)
 
 
 func get_total_ore_instances() -> int:

@@ -734,6 +734,27 @@
 			"out_count": 1,
 			"out_item_id": "backpack_heavy",
 			"title": "Грузовой экзо-ранец"
+		},
+		{
+			"category": "Контейнеры",
+			"id": "craft_backpack_exoframe",
+			"ingredients": [
+				{
+					"count": 20,
+					"item_id": "ore_piroklast"
+				},
+				{
+					"count": 4,
+					"item_id": "ore_aurit"
+				},
+				{
+					"count": 6,
+					"item_id": "ore_kriolit"
+				}
+			],
+			"out_count": 1,
+			"out_item_id": "backpack_exoframe",
+			"title": "Экзорама"
 		}
 	],
 	"workbench_processes": {

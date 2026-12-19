@@ -16,7 +16,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 SCENARIOS = [("L0", 0), ("L0", 30), ("L3", 0), ("L3", 30),
              ("correction", 0), ("correction", 30), ("correction", 75)]
-ALLOWED = SCENARIOS + [("physical", 30), ("L3different", 0), ("L3different", 30)]
+ALLOWED = SCENARIOS + [("physical", 30), ("L3different", 0), ("L3different", 30), ("NPC", 0)]
 
 
 def write(path, value):
@@ -102,6 +102,8 @@ async def run_case(exe, folder, scenario, delay, visible=True, pack=None, s4=Fal
                     args.append("--mine-s4")
                 if thread_sampler:
                     args.append("--mine-s4-observe")
+                if scenario == "NPC":
+                    args.append("--mine-npc-observe")
                 args.extend(extra_game_args)
                 stdout = (folder / (role + ".stdout.log")).open("w", encoding="utf8")
                 stderr = (folder / (role + ".stderr.log")).open("w", encoding="utf8")
@@ -146,7 +148,11 @@ async def run_case(exe, folder, scenario, delay, visible=True, pack=None, s4=Fal
             both = ("host", "client")
             if thread_sampler:
                 await command(("host",), "restore_timeout")
-            if scenario == "L0":
+            if scenario == "NPC":
+                await command(both, "idle", 2)
+                await command(("host",), "npc", 3)
+                await command(both, "npc_verify", 0.2)
+            elif scenario == "L0":
                 await command(both, "idle", 3)
                 await command(both, "rotate", 2)
                 await command(both, "hash", x=0, z=0)
@@ -200,6 +206,12 @@ async def run_case(exe, folder, scenario, delay, visible=True, pack=None, s4=Fal
                 raise TimeoutError("Godot did not exit")
             if any(p.returncode != 0 for p in processes.values()):
                 raise RuntimeError("Godot exit codes " + str({k:p.returncode for k,p in processes.items()}))
+            if scenario == "NPC":
+                for role in both:
+                    events = [json.loads(line) for line in
+                              (folder / f"{role}.events.jsonl").read_text(encoding="utf8").splitlines()]
+                    if not any(event["event"] == "npc_verify" and event["count"] == 4 for event in events):
+                        raise RuntimeError(f"NPC mine verification failed on {role}")
         finally:
             for p in processes.values():
                 if p.poll() is None:

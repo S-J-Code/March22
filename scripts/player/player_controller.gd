@@ -105,7 +105,6 @@ var inventory
 var _pending_network_drops: Dictionary = {}
 var survival: SuitSurvivalComponent
 var stats: PlayerStatsComponent
-var _dig_xp_accum: float = 0.0
 var locomotion: PlayerLocomotion = PlayerLocomotion.new()
 var progression: ProgressionManager = null
 var _liquid_type: int = 0
@@ -170,7 +169,6 @@ var _flash_flicker_energy_mult: float = 0.88
 var _flash_low_bat_elapsed: float = 0.0
 var _laser_damage: float = 5.0
 var _flame_light_energy: float = 4.5
-var _rock_density_per_xp: float = 200.0
 var _flare_throw_weight: float = FLARE_THROW_WEIGHT
 var _sneak_speed_mult: float = 0.52
 var _sneak_aggro_mult: float = 0.65
@@ -528,8 +526,6 @@ func _apply_db_config() -> void:
 	min_throw_distance = float(tb.get("min_throw_distance", min_throw_distance))
 	max_throw_distance = float(tb.get("max_throw_distance", max_throw_distance))
 
-	var xpt: Dictionary = db.get_rpg_section("xp_and_tiers")
-	_rock_density_per_xp = maxf(1.0, float(xpt.get("rock_density_per_1_xp", 200.0)))
 
 	# Фонарик
 	var fl: Dictionary = db.get_weapon("flashlight")
@@ -1014,6 +1010,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			_target_zoom = clampf(_target_zoom + zoom_step, zoom_min, zoom_max + _build_zoom_extra)
 
 	if event is InputEventKey and event.is_pressed() and not event.echo:
+		if event.is_action_pressed("talent_ability") and not is_inventory_open and stats:
+			stats.ability_requested.emit()
+			get_viewport().set_input_as_handled()
+			return
 		if event.physical_keycode == KEY_E:
 			if not _pointer_blocks_world_click() and _action_timer <= 0.0 and _is_flare_selected() and not _flare_lit:
 				_light_held_flare()
@@ -1211,7 +1211,7 @@ func _physics_process(delta: float) -> void:
 	if _knockback.length_squared() < 0.001 and _water_drift.is_zero_approx():
 		_loco_vel = Vector3(velocity.x, 0.0, velocity.z)
 	_loco_vel = locomotion.compute_horizontal_velocity(
-		_loco_vel, direction, effective_speed, enc_tier, _liquid_type, delta, is_sneaking, wall_n)
+		_loco_vel, direction, effective_speed, enc_tier, _liquid_type, delta, is_sneaking, wall_n, stats != null and stats.frame_active())
 
 	# Если упёрлись в стену и есть ввод — гарантируем плавное скольжение вдоль плоскости стены
 	if is_on_wall() and direction.length_squared() > 0.01:
@@ -2669,7 +2669,10 @@ func _dig_chunk_color(ore_collected: Dictionary) -> Color:
 
 
 func _battery_mult() -> float:
-	return stats.get_battery_drain_mult() if stats else 1.0
+	var mult := stats.get_battery_drain_mult() if stats else 1.0
+	if stats and stats.frame_active() and velocity.length_squared() > 0.04:
+		mult *= 1.0 + float(GameDB.talents.exoframe.moving_drain_pct) / 100.0
+	return mult
 
 
 func _weight_ratio() -> float:
@@ -2689,26 +2692,8 @@ func _drill_battery_mult() -> float:
 
 # XP за породу и за каждую конкретную руду (читает xp_min..xp_max из ores.json)
 func _award_dig_xp(rock_removed: float, ore_collected: Dictionary) -> void:
-	if stats == null:
-		return
-	var gain: int = 0
-	_dig_xp_accum += rock_removed
-	while _dig_xp_accum >= _rock_density_per_xp:
-		_dig_xp_accum -= _rock_density_per_xp
-		gain += 1
-	var db: Variant = _db()
-	for k in ore_collected.keys():
-		var mat_id: int = int(k)
-		var x_min: int = 3
-		var x_max: int = 10
-		if db != null:
-			var od: Dictionary = db.get_ore_by_material(mat_id)
-			if not od.is_empty():
-				x_min = int(od.get("xp_min", x_min))
-				x_max = int(od.get("xp_max", x_max))
-		gain += randi_range(mini(x_min, x_max), maxi(x_min, x_max))
-	if gain > 0:
-		stats.add_xp(gain, "dig")
+	if stats and Net.mode == Net.MODE_OFFLINE:
+		stats.dig(rock_removed, ore_collected)
 
 
 func apply_knockback(impulse: Vector3) -> void:
@@ -2720,7 +2705,9 @@ func _debug_spawn_enemy(id: String) -> void:
 		return
 	var d: Vector3 = -_visuals.global_transform.basis.z
 	d.y = 0.0
-	world_manager.spawn_enemy_at(global_position + d.normalized() * 9.0, "", id)
+	var spawned := world_manager.spawn_enemy_at(global_position + d.normalized() * 9.0, "", id)
+	if spawned:
+		spawned.xp_reward = 0
 	status_message.emit("ТЕСТ: заспавнен " + id, 1.5)
 
 

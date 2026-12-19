@@ -14,6 +14,20 @@
 			"usage_hint": "Экипируется в слот рюкзака; расширяется на верстаке.",
 			"weight": 0.8
 		},
+		"backpack_exoframe": {
+			"can_drop": true,
+			"detailed_description": "Тяжёлый грузовой экзо-ранец на 27 ячеек. Силовой каркас и стальные контейнеры.",
+			"display_name": "Экзорама",
+			"icon_color": "#5a7a9a",
+			"item_type": "BACKPACK",
+			"max_capacity": 27.0,
+			"max_charge": 27.0,
+			"max_stack": 1.0,
+			"short_description": "Вместительный рюкзак на 27 ячеек ценой веса.",
+			"short_label": "EXO",
+			"usage_hint": "Нужна специализация Силы. T — усиление.",
+			"weight": 5.0
+		},
 		"backpack_heavy": {
 			"can_drop": true,
 			"detailed_description": "Тяжёлый грузовой экзо-ранец на 15 ячеек. Силовой каркас и стальные контейнеры.",

@@ -30,9 +30,12 @@ var observed_job: RefCounted
 var next_clock_ms: int = 0
 var stale_snapshot: Dictionary = {}
 var stale_watermark: int
+var observe_npcs: bool
+var npc_in_view: Dictionary = {}
 
 func _ready() -> void:
 	process_priority = 10000
+	observe_npcs = OS.get_cmdline_user_args().has("--mine-npc-observe")
 	for arg: String in OS.get_cmdline_user_args():
 		if arg.begins_with("--role="):
 			role = arg.trim_prefix("--role=")
@@ -146,6 +149,8 @@ func _process(_delta: float) -> void:
 			get_tree().quit(4)
 		return
 
+	if observe_npcs:
+		_observe_npc_view(world as WorldManager)
 	if Time.get_ticks_msec() - last_poll >= 100:
 		last_poll = Time.get_ticks_msec()
 		var cmd: Dictionary = _read(role + ".cmd")
@@ -218,6 +223,18 @@ func _state() -> Dictionary:
 		"slot_meta": meta.duplicate(true), "pending": player.get("_network_brush_pending_id"),
 		"applied_ops": (main.get("_network_brush_applied_ops") as Dictionary).size()}
 
+func _observe_npc_view(world: WorldManager) -> void:
+	var camera: Camera3D = get_viewport().get_camera_3d()
+	if world == null or camera == null:
+		return
+	for enemy: EnemyBase in world._network_enemies_by_id.values():
+		if (is_instance_valid(enemy) and not npc_in_view.has(enemy.net_id)
+				and enemy.visual.is_visible_in_tree()
+				and camera.is_position_in_frustum(enemy.global_position + Vector3.UP * enemy.center_offset)):
+			npc_in_view[enemy.net_id] = true
+			_log("npc_in_frustum", {"species": enemy.enemy_id, "key": enemy.spawn_key})
+
+
 func _execute(cmd: Dictionary) -> void:
 	action = str(cmd.get("action", ""))
 	_log("action_start", _state())
@@ -237,6 +254,29 @@ func _execute(cmd: Dictionary) -> void:
 		next_press = 0
 	elif action == "arm_replay":
 		replay_armed = role == "host"
+	elif action == "npc":
+		var world := _world() as WorldManager
+		var species: Array[String] = ["cave_mite", "cave_bat", "pale_crawler", "player_zombie"]
+		var forward: Vector3 = -player.global_basis.z
+		var right: Vector3 = player.global_basis.x
+		var fallback: Variant = world.find_active_ground_spawn(
+			player.global_position + forward * 4.0 + right * 0.5, 0.5)
+		for index in range(species.size()):
+			var origin: Vector3 = player.global_position + forward * 4.0 + right * (float(index) - 1.5)
+			var ground: Variant = world.find_active_ground_spawn(origin, 0.5)
+			if ground == null:
+				ground = fallback
+			if ground is Vector3:
+				var enemy: EnemyBase = world.spawn_enemy_at(ground, "lan-npc-" + species[index], species[index])
+				world._publish_enemy_spawn(enemy)
+	elif action == "npc_verify":
+		var world := _world() as WorldManager
+		var count: int = 0
+		for enemy: EnemyBase in world._network_enemies_by_id.values():
+			if (is_instance_valid(enemy) and enemy.spawn_key.begins_with("lan-npc-")
+					and enemy.is_network_puppet == (role == "client")):
+				count += 1
+		_log("npc_verify", {"count": count})
 	elif action == "restore_timeout":
 		var peer: ENetMultiplayerPeer = net.get("multiplayer_peer") as ENetMultiplayerPeer
 		var peers: Dictionary = net.get("handshake_peers") as Dictionary

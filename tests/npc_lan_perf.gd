@@ -81,16 +81,19 @@ var client_noise_received: int
 var client_noise_sent: bool
 var noise_us: int
 var output_path: String
+var spawn_mode: String
+var revealed: bool
 
 
 func _ready() -> void:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
-	if args.size() != 4 or args[0] not in ["host", "client"]:
+	if args.size() < 5 or args[0] not in ["host", "client"]:
 		_finish(1)
 		return
 	host = args[0] == "host"
 	enemy_count = int(args[2])
 	output_path = args[3]
+	spawn_mode = args[4]
 	Engine.max_fps = 60
 	seed(73619)
 	world = MeasuredWorld.new()
@@ -98,6 +101,8 @@ func _ready() -> void:
 	world.get_node("FogVisibility").set_process(false)
 	world.dread_director.set_process(false)
 	_build_arena()
+	if spawn_mode.begins_with("warm"):
+		await _warm_visuals()
 	Net.local_uuid = "12345678-1234-4123-8123-123456789ab1" if host else "12345678-1234-4123-8123-123456789ab2"
 	Net.handshake_succeeded.connect(_on_handshake)
 	Net.handshake_rejected.connect(func(_peer: int, reason: String) -> void:
@@ -106,7 +111,7 @@ func _ready() -> void:
 	if host:
 		Net.noise_requested.connect(_on_noise)
 	else:
-		Net.enemy_spawn_received.connect(world.spawn_network_enemy)
+		Net.enemy_spawn_received.connect(_client_spawn)
 		Net.enemy_states_received.connect(world.apply_network_enemy_states)
 	var port: int = int(args[1])
 	var err: int = Net.host_session(port) if host else Net.join_session("127.0.0.1", port)
@@ -160,6 +165,19 @@ func _add_box(center: Vector3, size: Vector3) -> void:
 	add_child(body)
 
 
+func _warm_visuals() -> void:
+	var samples: Array[EnemyBase] = []
+	for index in range(SPECIES.size()):
+		var sample: EnemyBase = world.spawn_enemy_at(Vector3(7 + index, 0.5, 4),
+			"warm-" + SPECIES[index], SPECIES[index], 0, true)
+		sample.process_mode = Node.PROCESS_MODE_DISABLED
+		samples.append(sample)
+	for index in range(3):
+		await get_tree().process_frame
+	for sample: EnemyBase in samples:
+		sample.hide()
+
+
 func _on_handshake(peer_id: int) -> void:
 	if host:
 		Net.set_authoritative_location_state(2, 1)
@@ -195,6 +213,13 @@ func _process(_delta: float) -> void:
 		phase = next_phase
 		if host:
 			_enter_phase()
+	if host and phase >= 1 and spawn_mode.ends_with("stagger") and spawned.size() < enemy_count:
+		_spawn_one(spawned.size())
+	if spawn_mode == "hidden" and not revealed and elapsed >= 3.0:
+		revealed = true
+		for enemy: EnemyBase in world._network_enemies_by_id.values():
+			enemy.visual.show()
+		world.MineTrace.mark(&"npc_reveal", {})
 	if not host and not client_noise_sent and elapsed >= 7.3:
 		client_noise_sent = true
 		Net.request_noise(WALL_TARGET, "dynamite", 2.0)
@@ -233,12 +258,9 @@ func _spawn_position(index: int) -> Vector3:
 func _enter_phase() -> void:
 	match PHASES[phase]:
 		"spawn":
-			for i in range(enemy_count):
-				var enemy: EnemyBase = world.spawn_enemy_at(_spawn_position(i), "bench-%d" % i,
-					SPECIES[i % SPECIES.size()])
-				enemy.state_changed.connect(_on_state_changed)
-				spawned.append(enemy)
-				world._publish_enemy_spawn(enemy)
+			if not spawn_mode.ends_with("stagger"):
+				for i in range(enemy_count):
+					_spawn_one(i)
 		"near":
 			target.position = Vector3(8, 0.4, 5)
 		"wall":
@@ -251,6 +273,23 @@ func _enter_phase() -> void:
 				enemy._set_state(EnemyBase.State.IDLE)
 		"retreat":
 			target.position = Vector3(-70, 0.4, 5)
+
+
+func _spawn_one(index: int) -> void:
+	var enemy: EnemyBase = world.spawn_enemy_at(_spawn_position(index), "bench-%d" % index,
+		SPECIES[index % SPECIES.size()])
+	enemy.state_changed.connect(_on_state_changed)
+	if spawn_mode == "hidden" and not revealed:
+		enemy.visual.hide()
+	spawned.append(enemy)
+	world._publish_enemy_spawn(enemy)
+
+
+func _client_spawn(id: int, species: String, key: String, pos: Vector3, yaw: float) -> void:
+	world.spawn_network_enemy(id, species, key, pos, yaw)
+	var enemy: EnemyBase = world._network_enemies_by_id.get(id)
+	if enemy != null and spawn_mode == "hidden" and not revealed:
+		enemy.visual.hide()
 
 
 func _on_state_changed(_previous: int, next: int) -> void:

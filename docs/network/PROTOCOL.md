@@ -39,7 +39,9 @@
 | `_rpc_request_enemy_combat` / `_rpc_enemy_combat_result` | C→H / H→C | 0 reliable | тип атаки, payload, request_id / accepted, причина |
 | `_rpc_enemy_damaged` | H→все | 0 reliable | net_id, урон, направление, точка, тип, crit, HP, max HP |
 | `_rpc_request_laser_shot` / `_rpc_laser_shot` | C→H / H→все (кроме инициатора) | 3 `unreliable` | мировая позиция дула, нормализованное направление; только косметический болт и impact FX, без урона |
-| `_rpc_enemy_died` / `_rpc_enemy_kill_xp` | H→все / H→owner | 0 reliable | net_id, тип, spawn_key, позиция, yaw, dismembered / enemy_id, XP |
+| `_rpc_enemy_died` | H→все | 0 reliable | net_id, тип, spawn_key, позиция, yaw, dismembered |
+| `_rpc_talent_command` | C→H | 0 reliable | motion_epoch, action, revision, plan. Распределение передаёт три целевых значения в тысячных, способность — снимок экипировки и предметов владельца. |
+| `_rpc_talent_update` | H→owner | 0 reliable | motion_epoch, snapshot, action, payload. XP, результат команды, смерть или выборка сонара с секторами и близостью. |
 | `_rpc_request_corpse_snapshot` / `_rpc_corpse_snapshot` | C→H / H→C | 0 reliable | corpse_key, request_id / item_id/count/meta по слотам, revision |
 | `_rpc_request_corpse_transaction` / `_rpc_corpse_item_offer` / `_rpc_corpse_item_commit` / `_rpc_corpse_transaction_result` | C→H / H→C / C→H / H→C | 0 reliable | take_slot + revision + request_id / предложение item_id/count/meta / accepted_count / итоговый snapshot, revision, причина |
 | `_rpc_request_drop` | C→H | 0 reliable | item_id, count, meta, позиция, скорость, request_id; хост валидирует peer/avatar/distance/item и создаёт host-issued prop |
@@ -52,7 +54,7 @@
 | `_rpc_request_chunk_snapshot` / `_rpc_chunk_snapshot` | C→H / H→C | 0 reliable | координата чанка; хост проверяет ready peer и выдаёт Dictionary snapshot (coord, seed/generator version, `chunk_version`, arrays, SHA-256 checksum по последовательной конкатенации density/material/liquid type/liquid level) |
 | Raid: `_rpc_set_ready`, `_rpc_ready_state`, `_rpc_begin_loading`, `_rpc_load_result`, `_rpc_load_progress`, `_rpc_commit_transition`, `_rpc_abort_transition` | §7 | 0 reliable | token, состояние готовности, snapshot локации, spawn data / прогресс загрузки |
 
-Для `_rpc_liquid_cells` хост может добавить в запись клетки поле `flow: Vector2i` с суммарным направленным переносом воды за тик по X/Z. Клиент использует вектор для сноса локального игрока. При отсутствии поля ток в клетке равен нулю. После двух интервалов без пакетов эффект затухает. При поздней загрузке чанка применяются только уровни и материалы.
+В `_rpc_liquid_cells(sequence, payload)` передаётся `PackedByteArray` по reliable-каналу 3. Заголовок группы содержит координаты чанка (два знаковых 32-битных числа) и число записей (uint16). Запись содержит локальный индекс на сетке 16×16 (uint16), затем по одному байту для плотности, материала, типа с флагом течения в старшем бите и уровня. При установленном флаге следуют две знаковые 32-битные компоненты течения X/Z. Все многобайтовые поля идут в little-endian. Приёмник проверяет весь пакет перед применением и принимает до 450 клеток за пакет. При поздней загрузке чанка течение из отложенных обновлений не применяется.
 
 **Запланированные (не реализованы):** `ping/pong` (T-37), `vitals` (P1), `chunk_audit` и автоматическое восстановление mismatch (T-43; protocol 23 checksum audit RPC добавлен: host отвечает canonical checksum/version, client при mismatch запрашивает snapshot; periodic audit scheduler подключён (до 4 активных чанков каждые 8 секунд), повторная проверка идёт следующим циклом audit), `liquid_diff` (T-42), `station_action`, `req_build/build_spawned` (T-62), `progression_state`.
 
@@ -96,6 +98,8 @@
 | 40 | Утечка кислорода | `suit_leaking` включает частицы утечки у сетевого аватара при наличии пробоины. Состояние костюма рассчитывает владелец. |
 | 41 | Маяк двойника | Хост периодически отправляет каждому гостю позицию ближайшего живого двойника на уровне. Клиент отображает направление независимо от загрузки модели. |
 | 42 | Условный снимок чанка | Режим `--mine-conditional-chunk` выполняет первичную синхронизацию и аудит за один цикл запроса. Ответ упорядочен с brush commit. Устаревший ответ отбрасывается по request_id или номеру commit. |
+| 43 | Таланты | Команды и снимки талантов заменили отдельный RPC награды за убийство. Эталон XP у хоста. |
+| 44 | Жидкости | `_rpc_liquid_cells` передаёт упакованные группы клеток по чанкам. Требуется одинаковая версия протокола на хосте и клиенте. |
 
 ### Применение снимков движения T-37
 

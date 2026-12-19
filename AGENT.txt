@@ -146,7 +146,7 @@
 Все игровые параметры, предметы, руды, враги, уровни, рецепты, RPG-формулы и переводы вынесены из кода в JSON-файлы в **`res://data/`** и читаются через Autoload-синглтон **`GameDB`** (`res://scripts/data/game_db.gd`).
 
 ### Состав базы (`res://data/`)
-* **`player_rpg.json`** — движение, спринт, отскок, формулы XP и 4 характеристик (`strength`, `agility`, `endurance`, `engineering`), 5 ступеней перегруза (`encumbrance_tiers`), баллистика броска, выживание, баффы, бонусы тиров базы.
+* **`player_rpg.json`** — движение, спринт, отскок, производные параметры трёх талантов (`strength`, `agility`, `engineering`), настройки XP и перков — в `data/talents.json`, 5 ступеней перегруза (`encumbrance_tiers`), баллистика броска, выживание, баффы, бонусы тиров базы.
 * **`items.json`** — все предметы (веса, стаки, цвета, ёмкости/заряды, 3 поля описаний), а также `starter_equipment` и `starter_backpack` (стартовый набор для `InventoryComponent.reset_to_starter()`).
 * **`ores.json`** — твёрдость пород (`rock_hardness`) и все 9 руд (`material_id`, архетип, `hardness`, `emission_alpha`, `xp_min`/`xp_max`, вес, цвет, описание).
 * **`weapons_tools.json`** — фонарик, дезинтегратор, лазерный пистолет, огнемёт, динамит, файеры.
