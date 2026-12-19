@@ -1,7 +1,7 @@
 class_name HotbarUI extends CanvasLayer
 
 # Ширина полоски выносливости под 9 слотов хотбара.
-const HOTBAR_BAR_WIDTH: float = 590.0
+const STAMINA_BAR_WIDTH: float = 260.0
 
 
 class HotbarSlotButton extends Button:
@@ -338,11 +338,21 @@ func _ready() -> void:
 	_cast_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vb_b.add_child(_cast_bar)
 
+	# Выносливость — отдельная зона в левом нижнем углу.
+	var zone_stamina := MarginContainer.new()
+	zone_stamina.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	zone_stamina.grow_horizontal = Control.GROW_DIRECTION_END
+	zone_stamina.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	zone_stamina.add_theme_constant_override("margin_left", 16)
+	zone_stamina.add_theme_constant_override("margin_bottom", 16)
+	zone_stamina.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(zone_stamina)
+
 	var sta_row := VBoxContainer.new()
 	sta_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	sta_row.add_theme_constant_override("separation", 1)
 	sta_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vb_b.add_child(sta_row)
+	zone_stamina.add_child(sta_row)
 
 	_sta_label = Label.new()
 	_sta_label.text = "Выносливость 100/100"
@@ -355,7 +365,7 @@ func _ready() -> void:
 	_sta_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	_sta_bar = ProgressBar.new()
-	_sta_bar.custom_minimum_size = Vector2(HOTBAR_BAR_WIDTH, 22)
+	_sta_bar.custom_minimum_size = Vector2(STAMINA_BAR_WIDTH, 22)
 	_sta_bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_sta_bar.max_value = 100.0
 	_sta_bar.value = 100.0
@@ -374,7 +384,7 @@ func _ready() -> void:
 	_sneak_badge.modulate = Color(0.55, 0.78, 0.92)
 	_sneak_badge.visible = false
 	_sneak_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	sta_row.add_child(_sneak_badge)
+	vb_b.add_child(_sneak_badge)
 
 	var hot_panel := PanelContainer.new()
 	hot_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.08, 0.09, 0.12, 0.82)))
