@@ -1433,6 +1433,8 @@ func _physics_process(delta: float) -> void:
 			(_model_rig as PlayerModelRigGLB).set_left_hand(hand == "hand_left")
 		_model_rig.set_equipped_tool(_resolve_equipped_tool())
 		_model_rig.set_pistol_battery_visible(has_selected_pistol_battery())
+		if _model_rig is PlayerModelRigGLB:
+			(_model_rig as PlayerModelRigGLB).oxygen_starved = oxygen_starved
 		_model_rig.update_animation_v2(
 			delta,
 			anim_vel,
