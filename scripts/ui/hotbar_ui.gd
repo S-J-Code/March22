@@ -260,21 +260,17 @@ func _ready() -> void:
 	status_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	status_row.add_theme_constant_override("separation", 10)
 	vb_a.add_child(status_row)
-	var portrait := Control.new()
-	portrait.custom_minimum_size = Vector2(66, 100)
+	var portrait := PanelContainer.new()
+	portrait.custom_minimum_size = Vector2(76, 112)
 	portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	portrait.add_theme_stylebox_override("panel", UITheme.make_box(Color("101c25"), Color("526e80"), 2, 4, 3, 3))
 	status_row.add_child(portrait)
-	portrait.draw.connect(func() -> void:
-		var frame := Rect2(Vector2.ZERO, portrait.size)
-		portrait.draw_rect(frame, Color("101c25"))
-		portrait.draw_rect(frame.grow(-1), Color("526e80"), false, 2.0)
-		var center := Vector2(portrait.size.x * 0.5, portrait.size.y * 0.40)
-		portrait.draw_circle(center, 23, Color("627784"))
-		portrait.draw_circle(center, 20, Color("293e4b"))
-		portrait.draw_rect(Rect2(center - Vector2(17, 9), Vector2(34, 18)), Color("0b1821"))
-		portrait.draw_line(center + Vector2(-13, -5), center + Vector2(12, -5), Color("72c8df"), 2.0, true)
-		portrait.draw_colored_polygon(PackedVector2Array([center + Vector2(-13, 22), center + Vector2(13, 22), center + Vector2(28, 38), center + Vector2(-28, 38)]), Color("526775"))
-	)
+	var portrait_image := TextureRect.new()
+	portrait_image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	portrait_image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	portrait_image.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	portrait.add_child(portrait_image)
+	call_deferred("_bake_player_portrait", portrait_image)
 	var gauges := VBoxContainer.new()
 	gauges.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	gauges.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -530,6 +526,83 @@ func _ready() -> void:
 	var slag_row: Array = _make_canister_row(vb_c, "slag_canister", Color("f5a04c"))
 	_slag_bar = slag_row[0] as ProgressBar
 	_slag_label = slag_row[1] as Label
+
+
+# Один кадр настоящей модели игрока, затем только статическая 2D-текстура.
+static var _portrait_cache: ImageTexture
+
+
+func _bake_player_portrait(target: TextureRect) -> void:
+	if not is_instance_valid(target):
+		return
+	if _portrait_cache != null:
+		target.texture = _portrait_cache
+		return
+	if DisplayServer.get_name() == "headless":
+		return
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(240, 360)
+	viewport.own_world_3d = true
+	viewport.transparent_bg = true
+	viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	add_child(viewport)
+	var model := preload("res://assets/models/player/player.glb").instantiate() as Node3D
+	model.process_mode = Node.PROCESS_MODE_DISABLED
+	viewport.add_child(model)
+	# Исходный glTF смотрит в +Z. Камера снимает лицо и плечи.
+	var bounds := AABB()
+	var found: bool = false
+	for node: Node in model.find_children("*", "MeshInstance3D", true, false):
+		var mesh := node as MeshInstance3D
+		if mesh.mesh == null:
+			continue
+		var box: AABB = mesh.global_transform * mesh.get_aabb()
+		bounds = bounds.merge(box) if found else box
+		found = true
+	if not found or bounds.size.y <= 0.01:
+		viewport.queue_free()
+		return
+	var height: float = bounds.size.y
+	var focus: Vector3 = bounds.get_center()
+	focus.y = bounds.end.y - height * 0.19
+	var camera := Camera3D.new()
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.size = height * 0.46
+	viewport.add_child(camera)
+	camera.position = focus + Vector3(height * 0.10, height * 0.035, height * 2.0)
+	camera.look_at(focus, Vector3.UP)
+	camera.current = true
+	var environment := WorldEnvironment.new()
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color("101c25")
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color("b7c9df")
+	env.ambient_light_energy = 0.9
+	environment.environment = env
+	viewport.add_child(environment)
+	var key := DirectionalLight3D.new()
+	key.rotation_degrees = Vector3(-30, 145, 0)
+	key.light_energy = 1.7
+	viewport.add_child(key)
+	var rim := DirectionalLight3D.new()
+	rim.rotation_degrees = Vector3(-25, -35, 0)
+	rim.light_color = Color("80caff")
+	rim.light_energy = 0.8
+	viewport.add_child(rim)
+	await get_tree().process_frame
+	if not is_instance_valid(viewport):
+		return
+	viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+	await RenderingServer.frame_post_draw
+	if not is_instance_valid(viewport):
+		return
+	var picture: Image = viewport.get_texture().get_image()
+	if picture != null and not picture.is_empty():
+		_portrait_cache = ImageTexture.create_from_image(picture)
+		if is_instance_valid(target):
+			target.texture = _portrait_cache
+	viewport.queue_free()
 
 
 func _make_suit_gauge(parent: VBoxContainer, key: String, fallback: String, accent: Color) -> ProgressBar:
