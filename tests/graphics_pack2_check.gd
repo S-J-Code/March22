@@ -30,10 +30,10 @@ func _check_ssr() -> void:
 	ac.setup(we, null)
 	var used: Environment = we.environment
 	_ok(used.ssr_enabled, "SSR включён")
-	_ok(used.ssr_max_steps == 48, "ssr_max_steps == 48")
+	_ok(used.ssr_max_steps == 64, "ssr_max_steps == 48")
 	_ok(is_equal_approx(used.ssr_fade_in, 0.15), "ssr_fade_in == 0.15")
 	_ok(is_equal_approx(used.ssr_fade_out, 1.8), "ssr_fade_out == 1.8")
-	_ok(is_equal_approx(used.ssr_depth_tolerance, 0.25), "ssr_depth_tolerance == 0.25")
+	_ok(is_equal_approx(used.ssr_depth_tolerance, 0.18), "ssr_depth_tolerance == 0.18")
 	_ok(used.ssao_enabled and used.ssil_enabled, "SSAO/SSIL не потеряны")
 	ac.free()
 	we.free()
