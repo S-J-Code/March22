@@ -17,6 +17,7 @@ uniform float base_ao_strength : hint_range(0.0, 1.0) = 0.66;
 uniform float strata_strength : hint_range(0.0, 1.5, 0.05) = 1.0;
 uniform vec2 strata_slope = vec2(0.13, -0.08);
 uniform float rock_roughness_offset = 0.0;
+uniform float fracture_depth : hint_range(0.0, 0.12) = 0.065;
 uniform float micro_relief : hint_range(0.0, 1.0) = 0.32;
 uniform float natural_dampness : hint_range(0.0, 1.0) = 0.28;
 // Сила процедурного 3D-рельефа боковых стен (нормали, не цвет).
@@ -169,7 +170,35 @@ void fragment() {
 	float coverage = fracture_strength * smoothstep(-0.12, 0.18, chips)
 		* (1.0 - is_cap) * (1.0 - smoothstep(0.012, 0.06, aa));
 	float groove = 1.0 - smoothstep(0.004, 0.018 + aa, abs(seam));
-	col *= 1.0 - 0.23 * coverage * groove;
+	// Bounded relief ray march through the same procedural fracture profile.
+	// Keep the world-space fog, liquid masks and cutout geometry unchanged.
+	float relief_lod = (1.0 - smoothstep(12.0, 23.0, length(cam_to_frag))) * fog_vis;
+	float relief_seam = seam;
+	float cavity = groove;
+	if (is_cap < 0.5 && relief_lod * coverage > 0.02 && fracture_depth > 0.001) {
+		vec3 nw = normalize(world_normal);
+		vec3 vw = safe_norm3(-cam_to_frag, nw);
+		float facing = max(dot(nw, vw), 0.22);
+		vec3 tangent_ray = vw - nw * dot(nw, vw);
+		float travel = clamp(dot(tangent_ray, fracture_axis) * 0.69 * fracture_depth / facing, -0.12, 0.12) * relief_lod;
+		float prev_gap = 0.0;
+		float prev_phase = seam;
+		for (int i = 0; i <= 8; i++) {
+			float t = float(i) / 8.0;
+			float phase = fract(seam - travel * t + 0.5) - 0.5;
+			float recess = (1.0 - smoothstep(0.004, 0.024 + aa, abs(phase))) * coverage;
+			float gap = recess - t;
+			if (gap <= 0.0) {
+				float blend = clamp(prev_gap / max(prev_gap - gap, 0.0001), 0.0, 1.0);
+				relief_seam = mix(prev_phase, phase, blend);
+				cavity = mix(groove, 1.0 - smoothstep(0.004, 0.024 + aa, abs(relief_seam)), relief_lod);
+				break;
+			}
+			prev_gap = gap;
+			prev_phase = phase;
+		}
+	}
+	col *= 1.0 - 0.38 * coverage * cavity;
 
 	// Красный канал — вода, зелёный — лава. У подошвы след шире, выше остаются узкие потёки.
 	vec2 liquid = texture(wall_liquid, UV).rg;
@@ -212,7 +241,7 @@ void fragment() {
 			+ vec3(xy, 0.0) * weights.z;
 		slope *= mix(0.42, 1.0, smoothstep(0.22, 0.78, bed));
 		// Края тонкой дочерней трещины ловят свет с противоположных сторон.
-		float hairline = seam - 0.034 - grain * 0.022;
+		float hairline = relief_seam - 0.034 - grain * 0.022;
 		float lip = 1.0 - smoothstep(0.002, 0.010 + aa, abs(hairline));
 		slope -= fracture_axis * (0.29 * coverage * lip * clamp(hairline / aa, -1.0, 1.0));
 		// Derivative-filtered micro height: no extra texture or tangent mesh required.
@@ -226,6 +255,7 @@ void fragment() {
 		float det = dot(dx, rx);
 		vec3 grad = (rx * dFdx(mh) + ry * dFdy(mh)) * sign(det) / max(abs(det), 0.000001);
 		slope -= clamp(grad, vec3(-0.65), vec3(0.65)) * micro_relief * micro_fade * (1.0 - wetness * 0.55);
+		slope -= fracture_axis * clamp(relief_seam / max(0.012 + aa, 0.001), -1.0, 1.0) * cavity * coverage * 0.28 * relief_lod;
 		vec3 tangent_slope = slope - n_w * dot(n_w, slope);
 		vec3 n_bumped = normalize(n_w + tangent_slope * wall_bump_strength * fog_vis);
 		NORMAL = safe_norm3((VIEW_MATRIX * vec4(n_bumped, 0.0)).xyz, NORMAL);
@@ -256,7 +286,8 @@ void fragment() {
 	float wall_rough = clamp(base_rough + rock_roughness_offset * clamp(UV2.y, 0.0, 1.0) + rock_var + dust_skirt * 0.08, 0.14, 0.98);
 	float wall_metal = (1.0 - smoothstep(0.20, 0.45, base_rough)) * 0.42;
 	float mineral_facet = smoothstep(0.12, 0.34, grain);
-	wall_rough = mix(wall_rough, mix(0.85, 0.56, mineral_facet), vein);
+	wall_rough = mix(wall_rough, mix(0.78, 0.34, mineral_facet), vein);
+	wall_rough = mix(wall_rough, 0.92, cavity * coverage * 0.45);
 	wall_rough = mix(wall_rough, min(wall_rough, 0.21), wetness);
 	wall_metal *= 1.0 - wetness;
 
