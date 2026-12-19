@@ -12,6 +12,7 @@ const CANISTER_FULL_EXTRA_WEIGHT: float = 5.0
 const DEFAULT_MAX_DURABILITY: float = 100.0
 
 signal inventory_changed()
+var oxygen_slot_action: Callable
 signal selected_slot_changed(index: int)
 signal canisters_changed(ore_fill: Vector2, slag_fill: Vector2)
 signal item_broken(item_name: String)
@@ -1135,7 +1136,7 @@ func can_accept_in_container(container_id: String, item, slot_meta: Dictionary =
 	return true
 
 
-func swap_slots(from_container: String, from_idx: int, to_container: String, to_idx: int) -> bool:
+func swap_slots(from_container: String, from_idx: int, to_container: String, to_idx: int, oxygen_service_complete: bool = false) -> bool:
 	# 1. Хотбар <-> Хотбар
 	if from_container == "hotbar" and to_container == "hotbar":
 		if from_idx < 0 or from_idx >= HOTBAR_SIZE or to_idx < 0 or to_idx >= HOTBAR_SIZE:
@@ -1180,6 +1181,9 @@ func swap_slots(from_container: String, from_idx: int, to_container: String, to_
 		return false
 	if not can_accept_in_container(from_container, d_item, d_meta):
 		return false
+
+	if not oxygen_service_complete and oxygen_slot_action.is_valid() and (from_container == "o2_tank" or to_container == "o2_tank"):
+		return bool(oxygen_slot_action.call(from_container, f_idx, to_container, t_idx))
 
 	# Стакание одинаковых предметов без meta
 	if s_item != null and d_item != null and s_item.id == d_item.id \
