@@ -146,6 +146,7 @@ func _unit_checks() -> void:
 	ck(_pm.flashlight_tier == 2, "фонарь перешёл на тир 2")
 	ck(is_equal_approx(_pm.get_flashlight_range_mult(), 1.12), "дальность фонаря выросла на 12%")
 	ck(is_equal_approx(_pm.get_flashlight_energy_mult(), 1.15), "сила свечения выросла на 15%")
+	ck(is_equal_approx(_pm.get_flashlight_width_mult(), 1.06), "ширина луча выросла на 6%")
 
 	_chest._add_to_chest(OreCatalog.make_ore_item(ChunkData.MaterialType.ORE_KORIT), 6, {})
 	_chest._add_to_chest(OreCatalog.make_ore_item(ChunkData.MaterialType.ORE_VYAZNIK), 8, {})
