@@ -165,7 +165,6 @@ func _physics_process(_delta: float) -> bool:
 	# ══════════ Второй спуск: ландшафт восстановлен ══════════
 	if phase == "mine2" and main.current_level == 1 and main.world_manager != null:
 		var wm = main.world_manager
-		phase = "mine2_done"
 
 		ck(wm.get_level_delta_count() == records_after_dig,
 			"в мир переданы все %d дельты (got %d)" % [records_after_dig, wm.get_level_delta_count()])
@@ -179,7 +178,14 @@ func _physics_process(_delta: float) -> bool:
 			"нетронутая порода не изменилась (%d -> %d)" % [ctrl_before, _density(wm, ctrl_cell.x, ctrl_cell.y)])
 
 		# дальний чанк: дельта применяется в момент генерации
-		wm.update_chunks_around([Vector3(float(dig_far.x), 0.0, float(dig_far.y))])
+		phase = "far_pending"
+		main.player.set_physics_process(false)
+		main.player.global_position = Vector3(float(dig_far.x), 1.0, float(dig_far.y))
+		wm.update_chunks_around([main.player.global_position])
+		return false
+
+	if phase == "far_pending" and main.world_manager.active_chunks.has(Vector2i(4, 4)):
+		var wm = main.world_manager
 		ck(wm.chunk_data_map.has(Vector2i(4, 4)), "дальний чанк сгенерирован по подходу игрока")
 		ck(wm.active_chunks.has(Vector2i(4, 4)), "дальний чанк получил меш")
 		ck(_density(wm, dig_far.x, dig_far.y) < ISO,

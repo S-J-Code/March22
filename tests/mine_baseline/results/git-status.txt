@@ -1,0 +1,79 @@
+ M AGENT.txt
+ M AGENTS.md
+ M addons/game_db_editor/plugin.gd
+ M data/enemies.json
+ M data/levels.json
+ M data/localization.json
+ M data/noise.json
+ M data/player_rpg.json
+ M data/weapons_tools.json
+ M docs/network/PROTOCOL.md
+ M docs/network/TESTING.md
+ M scripts/data/game_db.gd
+ M scripts/enemies/player_zombie.gd
+ M scripts/items/world_pickup.gd
+ M scripts/main.gd
+ M scripts/networking/network_manager.gd
+ M scripts/networking/network_player_avatar.gd
+ M scripts/networking/network_player_death_events.gd
+ M scripts/networking/network_session_events.gd
+ M scripts/networking/player_spawner.gd
+ M scripts/player/player_controller.gd
+ M scripts/player/player_model_rig.gd
+ M scripts/player/player_model_rig_glb.gd
+ M scripts/player/suit_survival_component.gd
+ M scripts/save/client_chest_inventory_recovery.gd
+ M scripts/save/save_manager.gd
+ M scripts/ui/death_screen_ui.gd
+ M scripts/ui/hotbar_ui.gd
+ M scripts/ui/notification_feed_ui.gd
+ M scripts/ui/top_buff_bar_ui.gd
+ M scripts/world/world_manager.gd
+?? docs/MINE_CHUNK_PERFORMANCE.md
+?? docs/PLAYER_EFFECTS_HUD.html
+?? docs/PLAYER_STATUS_EFFECTS.md
+?? scripts/player/suit_leak_vfx.gd
+?? scripts/player/suit_leak_vfx.gd.uid
+?? tests/death_drop_floor_check.gd
+?? tests/death_drop_floor_check.gd.uid
+?? tests/death_drop_floor_check.tscn
+?? tests/headlamp_check.gd
+?? tests/headlamp_check.gd.uid
+?? tests/headlamp_check.tscn
+?? tests/hud_locale_check.gd
+?? tests/hud_locale_check.gd.uid
+?? tests/hud_locale_check.tscn
+?? tests/hud_visual_probe.gd
+?? tests/hud_visual_probe.gd.uid
+?? tests/hud_visual_probe.tscn
+?? tests/jump_water_check.gd
+?? tests/jump_water_check.gd.uid
+?? tests/jump_water_check.tscn
+?? tests/jump_water_test_world.gd
+?? tests/jump_water_test_world.gd.uid
+?? tests/mine_baseline/
+?? tests/network_avatar_ground_check.gd
+?? tests/network_avatar_ground_check.gd.uid
+?? tests/network_avatar_ground_check.tscn
+?? tests/network_death_exit_check.gd
+?? tests/network_death_exit_check.gd.uid
+?? tests/network_death_exit_check.tscn
+?? tests/network_doppel_beacon_check.gd
+?? tests/network_doppel_beacon_check.gd.uid
+?? tests/network_doppel_beacon_check.tscn
+?? tests/network_effect_disconnect_check.gd
+?? tests/network_effect_disconnect_check.gd.uid
+?? tests/network_effect_disconnect_check.tscn
+?? tests/network_patch_animation_check.gd
+?? tests/network_patch_animation_check.gd.uid
+?? tests/network_patch_animation_check.tscn
+?? tests/network_suit_leak_check.gd
+?? tests/network_suit_leak_check.gd.uid
+?? tests/network_suit_leak_check.tscn
+?? tests/player_effects_check.gd
+?? tests/player_effects_check.gd.uid
+?? tests/player_effects_check.tscn
+?? tests/run_effect_disconnect.py
+?? tests/zombie_ground_spawn_check.gd
+?? tests/zombie_ground_spawn_check.gd.uid
+?? tests/zombie_ground_spawn_check.tscn

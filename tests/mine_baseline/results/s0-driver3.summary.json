@@ -1,0 +1,128 @@
+{
+  "host": {
+    "header": {
+      "capacity": 262144,
+      "columns": [
+        "event",
+        "start_us",
+        "end_us",
+        "frame",
+        "physics_tick",
+        "net_mode",
+        "level",
+        "seed",
+        "fields"
+      ],
+      "engine": {
+        "build": "official",
+        "hash": "ed1daf0bf001b61586d9930840f2f1394092c079",
+        "hex": 263938,
+        "major": 4,
+        "minor": 7,
+        "patch": 2,
+        "status": "stable",
+        "string": "4.7.2-stable (official)",
+        "timestamp": 0
+      },
+      "overwritten": 0,
+      "revision": "9cb01a07c3657a55f8e532124a62eb5833e797270d5f5c6e43c4ca2e4f58af26",
+      "schema": 1
+    },
+    "event_counts": {
+      "snapshot_request_receive": 27,
+      "snapshot_send": 27,
+      "apply_brush": 2,
+      "host_brush_request": 1,
+      "brush_commit_send": 1,
+      "brush_commit_apply": 1,
+      "checksum_build": 5,
+      "checksum_send": 4
+    },
+    "snapshot_request_to_receive_fifo": {
+      "n": 0,
+      "p50_ms": null,
+      "p95_ms": null,
+      "max_ms": null
+    },
+    "request_to_commit_or_reject": {
+      "n": 0,
+      "p50_ms": null,
+      "p95_ms": null,
+      "max_ms": null
+    },
+    "snapshot_array_bytes": 0,
+    "snapshot_variant_bytes": 0,
+    "snapshot_versions": {},
+    "snapshot_world_ms": {
+      "n": 0,
+      "p50_ms": null,
+      "p95_ms": null,
+      "max_ms": null
+    }
+  },
+  "client": {
+    "header": {
+      "capacity": 262144,
+      "columns": [
+        "event",
+        "start_us",
+        "end_us",
+        "frame",
+        "physics_tick",
+        "net_mode",
+        "level",
+        "seed",
+        "fields"
+      ],
+      "engine": {
+        "build": "official",
+        "hash": "ed1daf0bf001b61586d9930840f2f1394092c079",
+        "hex": 263938,
+        "major": 4,
+        "minor": 7,
+        "patch": 2,
+        "status": "stable",
+        "string": "4.7.2-stable (official)",
+        "timestamp": 0
+      },
+      "overwritten": 0,
+      "revision": "9cb01a07c3657a55f8e532124a62eb5833e797270d5f5c6e43c4ca2e4f58af26",
+      "schema": 1
+    },
+    "event_counts": {
+      "snapshot_request": 27,
+      "snapshot_receive": 27,
+      "snapshot_world": 27,
+      "snapshot_data_ready": 27,
+      "brush_request_send": 1,
+      "brush_commit_apply": 1,
+      "apply_brush": 1,
+      "checksum_receive": 4,
+      "checksum_build": 5
+    },
+    "snapshot_request_to_receive_fifo": {
+      "n": 27,
+      "p50_ms": 287.559,
+      "p95_ms": 342.022,
+      "max_ms": 345.223
+    },
+    "request_to_commit_or_reject": {
+      "n": 1,
+      "p50_ms": 11.946,
+      "p95_ms": 11.946,
+      "max_ms": 11.946
+    },
+    "snapshot_array_bytes": 31212,
+    "snapshot_variant_bytes": 41364,
+    "snapshot_versions": {
+      "0": 25,
+      "1": 2
+    },
+    "snapshot_world_ms": {
+      "n": 27,
+      "p50_ms": 8.466,
+      "p95_ms": 12.689,
+      "max_ms": 13.885
+    }
+  }
+}

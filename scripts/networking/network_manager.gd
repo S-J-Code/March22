@@ -1,5 +1,7 @@
 # res://scripts/networking/network_manager.gd
 extends Node
+
+const MineTrace = preload("res://scripts/world/mine_s0_trace.gd")
 ## Центральная точка управления сетевой сессией.
 ## На этом этапе сеть поднимает транспорт и хранит режим; игровой мир остаётся прежним.
 
@@ -17,7 +19,12 @@ const MODE_CLIENT: int = NetUtil.MODE_CLIENT
 const DEFAULT_PORT: int = 2456
 const MAX_CLIENTS: int = 3
 const DEFAULT_MAX_CLIENTS: int = MAX_CLIENTS
-const HANDSHAKE_TIMEOUT_MS: int = 5000
+const HANDSHAKE_TIMEOUT_MS: int = 30000
+const PEER_TIMEOUT_MIN_MS: int = 15000
+const PEER_TIMEOUT_MAX_MS: int = 20000
+const RECONNECT_PROBE_MIN_MS: int = 2000
+const RECONNECT_PROBE_MAX_MS: int = 4000
+const DUPLICATE_PEER_WAIT_MS: int = 8000
 const IDENTITY_CONFIG_PATH: String = "user://network_identity.cfg"
 const LOCAL_TEST_IDENTITY_ENV: String = "MARCH22_NETWORK_INSTANCE_ID"
 
@@ -34,7 +41,7 @@ var authoritative_level: int = -1
 var pending_death_peers: Dictionary = {}
 var confirmed_death_peers: Dictionary = {}
 
-const PROTOCOL_VERSION: int = 38
+const PROTOCOL_VERSION: int = 42
 const GuestMotionBudget = preload("res://scripts/networking/net_guest_motion_budget.gd")
 var _guest_motion_by_peer: Dictionary = {}
 var GAME_VERSION: String = str(ProjectSettings.get_setting("application/config/version", "0.0.1"))
@@ -45,6 +52,7 @@ var local_name: String = "Player"
 var _handshake_started_ms: int = 0
 var _handshake_deadline_by_peer: Dictionary = {}
 var _peer_uuid_by_id: Dictionary = {}
+var _waiting_for_disconnect: Dictionary = {}
 var _peer_name_by_id: Dictionary = {}
 var _guest_profile_received_at: Dictionary = {}
 const MAX_GUEST_PROFILE_BYTES: int = 64 * 1024
@@ -90,6 +98,8 @@ var _base_chest_request_id: int = 0
 # T-41: host-authoritative terrain brush operations.
 var _brush_request_id: int = 0
 var _next_brush_op_id: int = 0
+var last_received_brush_op_id: int = 0
+var _next_conditional_chunk_id: int = 0
 var _last_brush_request_by_peer: Dictionary = {}
 var _brush_result_cache: Dictionary = {}
 var _brush_result_order: Array[String] = []
@@ -107,6 +117,7 @@ signal enemy_despawn_received(net_id: int, reason: String)
 signal enemy_snapshot_requested(peer_id: int)
 signal enemy_snapshot_received(enemies: Array)
 signal enemy_states_received(sequence: int, states: Array)
+signal doppel_beacon_received(level: int, target_position: Vector3)
 signal enemy_died_received(net_id: int, enemy_id: String, spawn_key: String, position: Vector3, yaw: float, dismembered: bool)
 signal enemy_kill_xp_received(enemy_id: String, xp_reward: int)
 signal enemy_combat_request_received(peer_id: int, request_id: int, attack_type: String, payload: Dictionary)
@@ -123,7 +134,7 @@ var _last_noise_request_by_peer: Dictionary = {}
 var _last_sound_request_by_peer: Dictionary = {}
 var _last_laser_shot_by_peer: Dictionary = {}
 var _last_tool_loop_request_by_peer: Dictionary = {}
-signal player_pose_received(peer_id: int, stamp: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool, pistol_battery_present: bool, has_ore_canister: bool, ore_fill_ratio: float, has_slag_canister: bool, slag_fill_ratio: float, has_backpack: bool, suit_powered: bool)
+signal player_pose_received(peer_id: int, stamp: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool, pistol_battery_present: bool, has_ore_canister: bool, ore_fill_ratio: float, has_slag_canister: bool, slag_fill_ratio: float, has_backpack: bool, suit_powered: bool, patch_progress: float, suit_leaking: bool)
 signal player_death_report_received(peer_id: int, death_position: Vector3, location: int, level: int, inventory_snapshot: Dictionary)
 signal player_death_confirmed(peer_id: int, death_position: Vector3, location: int, level: int)
 signal player_death_owner_committed(peer_id: int)
@@ -140,6 +151,8 @@ signal chunk_snapshot_requested(peer_id: int, coord: Vector2i)
 signal chunk_snapshot_received(snapshot: Dictionary)
 signal chunk_checksum_requested(peer_id: int, coord: Vector2i)
 signal chunk_checksum_received(coord: Vector2i, chunk_version: int, checksum: String)
+signal conditional_chunk_requested(peer_id: int, coord: Vector2i, request_id: int, level: int, seed_value: int, chunk_version: int, checksum: String)
+signal conditional_chunk_received(coord: Vector2i, request_id: int, brush_watermark: int, snapshot: Dictionary)
 var _liquid_state_sequence: int = 0
 var _last_liquid_state_sequence: int = 0
 signal brush_rejected(request_id: int, reason: String, operation: Dictionary)
@@ -193,9 +206,12 @@ func _process(_delta: float) -> void:
 		request_pending_base_chest_status(true)
 	if mode == MODE_CLIENT and not handshake_complete and _handshake_started_ms > 0 \
 			and now_ms - _handshake_started_ms >= HANDSHAKE_TIMEOUT_MS:
-		_set_status("handshake_timeout")
-		handshake_rejected.emit(1, "handshake_timeout")
-		leave_session()
+		if session_status == "connecting":
+			_on_connection_failed()
+		else:
+			_set_status("handshake_timeout")
+			handshake_rejected.emit(1, "handshake_timeout")
+			leave_session()
 	elif mode == MODE_HOST:
 		for raw_peer_id in _handshake_deadline_by_peer.keys():
 			var peer_id: int = int(raw_peer_id)
@@ -303,6 +319,7 @@ func _get_data_hash() -> String:
 
 
 func _ready() -> void:
+	MineTrace.configure(self)
 	_load_or_create_network_identity()
 	_load_base_chest_client_journal()
 	_load_base_chest_host_operation_status()
@@ -375,6 +392,7 @@ func join_session(address: String, port: int = DEFAULT_PORT) -> Error:
 	get_tree().get_multiplayer().multiplayer_peer = peer
 	mode = MODE_CLIENT
 	connected_peers.clear()
+	_handshake_started_ms = Time.get_ticks_msec()
 	_set_status("connecting")
 	session_started.emit(mode)
 	return OK
@@ -399,6 +417,7 @@ func leave_session() -> void:
 	_handshake_started_ms = 0
 	_handshake_deadline_by_peer.clear()
 	_peer_uuid_by_id.clear()
+	_waiting_for_disconnect.clear()
 	_peer_name_by_id.clear()
 	_guest_profile_received_at.clear()
 	_last_chest_transaction_request_by_peer.clear()
@@ -417,6 +436,7 @@ func leave_session() -> void:
 	_flare_drop_request_id = 0
 	_brush_request_id = 0
 	_next_brush_op_id = 0
+	last_received_brush_op_id = 0
 	_liquid_state_sequence = 0
 	_last_liquid_state_sequence = 0
 	_last_brush_request_by_peer.clear()
@@ -441,6 +461,8 @@ func leave_session() -> void:
 
 
 func _on_peer_connected(peer_id: int) -> void:
+	if mode == MODE_HOST:
+		_configure_peer_timeout(peer_id)
 	connected_peers[peer_id] = true
 	_handshake_deadline_by_peer[peer_id] = Time.get_ticks_msec() + HANDSHAKE_TIMEOUT_MS
 	peer_joined.emit(peer_id)
@@ -454,6 +476,7 @@ func _on_peer_disconnected(peer_id: int) -> void:
 	handshake_peers.erase(peer_id)
 	_handshake_deadline_by_peer.erase(peer_id)
 	_peer_uuid_by_id.erase(peer_id)
+	_waiting_for_disconnect.erase(peer_id)
 	_peer_name_by_id.erase(peer_id)
 	_guest_profile_received_at.erase(peer_id)
 	_last_chest_transaction_request_by_peer.erase(peer_id)
@@ -505,7 +528,15 @@ func _set_status(value: String) -> void:
 	connection_status_changed.emit(value)
 
 
+func _configure_peer_timeout(peer_id: int) -> void:
+	if multiplayer_peer is ENetMultiplayerPeer:
+		var connection := (multiplayer_peer as ENetMultiplayerPeer).get_peer(peer_id)
+		if connection != null:
+			connection.set_timeout(16, PEER_TIMEOUT_MIN_MS, PEER_TIMEOUT_MAX_MS)
+
+
 func _on_connected_to_server() -> void:
+	_configure_peer_timeout(1)
 	_set_status("connected")
 	handshake_complete = false
 	_handshake_started_ms = Time.get_ticks_msec()
@@ -555,6 +586,21 @@ func _validate_handshake(sender_id: int, info: Dictionary) -> String:
 	return ""
 
 
+func _probe_previous_connection(uuid: String) -> int:
+	var enet := multiplayer_peer as ENetMultiplayerPeer
+	if enet == null:
+		return 0
+	for previous_id: int in _peer_uuid_by_id:
+		if _peer_uuid_by_id[previous_id] == uuid:
+			var previous_peer: ENetPacketPeer = enet.get_peer(previous_id)
+			if previous_peer != null:
+				# Keep the previous peer authoritative until the transport confirms its loss.
+				previous_peer.set_timeout(16, RECONNECT_PROBE_MIN_MS, RECONNECT_PROBE_MAX_MS)
+				previous_peer.ping()
+				return previous_id
+	return 0
+
+
 @rpc("any_peer", "call_remote", "reliable")
 func _rpc_handshake_request(info: Dictionary) -> void:
 	if mode != MODE_HOST:
@@ -562,7 +608,24 @@ func _rpc_handshake_request(info: Dictionary) -> void:
 	var sender_id: int = multiplayer.get_remote_sender_id()
 	if sender_id <= 1 or not connected_peers.has(sender_id):
 		return
+	if handshake_peers.has(sender_id) or _waiting_for_disconnect.has(sender_id):
+		return
 	var rejection: String = _validate_handshake(sender_id, info)
+	if rejection == "duplicate_player" and info.get("uuid") != local_uuid:
+		var ticket := RefCounted.new()
+		_waiting_for_disconnect[sender_id] = ticket
+		var previous_id: int = _probe_previous_connection(str(info.get("uuid")))
+		var deadline: int = Time.get_ticks_msec() + DUPLICATE_PEER_WAIT_MS
+		while rejection == "duplicate_player" and Time.get_ticks_msec() < deadline:
+			await get_tree().create_timer(0.1).timeout
+			if _waiting_for_disconnect.get(sender_id) != ticket or mode != MODE_HOST:
+				if mode == MODE_HOST and _is_ready_sender(previous_id):
+					_configure_peer_timeout(previous_id)
+				return
+			rejection = _validate_handshake(sender_id, info)
+		_waiting_for_disconnect.erase(sender_id)
+		if _is_ready_sender(previous_id):
+			_configure_peer_timeout(previous_id)
 	if not rejection.is_empty():
 		_rpc_handshake_response.rpc_id(sender_id, false, PROTOCOL_VERSION, rejection, 0)
 		handshake_rejected.emit(sender_id, rejection)
@@ -669,16 +732,16 @@ func _accept_guest_motion(peer_id: int, position: Vector3, stamp: int) -> bool:
 	return budget.accept(position, stamp)
 
 
-func send_player_pose(world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool = false, pistol_battery_present: bool = false, has_ore_canister: bool = false, ore_fill_ratio: float = 0.0, has_slag_canister: bool = false, slag_fill_ratio: float = 0.0, has_backpack: bool = false, suit_powered: bool = false) -> void:
+func send_player_pose(world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool = false, pistol_battery_present: bool = false, has_ore_canister: bool = false, ore_fill_ratio: float = 0.0, has_slag_canister: bool = false, slag_fill_ratio: float = 0.0, has_backpack: bool = false, suit_powered: bool = false, patch_progress: float = -1.0, suit_leaking: bool = false) -> void:
 	if mode == MODE_OFFLINE or not handshake_complete:
 		return
 	if mode == MODE_HOST:
-		_send_to_ready_peers(_rpc_replicate_player_pose, [1, raid.motion_epoch, Time.get_ticks_msec(), world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered])
+		_send_to_ready_peers(_rpc_replicate_player_pose, [1, raid.motion_epoch, Time.get_ticks_msec(), world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered, patch_progress, suit_leaking])
 	elif mode == MODE_CLIENT:
-		_rpc_submit_player_pose.rpc_id(1, raid.motion_epoch, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered)
+		_rpc_submit_player_pose.rpc_id(1, raid.motion_epoch, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered, patch_progress, suit_leaking)
 
 @rpc("any_peer", "call_remote", "unreliable_ordered", 4)
-func _rpc_submit_player_pose(epoch: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool, pistol_battery_present: bool, has_ore_canister: bool, ore_fill_ratio: float, has_slag_canister: bool, slag_fill_ratio: float, has_backpack: bool, suit_powered: bool = false) -> void:
+func _rpc_submit_player_pose(epoch: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool, pistol_battery_present: bool, has_ore_canister: bool, ore_fill_ratio: float, has_slag_canister: bool, slag_fill_ratio: float, has_backpack: bool, suit_powered: bool = false, patch_progress: float = -1.0, suit_leaking: bool = false) -> void:
 	if mode != MODE_HOST:
 		return
 	var sender_id: int = multiplayer.get_remote_sender_id()
@@ -686,17 +749,20 @@ func _rpc_submit_player_pose(epoch: int, world_position: Vector3, yaw: float, fl
 			or not world_position.is_finite() or not is_finite(yaw):
 		return
 	var stamp: int = Time.get_ticks_msec()
+	if not is_finite(patch_progress) or patch_progress < -1.0 or patch_progress > 1.0:
+		return
 	if confirmed_death_peers.has(sender_id) or not _accept_guest_motion(sender_id, world_position, stamp):
 		return
 	# Host also needs to apply the client pose locally; rpc() only sends to remote peers.
-	player_pose_received.emit(sender_id, stamp, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered)
-	_send_to_ready_peers(_rpc_replicate_player_pose, [sender_id, epoch, stamp, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered])
+	player_pose_received.emit(sender_id, stamp, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered, patch_progress, suit_leaking)
+	_send_to_ready_peers(_rpc_replicate_player_pose, [sender_id, epoch, stamp, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered, patch_progress, suit_leaking])
 
 @rpc("authority", "call_remote", "unreliable_ordered", 4)
-func _rpc_replicate_player_pose(peer_id: int, epoch: int, stamp: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool, pistol_battery_present: bool, has_ore_canister: bool, ore_fill_ratio: float, has_slag_canister: bool, slag_fill_ratio: float, has_backpack: bool, suit_powered: bool = false) -> void:
-	if mode != MODE_CLIENT or epoch != raid.motion_epoch or raid.in_barrier():
+func _rpc_replicate_player_pose(peer_id: int, epoch: int, stamp: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool, pistol_battery_present: bool, has_ore_canister: bool, ore_fill_ratio: float, has_slag_canister: bool, slag_fill_ratio: float, has_backpack: bool, suit_powered: bool = false, patch_progress: float = -1.0, suit_leaking: bool = false) -> void:
+	if mode != MODE_CLIENT or epoch != raid.motion_epoch or raid.in_barrier() \
+			or not is_finite(patch_progress) or patch_progress < -1.0 or patch_progress > 1.0:
 		return
-	player_pose_received.emit(peer_id, stamp, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered)
+	player_pose_received.emit(peer_id, stamp, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered, patch_progress, suit_leaking)
 
 
 
@@ -1216,6 +1282,22 @@ func _rpc_enemy_states(epoch: int, stamp: int, sequence: int, states: Array) -> 
 	enemy_states_received.emit(sequence, states)
 
 
+func send_doppel_beacon(peer_id: int, level: int, target_position: Vector3) -> void:
+	if mode != MODE_HOST or not _is_ready_sender(peer_id) or raid.in_barrier() or level < 1:
+		return
+	var has_target: bool = target_position.is_finite()
+	_rpc_doppel_beacon.rpc_id(peer_id, raid.motion_epoch, level, has_target,
+		target_position if has_target else Vector3.ZERO)
+
+
+@rpc("authority", "call_remote", "unreliable", 1)
+func _rpc_doppel_beacon(epoch: int, level: int, has_target: bool, target_position: Vector3) -> void:
+	if mode != MODE_CLIENT or epoch != raid.motion_epoch or raid.in_barrier() \
+			or level < 1 or (has_target and not target_position.is_finite()):
+		return
+	doppel_beacon_received.emit(level, target_position if has_target else Vector3.INF)
+
+
 
 # T-53: client noises are relayed to the host; only the host distributes them to AI.
 func request_noise(position: Vector3, noise_id: String, multiplier: float = 1.0) -> void:
@@ -1627,11 +1709,19 @@ func request_brush(operation: Dictionary, requester_peer_id: int = -1) -> int:
 		return -1
 	_brush_request_id += 1
 	var request_id: int = _brush_request_id
+	if MineTrace.enabled:
+		MineTrace.mark(&"brush_request_send", {"request_id": request_id, "kind": operation.get("kind"), "peer": requester_peer_id})
 	if mode == MODE_HOST:
 		# Let the caller save request_id before Main can emit a local commit.
 		var local_requester: int = requester_peer_id if requester_peer_id > 0 else 1
 		call_deferred("_queue_brush_request", local_requester, request_id, operation.duplicate(true))
 	else:
+		if MineTrace.enabled:
+			var serialize_started: int = MineTrace.start()
+			var payload_bytes: int = var_to_bytes([operation, request_id]).size()
+			MineTrace.span(&"brush_rpc_serialize", serialize_started, {
+				"type": "request", "request_id": request_id, "variant_bytes": payload_bytes
+			})
 		_rpc_request_brush.rpc_id(1, operation, request_id)
 	return request_id
 
@@ -1673,6 +1763,14 @@ func complete_brush_request(peer_id: int, request_id: int, commit: Dictionary) -
 	final_commit["requester_peer_id"] = peer_id
 	final_commit["request_id"] = request_id
 	_cache_brush_result(peer_id, request_id, {"accepted": true, "commit": final_commit})
+	if MineTrace.enabled:
+		MineTrace.mark(&"brush_commit_send", {"peer": peer_id, "request_id": request_id, "op_id": commit.get("op_id"), "op_seed": commit.get("op_seed")})
+		var serialize_started: int = MineTrace.start()
+		var payload_bytes: int = var_to_bytes([final_commit]).size()
+		MineTrace.span(&"brush_rpc_serialize", serialize_started, {
+			"type": "commit", "peer": peer_id, "request_id": request_id,
+			"op_id": commit.get("op_id"), "variant_bytes": payload_bytes
+		})
 	_send_to_ready_peers(_rpc_brush_commit, [final_commit])
 	brush_commit_received.emit(final_commit)
 
@@ -1684,6 +1782,8 @@ func reject_brush_request(peer_id: int, request_id: int, reason: String, operati
 	var safe_operation: Dictionary = operation.duplicate(true)
 	var result: Dictionary = {"accepted": false, "reason": safe_reason,
 		"operation": safe_operation, "request_id": request_id}
+	if MineTrace.enabled:
+		MineTrace.mark(&"brush_reject_send", {"peer": peer_id, "request_id": request_id, "reason": safe_reason})
 	_cache_brush_result(peer_id, request_id, result)
 	if peer_id == 1:
 		brush_rejected.emit(request_id, safe_reason, safe_operation)
@@ -1729,6 +1829,7 @@ func _brush_cache_erase_peer(peer_id: int) -> void:
 func _rpc_brush_commit(commit: Dictionary) -> void:
 	if mode != MODE_CLIENT or commit.is_empty() or commit.size() > 32:
 		return
+	last_received_brush_op_id = maxi(last_received_brush_op_id, int(commit.get("op_id", 0)))
 	brush_commit_received.emit(commit.duplicate(true))
 
 
@@ -2243,12 +2344,60 @@ func _rpc_player_death_report_rejected(reason: String) -> void:
 func request_network_chunk_snapshot(coord: Vector2i) -> void:
 	if mode != MODE_CLIENT or not handshake_complete:
 		return
+	if MineTrace.enabled:
+		MineTrace.mark(&"snapshot_request", MineTrace.chunk_fields(coord, -1))
 	_rpc_request_chunk_snapshot.rpc_id(1, coord)
+
+
+func request_conditional_chunk(coord: Vector2i, level: int, seed_value: int, chunk_version: int, checksum: String) -> int:
+	if mode != MODE_CLIENT or not handshake_complete:
+		return 0
+	_next_conditional_chunk_id += 1
+	if MineTrace.enabled:
+		MineTrace.mark(&"conditional_chunk_request", MineTrace.chunk_fields(coord, chunk_version).merged({
+			"request_id": _next_conditional_chunk_id,
+		}))
+	_rpc_request_conditional_chunk.rpc_id(1, coord, _next_conditional_chunk_id, level, seed_value, chunk_version, checksum)
+	return _next_conditional_chunk_id
+
+
+# Keep replies ordered with brush commits on reliable channel 2.
+@rpc("any_peer", "call_remote", "reliable", 2)
+func _rpc_request_conditional_chunk(coord: Vector2i, request_id: int, level: int, seed_value: int, chunk_version: int, checksum: String) -> void:
+	if mode != MODE_HOST or request_id <= 0 or chunk_version < 0 or checksum.length() != 64:
+		return
+	var peer_id: int = multiplayer.get_remote_sender_id()
+	if not _is_ready_sender(peer_id) or abs(coord.x) > 1000000 or abs(coord.y) > 1000000:
+		return
+	conditional_chunk_requested.emit(peer_id, coord, request_id, level, seed_value, chunk_version, checksum)
+
+
+func send_conditional_chunk_reply(peer_id: int, coord: Vector2i, request_id: int, snapshot: Dictionary) -> void:
+	if mode != MODE_HOST or not _is_ready_sender(peer_id):
+		return
+	if MineTrace.enabled:
+		MineTrace.mark(&"conditional_chunk_reply", MineTrace.chunk_fields(coord).merged({
+			"request_id": request_id, "matched": snapshot.is_empty(),
+		}))
+		if not snapshot.is_empty():
+			MineTrace.mark(&"snapshot_send", MineTrace.snapshot_fields(snapshot).merged({"peer": peer_id}))
+	_rpc_conditional_chunk_reply.rpc_id(peer_id, coord, request_id, _next_brush_op_id, snapshot)
+
+
+@rpc("authority", "call_remote", "reliable", 2)
+func _rpc_conditional_chunk_reply(coord: Vector2i, request_id: int, brush_watermark: int, snapshot: Dictionary) -> void:
+	if mode != MODE_CLIENT or not handshake_complete or request_id <= 0 or brush_watermark < 0 or snapshot.size() > 16:
+		return
+	if MineTrace.enabled and not snapshot.is_empty():
+		MineTrace.mark(&"snapshot_receive", MineTrace.snapshot_fields(snapshot))
+	conditional_chunk_received.emit(coord, request_id, brush_watermark, snapshot)
 
 
 func send_network_chunk_snapshot(peer_id: int, snapshot: Dictionary) -> void:
 	if mode != MODE_HOST or not _is_ready_sender(peer_id) or snapshot.is_empty():
 		return
+	if MineTrace.enabled:
+		MineTrace.mark(&"snapshot_send", MineTrace.snapshot_fields(snapshot).merged({"peer": peer_id}))
 	_rpc_chunk_snapshot.rpc_id(peer_id, snapshot)
 
 
@@ -2263,6 +2412,8 @@ func request_network_chunk_checksum(coord: Vector2i) -> void:
 func send_network_chunk_checksum(peer_id: int, coord: Vector2i, chunk_version: int, checksum: String) -> void:
 	if mode != MODE_HOST or not _is_ready_sender(peer_id) or checksum.is_empty():
 		return
+	if MineTrace.enabled:
+		MineTrace.mark(&"checksum_send", MineTrace.chunk_fields(coord, chunk_version).merged({"peer": peer_id, "checksum_bytes": checksum.length()}))
 	_rpc_chunk_checksum.rpc_id(peer_id, coord, chunk_version, checksum)
 
 
@@ -2285,6 +2436,8 @@ func _rpc_chunk_checksum(coord: Vector2i, chunk_version: int, checksum: String) 
 			return
 	if abs(coord.x) > 1000000 or abs(coord.y) > 1000000 or chunk_version < 0:
 		return
+	if MineTrace.enabled:
+		MineTrace.mark(&"checksum_receive", MineTrace.chunk_fields(coord, chunk_version).merged({"checksum_bytes": checksum.length()}))
 	chunk_checksum_received.emit(coord, chunk_version, checksum)
 
 
@@ -2295,6 +2448,8 @@ func _rpc_request_chunk_snapshot(coord: Vector2i) -> void:
 	var sender_id: int = multiplayer.get_remote_sender_id()
 	if not _is_ready_sender(sender_id):
 		return
+	if MineTrace.enabled:
+		MineTrace.mark(&"snapshot_request_receive", MineTrace.chunk_fields(coord).merged({"peer": sender_id}))
 	chunk_snapshot_requested.emit(sender_id, coord)
 
 
@@ -2302,4 +2457,6 @@ func _rpc_request_chunk_snapshot(coord: Vector2i) -> void:
 func _rpc_chunk_snapshot(snapshot: Dictionary) -> void:
 	if mode != MODE_CLIENT or not handshake_complete or snapshot.size() > 16:
 		return
+	if MineTrace.enabled:
+		MineTrace.mark(&"snapshot_receive", MineTrace.snapshot_fields(snapshot))
 	chunk_snapshot_received.emit(snapshot)

@@ -29,27 +29,33 @@ static func has_applied(checkpoint: Dictionary, operation_id: String) -> bool:
 	var applied: Array = checkpoint.get("applied_operations", [])
 	return operation_id in applied
 
-static func save_inventory_snapshot(save_manager: SaveManager, inventory: InventoryComponent, world_id: String) -> bool:
+static func save_inventory_snapshot(save_manager: SaveManager, inventory: InventoryComponent, world_id: String, survival: SuitSurvivalComponent = null) -> bool:
 	if save_manager == null or inventory == null or world_id.is_empty():
 		return false
 	save_manager.capture_player_inventory(inventory)
+	if survival != null:
+		save_manager.capture_player_survival(survival)
 	var checkpoint := load_checkpoint(world_id)
 	var saved_inventory: Dictionary = save_manager.player_profile.get("player_inventory", {})
-	if checkpoint.get("player_inventory") == saved_inventory:
+	var saved_survival: Dictionary = save_manager.player_profile.get("player_survival", {})
+	if checkpoint.get("player_inventory") == saved_inventory and (survival == null or checkpoint.get("player_survival") == saved_survival):
 		return true
 	return _write_checkpoint({
 		"schema": 1,
 		"world_id": world_id,
 		"player_inventory": saved_inventory.duplicate(true),
+		"player_survival": (saved_survival if survival != null else checkpoint.get("player_survival", {})).duplicate(true),
 		"applied_operations": checkpoint.get("applied_operations", []).duplicate(),
 		"withdrawal_remaining": checkpoint.get("withdrawal_remaining", {}).duplicate(),
 		"updated_unix": int(Time.get_unix_time_from_system())
 	})
 
-static func commit_inventory(save_manager: SaveManager, inventory: InventoryComponent, operation_id: String, world_id: String, remaining: int = 0) -> bool:
+static func commit_inventory(save_manager: SaveManager, inventory: InventoryComponent, operation_id: String, world_id: String, remaining: int = 0, survival: SuitSurvivalComponent = null) -> bool:
 	if save_manager == null or inventory == null or operation_id.is_empty() or world_id.is_empty() or remaining < 0:
 		return false
 	save_manager.capture_player_inventory(inventory)
+	if survival != null:
+		save_manager.capture_player_survival(survival)
 	var checkpoint := load_checkpoint(world_id)
 	var applied: Array = checkpoint.get("applied_operations", []).duplicate()
 	var withdrawal_remaining: Dictionary = checkpoint.get("withdrawal_remaining", {}).duplicate()
@@ -63,6 +69,7 @@ static func commit_inventory(save_manager: SaveManager, inventory: InventoryComp
 		"schema": 1,
 		"world_id": world_id,
 		"player_inventory": (save_manager.player_profile.get("player_inventory", {}) as Dictionary).duplicate(true),
+		"player_survival": (save_manager.player_profile.get("player_survival", {}) if survival != null else checkpoint.get("player_survival", {})).duplicate(true),
 		"applied_operations": applied,
 		"withdrawal_remaining": withdrawal_remaining,
 		"updated_unix": int(Time.get_unix_time_from_system())

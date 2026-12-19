@@ -24,7 +24,7 @@
 |---|---|---|---|
 | `_rpc_handshake_request` / `_rpc_handshake_response` | C→H / H→C | 0 reliable | версия / accepted, версия, причина, поколение движения |
 | `_rpc_shared_expedition_start` | H→все | 0 reliable | slot, seed (**см. D-01**) |
-| `_rpc_submit_player_pose` / `_rpc_replicate_player_pose` | C→H / H→все | 4 `unreliable_ordered` | поколение последнего подтверждённого перехода, позиция, yaw и визуальные поля. Хост добавляет монотонную метку времени в ретрансляцию |
+| `_rpc_submit_player_pose` / `_rpc_replicate_player_pose` | C→H / H→все | 4 `unreliable_ordered` | поколение последнего подтверждённого перехода, позиция, yaw и визуальные поля, включая `patch_progress` и `suit_leaking`. Хост добавляет монотонную метку времени в ретрансляцию |
 | `_rpc_report_player_death` | C→H | 0 reliable | позиция, location, level, сериализованный инвентарь |
 | `_rpc_player_death_confirmed` / `_rpc_player_death_owner_committed` / `_rpc_player_death_report_rejected` | H→все / H→owner / H→owner | 0 reliable | peer_id, позиция, location, level / peer_id / причина |
 | `_rpc_player_hit` | H→owner | 0 reliable | урон целостности, шанс пробоины, отталкивание, тексты |
@@ -35,6 +35,7 @@
 | `_rpc_enemy_spawn` / `_rpc_enemy_despawn` | H→все | 0 reliable | net_id, enemy_id, spawn_key, позиция, yaw / net_id, причина |
 | `_rpc_request_enemy_snapshot` / `_rpc_enemy_snapshot` | C→H / H→C | 0 reliable | — / ≤512 записей |
 | `_rpc_enemy_states` | H→все | 1 `unreliable` | token, время хоста, sequence, до трёх записей: net_id, позиция, velocity, yaw, state, `attack_winding_up`, `health`, `max_health` |
+| `_rpc_doppel_beacon` | H→клиент | 1 `unreliable` | поколение движения, уровень, наличие цели и позиция ближайшего двойника; доступно без загруженного визуального узла |
 | `_rpc_request_enemy_combat` / `_rpc_enemy_combat_result` | C→H / H→C | 0 reliable | тип атаки, payload, request_id / accepted, причина |
 | `_rpc_enemy_damaged` | H→все | 0 reliable | net_id, урон, направление, точка, тип, crit, HP, max HP |
 | `_rpc_request_laser_shot` / `_rpc_laser_shot` | C→H / H→все (кроме инициатора) | 3 `unreliable` | мировая позиция дула, нормализованное направление; только косметический болт и impact FX, без урона |
@@ -47,6 +48,7 @@
 | `_rpc_request_sound_event` / `_rpc_sound_event` | C→H / H→все (кроме инициатора) | 3 `unreliable` | позиция, whitelist sound_id, sneaking; per-peer/per-sound throttle |
 | `_rpc_request_brush` / `_rpc_brush_commit` / `_rpc_brush_rejected` | C→H / H→все / H→C | 2 reliable | операция, request_id / op_id, op_seed, параметры, `chunk_versions`, добыча и drops / request_id, причина |
 | `_rpc_request_chunk_checksum` / `_rpc_chunk_checksum` | C→H / H→C | 0 reliable | координата; хост отвечает `chunk_version` и SHA-256 checksum canonical arrays; при mismatch клиент запрашивает snapshot |
+| `_rpc_request_conditional_chunk` / `_rpc_conditional_chunk_reply` | C→H / H→C | 2 reliable | координата, request_id, уровень, seed, локальная версия и checksum / координата, request_id, последний op_id хоста, пустой Dictionary при совпадении или полный снимок |
 | `_rpc_request_chunk_snapshot` / `_rpc_chunk_snapshot` | C→H / H→C | 0 reliable | координата чанка; хост проверяет ready peer и выдаёт Dictionary snapshot (coord, seed/generator version, `chunk_version`, arrays, SHA-256 checksum по последовательной конкатенации density/material/liquid type/liquid level) |
 | Raid: `_rpc_set_ready`, `_rpc_ready_state`, `_rpc_begin_loading`, `_rpc_load_result`, `_rpc_load_progress`, `_rpc_commit_transition`, `_rpc_abort_transition` | §7 | 0 reliable | token, состояние готовности, snapshot локации, spawn data / прогресс загрузки |
 
@@ -90,6 +92,10 @@
 | 36 | T-37 | Handshake передаёт действующее поколение движения. Оно меняется при commit перехода, включая возвращение на базу с возрождением. Хост ограничивает перемещение гостя по времени приёма. |
 | 37 | Износ снаряжения | Запросы `laser`, `melee` и `flame` передают `efficiency` из инвентаря гостя. Хост принимает конечное число от 0,5 до 1,0 и умножает на него базовый урон и урон горения. |
 | 38 | Питание костюма | Снимок позы передаёт `suit_powered` для свечения визора и других элементов костюма. Значение определяется наличием заряженной батарейки в слоте. |
+| 39 | Анимация заплатки | Снимок позы передаёт `patch_progress` от 0 до 1 во время заклеивания и -1 вне действия. Хост проверяет диапазон и передаёт значение наблюдателям. Поле управляет только визуализацией. |
+| 40 | Утечка кислорода | `suit_leaking` включает частицы утечки у сетевого аватара при наличии пробоины. Состояние костюма рассчитывает владелец. |
+| 41 | Маяк двойника | Хост периодически отправляет каждому гостю позицию ближайшего живого двойника на уровне. Клиент отображает направление независимо от загрузки модели. |
+| 42 | Условный снимок чанка | Режим `--mine-conditional-chunk` выполняет первичную синхронизацию и аудит за один цикл запроса. Ответ упорядочен с brush commit. Устаревший ответ отбрасывается по request_id или номеру commit. |
 
 ### Применение снимков движения T-37
 

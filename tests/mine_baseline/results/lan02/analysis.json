@@ -1,0 +1,3150 @@
+{
+  "host": {
+    "header": {
+      "capacity": 262144,
+      "columns": [
+        "event",
+        "start_us",
+        "end_us",
+        "frame",
+        "physics_tick",
+        "net_mode",
+        "level",
+        "seed",
+        "fields"
+      ],
+      "engine": {
+        "build": "official",
+        "hash": "ed1daf0bf001b61586d9930840f2f1394092c079",
+        "hex": 263938,
+        "major": 4,
+        "minor": 7,
+        "patch": 2,
+        "status": "stable",
+        "string": "4.7.2-stable (official)",
+        "timestamp": 0
+      },
+      "overwritten": 0,
+      "revision": "9cb01a07c3657a55f8e532124a62eb5833e797270d5f5c6e43c4ca2e4f58af26",
+      "schema": 1
+    },
+    "segments": [
+      {
+        "key": [
+          0,
+          0,
+          0
+        ],
+        "frames": 6684,
+        "seconds": 40.607
+      },
+      {
+        "key": [
+          1,
+          0,
+          0
+        ],
+        "frames": 9314,
+        "seconds": 56.661
+      },
+      {
+        "key": [
+          1,
+          1,
+          398948152
+        ],
+        "frames": 21697,
+        "seconds": 135.525
+      },
+      {
+        "key": [
+          0,
+          1,
+          398948152
+        ],
+        "frames": 123,
+        "seconds": 0.758
+      }
+    ],
+    "whole": {
+      "frames": 21697,
+      "seconds": 135.525,
+      "frame_ms": {
+        "p50": 5.897,
+        "p95": 11.852,
+        "p99": 19.347,
+        "max": 958.023
+      },
+      "over_ms": {
+        "16.667": 469,
+        "33.333": 4,
+        "50": 4,
+        "100": 1
+      },
+      "events": {
+        "wall_enqueue": {
+          "n": 849,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "liquid_enqueue": {
+          "n": 6127,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "generate": {
+          "n": 37,
+          "ms": {
+            "p50": 2.177,
+            "p95": 4.214,
+            "p99": 4.243,
+            "max": 4.243
+          },
+          "total_ms": 90.755
+        },
+        "cache_miss": {
+          "n": 37,
+          "ms": {
+            "p50": 2.186,
+            "p95": 4.229,
+            "p99": 4.256,
+            "max": 4.256
+          },
+          "total_ms": 91.085
+        },
+        "cap_total": {
+          "n": 874,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "array_mesh_build_chunk": {
+          "n": 874,
+          "ms": {
+            "p50": 0.183,
+            "p95": 0.26,
+            "p99": 0.32,
+            "max": 32.573
+          },
+          "total_ms": 249.925
+        },
+        "build_chunk": {
+          "n": 874,
+          "ms": {
+            "p50": 6.455,
+            "p95": 8.759,
+            "p99": 10.694,
+            "max": 48.882
+          },
+          "total_ms": 5966.356
+        },
+        "wall_shape": {
+          "n": 874,
+          "ms": {
+            "p50": 0.086,
+            "p95": 0.128,
+            "p99": 0.155,
+            "max": 0.191
+          },
+          "total_ms": 76.048
+        },
+        "array_mesh_build_floor_mesh": {
+          "n": 62,
+          "ms": {
+            "p50": 0.035,
+            "p95": 3.309,
+            "p99": 29.654,
+            "max": 29.654
+          },
+          "total_ms": 47.708
+        },
+        "build_floor_mesh": {
+          "n": 62,
+          "ms": {
+            "p50": 0.556,
+            "p95": 4.287,
+            "p99": 30.638,
+            "max": 30.638
+          },
+          "total_ms": 83.71
+        },
+        "floor_shape": {
+          "n": 62,
+          "ms": {
+            "p50": 0.317,
+            "p95": 0.479,
+            "p99": 0.507,
+            "max": 0.507
+          },
+          "total_ms": 21.068
+        },
+        "multimesh": {
+          "n": 874,
+          "ms": {
+            "p50": 0.024,
+            "p95": 0.038,
+            "p99": 0.052,
+            "max": 0.083
+          },
+          "total_ms": 22.722
+        },
+        "lights": {
+          "n": 874,
+          "ms": {
+            "p50": 0.011,
+            "p95": 0.016,
+            "p99": 0.039,
+            "max": 0.088
+          },
+          "total_ms": 10.234
+        },
+        "wall_liquid_map": {
+          "n": 6103,
+          "ms": {
+            "p50": 0.068,
+            "p95": 0.098,
+            "p99": 0.143,
+            "max": 0.422
+          },
+          "total_ms": 441.56
+        },
+        "array_mesh_build_liquid_mesh": {
+          "n": 6070,
+          "ms": {
+            "p50": 0.054,
+            "p95": 0.113,
+            "p99": 0.13,
+            "max": 0.404
+          },
+          "total_ms": 357.505
+        },
+        "build_liquid_mesh": {
+          "n": 6103,
+          "ms": {
+            "p50": 0.993,
+            "p95": 1.781,
+            "p99": 2.098,
+            "max": 3.082
+          },
+          "total_ms": 6433.816
+        },
+        "liquid_fx": {
+          "n": 2572,
+          "ms": {
+            "p50": 0.283,
+            "p95": 0.584,
+            "p99": 0.725,
+            "max": 1.989
+          },
+          "total_ms": 797.731
+        },
+        "rebuild_liquid": {
+          "n": 6895,
+          "ms": {
+            "p50": 1.118,
+            "p95": 2.183,
+            "p99": 2.538,
+            "max": 3.927
+          },
+          "total_ms": 8028.012
+        },
+        "rebuild": {
+          "n": 874,
+          "ms": {
+            "p50": 6.916,
+            "p95": 9.873,
+            "p99": 13.121,
+            "max": 80.96
+          },
+          "total_ms": 6519.586
+        },
+        "wall_discard": {
+          "n": 37,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "liquid_discard": {
+          "n": 86,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "spawn_enemies": {
+          "n": 62,
+          "ms": {
+            "p50": 0.025,
+            "p95": 1.516,
+            "p99": 33.946,
+            "max": 33.946
+          },
+          "total_ms": 67.491
+        },
+        "load": {
+          "n": 62,
+          "ms": {
+            "p50": 11.474,
+            "p95": 43.229,
+            "p99": 86.875,
+            "max": 86.875
+          },
+          "total_ms": 941.711
+        },
+        "world_frame": {
+          "n": 21391,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "snapshot_request_receive": {
+          "n": 62,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "snapshot_send": {
+          "n": 62,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "frame": {
+          "n": 21697,
+          "ms": {
+            "p50": 5.897,
+            "p95": 11.852,
+            "p99": 19.347,
+            "max": 958.023
+          },
+          "total_ms": 135525.456
+        },
+        "liquid_step": {
+          "n": 1021,
+          "ms": {
+            "p50": 4.48,
+            "p95": 9.491,
+            "p99": 10.972,
+            "max": 12.957
+          },
+          "total_ms": 5091.906
+        },
+        "liquid_flush": {
+          "n": 1021,
+          "ms": {
+            "p50": 0.715,
+            "p95": 1.398,
+            "p99": 1.592,
+            "max": 1.939
+          },
+          "total_ms": 761.204
+        },
+        "checksum_build": {
+          "n": 64,
+          "ms": {
+            "p50": 0.009,
+            "p95": 0.023,
+            "p99": 0.025,
+            "max": 0.025
+          },
+          "total_ms": 0.726
+        },
+        "checksum_send": {
+          "n": 64,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "load_enqueue": {
+          "n": 37,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "load_dequeue": {
+          "n": 37,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "cleanup_needles": {
+          "n": 666,
+          "ms": {
+            "p50": 0.862,
+            "p95": 1.14,
+            "p99": 1.348,
+            "max": 1.558
+          },
+          "total_ms": 559.305
+        },
+        "save_versions": {
+          "n": 662,
+          "ms": {
+            "p50": 0.028,
+            "p95": 0.041,
+            "p99": 0.104,
+            "max": 0.171
+          },
+          "total_ms": 20.03
+        },
+        "apply_brush": {
+          "n": 666,
+          "ms": {
+            "p50": 1.028,
+            "p95": 6.194,
+            "p99": 6.797,
+            "max": 17.586
+          },
+          "total_ms": 923.83
+        },
+        "brush_commit_send": {
+          "n": 666,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "brush_commit_apply": {
+          "n": 666,
+          "ms": {
+            "p50": 0.272,
+            "p95": 0.444,
+            "p99": 0.514,
+            "max": 0.631
+          },
+          "total_ms": 126.509
+        },
+        "host_brush_request": {
+          "n": 666,
+          "ms": {
+            "p50": 1.287,
+            "p95": 6.584,
+            "p99": 7.163,
+            "max": 17.796
+          },
+          "total_ms": 1134.412
+        },
+        "wall_dequeue": {
+          "n": 812,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "liquid_dequeue": {
+          "n": 6041,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "despawn_enemies": {
+          "n": 37,
+          "ms": {
+            "p50": 0.002,
+            "p95": 0.097,
+            "p99": 0.27,
+            "max": 0.27
+          },
+          "total_ms": 0.887
+        },
+        "unload": {
+          "n": 37,
+          "ms": {
+            "p50": 0.005,
+            "p95": 0.105,
+            "p99": 0.278,
+            "max": 0.278
+          },
+          "total_ms": 1.054
+        },
+        "brush_request_send": {
+          "n": 354,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        }
+      },
+      "worst_frames": [
+        {
+          "frame": 15999,
+          "ms": 958.023,
+          "start_us": 100605526,
+          "events": {
+            "liquid_step": 1
+          },
+          "longest_spans_ms": [
+            [
+              "liquid_step",
+              0.003
+            ],
+            [
+              "liquid_flush",
+              0.003
+            ]
+          ]
+        },
+        {
+          "frame": 37392,
+          "ms": 86.544,
+          "start_us": 234209779,
+          "events": {},
+          "longest_spans_ms": []
+        },
+        {
+          "frame": 16000,
+          "ms": 75.778,
+          "start_us": 101563549,
+          "events": {},
+          "longest_spans_ms": []
+        },
+        {
+          "frame": 18088,
+          "ms": 69.364,
+          "start_us": 114308565,
+          "events": {},
+          "longest_spans_ms": []
+        },
+        {
+          "frame": 36423,
+          "ms": 31.305,
+          "start_us": 228296428,
+          "events": {},
+          "longest_spans_ms": [
+            [
+              "rebuild_liquid",
+              2.124
+            ],
+            [
+              "build_liquid_mesh",
+              1.935
+            ],
+            [
+              "rebuild_liquid",
+              1.091
+            ],
+            [
+              "rebuild_liquid",
+              1.043
+            ],
+            [
+              "build_liquid_mesh",
+              0.989
+            ]
+          ]
+        },
+        {
+          "frame": 22507,
+          "ms": 31.175,
+          "start_us": 141318247,
+          "events": {},
+          "longest_spans_ms": [
+            [
+              "rebuild_liquid",
+              1.249
+            ],
+            [
+              "rebuild_liquid",
+              1.087
+            ],
+            [
+              "build_liquid_mesh",
+              0.982
+            ],
+            [
+              "rebuild_liquid",
+              0.903
+            ],
+            [
+              "rebuild_liquid",
+              0.746
+            ]
+          ]
+        },
+        {
+          "frame": 23173,
+          "ms": 30.972,
+          "start_us": 145605232,
+          "events": {},
+          "longest_spans_ms": [
+            [
+              "rebuild_liquid",
+              1.22
+            ],
+            [
+              "rebuild_liquid",
+              0.862
+            ],
+            [
+              "rebuild_liquid",
+              0.768
+            ],
+            [
+              "build_liquid_mesh",
+              0.72
+            ],
+            [
+              "build_liquid_mesh",
+              0.687
+            ]
+          ]
+        },
+        {
+          "frame": 25817,
+          "ms": 29.532,
+          "start_us": 162120124,
+          "events": {
+            "apply_brush": 1,
+            "brush_commit_apply": 1,
+            "host_brush_request": 1,
+            "build_chunk": 2,
+            "rebuild": 2
+          },
+          "longest_spans_ms": [
+            [
+              "rebuild",
+              8.576
+            ],
+            [
+              "build_chunk",
+              7.129
+            ],
+            [
+              "rebuild",
+              6.722
+            ],
+            [
+              "build_chunk",
+              6.536
+            ],
+            [
+              "rebuild_liquid",
+              1.237
+            ]
+          ]
+        },
+        {
+          "frame": 27533,
+          "ms": 29.487,
+          "start_us": 173555206,
+          "events": {},
+          "longest_spans_ms": [
+            [
+              "rebuild_liquid",
+              2.398
+            ],
+            [
+              "build_liquid_mesh",
+              1.718
+            ],
+            [
+              "rebuild_liquid",
+              1.488
+            ],
+            [
+              "build_liquid_mesh",
+              1.1
+            ],
+            [
+              "rebuild_liquid",
+              0.751
+            ]
+          ]
+        },
+        {
+          "frame": 27192,
+          "ms": 29.368,
+          "start_us": 171343444,
+          "events": {},
+          "longest_spans_ms": [
+            [
+              "rebuild_liquid",
+              1.764
+            ],
+            [
+              "rebuild_liquid",
+              1.753
+            ],
+            [
+              "rebuild_liquid",
+              1.651
+            ],
+            [
+              "build_liquid_mesh",
+              1.5
+            ],
+            [
+              "build_liquid_mesh",
+              1.462
+            ]
+          ]
+        }
+      ]
+    },
+    "warm_90": {
+      "frames": 14453,
+      "seconds": 89.997,
+      "frame_ms": {
+        "p50": 5.673,
+        "p95": 13.22,
+        "p99": 20.302,
+        "max": 31.175
+      },
+      "over_ms": {
+        "16.667": 424,
+        "33.333": 0,
+        "50": 0,
+        "100": 0
+      },
+      "events": {
+        "world_frame": {
+          "n": 14454,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "frame": {
+          "n": 14454,
+          "ms": {
+            "p50": 5.673,
+            "p95": 13.22,
+            "p99": 20.302,
+            "max": 31.175
+          },
+          "total_ms": 90002.353
+        },
+        "wall_enqueue": {
+          "n": 618,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "cleanup_needles": {
+          "n": 547,
+          "ms": {
+            "p50": 0.808,
+            "p95": 1.132,
+            "p99": 1.348,
+            "max": 1.558
+          },
+          "total_ms": 443.636
+        },
+        "save_versions": {
+          "n": 544,
+          "ms": {
+            "p50": 0.027,
+            "p95": 0.041,
+            "p99": 0.09,
+            "max": 0.159
+          },
+          "total_ms": 16.161
+        },
+        "apply_brush": {
+          "n": 547,
+          "ms": {
+            "p50": 0.984,
+            "p95": 6.194,
+            "p99": 6.753,
+            "max": 7.225
+          },
+          "total_ms": 745.224
+        },
+        "brush_commit_send": {
+          "n": 547,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "brush_commit_apply": {
+          "n": 547,
+          "ms": {
+            "p50": 0.275,
+            "p95": 0.432,
+            "p99": 0.497,
+            "max": 0.631
+          },
+          "total_ms": 105.311
+        },
+        "host_brush_request": {
+          "n": 547,
+          "ms": {
+            "p50": 1.267,
+            "p95": 6.584,
+            "p99": 7.087,
+            "max": 7.84
+          },
+          "total_ms": 919.737
+        },
+        "wall_dequeue": {
+          "n": 611,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "cap_total": {
+          "n": 643,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "array_mesh_build_chunk": {
+          "n": 643,
+          "ms": {
+            "p50": 0.189,
+            "p95": 0.258,
+            "p99": 0.29,
+            "max": 0.339
+          },
+          "total_ms": 124.883
+        },
+        "build_chunk": {
+          "n": 643,
+          "ms": {
+            "p50": 6.586,
+            "p95": 8.408,
+            "p99": 9.428,
+            "max": 11.313
+          },
+          "total_ms": 4323.716
+        },
+        "wall_shape": {
+          "n": 643,
+          "ms": {
+            "p50": 0.092,
+            "p95": 0.129,
+            "p99": 0.155,
+            "max": 0.191
+          },
+          "total_ms": 57.734
+        },
+        "multimesh": {
+          "n": 643,
+          "ms": {
+            "p50": 0.024,
+            "p95": 0.038,
+            "p99": 0.047,
+            "max": 0.069
+          },
+          "total_ms": 16.791
+        },
+        "lights": {
+          "n": 643,
+          "ms": {
+            "p50": 0.011,
+            "p95": 0.015,
+            "p99": 0.039,
+            "max": 0.068
+          },
+          "total_ms": 7.528
+        },
+        "liquid_fx": {
+          "n": 2306,
+          "ms": {
+            "p50": 0.273,
+            "p95": 0.589,
+            "p99": 0.71,
+            "max": 0.979
+          },
+          "total_ms": 708.865
+        },
+        "rebuild_liquid": {
+          "n": 5880,
+          "ms": {
+            "p50": 1.124,
+            "p95": 2.211,
+            "p99": 2.542,
+            "max": 3.564
+          },
+          "total_ms": 6936.412
+        },
+        "rebuild": {
+          "n": 643,
+          "ms": {
+            "p50": 7.049,
+            "p95": 9.207,
+            "p99": 11.46,
+            "max": 14.104
+          },
+          "total_ms": 4679.142
+        },
+        "liquid_enqueue": {
+          "n": 5310,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "liquid_step": {
+          "n": 692,
+          "ms": {
+            "p50": 7.733,
+            "p95": 9.73,
+            "p99": 11.624,
+            "max": 12.957
+          },
+          "total_ms": 4708.711
+        },
+        "liquid_flush": {
+          "n": 692,
+          "ms": {
+            "p50": 1.135,
+            "p95": 1.432,
+            "p99": 1.633,
+            "max": 1.939
+          },
+          "total_ms": 700.751
+        },
+        "liquid_dequeue": {
+          "n": 5254,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "wall_liquid_map": {
+          "n": 5286,
+          "ms": {
+            "p50": 0.067,
+            "p95": 0.098,
+            "p99": 0.126,
+            "max": 0.242
+          },
+          "total_ms": 380.141
+        },
+        "array_mesh_build_liquid_mesh": {
+          "n": 5263,
+          "ms": {
+            "p50": 0.054,
+            "p95": 0.112,
+            "p99": 0.128,
+            "max": 0.257
+          },
+          "total_ms": 307.93
+        },
+        "build_liquid_mesh": {
+          "n": 5286,
+          "ms": {
+            "p50": 0.982,
+            "p95": 1.763,
+            "p99": 2.07,
+            "max": 2.745
+          },
+          "total_ms": 5541.897
+        },
+        "checksum_build": {
+          "n": 44,
+          "ms": {
+            "p50": 0.008,
+            "p95": 0.021,
+            "p99": 0.024,
+            "max": 0.024
+          },
+          "total_ms": 0.48
+        },
+        "checksum_send": {
+          "n": 44,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "generate": {
+          "n": 7,
+          "ms": {
+            "p50": 2.27,
+            "p95": 2.622,
+            "p99": 2.622,
+            "max": 2.622
+          },
+          "total_ms": 16.064
+        },
+        "cache_miss": {
+          "n": 7,
+          "ms": {
+            "p50": 2.278,
+            "p95": 2.63,
+            "p99": 2.63,
+            "max": 2.63
+          },
+          "total_ms": 16.124
+        },
+        "wall_discard": {
+          "n": 7,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "liquid_discard": {
+          "n": 56,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "despawn_enemies": {
+          "n": 37,
+          "ms": {
+            "p50": 0.002,
+            "p95": 0.097,
+            "p99": 0.27,
+            "max": 0.27
+          },
+          "total_ms": 0.887
+        },
+        "unload": {
+          "n": 37,
+          "ms": {
+            "p50": 0.005,
+            "p95": 0.105,
+            "p99": 0.278,
+            "max": 0.278
+          },
+          "total_ms": 1.054
+        },
+        "load_enqueue": {
+          "n": 32,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "load_dequeue": {
+          "n": 32,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "array_mesh_build_floor_mesh": {
+          "n": 32,
+          "ms": {
+            "p50": 0.034,
+            "p95": 0.056,
+            "p99": 0.056,
+            "max": 0.056
+          },
+          "total_ms": 1.2
+        },
+        "build_floor_mesh": {
+          "n": 32,
+          "ms": {
+            "p50": 0.544,
+            "p95": 0.818,
+            "p99": 0.94,
+            "max": 0.94
+          },
+          "total_ms": 18.719
+        },
+        "floor_shape": {
+          "n": 32,
+          "ms": {
+            "p50": 0.313,
+            "p95": 0.395,
+            "p99": 0.434,
+            "max": 0.434
+          },
+          "total_ms": 10.469
+        },
+        "spawn_enemies": {
+          "n": 32,
+          "ms": {
+            "p50": 0.022,
+            "p95": 1.288,
+            "p99": 1.38,
+            "max": 1.38
+          },
+          "total_ms": 9.024
+        },
+        "load": {
+          "n": 32,
+          "ms": {
+            "p50": 10.157,
+            "p95": 14.312,
+            "p99": 14.629,
+            "max": 14.629
+          },
+          "total_ms": 323.232
+        },
+        "snapshot_request_receive": {
+          "n": 32,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "snapshot_send": {
+          "n": 32,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "brush_request_send": {
+          "n": 304,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        }
+      },
+      "worst_frames": [
+        {
+          "frame": 22507,
+          "ms": 31.175,
+          "start_us": 141318247,
+          "events": {},
+          "longest_spans_ms": [
+            [
+              "rebuild_liquid",
+              1.249
+            ],
+            [
+              "rebuild_liquid",
+              1.087
+            ],
+            [
+              "build_liquid_mesh",
+              0.982
+            ],
+            [
+              "rebuild_liquid",
+              0.903
+            ],
+            [
+              "rebuild_liquid",
+              0.746
+            ]
+          ]
+        },
+        {
+          "frame": 23173,
+          "ms": 30.972,
+          "start_us": 145605232,
+          "events": {},
+          "longest_spans_ms": [
+            [
+              "rebuild_liquid",
+              1.22
+            ],
+            [
+              "rebuild_liquid",
+              0.862
+            ],
+            [
+              "rebuild_liquid",
+              0.768
+            ],
+            [
+              "build_liquid_mesh",
+              0.72
+            ],
+            [
+              "build_liquid_mesh",
+              0.687
+            ]
+          ]
+        },
+        {
+          "frame": 25817,
+          "ms": 29.532,
+          "start_us": 162120124,
+          "events": {
+            "apply_brush": 1,
+            "brush_commit_apply": 1,
+            "host_brush_request": 1,
+            "build_chunk": 2,
+            "rebuild": 2
+          },
+          "longest_spans_ms": [
+            [
+              "rebuild",
+              8.576
+            ],
+            [
+              "build_chunk",
+              7.129
+            ],
+            [
+              "rebuild",
+              6.722
+            ],
+            [
+              "build_chunk",
+              6.536
+            ],
+            [
+              "rebuild_liquid",
+              1.237
+            ]
+          ]
+        },
+        {
+          "frame": 27533,
+          "ms": 29.487,
+          "start_us": 173555206,
+          "events": {},
+          "longest_spans_ms": [
+            [
+              "rebuild_liquid",
+              2.398
+            ],
+            [
+              "build_liquid_mesh",
+              1.718
+            ],
+            [
+              "rebuild_liquid",
+              1.488
+            ],
+            [
+              "build_liquid_mesh",
+              1.1
+            ],
+            [
+              "rebuild_liquid",
+              0.751
+            ]
+          ]
+        },
+        {
+          "frame": 27192,
+          "ms": 29.368,
+          "start_us": 171343444,
+          "events": {},
+          "longest_spans_ms": [
+            [
+              "rebuild_liquid",
+              1.764
+            ],
+            [
+              "rebuild_liquid",
+              1.753
+            ],
+            [
+              "rebuild_liquid",
+              1.651
+            ],
+            [
+              "build_liquid_mesh",
+              1.5
+            ],
+            [
+              "build_liquid_mesh",
+              1.462
+            ]
+          ]
+        },
+        {
+          "frame": 25831,
+          "ms": 29.29,
+          "start_us": 162240736,
+          "events": {},
+          "longest_spans_ms": [
+            [
+              "rebuild_liquid",
+              1.775
+            ],
+            [
+              "rebuild_liquid",
+              1.631
+            ],
+            [
+              "build_liquid_mesh",
+              1.509
+            ],
+            [
+              "build_liquid_mesh",
+              1.475
+            ],
+            [
+              "rebuild_liquid",
+              1.34
+            ]
+          ]
+        },
+        {
+          "frame": 27814,
+          "ms": 28.767,
+          "start_us": 175379410,
+          "events": {},
+          "longest_spans_ms": [
+            [
+              "rebuild_liquid",
+              1.898
+            ],
+            [
+              "build_liquid_mesh",
+              1.585
+            ],
+            [
+              "rebuild_liquid",
+              1.091
+            ],
+            [
+              "rebuild_liquid",
+              0.734
+            ],
+            [
+              "rebuild_liquid",
+              0.658
+            ]
+          ]
+        },
+        {
+          "frame": 26152,
+          "ms": 28.544,
+          "start_us": 164460065,
+          "events": {},
+          "longest_spans_ms": [
+            [
+              "rebuild_liquid",
+              1.582
+            ],
+            [
+              "build_liquid_mesh",
+              1.472
+            ],
+            [
+              "rebuild_liquid",
+              1.146
+            ],
+            [
+              "build_liquid_mesh",
+              1.023
+            ],
+            [
+              "rebuild_liquid",
+              0.721
+            ]
+          ]
+        },
+        {
+          "frame": 26653,
+          "ms": 28.484,
+          "start_us": 167838428,
+          "events": {},
+          "longest_spans_ms": [
+            [
+              "rebuild_liquid",
+              1.899
+            ],
+            [
+              "rebuild_liquid",
+              1.827
+            ],
+            [
+              "build_liquid_mesh",
+              1.573
+            ],
+            [
+              "build_liquid_mesh",
+              1.5
+            ],
+            [
+              "rebuild_liquid",
+              1.353
+            ]
+          ]
+        },
+        {
+          "frame": 26810,
+          "ms": 26.951,
+          "start_us": 168883810,
+          "events": {
+            "apply_brush": 1,
+            "brush_commit_apply": 1,
+            "host_brush_request": 1,
+            "build_chunk": 1,
+            "rebuild": 1
+          },
+          "longest_spans_ms": [
+            [
+              "rebuild",
+              6.407
+            ],
+            [
+              "build_chunk",
+              6.22
+            ],
+            [
+              "host_brush_request",
+              1.514
+            ],
+            [
+              "apply_brush",
+              0.997
+            ],
+            [
+              "cleanup_needles",
+              0.869
+            ]
+          ]
+        }
+      ]
+    }
+  },
+  "client": {
+    "header": {
+      "capacity": 262144,
+      "columns": [
+        "event",
+        "start_us",
+        "end_us",
+        "frame",
+        "physics_tick",
+        "net_mode",
+        "level",
+        "seed",
+        "fields"
+      ],
+      "engine": {
+        "build": "official",
+        "hash": "ed1daf0bf001b61586d9930840f2f1394092c079",
+        "hex": 263938,
+        "major": 4,
+        "minor": 7,
+        "patch": 2,
+        "status": "stable",
+        "string": "4.7.2-stable (official)",
+        "timestamp": 0
+      },
+      "overwritten": 0,
+      "revision": "9cb01a07c3657a55f8e532124a62eb5833e797270d5f5c6e43c4ca2e4f58af26",
+      "schema": 1
+    },
+    "segments": [
+      {
+        "key": [
+          0,
+          0,
+          0
+        ],
+        "frames": 4982,
+        "seconds": 34.914
+      },
+      {
+        "key": [
+          2,
+          0,
+          0
+        ],
+        "frames": 3725,
+        "seconds": 36.144
+      },
+      {
+        "key": [
+          2,
+          1,
+          398948152
+        ],
+        "frames": 10297,
+        "seconds": 135.517
+      },
+      {
+        "key": [
+          0,
+          1,
+          398948152
+        ],
+        "frames": 2104,
+        "seconds": 14.627
+      }
+    ],
+    "whole": {
+      "frames": 10297,
+      "seconds": 135.517,
+      "frame_ms": {
+        "p50": 11.506,
+        "p95": 23.218,
+        "p99": 32.86,
+        "max": 1444.239
+      },
+      "over_ms": {
+        "16.667": 1376,
+        "33.333": 96,
+        "50": 18,
+        "100": 2
+      },
+      "events": {
+        "wall_enqueue": {
+          "n": 849,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "liquid_enqueue": {
+          "n": 6096,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "generate": {
+          "n": 37,
+          "ms": {
+            "p50": 3.729,
+            "p95": 4.68,
+            "p99": 5.012,
+            "max": 5.012
+          },
+          "total_ms": 137.946
+        },
+        "cache_miss": {
+          "n": 37,
+          "ms": {
+            "p50": 3.739,
+            "p95": 4.696,
+            "p99": 5.028,
+            "max": 5.028
+          },
+          "total_ms": 138.37
+        },
+        "cap_total": {
+          "n": 936,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "array_mesh_build_chunk": {
+          "n": 936,
+          "ms": {
+            "p50": 0.258,
+            "p95": 0.393,
+            "p99": 0.468,
+            "max": 0.493
+          },
+          "total_ms": 256.855
+        },
+        "build_chunk": {
+          "n": 936,
+          "ms": {
+            "p50": 11.221,
+            "p95": 15.127,
+            "p99": 17.452,
+            "max": 18.974
+          },
+          "total_ms": 10953.356
+        },
+        "wall_shape": {
+          "n": 936,
+          "ms": {
+            "p50": 0.126,
+            "p95": 0.204,
+            "p99": 0.232,
+            "max": 0.283
+          },
+          "total_ms": 123.617
+        },
+        "array_mesh_build_floor_mesh": {
+          "n": 62,
+          "ms": {
+            "p50": 0.052,
+            "p95": 0.063,
+            "p99": 0.074,
+            "max": 0.074
+          },
+          "total_ms": 3.234
+        },
+        "build_floor_mesh": {
+          "n": 62,
+          "ms": {
+            "p50": 1.013,
+            "p95": 1.1,
+            "p99": 1.115,
+            "max": 1.115
+          },
+          "total_ms": 63.605
+        },
+        "floor_shape": {
+          "n": 62,
+          "ms": {
+            "p50": 0.457,
+            "p95": 0.502,
+            "p99": 0.532,
+            "max": 0.532
+          },
+          "total_ms": 28.452
+        },
+        "multimesh": {
+          "n": 936,
+          "ms": {
+            "p50": 0.042,
+            "p95": 0.066,
+            "p99": 0.087,
+            "max": 0.204
+          },
+          "total_ms": 42.149
+        },
+        "lights": {
+          "n": 936,
+          "ms": {
+            "p50": 0.018,
+            "p95": 0.029,
+            "p99": 0.095,
+            "max": 0.141
+          },
+          "total_ms": 18.964
+        },
+        "wall_liquid_map": {
+          "n": 6072,
+          "ms": {
+            "p50": 0.118,
+            "p95": 0.139,
+            "p99": 0.248,
+            "max": 0.337
+          },
+          "total_ms": 736.882
+        },
+        "array_mesh_build_liquid_mesh": {
+          "n": 6039,
+          "ms": {
+            "p50": 0.077,
+            "p95": 0.156,
+            "p99": 0.184,
+            "max": 0.354
+          },
+          "total_ms": 506.649
+        },
+        "build_liquid_mesh": {
+          "n": 6072,
+          "ms": {
+            "p50": 1.823,
+            "p95": 3.106,
+            "p99": 3.296,
+            "max": 8.0
+          },
+          "total_ms": 11493.551
+        },
+        "liquid_fx": {
+          "n": 2603,
+          "ms": {
+            "p50": 0.49,
+            "p95": 1.019,
+            "p99": 1.133,
+            "max": 20.367
+          },
+          "total_ms": 1422.577
+        },
+        "rebuild_liquid": {
+          "n": 6909,
+          "ms": {
+            "p50": 2.011,
+            "p95": 3.638,
+            "p99": 4.363,
+            "max": 21.461
+          },
+          "total_ms": 14291.369
+        },
+        "rebuild": {
+          "n": 936,
+          "ms": {
+            "p50": 12.005,
+            "p95": 17.032,
+            "p99": 20.326,
+            "max": 37.315
+          },
+          "total_ms": 11868.884
+        },
+        "wall_discard": {
+          "n": 37,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "liquid_discard": {
+          "n": 86,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "spawn_enemies": {
+          "n": 62,
+          "ms": {
+            "p50": 0.009,
+            "p95": 0.015,
+            "p99": 0.027,
+            "max": 0.027
+          },
+          "total_ms": 0.614
+        },
+        "snapshot_request": {
+          "n": 62,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "load": {
+          "n": 62,
+          "ms": {
+            "p50": 18.988,
+            "p95": 25.817,
+            "p99": 165.092,
+            "max": 165.092
+          },
+          "total_ms": 1307.515
+        },
+        "world_frame": {
+          "n": 10098,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "snapshot_receive": {
+          "n": 62,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "snapshot_data_ready": {
+          "n": 62,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "snapshot_world": {
+          "n": 62,
+          "ms": {
+            "p50": 13.747,
+            "p95": 18.412,
+            "p99": 19.397,
+            "max": 19.397
+          },
+          "total_ms": 828.85
+        },
+        "frame": {
+          "n": 10297,
+          "ms": {
+            "p50": 11.506,
+            "p95": 23.218,
+            "p99": 32.86,
+            "max": 1444.239
+          },
+          "total_ms": 135517.195
+        },
+        "checksum_receive": {
+          "n": 64,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "checksum_build": {
+          "n": 64,
+          "ms": {
+            "p50": 0.013,
+            "p95": 0.025,
+            "p99": 0.027,
+            "max": 0.027
+          },
+          "total_ms": 1.007
+        },
+        "load_enqueue": {
+          "n": 37,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "load_dequeue": {
+          "n": 37,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "brush_request_send": {
+          "n": 312,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "cleanup_needles": {
+          "n": 666,
+          "ms": {
+            "p50": 1.445,
+            "p95": 1.722,
+            "p99": 1.823,
+            "max": 2.678
+          },
+          "total_ms": 912.602
+        },
+        "apply_brush": {
+          "n": 666,
+          "ms": {
+            "p50": 1.603,
+            "p95": 9.783,
+            "p99": 10.273,
+            "max": 11.605
+          },
+          "total_ms": 1384.853
+        },
+        "brush_commit_apply": {
+          "n": 666,
+          "ms": {
+            "p50": 1.831,
+            "p95": 9.916,
+            "p99": 10.897,
+            "max": 11.661
+          },
+          "total_ms": 1570.75
+        },
+        "wall_dequeue": {
+          "n": 812,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "liquid_receive": {
+          "n": 803,
+          "ms": {
+            "p50": 1.697,
+            "p95": 2.766,
+            "p99": 3.131,
+            "max": 5.844
+          },
+          "total_ms": 1324.662
+        },
+        "liquid_dequeue": {
+          "n": 6010,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "despawn_enemies": {
+          "n": 37,
+          "ms": {
+            "p50": 0.002,
+            "p95": 0.005,
+            "p99": 0.005,
+            "max": 0.005
+          },
+          "total_ms": 0.083
+        },
+        "unload": {
+          "n": 37,
+          "ms": {
+            "p50": 0.007,
+            "p95": 0.021,
+            "p99": 0.025,
+            "max": 0.025
+          },
+          "total_ms": 0.366
+        }
+      },
+      "worst_frames": [
+        {
+          "frame": 8708,
+          "ms": 1444.239,
+          "start_us": 75264399,
+          "events": {
+            "snapshot_receive": 25,
+            "build_chunk": 25,
+            "rebuild": 25,
+            "snapshot_world": 25
+          },
+          "longest_spans_ms": [
+            [
+              "snapshot_world",
+              19.397
+            ],
+            [
+              "rebuild",
+              19.343
+            ],
+            [
+              "build_chunk",
+              18.692
+            ],
+            [
+              "snapshot_world",
+              18.513
+            ],
+            [
+              "rebuild",
+              18.461
+            ]
+          ]
+        },
+        {
+          "frame": 18808,
+          "ms": 102.961,
+          "start_us": 208877025,
+          "events": {},
+          "longest_spans_ms": []
+        },
+        {
+          "frame": 13614,
+          "ms": 76.07,
+          "start_us": 137359412,
+          "events": {
+            "liquid_receive": 1,
+            "snapshot_receive": 2,
+            "build_chunk": 4,
+            "rebuild": 4,
+            "snapshot_world": 2,
+            "apply_brush": 1,
+            "brush_commit_apply": 1,
+            "load": 1
+          },
+          "longest_spans_ms": [
+            [
+              "snapshot_world",
+              13.747
+            ],
+            [
+              "rebuild",
+              13.702
+            ],
+            [
+              "rebuild",
+              13.646
+            ],
+            [
+              "build_chunk",
+              13.281
+            ],
+            [
+              "build_chunk",
+              12.654
+            ]
+          ]
+        },
+        {
+          "frame": 11049,
+          "ms": 71.873,
+          "start_us": 102020627,
+          "events": {
+            "snapshot_receive": 2,
+            "build_chunk": 3,
+            "rebuild": 3,
+            "snapshot_world": 2,
+            "load": 1
+          },
+          "longest_spans_ms": [
+            [
+              "load",
+              19.299
+            ],
+            [
+              "snapshot_world",
+              18.896
+            ],
+            [
+              "rebuild",
+              18.841
+            ],
+            [
+              "build_chunk",
+              17.797
+            ],
+            [
+              "rebuild",
+              14.581
+            ]
+          ]
+        },
+        {
+          "frame": 13894,
+          "ms": 65.174,
+          "start_us": 141979062,
+          "events": {
+            "snapshot_receive": 2,
+            "build_chunk": 4,
+            "rebuild": 4,
+            "snapshot_world": 2,
+            "apply_brush": 1,
+            "brush_commit_apply": 1,
+            "load": 1
+          },
+          "longest_spans_ms": [
+            [
+              "snapshot_world",
+              17.886
+            ],
+            [
+              "rebuild",
+              17.829
+            ],
+            [
+              "build_chunk",
+              16.727
+            ],
+            [
+              "load",
+              16.658
+            ],
+            [
+              "rebuild",
+              16.366
+            ]
+          ]
+        },
+        {
+          "frame": 13294,
+          "ms": 63.541,
+          "start_us": 132263949,
+          "events": {
+            "snapshot_receive": 2,
+            "build_chunk": 3,
+            "rebuild": 3,
+            "snapshot_world": 2,
+            "load": 1
+          },
+          "longest_spans_ms": [
+            [
+              "snapshot_world",
+              15.499
+            ],
+            [
+              "rebuild",
+              15.451
+            ],
+            [
+              "build_chunk",
+              15.009
+            ],
+            [
+              "load",
+              11.665
+            ],
+            [
+              "rebuild",
+              11.327
+            ]
+          ]
+        },
+        {
+          "frame": 13613,
+          "ms": 62.466,
+          "start_us": 137296946,
+          "events": {
+            "snapshot_receive": 1,
+            "build_chunk": 3,
+            "rebuild": 3,
+            "snapshot_world": 1,
+            "load": 1
+          },
+          "longest_spans_ms": [
+            [
+              "snapshot_world",
+              17.883
+            ],
+            [
+              "rebuild",
+              17.821
+            ],
+            [
+              "build_chunk",
+              16.703
+            ],
+            [
+              "load",
+              16.665
+            ],
+            [
+              "rebuild",
+              16.398
+            ]
+          ]
+        },
+        {
+          "frame": 16217,
+          "ms": 61.225,
+          "start_us": 173284127,
+          "events": {
+            "liquid_receive": 1,
+            "snapshot_receive": 1,
+            "build_chunk": 1,
+            "rebuild": 1,
+            "snapshot_world": 1
+          },
+          "longest_spans_ms": [
+            [
+              "snapshot_world",
+              18.412
+            ],
+            [
+              "rebuild",
+              18.363
+            ],
+            [
+              "build_chunk",
+              17.669
+            ],
+            [
+              "rebuild_liquid",
+              2.92
+            ],
+            [
+              "rebuild_liquid",
+              2.739
+            ]
+          ]
+        },
+        {
+          "frame": 13174,
+          "ms": 60.707,
+          "start_us": 130412418,
+          "events": {
+            "snapshot_receive": 2,
+            "build_chunk": 3,
+            "rebuild": 3,
+            "snapshot_world": 2,
+            "load": 1
+          },
+          "longest_spans_ms": [
+            [
+              "load",
+              21.732
+            ],
+            [
+              "snapshot_world",
+              17.803
+            ],
+            [
+              "rebuild",
+              17.754
+            ],
+            [
+              "rebuild",
+              17.37
+            ],
+            [
+              "build_chunk",
+              16.667
+            ]
+          ]
+        },
+        {
+          "frame": 16061,
+          "ms": 59.821,
+          "start_us": 171125283,
+          "events": {
+            "snapshot_receive": 2,
+            "build_chunk": 3,
+            "rebuild": 3,
+            "snapshot_world": 2,
+            "load": 1
+          },
+          "longest_spans_ms": [
+            [
+              "snapshot_world",
+              17.59
+            ],
+            [
+              "rebuild",
+              17.534
+            ],
+            [
+              "load",
+              17.059
+            ],
+            [
+              "rebuild",
+              16.769
+            ],
+            [
+              "build_chunk",
+              16.411
+            ]
+          ]
+        }
+      ]
+    },
+    "warm_90": {
+      "frames": 6523,
+      "seconds": 89.987,
+      "frame_ms": {
+        "p50": 12.324,
+        "p95": 24.182,
+        "p99": 33.238,
+        "max": 76.07
+      },
+      "over_ms": {
+        "16.667": 1159,
+        "33.333": 64,
+        "50": 13,
+        "100": 0
+      },
+      "events": {
+        "world_frame": {
+          "n": 6523,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "frame": {
+          "n": 6524,
+          "ms": {
+            "p50": 12.323,
+            "p95": 24.182,
+            "p99": 33.238,
+            "max": 76.07
+          },
+          "total_ms": 89996.269
+        },
+        "brush_request_send": {
+          "n": 243,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "wall_enqueue": {
+          "n": 617,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "cleanup_needles": {
+          "n": 547,
+          "ms": {
+            "p50": 1.334,
+            "p95": 1.697,
+            "p99": 1.803,
+            "max": 2.678
+          },
+          "total_ms": 723.427
+        },
+        "apply_brush": {
+          "n": 547,
+          "ms": {
+            "p50": 1.497,
+            "p95": 9.783,
+            "p99": 10.072,
+            "max": 11.605
+          },
+          "total_ms": 1129.317
+        },
+        "brush_commit_apply": {
+          "n": 547,
+          "ms": {
+            "p50": 1.773,
+            "p95": 9.961,
+            "p99": 10.534,
+            "max": 11.661
+          },
+          "total_ms": 1272.733
+        },
+        "wall_dequeue": {
+          "n": 610,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "cap_total": {
+          "n": 674,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "array_mesh_build_chunk": {
+          "n": 674,
+          "ms": {
+            "p50": 0.28,
+            "p95": 0.397,
+            "p99": 0.472,
+            "max": 0.493
+          },
+          "total_ms": 190.76
+        },
+        "build_chunk": {
+          "n": 674,
+          "ms": {
+            "p50": 11.436,
+            "p95": 14.762,
+            "p99": 16.703,
+            "max": 18.974
+          },
+          "total_ms": 7923.695
+        },
+        "wall_shape": {
+          "n": 674,
+          "ms": {
+            "p50": 0.142,
+            "p95": 0.202,
+            "p99": 0.225,
+            "max": 0.283
+          },
+          "total_ms": 92.964
+        },
+        "multimesh": {
+          "n": 674,
+          "ms": {
+            "p50": 0.044,
+            "p95": 0.067,
+            "p99": 0.09,
+            "max": 0.204
+          },
+          "total_ms": 31.335
+        },
+        "lights": {
+          "n": 674,
+          "ms": {
+            "p50": 0.018,
+            "p95": 0.027,
+            "p99": 0.099,
+            "max": 0.141
+          },
+          "total_ms": 14.313
+        },
+        "liquid_fx": {
+          "n": 2316,
+          "ms": {
+            "p50": 0.466,
+            "p95": 1.023,
+            "p99": 1.138,
+            "max": 1.986
+          },
+          "total_ms": 1243.879
+        },
+        "rebuild_liquid": {
+          "n": 5863,
+          "ms": {
+            "p50": 2.041,
+            "p95": 3.706,
+            "p99": 4.384,
+            "max": 8.535
+          },
+          "total_ms": 12358.771
+        },
+        "rebuild": {
+          "n": 674,
+          "ms": {
+            "p50": 12.054,
+            "p95": 16.408,
+            "p99": 18.849,
+            "max": 23.1
+          },
+          "total_ms": 8566.749
+        },
+        "liquid_enqueue": {
+          "n": 5279,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "liquid_receive": {
+          "n": 691,
+          "ms": {
+            "p50": 1.885,
+            "p95": 2.815,
+            "p99": 3.178,
+            "max": 5.844
+          },
+          "total_ms": 1228.698
+        },
+        "liquid_dequeue": {
+          "n": 5223,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "wall_liquid_map": {
+          "n": 5255,
+          "ms": {
+            "p50": 0.118,
+            "p95": 0.137,
+            "p99": 0.232,
+            "max": 0.337
+          },
+          "total_ms": 636.873
+        },
+        "array_mesh_build_liquid_mesh": {
+          "n": 5232,
+          "ms": {
+            "p50": 0.077,
+            "p95": 0.156,
+            "p99": 0.183,
+            "max": 0.354
+          },
+          "total_ms": 439.395
+        },
+        "build_liquid_mesh": {
+          "n": 5255,
+          "ms": {
+            "p50": 1.793,
+            "p95": 3.099,
+            "p99": 3.284,
+            "max": 8.0
+          },
+          "total_ms": 9926.495
+        },
+        "checksum_receive": {
+          "n": 44,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "checksum_build": {
+          "n": 44,
+          "ms": {
+            "p50": 0.013,
+            "p95": 0.025,
+            "p99": 0.026,
+            "max": 0.026
+          },
+          "total_ms": 0.695
+        },
+        "generate": {
+          "n": 7,
+          "ms": {
+            "p50": 3.874,
+            "p95": 5.012,
+            "p99": 5.012,
+            "max": 5.012
+          },
+          "total_ms": 28.515
+        },
+        "cache_miss": {
+          "n": 7,
+          "ms": {
+            "p50": 3.885,
+            "p95": 5.028,
+            "p99": 5.028,
+            "max": 5.028
+          },
+          "total_ms": 28.61
+        },
+        "wall_discard": {
+          "n": 7,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "liquid_discard": {
+          "n": 56,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "despawn_enemies": {
+          "n": 37,
+          "ms": {
+            "p50": 0.002,
+            "p95": 0.005,
+            "p99": 0.005,
+            "max": 0.005
+          },
+          "total_ms": 0.083
+        },
+        "unload": {
+          "n": 37,
+          "ms": {
+            "p50": 0.007,
+            "p95": 0.021,
+            "p99": 0.025,
+            "max": 0.025
+          },
+          "total_ms": 0.366
+        },
+        "load_enqueue": {
+          "n": 32,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "load_dequeue": {
+          "n": 32,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "array_mesh_build_floor_mesh": {
+          "n": 32,
+          "ms": {
+            "p50": 0.054,
+            "p95": 0.063,
+            "p99": 0.069,
+            "max": 0.069
+          },
+          "total_ms": 1.736
+        },
+        "build_floor_mesh": {
+          "n": 32,
+          "ms": {
+            "p50": 1.046,
+            "p95": 1.094,
+            "p99": 1.109,
+            "max": 1.109
+          },
+          "total_ms": 33.295
+        },
+        "floor_shape": {
+          "n": 32,
+          "ms": {
+            "p50": 0.466,
+            "p95": 0.502,
+            "p99": 0.532,
+            "max": 0.532
+          },
+          "total_ms": 15.034
+        },
+        "spawn_enemies": {
+          "n": 32,
+          "ms": {
+            "p50": 0.01,
+            "p95": 0.013,
+            "p99": 0.02,
+            "max": 0.02
+          },
+          "total_ms": 0.318
+        },
+        "snapshot_request": {
+          "n": 32,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "load": {
+          "n": 32,
+          "ms": {
+            "p50": 16.665,
+            "p95": 23.467,
+            "p99": 25.817,
+            "max": 25.817
+          },
+          "total_ms": 539.101
+        },
+        "snapshot_receive": {
+          "n": 32,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "snapshot_data_ready": {
+          "n": 32,
+          "ms": {
+            "p50": 0.0,
+            "p95": 0.0,
+            "p99": 0.0,
+            "max": 0.0
+          },
+          "total_ms": 0.0
+        },
+        "snapshot_world": {
+          "n": 32,
+          "ms": {
+            "p50": 11.863,
+            "p95": 17.886,
+            "p99": 18.412,
+            "max": 18.412
+          },
+          "total_ms": 411.77
+        }
+      },
+      "worst_frames": [
+        {
+          "frame": 13614,
+          "ms": 76.07,
+          "start_us": 137359412,
+          "events": {
+            "liquid_receive": 1,
+            "snapshot_receive": 2,
+            "build_chunk": 4,
+            "rebuild": 4,
+            "snapshot_world": 2,
+            "apply_brush": 1,
+            "brush_commit_apply": 1,
+            "load": 1
+          },
+          "longest_spans_ms": [
+            [
+              "snapshot_world",
+              13.747
+            ],
+            [
+              "rebuild",
+              13.702
+            ],
+            [
+              "rebuild",
+              13.646
+            ],
+            [
+              "build_chunk",
+              13.281
+            ],
+            [
+              "build_chunk",
+              12.654
+            ]
+          ]
+        },
+        {
+          "frame": 13894,
+          "ms": 65.174,
+          "start_us": 141979062,
+          "events": {
+            "snapshot_receive": 2,
+            "build_chunk": 4,
+            "rebuild": 4,
+            "snapshot_world": 2,
+            "apply_brush": 1,
+            "brush_commit_apply": 1,
+            "load": 1
+          },
+          "longest_spans_ms": [
+            [
+              "snapshot_world",
+              17.886
+            ],
+            [
+              "rebuild",
+              17.829
+            ],
+            [
+              "build_chunk",
+              16.727
+            ],
+            [
+              "load",
+              16.658
+            ],
+            [
+              "rebuild",
+              16.366
+            ]
+          ]
+        },
+        {
+          "frame": 13294,
+          "ms": 63.541,
+          "start_us": 132263949,
+          "events": {
+            "snapshot_receive": 2,
+            "build_chunk": 3,
+            "rebuild": 3,
+            "snapshot_world": 2,
+            "load": 1
+          },
+          "longest_spans_ms": [
+            [
+              "snapshot_world",
+              15.499
+            ],
+            [
+              "rebuild",
+              15.451
+            ],
+            [
+              "build_chunk",
+              15.009
+            ],
+            [
+              "load",
+              11.665
+            ],
+            [
+              "rebuild",
+              11.327
+            ]
+          ]
+        },
+        {
+          "frame": 13613,
+          "ms": 62.466,
+          "start_us": 137296946,
+          "events": {
+            "snapshot_receive": 1,
+            "build_chunk": 3,
+            "rebuild": 3,
+            "snapshot_world": 1,
+            "load": 1
+          },
+          "longest_spans_ms": [
+            [
+              "snapshot_world",
+              17.883
+            ],
+            [
+              "rebuild",
+              17.821
+            ],
+            [
+              "build_chunk",
+              16.703
+            ],
+            [
+              "load",
+              16.665
+            ],
+            [
+              "rebuild",
+              16.398
+            ]
+          ]
+        },
+        {
+          "frame": 16217,
+          "ms": 61.225,
+          "start_us": 173284127,
+          "events": {
+            "liquid_receive": 1,
+            "snapshot_receive": 1,
+            "build_chunk": 1,
+            "rebuild": 1,
+            "snapshot_world": 1
+          },
+          "longest_spans_ms": [
+            [
+              "snapshot_world",
+              18.412
+            ],
+            [
+              "rebuild",
+              18.363
+            ],
+            [
+              "build_chunk",
+              17.669
+            ],
+            [
+              "rebuild_liquid",
+              2.92
+            ],
+            [
+              "rebuild_liquid",
+              2.739
+            ]
+          ]
+        },
+        {
+          "frame": 13174,
+          "ms": 60.707,
+          "start_us": 130412418,
+          "events": {
+            "snapshot_receive": 2,
+            "build_chunk": 3,
+            "rebuild": 3,
+            "snapshot_world": 2,
+            "load": 1
+          },
+          "longest_spans_ms": [
+            [
+              "load",
+              21.732
+            ],
+            [
+              "snapshot_world",
+              17.803
+            ],
+            [
+              "rebuild",
+              17.754
+            ],
+            [
+              "rebuild",
+              17.37
+            ],
+            [
+              "build_chunk",
+              16.667
+            ]
+          ]
+        },
+        {
+          "frame": 16061,
+          "ms": 59.821,
+          "start_us": 171125283,
+          "events": {
+            "snapshot_receive": 2,
+            "build_chunk": 3,
+            "rebuild": 3,
+            "snapshot_world": 2,
+            "load": 1
+          },
+          "longest_spans_ms": [
+            [
+              "snapshot_world",
+              17.59
+            ],
+            [
+              "rebuild",
+              17.534
+            ],
+            [
+              "load",
+              17.059
+            ],
+            [
+              "rebuild",
+              16.769
+            ],
+            [
+              "build_chunk",
+              16.411
+            ]
+          ]
+        },
+        {
+          "frame": 13175,
+          "ms": 59.633,
+          "start_us": 130473125,
+          "events": {
+            "liquid_receive": 1,
+            "snapshot_receive": 1,
+            "build_chunk": 1,
+            "rebuild": 1,
+            "snapshot_world": 1
+          },
+          "longest_spans_ms": [
+            [
+              "snapshot_world",
+              15.142
+            ],
+            [
+              "rebuild",
+              15.093
+            ],
+            [
+              "build_chunk",
+              14.712
+            ],
+            [
+              "rebuild_liquid",
+              4.091
+            ],
+            [
+              "rebuild_liquid",
+              3.385
+            ]
+          ]
+        },
+        {
+          "frame": 13292,
+          "ms": 59.394,
+          "start_us": 132171067,
+          "events": {
+            "snapshot_receive": 2,
+            "build_chunk": 3,
+            "rebuild": 3,
+            "snapshot_world": 2,
+            "load": 1
+          },
+          "longest_spans_ms": [
+            [
+              "snapshot_world",
+              17.539
+            ],
+            [
+              "rebuild",
+              17.488
+            ],
+            [
+              "build_chunk",
+              16.436
+            ],
+            [
+              "load",
+              13.724
+            ],
+            [
+              "rebuild",
+              13.448
+            ]
+          ]
+        },
+        {
+          "frame": 13615,
+          "ms": 57.317,
+          "start_us": 137435482,
+          "events": {
+            "liquid_receive": 1,
+            "snapshot_receive": 1,
+            "build_chunk": 2,
+            "rebuild": 2,
+            "snapshot_world": 1
+          },
+          "longest_spans_ms": [
+            [
+              "rebuild",
+              12.014
+            ],
+            [
+              "build_chunk",
+              11.686
+            ],
+            [
+              "snapshot_world",
+              8.016
+            ],
+            [
+              "rebuild",
+              7.966
+            ],
+            [
+              "build_chunk",
+              7.69
+            ]
+          ]
+        }
+      ]
+    }
+  },
+  "matching": {
+    "brush_commits_host": 666,
+    "client_commits": 666,
+    "matched_client_commits": 666,
+    "client_request_commit_ms": {
+      "p50": 12.227,
+      "p95": 26.349,
+      "p99": 36.303,
+      "max": 52.752
+    },
+    "client_request_commit_samples": 312,
+    "snapshot_send": 62,
+    "snapshot_receive": 62,
+    "matched_snapshot_keys": 36,
+    "matched_snapshot_occurrences": 62
+  },
+  "client_detail": {
+    "snapshot_accepted": 62,
+    "snapshot_versions": {
+      "0": 62
+    },
+    "snapshot_nested_rebuilds": 62,
+    "snapshot_nested_rebuild_ms": 825.763,
+    "snapshot_variant_bytes": 94984,
+    "slow_frames": {
+      "33.333": {
+        "n": 96,
+        "snapshot_world": 28,
+        "apply_brush": 9,
+        "rebuild": 36
+      },
+      "50": {
+        "n": 18,
+        "snapshot_world": 16,
+        "apply_brush": 2,
+        "rebuild": 16
+      },
+      "100": {
+        "n": 2,
+        "snapshot_world": 1,
+        "apply_brush": 0,
+        "rebuild": 1
+      }
+    }
+  }
+}

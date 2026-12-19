@@ -18,10 +18,14 @@ const CULL_INTERVAL: float = 0.12      # раз в ~8 кадров, не каж�
 const CULL_RADIUS: float = 34.0        # дальше тумана войны — скрываем (PLAYER_RADIUS + запас)
 const CULL_BURNING_EXTRA: float = 6.0  # горящие файеры гаснут только совсем далеко
 
-var world_manager: Node  # WorldManager
+var world_manager: WorldManager
 
 var _origin: Vector2i = Vector2i.ZERO
 var _solid := PackedByteArray()
+var _solid_origin := Vector2i(2147483647, 2147483647)
+var _cached_density: Dictionary = {}
+var _ray_directions: Dictionary = {}
+var _last_player_los := Vector2(INF, INF)
 var _tgt_los := PackedFloat32Array()
 var _tgt_lit := PackedFloat32Array()
 var _cur_los := PackedFloat32Array()
@@ -69,17 +73,19 @@ func _process(delta: float) -> void:
 	var pp: Vector3 = player.global_position
 
 	_shift_window(Vector2i(roundi(pp.x) - HALF, roundi(pp.z) - HALF))
-	_fill_solid()
-
-	_tgt_los.fill(0.0)
+	var solid_changed: bool = _fill_solid()
+	var player_los := Vector2(pp.x, pp.z)
+	if solid_changed or player_los != _last_player_los:
+		_tgt_los.fill(0.0)
+		_cast(player_los, PLAYER_RADIUS, _tgt_los, 1.0, false)
+		_last_player_los = player_los
 	_tgt_lit.fill(0.0)
-	_cast(Vector2(pp.x, pp.z), PLAYER_RADIUS, _tgt_los, 1.0, false)
 
 	for f in world_manager.active_flares:
 		if not is_instance_valid(f):
 			continue
 		var k: float = 1.0
-		var light := f.get_node_or_null("FlareLight") as OmniLight3D
+		var light := f.get_node_or_null("FlareVisualRoot/FlareLight") as OmniLight3D
 		if light:
 			k = clampf(light.light_energy / 3.5, 0.0, 1.0)
 		if k < 0.05:
@@ -87,7 +93,7 @@ func _process(delta: float) -> void:
 		var fp: Vector3 = f.global_position
 		_cast(Vector2(fp.x, fp.z), FLARE_RADIUS, _tgt_lit, k, true)
 
-	# Вспышки взрывов: короткий свет в канал G без учёта стен, но гаснущий по радиусу.
+	# Вспышки взрывов используют ту же сетку видимости и затухают по радиусу.
 	for i in range(_temp_lights.size() - 1, -1, -1):
 		var tl: Dictionary = _temp_lights[i]
 		tl["time_left"] = float(tl["time_left"]) - dt
@@ -216,24 +222,56 @@ func _shift_window(new_origin: Vector2i) -> void:
 	_origin = new_origin
 
 
-func _fill_solid() -> void:
-	# Только кэшированная плотность: чтение не должно генерировать чанки.
-	# Если у world_manager нет кэша — фолбэк на глобальный (старое поведение).
-	var use_cache: bool = world_manager.has_method("_get_cached_density")
-	for z in range(SIZE):
-		for x in range(SIZE):
-			var gx: int = _origin.x + x
-			var gz: int = _origin.y + z
-			var d: int = world_manager.call("_get_cached_density", gx, gz) if use_cache else world_manager._get_global_density(gx, gz)
-			_solid[z * SIZE + x] = 1 if d >= ISO else 0
+func _fill_solid() -> bool:
+	var chunk_size: int = ChunkData.CHUNK_SIZE
+	var first := Vector2i(floori(float(_origin.x) / chunk_size), floori(float(_origin.y) / chunk_size))
+	var last := Vector2i(
+		floori(float(_origin.x + SIZE - 1) / chunk_size),
+		floori(float(_origin.y + SIZE - 1) / chunk_size))
+	var moved: bool = _solid_origin != _origin
+	if moved:
+		for coord: Vector2i in _cached_density.keys():
+			if coord.x < first.x or coord.x > last.x or coord.y < first.y or coord.y > last.y:
+				_cached_density.erase(coord)
+	var changed: bool = moved
+	for cz in range(first.y, last.y + 1):
+		for cx in range(first.x, last.x + 1):
+			var coord := Vector2i(cx, cz)
+			var data: ChunkData = world_manager.chunk_data_map.get(coord) as ChunkData
+			var density: PackedByteArray = data.density if data != null else PackedByteArray()
+			if moved or density != _cached_density.get(coord, PackedByteArray()):
+				_write_solid_chunk(coord * chunk_size - _origin, density)
+				_cached_density[coord] = density.duplicate()
+				changed = true
+	_solid_origin = _origin
+	return changed
+
+
+func _write_solid_chunk(offset: Vector2i, density: PackedByteArray) -> void:
+	var chunk_size: int = ChunkData.CHUNK_SIZE
+	var x0: int = maxi(0, offset.x)
+	var x1: int = mini(SIZE, offset.x + chunk_size)
+	var z0: int = maxi(0, offset.y)
+	var z1: int = mini(SIZE, offset.y + chunk_size)
+	var missing: bool = density.is_empty()
+	for z in range(z0, z1):
+		var row: int = (z - offset.y) * ChunkData.GRID_SIZE - offset.x
+		for x in range(x0, x1):
+			_solid[z * SIZE + x] = 1 if missing or density[row + x] >= ISO else 0
 
 
 func _cast(src: Vector2, radius: float, target: PackedFloat32Array, intensity: float, falloff: bool) -> void:
 	var rays: int = int(ceil(TAU * radius * 1.4))
 	var steps: int = int(ceil(radius / RAY_STEP))
-	for r in range(rays):
-		var a: float = TAU * float(r) / float(rays)
-		var dir := Vector2(cos(a), sin(a))
+	var directions: PackedVector2Array = _ray_directions.get(rays, PackedVector2Array())
+	if directions.is_empty():
+		directions.resize(rays)
+		for r in range(rays):
+			var angle: float = TAU * float(r) / float(rays)
+			directions[r] = Vector2(cos(angle), sin(angle))
+		if radius == PLAYER_RADIUS or radius == FLARE_RADIUS:
+			_ray_directions[rays] = directions
+	for dir: Vector2 in directions:
 		for s in range(steps + 1):
 			var d: float = float(s) * RAY_STEP
 			var p: Vector2 = src + dir * d

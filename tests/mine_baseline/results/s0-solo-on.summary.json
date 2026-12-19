@@ -1,0 +1,675 @@
+{
+  "header": {
+    "capacity": 262144,
+    "columns": [
+      "event",
+      "start_us",
+      "end_us",
+      "frame",
+      "physics_tick",
+      "net_mode",
+      "level",
+      "seed",
+      "fields"
+    ],
+    "engine": {
+      "build": "official",
+      "hash": "ed1daf0bf001b61586d9930840f2f1394092c079",
+      "hex": 263938,
+      "major": 4,
+      "minor": 7,
+      "patch": 2,
+      "status": "stable",
+      "string": "4.7.2-stable (official)",
+      "timestamp": 0
+    },
+    "overwritten": 0,
+    "revision": "9cb01a07c3657a55f8e532124a62eb5833e797270d5f5c6e43c4ca2e4f58af26",
+    "schema": 1
+  },
+  "file": "s0-solo-on.jsonl",
+  "role": "offline",
+  "level": 1,
+  "seeds": [
+    292143597
+  ],
+  "warmup_s": 30,
+  "requested_s": 90,
+  "actual_s": 2.676256,
+  "frames": 440,
+  "p50_ms": 6.141,
+  "p95_ms": 7.608,
+  "p99_ms": 8.749,
+  "max_ms": 10.738,
+  "thresholds_per_min": {
+    "16.67": 0.0,
+    "33.3": 0.0,
+    "50": 0.0,
+    "100": 0.0
+  },
+  "physics_steps": {
+    "0": 280,
+    "1": 160
+  },
+  "events": {
+    "liquid_step": {
+      "n": 21,
+      "p50_ms": 0.002,
+      "p95_ms": 0.002,
+      "max_ms": 0.003
+    },
+    "world_frame": {
+      "n": 440,
+      "p50_ms": 0.0,
+      "p95_ms": 0.0,
+      "max_ms": 0.0
+    }
+  },
+  "all_event_counts": {
+    "frame": 25955,
+    "wall_enqueue": 25,
+    "liquid_enqueue": 25,
+    "generate": 25,
+    "cache_miss": 25,
+    "cap_total": 25,
+    "array_mesh_build_chunk": 25,
+    "build_chunk": 25,
+    "wall_shape": 25,
+    "array_mesh_build_floor_mesh": 25,
+    "build_floor_mesh": 25,
+    "floor_shape": 25,
+    "multimesh": 25,
+    "lights": 25,
+    "wall_liquid_map": 25,
+    "array_mesh_build_liquid_mesh": 19,
+    "build_liquid_mesh": 25,
+    "liquid_fx": 25,
+    "rebuild_liquid": 25,
+    "rebuild": 25,
+    "wall_discard": 25,
+    "liquid_discard": 25,
+    "spawn_enemies": 25,
+    "load": 25,
+    "world_frame": 4116,
+    "liquid_step": 194,
+    "cleanup_needles": 1,
+    "apply_brush": 1
+  },
+  "worst_frames": [
+    {
+      "frame": 25711,
+      "ms": 10.738,
+      "physics_steps": 0,
+      "neighbors_ms": [
+        5.088,
+        10.738,
+        4.332
+      ],
+      "events": [
+        {
+          "name": "world_frame",
+          "start_us": 175584977,
+          "end_us": 175584977,
+          "frame": 25709,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 0
+          }
+        },
+        {
+          "name": "world_frame",
+          "start_us": 175590167,
+          "end_us": 175590167,
+          "frame": 25710,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 0
+          }
+        },
+        {
+          "name": "world_frame",
+          "start_us": 175600755,
+          "end_us": 175600755,
+          "frame": 25711,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 0
+          }
+        }
+      ]
+    },
+    {
+      "frame": 25955,
+      "ms": 10.153,
+      "physics_steps": 0,
+      "neighbors_ms": [
+        8.722,
+        10.153
+      ],
+      "events": [
+        {
+          "name": "world_frame",
+          "start_us": 177064857,
+          "end_us": 177064857,
+          "frame": 25953,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 0
+          }
+        },
+        {
+          "name": "world_frame",
+          "start_us": 177073486,
+          "end_us": 177073486,
+          "frame": 25954,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 0
+          }
+        }
+      ]
+    },
+    {
+      "frame": 25855,
+      "ms": 9.523,
+      "physics_steps": 1,
+      "neighbors_ms": [
+        6.354,
+        9.523,
+        2.98
+      ],
+      "events": [
+        {
+          "name": "world_frame",
+          "start_us": 176456829,
+          "end_us": 176456829,
+          "frame": 25853,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 0
+          }
+        },
+        {
+          "name": "world_frame",
+          "start_us": 176463270,
+          "end_us": 176463270,
+          "frame": 25854,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 0
+          }
+        },
+        {
+          "name": "world_frame",
+          "start_us": 176472720,
+          "end_us": 176472720,
+          "frame": 25855,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 0
+          }
+        }
+      ]
+    },
+    {
+      "frame": 25783,
+      "ms": 9.351,
+      "physics_steps": 1,
+      "neighbors_ms": [
+        5.421,
+        9.351,
+        2.785
+      ],
+      "events": [
+        {
+          "name": "world_frame",
+          "start_us": 176020905,
+          "end_us": 176020905,
+          "frame": 25781,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 0
+          }
+        },
+        {
+          "name": "world_frame",
+          "start_us": 176026316,
+          "end_us": 176026316,
+          "frame": 25782,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 0
+          }
+        },
+        {
+          "name": "world_frame",
+          "start_us": 176035982,
+          "end_us": 176035982,
+          "frame": 25783,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 0
+          }
+        }
+      ]
+    },
+    {
+      "frame": 25558,
+      "ms": 8.749,
+      "physics_steps": 1,
+      "neighbors_ms": [
+        6.041,
+        8.749,
+        3.329
+      ],
+      "events": [
+        {
+          "name": "world_frame",
+          "start_us": 174656049,
+          "end_us": 174656049,
+          "frame": 25556,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 0
+          }
+        },
+        {
+          "name": "liquid_step",
+          "start_us": 174662088,
+          "end_us": 174662090,
+          "frame": 25557,
+          "fields": {}
+        },
+        {
+          "name": "world_frame",
+          "start_us": 174662100,
+          "end_us": 174662100,
+          "frame": 25557,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 0
+          }
+        },
+        {
+          "name": "world_frame",
+          "start_us": 174670900,
+          "end_us": 174670900,
+          "frame": 25558,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 0
+          }
+        }
+      ]
+    },
+    {
+      "frame": 25954,
+      "ms": 8.722,
+      "physics_steps": 1,
+      "neighbors_ms": [
+        7.1,
+        8.722,
+        10.153
+      ],
+      "events": [
+        {
+          "name": "world_frame",
+          "start_us": 177057832,
+          "end_us": 177057832,
+          "frame": 25952,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 0
+          }
+        },
+        {
+          "name": "world_frame",
+          "start_us": 177064857,
+          "end_us": 177064857,
+          "frame": 25953,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 0
+          }
+        },
+        {
+          "name": "world_frame",
+          "start_us": 177073486,
+          "end_us": 177073486,
+          "frame": 25954,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 0
+          }
+        }
+      ]
+    },
+    {
+      "frame": 25792,
+      "ms": 8.443,
+      "physics_steps": 1,
+      "neighbors_ms": [
+        5.51,
+        8.443,
+        3.693
+      ],
+      "events": [
+        {
+          "name": "world_frame",
+          "start_us": 176075332,
+          "end_us": 176075332,
+          "frame": 25790,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 0
+          }
+        },
+        {
+          "name": "world_frame",
+          "start_us": 176080827,
+          "end_us": 176080827,
+          "frame": 25791,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 0
+          }
+        },
+        {
+          "name": "world_frame",
+          "start_us": 176089279,
+          "end_us": 176089279,
+          "frame": 25792,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 0
+          }
+        }
+      ]
+    },
+    {
+      "frame": 25720,
+      "ms": 8.37,
+      "physics_steps": 1,
+      "neighbors_ms": [
+        6.266,
+        8.37,
+        3.655
+      ],
+      "events": [
+        {
+          "name": "world_frame",
+          "start_us": 175638474,
+          "end_us": 175638474,
+          "frame": 25718,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 0
+          }
+        },
+        {
+          "name": "world_frame",
+          "start_us": 175644743,
+          "end_us": 175644743,
+          "frame": 25719,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 0
+          }
+        },
+        {
+          "name": "world_frame",
+          "start_us": 175653223,
+          "end_us": 175653223,
+          "frame": 25720,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 0
+          }
+        }
+      ]
+    },
+    {
+      "frame": 25621,
+      "ms": 8.346,
+      "physics_steps": 1,
+      "neighbors_ms": [
+        6.582,
+        8.346,
+        3.387
+      ],
+      "events": [
+        {
+          "name": "world_frame",
+          "start_us": 175037633,
+          "end_us": 175037633,
+          "frame": 25619,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 0
+          }
+        },
+        {
+          "name": "world_frame",
+          "start_us": 175044292,
+          "end_us": 175044292,
+          "frame": 25620,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 0
+          }
+        },
+        {
+          "name": "world_frame",
+          "start_us": 175052596,
+          "end_us": 175052596,
+          "frame": 25621,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 0
+          }
+        }
+      ]
+    },
+    {
+      "frame": 25891,
+      "ms": 8.346,
+      "physics_steps": 1,
+      "neighbors_ms": [
+        5.991,
+        8.346,
+        4.221
+      ],
+      "events": [
+        {
+          "name": "world_frame",
+          "start_us": 176675362,
+          "end_us": 176675362,
+          "frame": 25889,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 0
+          }
+        },
+        {
+          "name": "world_frame",
+          "start_us": 176681360,
+          "end_us": 176681360,
+          "frame": 25890,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 0
+          }
+        },
+        {
+          "name": "world_frame",
+          "start_us": 176689750,
+          "end_us": 176689750,
+          "frame": 25891,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 0
+          }
+        }
+      ]
+    }
+  ],
+  "queue_max": {
+    "load_queue": 0,
+    "wall_queue": 0,
+    "liquid_queue": 0,
+    "brush_queue": 0
+  },
+  "brush_to_shape_proxy_ms": {
+    "matched_chunk_updates": 0,
+    "unmatched": 0,
+    "p50": null,
+    "p95": null,
+    "max": null,
+    "note": "Local brush end to wall_shape end, matching coordinate and same or later version. Coalesced updates may share a shape."
+  }
+}

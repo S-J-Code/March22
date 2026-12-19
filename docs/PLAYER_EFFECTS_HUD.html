@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>March22 · Эффекты костюма</title>
+<style>
+* { box-sizing:border-box }
+body { margin:0; min-height:100vh; color:#eaf0f5; font:16px "Segoe UI",sans-serif; background:radial-gradient(ellipse at 76% 52%,#414443 0%,#242a2c 24%,transparent 65%),linear-gradient(120deg,#10161a,#32383b 48%,#111719) }
+.hud { margin:24px auto; width:min(800px,calc(100% - 48px)); display:grid; justify-items:center; gap:6px }
+.row { display:flex; justify-content:center; flex-wrap:wrap; gap:6px }
+.chip { --ink:#82e5ad; font:600 15px "Segoe UI",sans-serif; color:inherit; background:#14251f; border:1px solid #3a6050; border-left:3px solid var(--ink); border-radius:4px; padding:6px 10px; display:flex; align-items:center; gap:9px; cursor:help }
+.bad { --ink:#ff9c8f; background:#2b1d21; border-color:#604146; border-left-color:var(--ink) }
+.icon { width:18px; font-weight:800; text-align:center; color:var(--ink) }
+.value { color:var(--ink); font-variant-numeric:tabular-nums; font-weight:500 }
+.rail { height:2px; width:100%; background:linear-gradient(90deg,transparent,#728086 15% 85%,transparent) }
+.alert { margin-top:6px; padding:9px 16px; background:#281b1e; border:1px solid #774c4b; border-left:3px solid #ff9c8f; border-radius:4px; font-size:15px }
+.alert.suffocation { background:#381b08; border-color:#ff811c; }
+.alert.suffocation strong { color:#ffad57 }
+.alert strong { color:#ffad9e; margin-right:10px }
+#tip { position:fixed; z-index:2; width:min(310px,calc(100vw - 16px)); background:#11181e; border:1px solid #637178; padding:12px 14px; border-radius:4px; line-height:1.45; box-shadow:0 6px 20px #0008; pointer-events:none }
+button:focus-visible { outline:2px solid #f1c879; outline-offset:2px }
+nav { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); display:flex; gap:4px; padding:4px; background:#12181c; border:1px solid #424e53; border-radius:5px }
+nav button { background:transparent; color:#c6d0d4; font:inherit; font-size:14px; white-space:nowrap; border:0; border-radius:3px; padding:7px 11px; cursor:pointer }
+nav button[aria-pressed=true] { background:#354248; color:white }
+[hidden] { display:none!important }
+</style>
+<main class="hud" aria-label="Состояние костюма">
+  <div class="row">
+    <button class="chip" data-tip="Сухой паёк. Сила +1 и выносливость +1. Повторное применение обновляет время."><span class="icon">+</span>Сытость <span class="value">02:46</span></button>
+    <button class="chip" data-tip="Инъектор адреналина. Скорость движения +30%, мощность бурения +35%. Повторная инъекция обновляет время."><span class="icon">+</span>Адреналин <span class="value">00:48</span></button>
+  </div>
+  <div class="rail"></div>
+  <div class="row" id="conditions">
+    <button class="chip bad" data-tip="Две пробоины усиливают утечку кислорода. Заплатка закрывает одну пробоину."><span class="icon">!</span>Пробоины <span class="value">×2</span></button>
+    <button class="chip bad" data-tip="Сытость ниже порога. Пока сохраняется голод или жажда, скорость снижена на 20%, расход O₂ увеличен на 15%. Съешьте паёк."><span class="icon">!</span>Голод</button>
+  </div>
+  <div class="alert" hidden><strong id="level"></strong><span id="action"></span></div>
+</main>
+<div id="tip" role="tooltip" hidden></div>
+<nav aria-label="Сценарии макета">
+  <button aria-pressed="true">Обычный</button><button aria-pressed="false">Критический O₂</button><button aria-pressed="false">Удушье</button>
+</nav>
+<script>
+const tip = document.querySelector('#tip');
+function hideTip() {
+  document.querySelector('[aria-describedby]')?.removeAttribute('aria-describedby');
+  tip.hidden = true;
+}
+for (const chip of document.querySelectorAll('.chip')) {
+  function showTip() {
+    hideTip();
+    chip.setAttribute('aria-describedby','tip');
+    tip.textContent = chip.dataset.tip;
+    tip.hidden = false;
+    const rect = chip.getBoundingClientRect();
+    tip.style.left = Math.max(8,Math.min(rect.left,innerWidth-tip.offsetWidth-8))+'px';
+    tip.style.top = (document.querySelector('.hud').getBoundingClientRect().bottom+10)+'px';
+  }
+  chip.onpointerenter = chip.onfocus = showTip;
+  chip.onpointerleave = chip.onblur = hideTip;
+}
+document.addEventListener('keydown', event => { if (event.key==='Escape') hideTip() });
+window.addEventListener('resize',hideTip);
+const states = [...document.querySelectorAll('nav button')];
+states.forEach((button,index) => button.onclick = () => {
+  hideTip();
+  states.forEach(entry => entry.setAttribute('aria-pressed',String(entry===button)));
+  document.querySelector('.alert').hidden = index===0;
+  document.querySelector('.alert').classList.toggle('suffocation',index===2);
+  document.querySelector('#level').textContent = index===1 ? 'O₂ 12%' : 'Удушье · 4,2 с';
+  document.querySelector('#action').textContent = index===1 ? 'Замените баллон' : 'Восстановите подачу кислорода';
+});
+</script>
+</html>

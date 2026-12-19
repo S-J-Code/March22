@@ -579,7 +579,9 @@ func _ready() -> void:
 	panel_c.add_child(vb_c)
 
 	var header_c := Label.new()
-	header_c.text = "КОНТЕЙНЕРЫ"
+	header_c.name = "ContainersHeader"
+	header_c.text = GameDB.t("HUD_CONTAINERS", "КОНТЕЙНЕРЫ")
+	GameDB.locale_changed.connect(func(_locale: String): header_c.text = GameDB.t("HUD_CONTAINERS", "КОНТЕЙНЕРЫ"))
 	header_c.add_theme_font_size_override("font_size", 12)
 	header_c.modulate = Color(0.75, 0.85, 0.95)
 	header_c.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -696,13 +698,13 @@ func _on_drop_pressed() -> void:
 const BEACON_ARROWS: PackedStringArray = ["↑", "↗", "→", "↘", "↓", "↙", "←", "↖"]
 
 
-func update_beacon(target: Node3D, player: PlayerController) -> void:
+func update_beacon(target: Vector3, player: PlayerController) -> void:
 	if _beacon_label == null:
 		return
-	if target == null or not is_instance_valid(target) or player == null:
+	if not target.is_finite() or player == null:
 		_beacon_label.visible = false
 		return
-	var to: Vector3 = target.global_position - player.global_position
+	var to: Vector3 = target - player.global_position
 	var dist: float = Vector2(to.x, to.z).length()
 	var bearing: float = atan2(to.x, -to.z)
 	var rel: float = wrapf(bearing - player.get_camera_yaw(), -PI, PI)
@@ -1096,13 +1098,13 @@ func _update_critical_alerts_and_vignette(o2_pct: float) -> void:
 	# Стек критических плашек под полосой баффов
 	var show_o2_alert: bool = (not in_safe) and (not survival.is_dead) and (survival.oxygen > 0.0) and (no_o2_tank or o2_pct <= 0.15)
 	if _alert_o2_pill and _alert_o2_lbl:
-		_alert_o2_pill.visible = show_o2_alert
+		_alert_o2_pill.visible = false
 		if show_o2_alert:
 			_alert_o2_lbl.text = "⚠ НЕТ БАЛЛОНА КИСЛОРОДА" if no_o2_tank else "⚠ КРИТИЧЕСКИЙ O2: %d%% — ЗАМЕНИТЕ БАЛЛОН" % roundi(o2_pct * 100.0)
 
 	var show_suit_alert: bool = (not survival.is_dead) and (survival.breaches > 0 or int_pct <= 0.25)
 	if _alert_suit_pill and _alert_suit_lbl:
-		_alert_suit_pill.visible = show_suit_alert
+		_alert_suit_pill.visible = false
 		if show_suit_alert:
 			if survival.breaches > 0:
 				_alert_suit_lbl.text = "⚠ РАЗГЕРМЕТИЗАЦИЯ: ПРОБОИНЫ ×%d (ЗАКЛЕЙТЕ ЗАПЛАТКОЙ)" % survival.breaches
@@ -1111,7 +1113,7 @@ func _update_critical_alerts_and_vignette(o2_pct: float) -> void:
 
 	var show_bat_alert: bool = (not in_safe) and (not survival.is_dead) and (bat_pct <= 0.15)
 	if _alert_bat_pill and _alert_bat_lbl:
-		_alert_bat_pill.visible = show_bat_alert
+		_alert_bat_pill.visible = false
 		if show_bat_alert:
 			_alert_bat_lbl.text = "⚠ НИЗКИЙ ЗАРЯД АККУМУЛЯТОРА: %d%%" % roundi(bat_pct * 100.0)
 

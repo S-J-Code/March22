@@ -50,7 +50,8 @@ func _build_ui() -> void:
 	add_child(_header_row)
 
 	_toggle_btn = Button.new()
-	_toggle_btn.text = "ЛОГ [L]"
+	_toggle_btn.text = GameDB.t("HUD_LOG", "ЛОГ [L]")
+	GameDB.locale_changed.connect(_on_locale_changed)
 	_toggle_btn.focus_mode = Control.FOCUS_NONE
 	_toggle_btn.custom_minimum_size = Vector2(82, 22)
 	_toggle_btn.add_theme_font_size_override("font_size", 11)
@@ -194,14 +195,18 @@ func _sync_collapsed_visibility() -> void:
 	_expanded_panel.visible = _expanded
 
 
+func _on_locale_changed(_locale: String) -> void:
+	_update_header_label()
+
+
 func _update_header_label() -> void:
 	if _toggle_btn == null:
 		return
 	if _expanded:
-		_toggle_btn.text = "СВЕРНУТЬ [L]"
+		_toggle_btn.text = GameDB.t("HUD_LOG_COLLAPSE", "СВЕРНУТЬ [L]")
 		_toggle_btn.modulate = Color(0.55, 0.88, 1.0, 0.95)
 	else:
-		_toggle_btn.text = ("ЛОГ (%d) [L]" % _history.size()) if not _history.is_empty() else "ЛОГ [L]"
+		_toggle_btn.text = (GameDB.t("HUD_LOG_COUNT", "ЛОГ (%d) [L]") % _history.size()) if not _history.is_empty() else GameDB.t("HUD_LOG", "ЛОГ [L]")
 		_toggle_btn.modulate = Color(0.82, 0.88, 0.96, 0.78)
 
 

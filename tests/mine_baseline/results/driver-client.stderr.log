@@ -1,0 +1,4 @@
+SCRIPT ERROR: Cannot call method 'call' on a previously freed instance.
+   at: _run (C:\Users/Marlboro/Desktop/project/godot-projects/March22/tests/mine_baseline/loop_driver.gd:70)
+   GDScript backtrace (most recent call first):
+       [0] _run (C:\Users/Marlboro/Desktop/project/godot-projects/March22/tests/mine_baseline/loop_driver.gd:70)

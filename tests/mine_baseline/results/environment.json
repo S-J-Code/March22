@@ -1,0 +1,20 @@
+{
+  "revision": "a71fb5e0ac6ad5d153d0aa1aad0a6a5c607041c5",
+  "dirty": true,
+  "cpu": "12th Gen Intel(R) Core(TM) i5-12400",
+  "gpu": "NVIDIA GeForce RTX 4060 Ti, 621.24, 8188 MiB",
+  "engine": "4.7.2.stable.official.ed1daf0bf",
+  "os": "Microsoft Windows NT 10.0.26300.0",
+  "executable": "C:\\Users\\Marlboro\\AppData\\Local\\godot\\Godot_v4.7.2-stable_win64.exe",
+  "executable_sha256": "AB1824F85BFD8E0E4128182C000C4003A3E042245B2967848D089B2A04B22424",
+  "data_hash": "cc66ccf380e434f8b591e094c4b1169b55d54fce5fad26c302ea80ade85387c2",
+  "role": "offline synthetic",
+  "level": 1,
+  "seed": 424242,
+  "display": "headless",
+  "repetitions": 3,
+  "display_refresh": "not measured",
+  "rtt": "not measured",
+  "export": "not available",
+  "scenario": "100 generated coordinates, repeated rebuild and identical snapshot on active origin chunk"
+}

@@ -11,6 +11,8 @@ var network_reserved: bool = false
 var _network_sync_elapsed: float = 0.0
 var _network_quiet_elapsed: float = 0.0
 var _network_settled: bool = false
+var ground_world: WorldManager
+var _waiting_for_floor: bool = false
 const NETWORK_SYNC_INTERVAL: float = 0.10
 const NETWORK_SETTLE_LINEAR_SPEED: float = 0.08
 const NETWORK_SETTLE_ANGULAR_SPEED: float = 0.12
@@ -36,6 +38,9 @@ func _ready() -> void:
 	if Net.mode == Net.MODE_CLIENT and net_id > 0:
 		freeze = true
 		set_process(false)
+	elif ground_world != null and not ground_world.has_active_floor_at(global_position):
+		_waiting_for_floor = true
+		freeze = true
 
 	# Первое касание пола/поверхности — звук по покрытию ног
 	contact_monitor = true
@@ -50,6 +55,27 @@ func _ready() -> void:
 
 	_build_pickup_visual()
 	_apply_highlight_overlay()
+
+
+func _physics_process(_delta: float) -> void:
+	if ground_world == null or not is_instance_valid(ground_world):
+		return
+	if not ground_world.has_active_floor_at(global_position):
+		if not _waiting_for_floor:
+			_waiting_for_floor = true
+			freeze = true
+		return
+	if _waiting_for_floor:
+		var pos: Vector3 = global_position
+		pos.y = maxf(pos.y, ground_world.get_floor_height_at(pos) + 0.25)
+		global_position = pos
+		linear_velocity = Vector3.ZERO
+		angular_velocity = Vector3.ZERO
+		_waiting_for_floor = false
+		_network_settled = false
+		_network_quiet_elapsed = 0.0
+		freeze = false
+		sleeping = false
 
 
 func _build_pickup_visual() -> void:
@@ -113,6 +139,8 @@ func set_hover_state(hovered: bool, in_range: bool) -> void:
 
 
 func _process(delta: float) -> void:
+	if _waiting_for_floor:
+		return
 	if Net.mode == Net.MODE_HOST and net_id > 0 and not _network_settled:
 		_network_sync_elapsed += delta
 		if _network_sync_elapsed >= NETWORK_SYNC_INTERVAL:

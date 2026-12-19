@@ -1,4 +1,6 @@
 class_name ChunkMesher extends RefCounted
+
+const MineTrace = preload("res://scripts/world/mine_s0_trace.gd")
 # Чистый Marching Squares -> 3D экструзия рубленых стен + коллизия + кристаллы руды
 # + лёгкий декор на полу (камни, пыль, биомные детали) + меш жидкостей + меш пола.
 # Единый слой высоты ChunkData.floor_height: по нему строятся пол, подошва стен, крышка,
@@ -67,8 +69,8 @@ const CAP_TABLE: Dictionary = {
 	15: [[0, 0, 0, 1, 0, 2, 0, 3]],
 }
 
-static var _rock_noise: FastNoiseLite = null
-static var _facet_noise: FastNoiseLite = null
+static var _cap_cache_enabled: bool = not OS.get_cmdline_user_args().has("--mine-s2-off")
+const CAP_CORNER_OFFSETS: Array[int] = [0, 1, ChunkData.GRID_SIZE + 1, ChunkData.GRID_SIZE]
 
 
 static func _db() -> Variant:
@@ -78,25 +80,23 @@ static func _db() -> Variant:
 	return null
 
 
-static func _get_rock_noise() -> FastNoiseLite:
-	if _rock_noise == null:
-		_rock_noise = FastNoiseLite.new()
-		_rock_noise.noise_type = FastNoiseLite.NoiseType.TYPE_SIMPLEX_SMOOTH
-		_rock_noise.seed = 4242
-		_rock_noise.frequency = 1.05
-		_rock_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
-		_rock_noise.fractal_octaves = 2
-	return _rock_noise
+static func _new_rock_noise() -> FastNoiseLite:
+	var noise := FastNoiseLite.new()
+	noise.noise_type = FastNoiseLite.NoiseType.TYPE_SIMPLEX_SMOOTH
+	noise.seed = 4242
+	noise.frequency = 1.05
+	noise.fractal_type = FastNoiseLite.FRACTAL_FBM
+	noise.fractal_octaves = 2
+	return noise
 
 
-static func _get_facet_noise() -> FastNoiseLite:
-	if _facet_noise == null:
-		_facet_noise = FastNoiseLite.new()
-		_facet_noise.noise_type = FastNoiseLite.NoiseType.TYPE_SIMPLEX_SMOOTH
-		_facet_noise.seed = 9191
-		_facet_noise.frequency = 2.2
-		_facet_noise.fractal_type = FastNoiseLite.FRACTAL_NONE
-	return _facet_noise
+static func _new_facet_noise() -> FastNoiseLite:
+	var noise := FastNoiseLite.new()
+	noise.noise_type = FastNoiseLite.NoiseType.TYPE_SIMPLEX_SMOOTH
+	noise.seed = 9191
+	noise.frequency = 2.2
+	noise.fractal_type = FastNoiseLite.FRACTAL_NONE
+	return noise
 
 
 static func _shade_color(c: Color, mult: float, add_v: float) -> Color:
@@ -163,7 +163,55 @@ static func _material_roughness(mat_id: int) -> float:
 		_:                                return 0.86
 
 
-static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfig = null) -> Dictionary:
+static func build_chunk(data: ChunkData, _noise: FastNoiseLite, biome: BiomeConfig = null, use_cap_cache: bool = true) -> Dictionary:
+	var started: int = MineTrace.start()
+	var settings: Dictionary = capture_build_settings(biome, use_cap_cache)
+	var result: Dictionary = calculate_chunk(data, settings, started >= 0)
+	publish_mesh(data, result)
+	if started >= 0:
+		MineTrace.span(&"build_chunk", started, MineTrace.chunk_fields(data.chunk_coord, data.chunk_version))
+	return result
+
+
+# Main thread only. Copy just the settings read by the wall calculation.
+static func capture_build_settings(biome: BiomeConfig, use_cap_cache: bool = true) -> Dictionary:
+	var db: Variant = _db()
+	var world: Dictionary = db.get_world_global() if db != null else {}
+	var ore_colors: Dictionary = {}
+	var ore_emission: Dictionary = {}
+	var ore_archetypes: Dictionary = {}
+	for id: int in ChunkData.MaterialType.values():
+		if ChunkData.is_ore(id):
+			var ore: Dictionary = db.get_ore_by_material(id) if db != null else {}
+			ore_colors[id] = Color(str(ore["color"])) if ore.has("color") else _ore_color(id)
+			ore_emission[id] = float(ore.get("emission_alpha", _ore_emission_alpha(id)))
+			ore_archetypes[id] = int(ore.get("archetype", _ore_archetype(id)))
+	return {
+		"ore_colors": ore_colors, "ore_emission": ore_emission, "ore_archetypes": ore_archetypes,
+		"rock": biome.rock_color if biome else MAT_COLOR_ROCK,
+		"hard": biome.hard_rock_color if biome else MAT_COLOR_HARD_ROCK,
+		"bedrock": biome.bedrock_color if biome else MAT_COLOR_BEDROCK,
+		"floor": biome.floor_primary if biome else Color(0.20, 0.17, 0.15),
+		"detail": _biome_detail_color(biome.level if biome else 1, biome),
+		"scree": biome.scree_chance if biome else BiomeConfig.DEFAULT_SCREE_CHANCE,
+		"max_rocks": int(world.get("max_floor_rocks_per_chunk", MAX_FLOOR_ROCKS)),
+		"max_dust": int(world.get("max_floor_dust_per_chunk", MAX_FLOOR_DUST)),
+		"max_details": int(world.get("max_floor_details_per_chunk", MAX_FLOOR_DETAILS)),
+		"cache_caps": use_cap_cache and _cap_cache_enabled,
+	}
+
+
+# This receives owned data for worker jobs and never accesses scene or render state.
+static func calculate_chunk(data: ChunkData, settings: Dictionary, measure_cap: bool = false) -> Dictionary:
+	var s0_cap_us: int = 0
+	var s0_cap_calls: int = 0
+	# Fill only corners used by a cap. Empty and sparse chunks avoid noise work.
+	var cache_caps: bool = settings["cache_caps"]
+	var cap_corners := PackedVector3Array()
+	var cap_valid := PackedByteArray()
+	if cache_caps:
+		cap_corners.resize(ChunkData.GRID_SIZE * ChunkData.GRID_SIZE)
+		cap_valid.resize(cap_corners.size())
 	var wall_uv := PackedVector2Array()
 	var wall_floor := PackedVector2Array()
 	var vertices: PackedVector3Array = PackedVector3Array()
@@ -187,27 +235,24 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 	var floor_details: Array[Transform3D] = []
 	var floor_detail_colors: PackedColorArray = PackedColorArray()
 
-	var max_rocks: int = MAX_FLOOR_ROCKS
-	var max_dust: int = MAX_FLOOR_DUST
-	var max_details: int = MAX_FLOOR_DETAILS
-	var db: Variant = _db()
-	if db != null:
-		var g: Dictionary = db.get_world_global()
-		max_rocks = int(g.get("max_floor_rocks_per_chunk", max_rocks))
-		max_dust = int(g.get("max_floor_dust_per_chunk", max_dust))
-		max_details = int(g.get("max_floor_details_per_chunk", max_details))
+	var max_rocks: int = settings["max_rocks"]
+	var max_dust: int = settings["max_dust"]
+	var max_details: int = settings["max_details"]
 
 	var chunk_origin := Vector3(
 		data.chunk_coord.x * ChunkData.CHUNK_SIZE,
 		0.0,
 		data.chunk_coord.y * ChunkData.CHUNK_SIZE
 	)
-	var fn: FastNoiseLite = _get_facet_noise()
-	var rock_col: Color = biome.rock_color if biome else MAT_COLOR_ROCK
-	var hard_col: Color = biome.hard_rock_color if biome else MAT_COLOR_HARD_ROCK
-	var dust_base: Color = (biome.floor_primary if biome else Color(0.20, 0.17, 0.15)).lerp(rock_col, 0.35)
-	var biome_lvl: int = biome.level if biome else 1
-	var scree_chance: float = biome.scree_chance if biome else BiomeConfig.DEFAULT_SCREE_CHANCE
+	var fn: FastNoiseLite = _new_facet_noise()
+	var noise: FastNoiseLite = _new_rock_noise()
+	var rock_col: Color = settings["rock"]
+	var hard_col: Color = settings["hard"]
+	var dust_base: Color = (settings["floor"] as Color).lerp(rock_col, 0.35)
+	var scree_chance: float = settings["scree"]
+	var ore_colors: Dictionary = settings["ore_colors"]
+	var ore_emission: Dictionary = settings["ore_emission"]
+	var ore_archetypes: Dictionary = settings["ore_archetypes"]
 
 	for cz in range(ChunkData.CHUNK_SIZE):
 		for cx in range(ChunkData.CHUNK_SIZE):
@@ -221,7 +266,7 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 					continue
 				if Vector2(float(wx_i) + 0.5, float(wz_i) + 0.5).length() <= 3.6:
 					continue
-				if data.get_liquid_level(cx, cz) >= 20:
+				if data.get_liquid_level(cx, cz) >= ChunkData.DECOR_LIQUID_THRESHOLD:
 					continue
 
 				var near_wall: bool = _is_adjacent_to_wall(data, cx, cz)
@@ -260,7 +305,7 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 						var bpos := Vector3(float(cx) + ox_p, _floor_y_at(data, float(cx) + ox_p, float(cz) + oz_p) + 0.055 * bsc, float(cz) + oz_p)
 						var bbasis := Basis.from_euler(Vector3(bpitch, yaw, 0.0)).scaled(Vector3(bsc, bsc * 1.05, bsc))
 						floor_details.append(Transform3D(bbasis, bpos))
-						floor_detail_colors.append(_biome_detail_color(biome_lvl, biome))
+						floor_detail_colors.append(settings["detail"])
 				continue
 
 			var segments: Array = [] if cell_case == 15 else SEGMENT_TABLE[cell_case]
@@ -274,8 +319,8 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 				var mat_id: int = _get_segment_material(data, cx, cz, e1, e2)
 				var edge_mat1 := _wall_edge_material(data, cx, cz, e1)
 				var edge_mat2 := _wall_edge_material(data, cx, cz, e2)
-				var color1 := _wall_color(edge_mat1, biome)
-				var color2 := _wall_color(edge_mat2, biome)
+				var color1 := _wall_color(edge_mat1, settings)
+				var color2 := _wall_color(edge_mat2, settings)
 
 				var fh1: float = _floor_y_at(data, p1_2d.x, p1_2d.z)
 				var fh2: float = _floor_y_at(data, p2_2d.x, p2_2d.z)
@@ -348,9 +393,9 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 				if ChunkData.is_ore(mat_id):
 					var mid: Vector3 = (p1_2d + p2_2d) * 0.5
 					var fh_mid: float = _floor_y_at(data, mid.x, mid.z)
-					var oc: Color = _ore_color(mat_id)
-					var em_alpha: float = _ore_emission_alpha(mat_id)
-					var archetype: int = _ore_archetype(mat_id)
+					var oc: Color = ore_colors[mat_id]
+					var em_alpha: float = ore_emission[mat_id]
+					var archetype: int = ore_archetypes[mat_id]
 					var packed: Color = Color(oc.r, oc.g, oc.b, em_alpha)
 					var sdir: Vector3 = cseg_dir.normalized()
 					var cnorm_yaw: float = atan2(cnorm.x, cnorm.z)
@@ -418,30 +463,49 @@ static func build_chunk(data: ChunkData, noise: FastNoiseLite, biome: BiomeConfi
 								ore_blobs.append(bt)
 								ore_blob_colors.append(packed)
 
-			_add_cap(data, cx, cz, cell_case, noise, chunk_origin, fn, vertices, normals, colors)
+			var s0_cap: int = Time.get_ticks_usec() if measure_cap else -1
+			if cache_caps:
+				_add_cap_cached(data, cx, cz, cell_case, noise, chunk_origin, fn, cap_corners, cap_valid, vertices, normals, colors)
+			else:
+				_add_cap(data, cx, cz, cell_case, noise, chunk_origin, fn, vertices, normals, colors)
+			if s0_cap >= 0:
+				s0_cap_us += Time.get_ticks_usec() - s0_cap
+				s0_cap_calls += 1
 			wall_uv.resize(vertices.size())
 			wall_floor.resize(vertices.size())
 
 	_add_wall_scree(data, scree_sites, rock_col, hard_col, max_rocks, floor_rocks, floor_rock_colors)
 
-	var mesh := ArrayMesh.new()
-	if vertices.size() == 0:
-		return _pack_result(mesh, collision_verts, ore_crystals, ore_crystal_colors,
-			ore_metals, ore_metal_colors, ore_blobs, ore_blob_colors, ore_lights,
-			floor_rocks, floor_rock_colors, floor_dust, floor_dust_colors, floor_details, floor_detail_colors)
-
 	var arrays: Array = []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = vertices
-	arrays[Mesh.ARRAY_NORMAL] = normals
-	arrays[Mesh.ARRAY_COLOR] = colors
-	arrays[Mesh.ARRAY_TEX_UV] = wall_uv
-	arrays[Mesh.ARRAY_TEX_UV2] = wall_floor
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-
-	return _pack_result(mesh, collision_verts, ore_crystals, ore_crystal_colors,
+	if not vertices.is_empty():
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = vertices
+		arrays[Mesh.ARRAY_NORMAL] = normals
+		arrays[Mesh.ARRAY_COLOR] = colors
+		arrays[Mesh.ARRAY_TEX_UV] = wall_uv
+		arrays[Mesh.ARRAY_TEX_UV2] = wall_floor
+	var result: Dictionary = _pack_result(arrays, collision_verts, ore_crystals, ore_crystal_colors,
 		ore_metals, ore_metal_colors, ore_blobs, ore_blob_colors, ore_lights,
 		floor_rocks, floor_rock_colors, floor_dust, floor_dust_colors, floor_details, floor_detail_colors)
+	if measure_cap and not arrays.is_empty():
+		result["cap_stats"] = {"duration_us": s0_cap_us, "calls": s0_cap_calls}
+	return result
+
+
+static func publish_mesh(data: ChunkData, result: Dictionary) -> void:
+	var arrays: Array = result["surface_arrays"]
+	result.erase("surface_arrays")
+	var cap_stats: Dictionary = result.get("cap_stats", {})
+	result.erase("cap_stats")
+	var mesh := ArrayMesh.new()
+	if not arrays.is_empty():
+		if MineTrace.enabled and not cap_stats.is_empty():
+			MineTrace.mark(&"cap_total", MineTrace.chunk_fields(data.chunk_coord, data.chunk_version).merged(cap_stats))
+		var started: int = MineTrace.start()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		if started >= 0:
+			MineTrace.span(&"array_mesh_build_chunk", started, MineTrace.chunk_fields(data.chunk_coord, data.chunk_version))
+	result["mesh"] = mesh
 
 
 # Интерполяция по диагонали 00–11 из build_floor_mesh.
@@ -487,7 +551,7 @@ static func _add_wall_scree(data: ChunkData, sites: Array[Vector4], rock: Color,
 				continue
 			var gx := roundi(pos.x)
 			var gz := roundi(pos.y)
-			if data.get_density(gx, gz) >= ISO_LEVEL or data.get_liquid_level(gx, gz) >= 20:
+			if data.get_density(gx, gz) >= ISO_LEVEL or data.get_liquid_level(gx, gz) >= ChunkData.DECOR_LIQUID_THRESHOLD:
 				continue
 			var yaw := _decor_hash(wx, wz, salt + 3) * TAU
 			var tilt := (_decor_hash(wx, wz, salt + 4) - 0.5) * 0.55
@@ -525,7 +589,7 @@ static func _biome_detail_color(lvl: int, biome: BiomeConfig) -> Color:
 
 
 static func _pack_result(
-	mesh: ArrayMesh,
+	arrays: Array,
 	collision_verts: PackedVector3Array,
 	crystals: Array[Transform3D], crystal_cols: PackedColorArray,
 	metals: Array[Transform3D], metal_cols: PackedColorArray,
@@ -541,7 +605,7 @@ static func _pack_result(
 		all_t.append_array(pair[0] as Array[Transform3D])
 		all_c.append_array(pair[1] as PackedColorArray)
 	return {
-		"mesh": mesh,
+		"surface_arrays": arrays,
 		"collision_faces": collision_verts,
 		"ore_transforms": all_t,
 		"ore_colors": all_c,
@@ -562,11 +626,6 @@ static func _pack_result(
 
 
 static func _ore_archetype(mat_id: int) -> int:
-	var db: Variant = _db()
-	if db != null:
-		var od: Dictionary = db.get_ore_by_material(mat_id)
-		if od.has("archetype"):
-			return int(od["archetype"])
 	match mat_id:
 		ChunkData.MaterialType.ORE_LUMIT, ChunkData.MaterialType.ORE_KRIOLIT, ChunkData.MaterialType.ORE_SINGULIT:
 			return 0
@@ -577,11 +636,6 @@ static func _ore_archetype(mat_id: int) -> int:
 
 
 static func _ore_emission_alpha(mat_id: int) -> float:
-	var db: Variant = _db()
-	if db != null:
-		var od: Dictionary = db.get_ore_by_material(mat_id)
-		if od.has("emission_alpha"):
-			return float(od["emission_alpha"])
 	match mat_id:
 		ChunkData.MaterialType.ORE_LUMIT:     return 0.90
 		ChunkData.MaterialType.ORE_SINGULIT:  return 1.00
@@ -608,6 +662,15 @@ static func _liquid_y(data: ChunkData, gx: int, gz: int, level: int, depth: floa
 # Меш и коллизия пола по floor_height (узел сетки = вершина). Строится на ВСЕ ячейки,
 # даже под породой: пол строится один раз, а стену потом можно выкопать.
 static func build_floor_mesh(data: ChunkData) -> Dictionary:
+	var s0_started: int = MineTrace.start()
+	var result: Dictionary = calculate_floor_mesh(data)
+	publish_floor_mesh(data, result)
+	if s0_started >= 0:
+		MineTrace.span(&"build_floor_mesh", s0_started, MineTrace.chunk_fields(data.chunk_coord, data.chunk_version))
+	return result
+
+
+static func calculate_floor_mesh(data: ChunkData) -> Dictionary:
 	var gs: int = ChunkData.GRID_SIZE
 	var cs_i: int = ChunkData.CHUNK_SIZE
 	var verts := PackedVector3Array()
@@ -649,12 +712,21 @@ static func build_floor_mesh(data: ChunkData) -> Dictionary:
 	arrays[Mesh.ARRAY_NORMAL] = norms
 	arrays[Mesh.ARRAY_TEX_UV] = uvs
 	arrays[Mesh.ARRAY_INDEX] = indices
+	return {"arrays": arrays, "collision_faces": faces}
+
+
+static func publish_floor_mesh(data: ChunkData, result: Dictionary) -> void:
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	return {"mesh": mesh, "collision_faces": faces}
+	var started: int = MineTrace.start()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, result["arrays"])
+	result.erase("arrays")
+	result["mesh"] = mesh
+	if started >= 0:
+		MineTrace.span(&"array_mesh_build_floor_mesh", started, MineTrace.chunk_fields(data.chunk_coord, data.chunk_version))
 
 
 static func build_liquid_mesh(data: ChunkData) -> ArrayMesh:
+	var s0_started: int = MineTrace.start()
 	var db: Variant = _db()
 	var depth := float(db.get_world_global().get("water_full_depth", 1.25)) if db != null else 1.25
 	var vertices: PackedVector3Array = PackedVector3Array()
@@ -708,6 +780,8 @@ static func build_liquid_mesh(data: ChunkData) -> ArrayMesh:
 
 	var mesh := ArrayMesh.new()
 	if vertices.size() == 0:
+		if s0_started >= 0:
+			MineTrace.span(&"build_liquid_mesh", s0_started, MineTrace.chunk_fields(data.chunk_coord, data.chunk_version))
 		return mesh
 
 	var arrays: Array = []
@@ -715,7 +789,12 @@ static func build_liquid_mesh(data: ChunkData) -> ArrayMesh:
 	arrays[Mesh.ARRAY_VERTEX] = vertices
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_COLOR] = colors
+	var s0_upload: int = MineTrace.start()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	if s0_upload >= 0:
+		MineTrace.span(&"array_mesh_build_liquid_mesh", s0_upload, MineTrace.chunk_fields(data.chunk_coord, data.chunk_version))
+	if s0_started >= 0:
+		MineTrace.span(&"build_liquid_mesh", s0_started, MineTrace.chunk_fields(data.chunk_coord, data.chunk_version))
 	return mesh
 
 
@@ -729,8 +808,8 @@ static func _wall_edge_material(data: ChunkData, cx: int, cz: int, edge: int) ->
 	return ChunkData.MaterialType.ROCK
 
 
-static func _wall_color(mat: int, biome: BiomeConfig) -> Color:
-	var color := _material_color(mat, biome)
+static func _wall_color(mat: int, settings: Dictionary) -> Color:
+	var color := _material_color(mat, settings)
 	color.a = _material_roughness(mat)
 	return color
 
@@ -771,10 +850,9 @@ static func _lerp_factor(da: float, db: float) -> float:
 	return clampf((ISO_LEVEL - da) / (db - da), 0.0, 1.0)
 
 
-static func _offset_noise(base: Vector3, y: float, _noise: FastNoiseLite, strength: float, world_origin: Vector3 = Vector3.ZERO) -> Vector3:
+static func _offset_noise(base: Vector3, y: float, rn: FastNoiseLite, strength: float, world_origin: Vector3 = Vector3.ZERO) -> Vector3:
 	if strength <= 0.0:
 		return Vector3(base.x, y, base.z)
-	var rn: FastNoiseLite = _get_rock_noise()
 	var wx: float = base.x + world_origin.x
 	var wz: float = base.z + world_origin.z
 	var dx: float = rn.get_noise_3d(wx, y * 1.6, wz)
@@ -786,11 +864,6 @@ static func _offset_noise(base: Vector3, y: float, _noise: FastNoiseLite, streng
 
 
 static func _ore_color(mat_id: int) -> Color:
-	var db: Variant = _db()
-	if db != null:
-		var od: Dictionary = db.get_ore_by_material(mat_id)
-		if od.has("color"):
-			return Color(str(od["color"]))
 	match mat_id:
 		ChunkData.MaterialType.ORE_LUMIT:     return Color(0.10, 0.72, 1.00)
 		ChunkData.MaterialType.ORE_VYAZNIK:   return Color(0.38, 0.82, 0.14)
@@ -804,17 +877,17 @@ static func _ore_color(mat_id: int) -> Color:
 		_:                                    return Color(0.30, 0.30, 0.30)
 
 
-static func _material_color(mat_id: int, biome: BiomeConfig = null) -> Color:
+static func _material_color(mat_id: int, settings: Dictionary) -> Color:
 	if ChunkData.is_ore(mat_id):
-		var rock: Color = biome.rock_color if biome else MAT_COLOR_ROCK
-		return rock.lerp(_ore_color(mat_id), 0.45)
+		var rock: Color = settings["rock"]
+		return rock.lerp(settings["ore_colors"][mat_id], 0.45)
 	match mat_id:
 		ChunkData.MaterialType.ROCK:
-			return biome.rock_color if biome else MAT_COLOR_ROCK
+			return settings["rock"]
 		ChunkData.MaterialType.HARD_ROCK:
-			return biome.hard_rock_color if biome else MAT_COLOR_HARD_ROCK
+			return settings["hard"]
 		ChunkData.MaterialType.BEDROCK:
-			return biome.bedrock_color if biome else MAT_COLOR_BEDROCK
+			return settings["bedrock"]
 		ChunkData.MaterialType.SLAG:
 			return MAT_COLOR_SLAG
 		ChunkData.MaterialType.BASALT:
@@ -853,6 +926,62 @@ static func _edge_corners(edge: int) -> Array:
 		_: return []
 
 
+static func _add_cap_cached(
+	data: ChunkData,
+	cx: int, cz: int,
+	cell_case: int,
+	noise: FastNoiseLite,
+	chunk_origin: Vector3,
+	fn: FastNoiseLite,
+	cap_corners: PackedVector3Array,
+	cap_valid: PackedByteArray,
+	vertices: PackedVector3Array,
+	normals: PackedVector3Array,
+	colors: PackedColorArray,
+) -> void:
+	if cell_case == 0 or not CAP_TABLE.has(cell_case):
+		return
+
+	for polygon_raw in CAP_TABLE[cell_case]:
+		var poly_size: int = polygon_raw.size() / 2
+		if poly_size < 3:
+			continue
+		var poly_verts: PackedVector3Array = PackedVector3Array()
+		for vi in range(poly_size):
+			var typ: int = polygon_raw[vi * 2]
+			var idx: int = polygon_raw[vi * 2 + 1]
+			var cp: Vector3
+			if typ == 0:
+				var corner_index: int = cz * ChunkData.GRID_SIZE + cx + CAP_CORNER_OFFSETS[idx]
+				if cap_valid[corner_index] == 0:
+					var x: int = cx + int(idx == 1 or idx == 2)
+					var z: int = cz + int(idx >= 2)
+					var pos := Vector3(x, 0.0, z)
+					cp = _offset_noise(pos, CAP_Y, noise, LAYER_STRENGTH[-1], chunk_origin)
+					cp.y = _wall_top(_floor_y_at(data, pos.x, pos.z))
+					cap_corners[corner_index] = cp
+					cap_valid[corner_index] = 1
+				else:
+					cp = cap_corners[corner_index]
+			else:
+				var pos: Vector3 = _edge_point_world(data, cx, cz, idx)
+				cp = _offset_noise(pos, CAP_Y, noise, LAYER_STRENGTH[-1], chunk_origin)
+				cp.y = _wall_top(_floor_y_at(data, pos.x, pos.z))
+			poly_verts.append(cp)
+
+		var anchor: Vector3 = poly_verts[0]
+		for vi in range(1, poly_size - 1):
+			var v1: Vector3 = poly_verts[vi]
+			var v2: Vector3 = poly_verts[vi + 1]
+			var tc: Vector3 = (anchor + v1 + v2) / 3.0 + chunk_origin
+			var cv: float = fn.get_noise_3d(tc.x * 0.6, 0.0, tc.z * 0.6) * 0.022
+			var cap_col: Color = _shade_color(CAP_COLOR, 1.0, cv)
+			vertices.append(anchor); vertices.append(v1); vertices.append(v2)
+			normals.append(Vector3.UP); normals.append(Vector3.UP); normals.append(Vector3.UP)
+			colors.append(cap_col); colors.append(cap_col); colors.append(cap_col)
+
+
+# Control path retained for geometry comparisons and --mine-s2-off.
 static func _add_cap(
 	data: ChunkData,
 	cx: int, cz: int,

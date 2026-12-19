@@ -101,6 +101,24 @@ func _buff_cfg() -> Dictionary:
 	return db.get_rpg_section("buffs") if db != null else {}
 
 
+func get_effect_definition(effect_id: String) -> Dictionary:
+	var db: Variant = _db()
+	if db == null:
+		return {}
+	return db.get_rpg_section("status_effects").get(effect_id, {})
+
+
+func try_apply_effect(effect_id: String) -> bool:
+	var definition: Dictionary = get_effect_definition(effect_id)
+	var duration: float = float(definition.get("duration_sec", 0.0))
+	if duration <= 0.0 or is_dead:
+		return false
+	if definition.get("reapply", "refresh") == "extend":
+		duration += get_buff_time_remaining(effect_id)
+	apply_buff(effect_id, duration)
+	return true
+
+
 func bind_inventory(inv: InventoryComponent) -> void:
 	inventory = inv
 
@@ -280,7 +298,7 @@ func get_speed_multiplier(carry_weight_ratio: float) -> float:
 		mult *= float(scfg.get("hungry_speed_mult", 0.80))
 
 	if active_buffs.has("adrenaline"):
-		mult *= (1.0 + float(bcfg.get("adrenaline_speed_bonus", ADRENALINE_SPEED_BONUS)))
+		mult *= (1.0 + float(get_effect_definition("adrenaline").get("speed_bonus", bcfg.get("adrenaline_speed_bonus", ADRENALINE_SPEED_BONUS))))
 
 	if player_stats:
 		mult *= float(_cached_enc.get("speed_mult", 1.0)) * player_stats.get_agility_speed_mult()
@@ -294,7 +312,7 @@ func get_dig_multiplier() -> float:
 	var bcfg: Dictionary = _buff_cfg()
 	var mult: float = 1.0
 	if active_buffs.has("adrenaline"):
-		mult *= (1.0 + float(bcfg.get("adrenaline_dig_bonus", ADRENALINE_DIG_BONUS)))
+		mult *= (1.0 + float(get_effect_definition("adrenaline").get("dig_bonus", bcfg.get("adrenaline_dig_bonus", ADRENALINE_DIG_BONUS))))
 	if player_stats:
 		mult *= player_stats.get_dig_speed_mult()
 	return mult
@@ -305,10 +323,9 @@ func get_dig_multiplier() -> float:
 func sync_stat_buffs() -> void:
 	if player_stats == null:
 		return
-	var definitions: Dictionary = _buff_cfg().get("stat_buffs", {})
 	var bonuses: Dictionary = {}
 	for buff_id: String in active_buffs:
-		var definition: Dictionary = definitions.get(buff_id, {})
+		var definition: Dictionary = get_effect_definition(buff_id)
 		var values: Dictionary = definition.get("stats", {})
 		for stat_id: String in values:
 			bonuses[stat_id] = int(bonuses.get(stat_id, 0)) + int(values[stat_id])
@@ -318,13 +335,10 @@ func sync_stat_buffs() -> void:
 
 
 func apply_configured_stat_buff(buff_id: String) -> bool:
-	var definitions: Dictionary = _buff_cfg().get("stat_buffs", {})
-	var definition: Dictionary = definitions.get(buff_id, {})
-	var duration: float = float(definition.get("duration_sec", 0.0))
-	if buff_id.is_empty() or duration <= 0.0:
+	var definition: Dictionary = get_effect_definition(buff_id)
+	if (definition.get("stats", {}) as Dictionary).is_empty():
 		return false
-	apply_buff(buff_id, duration)
-	return true
+	return try_apply_effect(buff_id)
 
 
 func apply_buff(buff_id: String, duration: float) -> void:
@@ -513,7 +527,6 @@ func _tick_buffs(delta: float) -> bool:
 			expired.append(buff_id)
 		else:
 			active_buffs[buff_id] = remaining
-			changed = true
 
 	for expired_id: String in expired:
 		active_buffs.erase(expired_id)

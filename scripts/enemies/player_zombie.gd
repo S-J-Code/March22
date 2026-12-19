@@ -38,9 +38,14 @@ var _rig: PlayerModelRig
 var _flash: SpotLight3D
 var _zone_decal: MeshInstance3D
 var _zone_mat: ShaderMaterial
+static var _gas_draw_mesh: QuadMesh
+static var _gas_process_template: ParticleProcessMaterial
+static var _visuals_warmed: bool = false
 var _gas_particles: GPUParticles3D
 var _blink_t: float = 0.0
 var _zone_active: bool = true
+var _waiting_for_ground: bool = false
+var _ground_retry_timer: float = 0.0
 
 signal doppelganger_killed(level_num: int)
 var _ambient_glow: OmniLight3D
@@ -159,20 +164,31 @@ func _build_gas_particles(root: Node3D) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 
-	_gas_particles = GPUParticles3D.new()
-	_gas_particles.name = "InfectedGas"
-	_gas_particles.amount = 44
-	_gas_particles.lifetime = 2.6
-	_gas_particles.preprocess = 1.2
-	_gas_particles.emitting = true
-	_gas_particles.visibility_aabb = AABB(
-		Vector3(-infected_radius, -0.5, -infected_radius),
-		Vector3(infected_radius * 2.0, 3.0, infected_radius * 2.0)
-	)
+	_gas_particles = _make_gas_emitter(infected_radius)
+	root.add_child(_gas_particles)
 
+
+static func _make_gas_emitter(radius: float) -> GPUParticles3D:
+	if _gas_draw_mesh == null:
+		_prepare_gas_resources()
+	var particles := GPUParticles3D.new()
+	particles.name = "InfectedGas"
+	particles.amount = 44
+	particles.lifetime = 2.6
+	particles.preprocess = 1.2
+	particles.emitting = true
+	particles.visibility_aabb = AABB(Vector3(-radius, -0.5, -radius), Vector3(radius * 2.0, 3.0, radius * 2.0))
+	var pm := _gas_process_template.duplicate() as ParticleProcessMaterial
+	pm.emission_box_extents = Vector3(radius * 0.72, 0.15, radius * 0.72)
+	particles.process_material = pm
+	particles.draw_pass_1 = _gas_draw_mesh
+	return particles
+
+
+static func _prepare_gas_resources() -> void:
 	var pm := ParticleProcessMaterial.new()
 	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	pm.emission_box_extents = Vector3(infected_radius * 0.72, 0.15, infected_radius * 0.72)
+	pm.emission_box_extents = Vector3(1.0, 0.15, 1.0)
 	pm.direction = Vector3(0.0, 1.0, 0.0)
 	pm.spread = 180.0
 	pm.gravity = Vector3(0.0, 0.35, 0.0)
@@ -188,8 +204,7 @@ func _build_gas_particles(root: Node3D) -> void:
 	var ramp := GradientTexture1D.new()
 	ramp.gradient = grad
 	pm.color_ramp = ramp
-	_gas_particles.process_material = pm
-
+	_gas_process_template = pm
 	var draw_mesh := QuadMesh.new()
 	draw_mesh.size = Vector2(1.4, 1.4)
 	var dm := StandardMaterial3D.new()
@@ -201,11 +216,35 @@ func _build_gas_particles(root: Node3D) -> void:
 	dm.albedo_texture = _make_soft_particle_texture()
 	dm.albedo_color = Color.WHITE
 	draw_mesh.material = dm
-	_gas_particles.draw_pass_1 = draw_mesh
-	root.add_child(_gas_particles)
+	_gas_draw_mesh = draw_mesh
 
 
-func _make_soft_particle_texture() -> GradientTexture2D:
+static func warmup_visuals(host: Node3D, camera: Camera3D) -> void:
+	if _visuals_warmed or camera == null or DisplayServer.get_name() == "headless":
+		return
+	_visuals_warmed = true
+	var warmup := Node3D.new()
+	warmup.name = "ZombieVisualWarmup"
+	host.add_child(warmup)
+	warmup.global_position = camera.global_position - camera.global_transform.basis.z * 2.5
+	warmup.scale = Vector3.ONE * 0.002
+	var rig := PlayerModelRigGLB.new()
+	rig.use_custom_idle = false
+	rig.use_custom_walk = false
+	warmup.add_child(rig)
+	rig.apply_zombie_visuals()
+	var gas: GPUParticles3D = _make_gas_emitter(1.0)
+	gas.local_coords = true
+	warmup.add_child(gas)
+	var tree: SceneTree = host.get_tree()
+	for draw in range(3):
+		await tree.process_frame
+		if not is_instance_valid(warmup):
+			return
+	warmup.queue_free()
+
+
+static func _make_soft_particle_texture() -> GradientTexture2D:
 	var grad := Gradient.new()
 	grad.set_color(0, Color(1.0, 1.0, 1.0, 0.85))
 	grad.set_color(1, Color(1.0, 1.0, 1.0, 0.0))
@@ -431,7 +470,49 @@ func _drop_orphan_backpack_items() -> void:
 # ═══════════════════════════════════════════════════════════════
 #  Рывок на стамине
 # ═══════════════════════════════════════════════════════════════
+func prepare_ground_spawn() -> void:
+	_waiting_for_ground = true
+	_ground_retry_timer = 0.0
+	if _model != null:
+		_model.visible = false
+	_try_align_to_ground()
+
+
+func is_waiting_for_ground() -> bool:
+	return _waiting_for_ground
+
+
+func _try_align_to_ground() -> bool:
+	if world_manager == null or not is_instance_valid(world_manager):
+		return false
+	var point: Variant = world_manager.find_active_ground_spawn(global_position, 0.38)
+	if not (point is Vector3):
+		return false
+	var ground: Vector3 = point
+	global_position = ground + Vector3.UP * spawn_height
+	home_position = global_position
+	velocity = Vector3.ZERO
+	_waiting_for_ground = false
+	if _model != null:
+		_model.visible = true
+	return true
+
+
 func _physics_process(delta: float) -> void:
+	if state == State.DEAD:
+		return
+	if not is_network_puppet and world_manager != null and is_instance_valid(world_manager):
+		if not world_manager.has_active_floor_at(global_position):
+			_waiting_for_ground = true
+			if _model != null:
+				_model.visible = false
+		if _waiting_for_ground:
+			_ground_retry_timer -= delta
+			if _ground_retry_timer <= 0.0:
+				_ground_retry_timer = 0.5
+				if _try_align_to_ground() and net_id <= 0:
+					world_manager._publish_enemy_spawn(self)
+			return
 	if state != State.DEAD:
 		_update_sprint_state(delta)
 	super._physics_process(delta)
@@ -470,7 +551,7 @@ func _play_strike_fx(hit: bool) -> void:
 #  Кадровая логика: фонарик, анимация, заражённая зона
 # ═══════════════════════════════════════════════════════════════
 func _process(delta: float) -> void:
-	if state == State.DEAD:
+	if state == State.DEAD or _waiting_for_ground:
 		return
 	_strike_anim_t = maxf(0.0, _strike_anim_t - delta)
 	_blink_t += delta
@@ -567,6 +648,9 @@ func apply_dismembered_corpse_visuals() -> void:
 
 
 func restore_as_corpse(pos: Vector3, yaw: float, slots: Array[Dictionary]) -> void:
+	_waiting_for_ground = false
+	if _model != null:
+		_model.visible = true
 	_zone_active = false
 	visible = true
 	if _rig:

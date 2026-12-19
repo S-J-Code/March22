@@ -20,6 +20,7 @@ var _death_overlay: ColorRect
 var _death_card: PanelContainer
 var _death_note_lbl: Label
 var _spectator_hint: Label
+var _spectator_exit_btn: Button
 var _respawn_btn: Button
 var _menu_btn: Button
 var _death_shown: bool = false
@@ -55,8 +56,8 @@ func _build_suffocation_banner() -> void:
 	_warn_panel.custom_minimum_size = Vector2(540, 0)
 	_warn_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_warn_style = UITheme.make_box(
-		Color(0.11, 0.025, 0.035, 0.94),
-		Color(0.92, 0.22, 0.20, 0.95),
+		Color(0.22, 0.075, 0.01, 0.96),
+		Color(1.0, 0.48, 0.05, 1.0),
 		2, 8, 22, 12
 	)
 	_warn_panel.add_theme_stylebox_override("panel", _warn_style)
@@ -71,7 +72,7 @@ func _build_suffocation_banner() -> void:
 	_warn_title.text = "⚠  КИСЛОРОД ИСЧЕРПАН — УДУШЬЕ  ⚠"
 	_warn_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_warn_title.add_theme_font_size_override("font_size", 18)
-	_warn_title.modulate = Color(1.0, 0.36, 0.30)
+	_warn_title.modulate = Color(1.0, 0.65, 0.16)
 	vb.add_child(_warn_title)
 
 	_warn_timer_lbl = Label.new()
@@ -120,6 +121,17 @@ func _build_death_overlay() -> void:
 	_spectator_hint.visible = false
 	_spectator_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_spectator_hint)
+
+	_spectator_exit_btn = Button.new()
+	_spectator_exit_btn.text = "Выйти в меню"
+	_spectator_exit_btn.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_spectator_exit_btn.offset_left = -100.0
+	_spectator_exit_btn.offset_right = 100.0
+	_spectator_exit_btn.offset_top = -72.0
+	_spectator_exit_btn.offset_bottom = -24.0
+	_spectator_exit_btn.visible = false
+	_spectator_exit_btn.pressed.connect(func(): main_menu_requested.emit())
+	add_child(_spectator_exit_btn)
 
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -216,8 +228,8 @@ func _process(delta: float) -> void:
 	if _warn_active and _warn_wrap.visible:
 		_warn_pulse += delta * 6.5
 		var p: float = 0.5 + 0.5 * sin(_warn_pulse)
-		_warn_style.border_color = Color(0.95, 0.18 + p * 0.24, 0.16 + p * 0.14, 0.75 + p * 0.25)
-		_warn_title.modulate = Color(1.0, 0.28 + p * 0.30, 0.24 + p * 0.18)
+		_warn_style.border_color = Color(1.0, 0.42 + p * 0.18, 0.03, 0.85 + p * 0.15)
+		_warn_title.modulate = Color(1.0, 0.55 + p * 0.20, 0.12)
 
 
 func update_suffocation(active: bool, time_left: float, total: float) -> void:
@@ -236,6 +248,8 @@ func update_suffocation(active: bool, time_left: float, total: float) -> void:
 
 func show_death(mine_level: int, spectator: bool = false) -> void:
 	_death_shown = true
+	_spectator_exit_btn.visible = spectator
+	_spectator_exit_btn.disabled = true
 	_warn_active = false
 	_warn_wrap.visible = false
 
@@ -281,6 +295,7 @@ func hide_all() -> void:
 	_warn_active = false
 	_warn_wrap.visible = false
 	_spectator_hint.visible = false
+	_spectator_exit_btn.visible = false
 	_death_card.visible = true
 	_death_overlay.color = Color(0.015, 0.02, 0.028, 0.88)
 	_death_overlay.visible = false
@@ -290,3 +305,8 @@ func hide_all() -> void:
 
 func is_death_shown() -> bool:
 	return _death_shown
+
+
+func allow_spectator_exit() -> void:
+	if _death_shown and _spectator_exit_btn.visible:
+		_spectator_exit_btn.disabled = false

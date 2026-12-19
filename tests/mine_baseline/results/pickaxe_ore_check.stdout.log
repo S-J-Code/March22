@@ -1,0 +1,35 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+  OK   3D модель ore_lumit
+  OK   ore_lumit: 3 гранёных шпилей
+  OK   ore_lumit: каменная подложка
+  OK   ore_lumit: свечение кристаллов >= 0.65
+  OK   3D модель ore_vyaznik
+  OK   ore_vyaznik: 4 капли-пузыря
+  OK   ore_vyaznik: свечение натёка >= 0.40
+  OK   3D модель ore_aurit
+  OK   ore_aurit: 3+ бруска металла
+  OK   ore_aurit: metallic >= 0.75
+  OK   ore_aurit: золотые жилы светятся
+  OK   3D модель ore_korit
+  OK   ore_korit: 3+ бруска металла
+  OK   ore_korit: metallic >= 0.75
+  OK   3D модель ore_valf
+  OK   ore_valf: 3+ бруска металла
+  OK   ore_valf: metallic >= 0.75
+  OK   3D модель ore_piroklast
+  OK   ore_piroklast: 3+ бруска металла
+  OK   ore_piroklast: metallic >= 0.75
+  OK   ore_piroklast: раскалённое ядро
+  OK   3D модель ore_kriolit
+  OK   ore_kriolit: 4 гранёных шпилей
+  OK   ore_kriolit: каменная подложка
+  OK   ore_kriolit: свечение кристаллов >= 0.65
+  OK   3D модель ore_nekrit
+  OK   ore_nekrit: 4 капли-пузыря
+  OK   ore_nekrit: свечение натёка >= 0.40
+  OK   ore_nekrit: тёмные шипы
+  OK   3D модель ore_singulit
+  OK   ore_singulit: 4 гранёных шпилей
+  OK   ore_singulit: каменная подложка
+  OK   ore_singulit: свечение кристаллов >= 0.65

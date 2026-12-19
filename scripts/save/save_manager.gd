@@ -533,7 +533,9 @@ func capture_player_survival(surv: SuitSurvivalComponent) -> void:
 		"food": snappedf(surv.food, 0.1),
 		"water": snappedf(surv.water, 0.1),
 		"stamina": snappedf(surv.stamina, 0.1),
+		"is_exhausted": surv.is_exhausted,
 		"active_buffs": buffs_copy,
+		"effects_schema": 1,
 		"suffocation_timer": surv.suffocation_timer,
 		"spore_contamination": snappedf(surv.spore_contamination, 0.01),
 	}
@@ -564,8 +566,13 @@ func restore_player_survival(surv: SuitSurvivalComponent) -> void:
 				# Старый коагулянт защищал от утечек и спор.
 				if str(k) == "coagulant" and not saved.has("suffocation_timer"):
 					continue
+				var definition: Dictionary = surv.get_effect_definition(str(k))
+				if definition.is_empty() or typeof(raw_buffs[k]) not in [TYPE_INT, TYPE_FLOAT]:
+					continue
 				var rem: float = float(raw_buffs[k])
-				if rem > 0.0:
+				if is_finite(rem) and rem > 0.0:
+					if definition.get("reapply", "refresh") == "refresh":
+						rem = minf(rem, float(definition.get("duration_sec", rem)))
 					surv.active_buffs[str(k)] = rem
 		surv.spore_contamination = clampf(float(saved.get("spore_contamination", 0.0)), 0.0, 1.0)
 
@@ -580,7 +587,7 @@ func restore_player_survival(surv: SuitSurvivalComponent) -> void:
 		surv.battery = bf.x
 		surv.max_battery = maxf(bf.y, 1.0)
 	surv.is_sprinting = false
-	surv.is_exhausted = false
+	surv.is_exhausted = bool(saved.get("is_exhausted", surv.stamina <= 0.0))
 	surv.sprint_intent = false
 	surv.is_dead = false
 	surv.restore_suffocation_timer(float(saved.get("suffocation_timer", 0.0)))

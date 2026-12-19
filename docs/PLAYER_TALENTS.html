@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>March22 · Таланты · Пример распределения</title>
+<style>
+*{box-sizing:border-box}body{background:radial-gradient(ellipse at top,#20353c,#0b1116 72%);color:#eaf2f3;font:16px/1.45 "Segoe UI",sans-serif;margin:0;min-height:100vh}main{max-width:1100px;margin:auto;padding:4vh 24px}header,nav,.row,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}small,label{color:#a4bbc4;font-size:13px}header small,label{letter-spacing:1.7px;text-transform:uppercase}h1,h2,p{margin:6px 0 12px}h1{font-size:34px}nav,article,footer,.branch{background:#132128;border:1px solid #33444e;border-radius:12px;padding:20px}nav{margin:14px 0}nav b{display:block;font:600 24px monospace}section{display:grid;grid-template-columns:42% 1fr;gap:14px}aside{display:grid;gap:10px}button{font:inherit;color:inherit;background:#22353f;border:1px solid #425864;border-radius:7px;padding:8px 13px;cursor:pointer}button:hover:enabled,button:focus-visible{outline:2px solid #cef3ff}button:disabled{opacity:.42;cursor:default}.branch{text-align:left;width:100%;border-left:4px solid var(--c)}.on{border-color:var(--c);background:#1d3038}.branch strong,h2{color:var(--c);font-size:21px}.track{height:9px;background:#071116;margin:13px 0;position:relative}.track i{display:block;height:100%;background:var(--c)}.track em{position:absolute;top:0;height:100%;width:2px;background:#10191d}.perk{border-left:2px solid var(--c);background:#0e191f;padding:12px;margin:16px 0}.perk b{color:var(--c)}#actions{display:flex;flex-wrap:wrap;gap:7px}footer{margin:14px 0;background:#1d2328}#risk{color:#ffc397}#apply{background:#a1efd4;color:#0c2725;font-weight:700}#note{min-height:24px;color:#ffdb98;margin:8px 0}#plan{font-family:monospace;font-size:15px} @media(max-width:760px){section{grid-template-columns:1fr}main{padding:12px}}
+</style>
+<main>
+<header><div><small>March22 &nbsp; / &nbsp; Инвентарь &nbsp; / &nbsp; Макет</small><h1>Таланты</h1></div><div><button id="mode"></button> <button id="reset">Сначала</button></div></header>
+<nav id="summary"></nav>
+<section><aside id="list"></aside><article id="detail"></article></section>
+<div id="note" role="status"></div>
+<footer><div><label>Если погибнете</label><div id="risk"></div></div><div><button id="undo">Отменить</button> <button id="apply">Применить</button></div></footer>
+<div class="row"><small>Учебный профиль • изменения остаются в этой вкладке до перезагрузки</small><div><button id="gain">Рейд +200 XP</button> <button id="death">Симулировать смерть</button></div></div>
+</main>
+<script>
+const $=id=>document.getElementById(id), names=['Сила','Ловкость','Инженерия'],colors=['#ffc280','#71e1cb','#8abfff'],perks=['Заслон','Эхолокация','Полевая мастерская'],info=['5 с защиты от фронтальных атак. Вам −40% урона, союзникам за спиной −20%. Откат 45 с.','Слушайте 4 с. До трёх движущихся врагов в 16 м за стенами. Откат 30 с.','В рейде можно собрать огонь или заплату из личных материалов. Две сборки за вылазку.'],T=[0,20,60,120,200,320,480,700,1000,1360].map(x=>x*1000)
+const fmt=x=>(x/1000).toLocaleString('ru-RU',{maximumFractionDigits:3}),sum=a=>a.reduce((x,y)=>x+y,0),rank=x=>T.filter(t=>x>=t).length,loss=x=>Math.floor(x*3/4),limit=(a,i)=>Math.min(T[9],40000+3*Math.min(...a.filter((_,j)=>j!==i))),active=a=>perks[a.findIndex(x=>x>=T[8])]||'Нет'
+let a,b,free,i,raid
+function reset(){a=[960000,310000,400000];free=150000;i=0;raid=false;b=a.slice();render()}
+function stats(j,n){let k=n-1;return [(20+1.5*k).toLocaleString('ru')+' кг · '+(100+2*k)+' стамины · бросок +'+5*k+'% · штрафы −'+3*k+'%','Скорость +'+k+'% · крит '+k+'% · спринт −'+2*k+'% затрат · восстановление +'+5*k+'%','Копание +'+5*k+'% · расход батареи и ресурсов −'+2*k+'%'][j]}
+function render(msg=''){
+let cost=sum(b)-sum(a),left=free-cost,n=rank(b[i]),t=T[n],need=t?Math.ceil((t-40000)/3):0
+$('mode').textContent=raid?'Вернуться на базу':'Выйти в рейд'
+$('summary').innerHTML=[['Режим',raid?'Рейд':'База'],['Свободно',fmt(left)+' XP'],['Вложено',fmt(sum(b))+' / 2 250'],['План', '+'+fmt(cost)+' XP']].map(([k,v])=>'<div><label>'+k+'</label><b>'+v+'</b></div>').join('')
+$('list').innerHTML=b.map((x,j)=>'<button style="--c:'+colors[j]+'" class="branch '+(i===j?'on':'')+'" onclick="i='+j+';render()"><div class="row"><strong>'+names[j]+'</strong>Ранг '+rank(x)+'</div><div class="track"><i style="width:'+100*x/T[9]+'%"></i>'+T.slice(1,-1).map(v=>'<em style="left:'+100*v/T[9]+'%"></em>').join('')+'</div><div class="row">'+fmt(x)+' XP <small>'+(rank(x)<10?'До ранга '+(rank(x)+1)+' ещё '+fmt(T[rank(x)]-x):'Максимум')+'</small></div><small>'+(x>=T[8]?'◆ ':'◇ ')+perks[j]+' · '+(x>=T[8]?'ранг достигнут':'с ранга 9')+'</small></button>').join('')
+$('detail').style.setProperty('--c',colors[i])
+$('detail').innerHTML='<label>Параметры с учётом плана</label><h2>'+names[i]+' · '+n+'</h2>'+stats(i,n)+(t?'<p><small>На ранге '+(n+1)+' · '+stats(i,n+1)+'</small></p>':'')+'<div class="perk"><b>'+perks[i]+' · '+(b[i]>=T[8]?(a[i]>=T[8]?'активен':'после подтверждения'):'нужно '+fmt(T[8]-b[i])+' XP')+'</b><br>'+info[i]+'</div>'+(t?'Для '+fmt(t)+' XP &nbsp; '+b.map((x,j)=>j===i?'':names[j]+(x>=need?' ✓':' +'+fmt(need-x))).filter(Boolean).join(' · '):'Достигнут предел ветки')+'<p id="plan">'+b.map((x,j)=>fmt(a[j])+(a[j]!==x?' → '+fmt(x):'')).join(' / ')+'</p>'+(raid?'Распределение доступно на базе.':'<div id="actions"><button onclick="add(1000)">+1</button><button onclick="add(10000)">+10</button><button onclick="add(0)">До порога</button><button onclick="add(0,true)">Добавить недостающее</button></div>')
+function risk(v,f){let after=v.map(loss);return '−'+fmt(f)+' свободных · −'+fmt(sum(v)-sum(after))+' вложенных · '+(active(v)!==active(after)?active(v)+' отключится':'Перк после смерти — '+active(after))}
+$('risk').innerHTML=risk(a,free)+(cost?'<br>По плану &nbsp; '+risk(b,left):'')
+$('note').textContent=msg||(!raid&&t&&t>limit(b,i)?'Предел ветки сейчас '+fmt(limit(b,i))+' XP. Добавьте недостающее в другие ветки.':'')
+$('apply').disabled=$('undo').disabled=raid||!cost;$('gain').disabled=!raid
+}
+function add(d,auto=false){
+if(raid)return
+let c=b.slice(),t=d?c[i]+d:T[rank(c[i])]
+if(!t||t>T[9])return render('Достигнут предел ветки.')
+c[i]=t
+if(auto)c=c.map((x,j)=>i===j?x:Math.max(x,Math.ceil((t-40000)/3)))
+if(t>limit(c,i))return render('Сначала выполните требования двух других веток.')
+if(sum(c)>2250000)return render('Превышен общий предел вложений.')
+if(sum(c)-sum(a)>free)return render('Не хватает '+fmt(sum(c)-sum(a)-free)+' XP.')
+b=c;render()
+}
+$('apply').onclick=()=>{if(raid)return;free-=sum(b)-sum(a);a=b.slice();render('Распределение подтверждено. Специализация — '+active(a))}
+$('undo').onclick=()=>{b=a.slice();render()}
+$('mode').onclick=()=>{raid=!raid;b=a.slice();render('Режим изменён. Черновик сброшен.')}
+$('gain').onclick=()=>{if(raid)free+=200000;render('Награда за события рейда. Вернитесь на базу для распределения.')}
+$('death').onclick=()=>{let old=a;a=a.map(loss);b=a.slice();raid=false;let f=free;free=0;render('Потеряно '+fmt(f)+' свободных и '+fmt(sum(old)-sum(a))+' вложенных XP. Осталось '+a.map(fmt).join(' / '))}
+$('reset').onclick=reset;reset()
+</script></html>

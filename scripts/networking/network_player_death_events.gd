@@ -42,6 +42,7 @@ func death_confirmed(main, peer_id: int, death_pos: Vector3, location: int, leve
 	main._death_report_pending = false
 	if main._is_player_dead:
 		return
+	main._network_death_owner_ready = false
 	main._is_player_dead = true
 	main._pending_death_pos = death_pos
 	main._set_gameplay_active(false)
@@ -61,6 +62,12 @@ func death_owner_committed(main, peer_id: int) -> void:
 		else:
 			main.player.survival.safe_zone = true
 		main.player.survival.reset_suit()
+	main._network_death_owner_ready = true
+	if main.death_screen != null:
+		main.death_screen.allow_spectator_exit()
+	if Net.is_client():
+		main._checkpoint_client_inventory_at_safe_point()
+		main._submit_guest_profile()
 
 
 func report_rejected(main, peer_id: int, reason: String) -> void:

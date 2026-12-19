@@ -1,7 +1,26 @@
 class_name WorldManager extends Node3D
 
+const MineTrace = preload("res://scripts/world/mine_s0_trace.gd")
+const ChunkMeshJob = preload("res://scripts/world/chunk_mesh_job.gd")
+const WALL_JOB_MAX_AGE_US: int = 100000
+var snapshot_rebuild_optimization: bool = not OS.get_cmdline_user_args().has("--mine-s1-off")
+var initial_chunk_checksum_first: bool = OS.get_cmdline_user_args().has("--mine-s5")
+var conditional_chunk_sync: bool = OS.get_cmdline_user_args().has("--mine-conditional-chunk")
+var limit_heavy_builds: bool = OS.get_cmdline_user_args().has("--mine-s3")
+var _prefer_wall_build: bool = false
+var _use_wall_worker: bool = OS.get_cmdline_user_args().has("--mine-s4")
+var _wall_task: int = -1
+var _wall_job: ChunkMeshJob
+var _wall_job_node_id: int
+var _wall_job_first_us: int
+var _wall_job_epoch: int
+var _world_epoch: int
+
 # Increment whenever procedural world generation rules change incompatibly.
 const GENERATOR_VERSION: int = 2
+const TerrainGenerator := preload("res://scripts/world/terrain_generator.gd")
+const ChunkStreamJob := preload("res://scripts/world/chunk_stream_job.gd")
+const WallDustPool := preload("res://scripts/world/wall_dust_pool.gd")
 const TRAPPED_MINER_EVENT := preload("res://scripts/world/trapped_miner_event.gd")
 # Управление бесконечным миром: загрузка/выгрузка чанков,
 # процедурная генерация (массивы, тоннели, расщелины, комнаты и залы), кисть копания/шлака, симуляция воды и лавы.
@@ -18,6 +37,8 @@ var chunk_data_map: Dictionary = {}
 var active_chunks: Dictionary = {}
 # T-43: avoid repeated snapshot requests while a client chunk remains loaded.
 var _network_snapshot_requested_chunks: Dictionary = {}
+var _network_initial_checksum_pending: Dictionary = {}
+var _conditional_chunk_requests: Dictionary = {}
 # T-43: one outstanding checksum request per loaded chunk.
 var _network_chunk_audit_pending: Dictionary = {}
 # T-43: throttle periodic checksum audits; audit loaded chunks only.
@@ -26,21 +47,7 @@ var _network_chunk_audit_cursor: int = 0
 const NETWORK_CHUNK_AUDIT_INTERVAL: float = 8.0
 const NETWORK_CHUNK_AUDIT_BATCH: int = 4
 
-var _cave_noise: FastNoiseLite
-var _region_noise: FastNoiseLite
-var _tunnel_noise: FastNoiseLite
-var _ravine_noise: FastNoiseLite
-var _chamber_noise: FastNoiseLite
-var _ore_noise: FastNoiseLite
-var _hard_noise: FastNoiseLite
-var _bedrock_noise: FastNoiseLite
-var _water_noise: FastNoiseLite
-var _river_noise: FastNoiseLite
-var _river_mask_noise: FastNoiseLite
-var _lava_noise: FastNoiseLite
 # Рельеф пола: macro (±0.42 м) + мелкая рябь (±0.08 м) -> плавные подъёмы и спуски.
-var _floor_noise: FastNoiseLite
-var _floor_detail_noise: FastNoiseLite
 
 var _floor_mat: ShaderMaterial = null
 var _floor_mesh_node: MeshInstance3D = null
@@ -83,20 +90,25 @@ var _last_single_chunk: Vector2i = Vector2i(999999, 999999)
 var _last_focus_chunk: Vector2i = Vector2i.ZERO
 var _focus_chunks: Array[Vector2i] = []
 var _focus_load_cursor: int = 0
-const _MAX_LOAD_PER_FRAME: int = 1
+var _terrain_generator: TerrainGenerator
+# Legacy profiling harnesses still pass this to the mesher.
+var _cave_noise: FastNoiseLite:
+	get:
+		return _terrain_generator._cave_noise if _terrain_generator != null else null
+var _stream_generator: TerrainGenerator
+var _stream_task: int = -1
+var _stream_job: ChunkStreamJob
+var _stream_node: ChunkNode
+var _stream_spawn_queue: Array[Vector2i] = []
+var _wall_dust: WallDustPool
 
 var _pathfinds_this_tick: int = 0
 const MAX_PATHFINDS_PER_TICK: int = 12
 
 # ─── Фолбэк-константы (переопределяются из GameDB) ────────────
-const ORE_SECTOR_SIZE: float = 14.0
 # Сектор зашитых водоносных колодцев (под давлением): ровно один колодец на сектор.
-const WELL_SECTOR_SIZE: float = 34.0
 # Толщина каменной оболочки колодца: пока игрок её не пробил, вода заперта.
-const WELL_RIM: float = 2.1
-const ORE_SECTOR_CHANCE_BY_RING: Array[float] = [0.24, 0.38, 0.54]
-const ORE_THRESHOLD_BY_RING: Array[float] = [0.60, 0.54, 0.48]
-const ORE_THRESHOLD_L1_BONUS: float = 0.03
+const ORE_THRESHOLD_L1_BONUS: float = TerrainGenerator.ORE_THRESHOLD_L1_BONUS
 const PLAIN_ROCK_HARDNESS_MULT: float = 2.0
 
 # Добыча считается только по твёрдой части плотности (ISO_LEVEL..255), поэтому
@@ -196,11 +208,15 @@ func _ensure_audio_layer() -> void:
 
 
 func set_level_and_seed(lvl: int, seed_val: int) -> void:
+	_world_epoch += 1
+	_stream_spawn_queue.clear()
 	_active_liquids.clear()
 	_water_flux.clear()
 	_network_liquid_cells.clear()
 	_pending_network_liquid_cells.clear()
 	_network_snapshot_requested_chunks.clear()
+	_network_initial_checksum_pending.clear()
+	_conditional_chunk_requests.clear()
 	_network_chunk_audit_pending.clear()
 	_saved_chunk_versions.clear()
 	_network_chunk_audit_time = 0.0
@@ -215,8 +231,20 @@ func set_level_and_seed(lvl: int, seed_val: int) -> void:
 	_last_single_chunk = Vector2i(999999, 999999)
 	current_level = clampi(lvl, 1, 5)
 	world_seed = seed_val
+	if MineTrace.enabled:
+		MineTrace.level = current_level
+		MineTrace.seed_value = world_seed
 	_configure_noise()
 	_apply_floor_biome_colors()
+
+
+func warmup_wall_dust(camera: Camera3D) -> void:
+	if DisplayServer.get_name() == "headless" or is_instance_valid(_wall_dust):
+		return
+	_wall_dust = WallDustPool.new()
+	_wall_dust.name = "WallDust"
+	add_child(_wall_dust)
+	_wall_dust.warmup(camera)
 
 
 func set_floor_material(mat: ShaderMaterial) -> void:
@@ -265,102 +293,10 @@ func _configure_noise() -> void:
 		wall_material.set_shader_parameter("fracture_strength", biome.fracture_strength)
 		wall_material.set_shader_parameter("rock_roughness_offset", biome.roughness_offset)
 
-	_cave_noise = FastNoiseLite.new()
-	_cave_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	_cave_noise.seed = world_seed
-	_cave_noise.frequency = 0.064
-	_cave_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
-	_cave_noise.fractal_octaves = 3
-
-	_region_noise = FastNoiseLite.new()
-	_region_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	_region_noise.seed = world_seed + 313
-	_region_noise.frequency = 0.018
-	_region_noise.fractal_type = FastNoiseLite.FRACTAL_NONE
-
-	_tunnel_noise = FastNoiseLite.new()
-	_tunnel_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	_tunnel_noise.seed = world_seed + 547
-	_tunnel_noise.frequency = 0.044
-	_tunnel_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
-	_tunnel_noise.fractal_octaves = 2
-
-	_ravine_noise = FastNoiseLite.new()
-	_ravine_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	_ravine_noise.seed = world_seed + 619
-	_ravine_noise.frequency = 0.025
-	_ravine_noise.fractal_type = FastNoiseLite.FRACTAL_NONE
-
-	_chamber_noise = FastNoiseLite.new()
-	_chamber_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	_chamber_noise.seed = world_seed + 709
-	_chamber_noise.frequency = 0.032
-	_chamber_noise.fractal_type = FastNoiseLite.FRACTAL_NONE
-
-	_hard_noise = FastNoiseLite.new()
-	_hard_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	_hard_noise.seed = world_seed + 1013
-	_hard_noise.frequency = 0.042
-	_hard_noise.fractal_octaves = 2
-
-	_bedrock_noise = FastNoiseLite.new()
-	_bedrock_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX
-	_bedrock_noise.seed = world_seed + 1523
-	_bedrock_noise.frequency = 0.015
-
-	var g: Dictionary = _world_cfg()
-	_ore_noise = FastNoiseLite.new()
-	_ore_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	_ore_noise.seed = world_seed + 2027
-	_ore_noise.frequency = clampf(float(g.get("ore_noise_frequency", 0.15)), 0.03, 0.40)
-	_ore_noise.fractal_type = FastNoiseLite.FRACTAL_NONE
-
-	# Озёра: низкая частота -> широкие водоёмы 8-16 м, а не мелкие пятна.
-	_water_noise = FastNoiseLite.new()
-	_water_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	_water_noise.seed = world_seed + 4049
-	_water_noise.frequency = 0.022
-	_water_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
-	_water_noise.fractal_octaves = 2
-
-	# Русла подземных рек: извилистая лента там, где |noise| < ширины.
-	_river_noise = FastNoiseLite.new()
-	_river_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	_river_noise.seed = world_seed + 4517
-	_river_noise.frequency = 0.017
-	_river_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
-	_river_noise.fractal_octaves = 2
-
-	# Маска регионов, где реки вообще существуют (чтобы не залить всю карту).
-	_river_mask_noise = FastNoiseLite.new()
-	_river_mask_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	_river_mask_noise.seed = world_seed + 4813
-	_river_mask_noise.frequency = 0.009
-	_river_mask_noise.fractal_type = FastNoiseLite.FRACTAL_NONE
-
-	_lava_noise = FastNoiseLite.new()
-	_lava_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	_lava_noise.seed = world_seed + 5059
-	_lava_noise.frequency = 0.048
-	_lava_noise.fractal_octaves = 2
-
-	_configure_floor_noise()
-
-
-# Рельеф пола: macro (±0.42 м) + мелкая рябь (±0.08 м) -> плавные подъёмы и спуски.
-func _configure_floor_noise() -> void:
-	_floor_noise = FastNoiseLite.new()
-	_floor_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	_floor_noise.seed = world_seed + 6131
-	_floor_noise.frequency = 0.055
-	_floor_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
-	_floor_noise.fractal_octaves = 2
-
-	_floor_detail_noise = FastNoiseLite.new()
-	_floor_detail_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	_floor_detail_noise.seed = world_seed + 6709
-	_floor_detail_noise.frequency = 0.19
-	_floor_detail_noise.fractal_type = FastNoiseLite.FRACTAL_NONE
+	var cfg: Dictionary = _world_cfg()
+	_terrain_generator = TerrainGenerator.new(current_level, world_seed, biome, cfg)
+	# The background generator owns its noise resources independently of synchronous reads.
+	_stream_generator = TerrainGenerator.new(current_level, world_seed, BiomeConfig.for_level(current_level), cfg)
 
 
 func _physics_process(_delta: float) -> void:
@@ -371,36 +307,8 @@ func _process(delta: float) -> void:
 	_flux_age += delta
 	if not _water_flux.is_empty() and _flux_age > LIQUID_TICK_INTERVAL * 2.0:
 		_water_flux.clear()
-	var loaded_this_frame: int = 0
-	while loaded_this_frame < _MAX_LOAD_PER_FRAME and not _load_queue.is_empty():
-		var best_i: int = 0
-		var best_d: int = 1 << 30
-		var best_focus_i: int = 0
-		var focus_count: int = maxi(_focus_chunks.size(), 1)
-		for i in range(_load_queue.size()):
-			var c: Vector2i = _load_queue[i]
-			var candidate_d: int = 1 << 30
-			var candidate_focus_i: int = 0
-			for focus_i in range(_focus_chunks.size()):
-				var focus: Vector2i = _focus_chunks[focus_i]
-				var d: int = (c.x - focus.x) * (c.x - focus.x) + (c.y - focus.y) * (c.y - focus.y)
-				if d < candidate_d:
-					candidate_d = d
-					candidate_focus_i = focus_i
-			var candidate_tie: int = (candidate_focus_i - _focus_load_cursor + focus_count) % focus_count
-			var best_tie: int = (best_focus_i - _focus_load_cursor + focus_count) % focus_count
-			if candidate_d < best_d or (candidate_d == best_d and candidate_tie < best_tie):
-				best_d = candidate_d
-				best_i = i
-				best_focus_i = candidate_focus_i
-		if not _focus_chunks.is_empty():
-			_focus_load_cursor = (best_focus_i + 1) % _focus_chunks.size()
-		var next_coord: Vector2i = _load_queue[best_i]
-		_load_queue.remove_at(best_i)
-		_load_queue_set.erase(next_coord)
-		if not active_chunks.has(next_coord):
-			_load_chunk(next_coord)
-			loaded_this_frame += 1
+	var can_publish: bool = not (limit_heavy_builds and _prefer_wall_build and not _dirty_wall_set.is_empty())
+	var loaded_this_frame: int = int(_advance_chunk_stream(can_publish))
 
 
 	# Periodic CLIENT audit is throttled and spreads requests across frames.
@@ -414,7 +322,9 @@ func _process(delta: float) -> void:
 			for audit_i in range(audit_count):
 				var audit_index: int = (_network_chunk_audit_cursor + audit_i) % audit_coords.size()
 				var audit_coord: Vector2i = audit_coords[audit_index]
-				if not _network_chunk_audit_pending.has(audit_coord):
+				if conditional_chunk_sync:
+					_request_conditional_chunk(audit_coord)
+				elif not _network_chunk_audit_pending.has(audit_coord):
 					_network_chunk_audit_pending[audit_coord] = true
 					Net.request_network_chunk_checksum(audit_coord)
 			_network_chunk_audit_cursor = (_network_chunk_audit_cursor + audit_count) % audit_coords.size()
@@ -442,18 +352,33 @@ func _process(delta: float) -> void:
 
 	# Пересборка чанков идёт порциями из накопленных списков грязных координат.
 	_collect_dirty_chunks()
+	_poll_wall_job()
 
 	var rebuilt: int = 0
 	var max_rebuilds: int = 1 if loaded_this_frame > 0 else _MAX_REBUILD_PER_FRAME
+	if limit_heavy_builds:
+		max_rebuilds = 1 - loaded_this_frame
+		# Alternate when both queues have work. Keep the existing focus order within streaming.
+		_prefer_wall_build = loaded_this_frame > 0
 	for coord: Vector2i in _rebuild_list:
 		if rebuilt >= max_rebuilds:
 			break
-		_dirty_wall_set.erase(coord)
-		_dirty_liquid_set.erase(coord)
 		var node: ChunkNode = active_chunks.get(coord) as ChunkNode
 		var data: ChunkData = chunk_data_map.get(coord) as ChunkData
+		if _use_wall_worker and not _wall_build_ready(node, data):
+			continue
+		if MineTrace.enabled:
+			MineTrace.mark(&"wall_dequeue", MineTrace.chunk_fields(coord, get_chunk_version(coord)))
+			if _dirty_liquid_set.has(coord):
+				MineTrace.mark(&"liquid_dequeue", MineTrace.chunk_fields(coord, get_chunk_version(coord)))
+		_dirty_wall_set.erase(coord)
+		_dirty_liquid_set.erase(coord)
 		if node and data and data.is_dirty:
-			node.rebuild(data, _cave_noise, wall_material, liquid_material, biome, _floor_mat)
+			if _use_wall_worker and _wall_job != null:
+				node.publish_wall_build(data, _wall_job.result, wall_material, liquid_material, _floor_mat)
+				_wall_job = null
+			else:
+				node.rebuild(data, null, wall_material, liquid_material, biome, _floor_mat)
 			data.is_dirty = false
 			data.is_liquid_dirty = false
 			rebuilt += 1
@@ -463,6 +388,8 @@ func _process(delta: float) -> void:
 	for coord: Vector2i in _liquid_rebuild_list:
 		if liq_rebuilt >= max_liq_rebuilds:
 			break
+		if MineTrace.enabled and _dirty_liquid_set.has(coord):
+			MineTrace.mark(&"liquid_dequeue", MineTrace.chunk_fields(coord, get_chunk_version(coord)))
 		_dirty_liquid_set.erase(coord)
 		var data: ChunkData = chunk_data_map.get(coord) as ChunkData
 		if data and data.is_liquid_dirty:
@@ -473,6 +400,67 @@ func _process(delta: float) -> void:
 				liq_rebuilt += 1
 
 	_tick_network_enemy_states(delta)
+	if MineTrace.enabled:
+		MineTrace.mark(&"world_frame", {"load_queue": _load_queue.size(), "wall_queue": _dirty_wall_set.size(), "liquid_queue": _dirty_liquid_set.size(), "brush_queue": _brush_queue.size(), "loaded": loaded_this_frame, "wall_rebuilt": rebuilt, "liquid_rebuilt": liq_rebuilt})
+
+
+func _poll_wall_job() -> void:
+	if _wall_task >= 0:
+		if not WorkerThreadPool.is_task_completed(_wall_task):
+			return
+		WorkerThreadPool.wait_for_task_completion(_wall_task)
+		_wall_task = -1
+		if MineTrace.enabled:
+			MineTrace.mark(&"wall_job_complete", MineTrace.chunk_fields(_wall_job.data.chunk_coord).merged({
+				"compute_us": _wall_job.finished_us - _wall_job.started_us,
+			}))
+	if _wall_job == null:
+		return
+	var coord: Vector2i = _wall_job.data.chunk_coord
+	var node: ChunkNode = active_chunks.get(coord) as ChunkNode
+	if _wall_job_epoch != _world_epoch or not is_instance_valid(node) \
+			or node.get_instance_id() != _wall_job_node_id or not _dirty_wall_set.has(coord):
+		_wall_job = null
+		if MineTrace.enabled:
+			MineTrace.mark(&"wall_job_discard", MineTrace.chunk_fields(coord))
+
+
+func _wall_build_ready(node: ChunkNode, data: ChunkData) -> bool:
+	if _wall_task >= 0:
+		return false
+	if _wall_job != null and _wall_job_node_id != node.get_instance_id():
+		return false
+	var settings: Dictionary = ChunkMesher.capture_build_settings(biome)
+	if _wall_job != null:
+		if not _wall_job.result.is_empty() and _wall_job.matches(data) and _wall_job.settings == settings:
+			return true
+		_wall_job = null
+		if MineTrace.enabled:
+			MineTrace.mark(&"wall_job_discard", MineTrace.chunk_fields(data.chunk_coord, data.chunk_version))
+		# Continuous edits can repeatedly supersede work. Publish synchronously within the
+		# existing frame budget once this coordinate has waited long enough.
+		if Time.get_ticks_usec() - _wall_job_first_us >= WALL_JOB_MAX_AGE_US:
+			if MineTrace.enabled:
+				MineTrace.mark(&"wall_job_fallback", MineTrace.chunk_fields(data.chunk_coord, data.chunk_version))
+			return true
+	else:
+		_wall_job_first_us = Time.get_ticks_usec()
+	_wall_job_node_id = node.get_instance_id()
+	_wall_job_epoch = _world_epoch
+	_wall_job = ChunkMeshJob.new(data, settings, MineTrace.enabled)
+	_wall_task = WorkerThreadPool.add_task(_wall_job.run, false, "Mine wall geometry")
+	return false
+
+
+func _exit_tree() -> void:
+	if _stream_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_stream_task)
+		_stream_task = -1
+	_discard_chunk_stream()
+	if _wall_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_wall_task)
+		_wall_task = -1
+	_wall_job = null
 
 
 func _tick_network_enemy_states(delta: float) -> void:
@@ -540,10 +528,14 @@ func apply_network_enemy_states(_sequence: int, states: Array) -> void:
 
 
 func _mark_wall_dirty(coord: Vector2i) -> void:
+	if MineTrace.enabled and not _dirty_wall_set.has(coord):
+		MineTrace.mark(&"wall_enqueue", MineTrace.chunk_fields(coord, get_chunk_version(coord)))
 	_dirty_wall_set[coord] = true
 
 
 func _mark_liquid_dirty(coord: Vector2i) -> void:
+	if MineTrace.enabled and not _dirty_liquid_set.has(coord):
+		MineTrace.mark(&"liquid_enqueue", MineTrace.chunk_fields(coord, get_chunk_version(coord)))
 	_dirty_liquid_set[coord] = true
 
 
@@ -556,12 +548,16 @@ func _collect_dirty_chunks() -> void:
 	for k in wall_keys:
 		var coord: Vector2i = k as Vector2i
 		if not active_chunks.has(coord):
+			if MineTrace.enabled:
+				MineTrace.mark(&"wall_discard", MineTrace.chunk_fields(coord, -1))
 			_dirty_wall_set.erase(coord)
 			continue
 		var data: ChunkData = chunk_data_map.get(coord) as ChunkData
 		if data != null and data.is_dirty:
 			_rebuild_list.append(coord)
 		else:
+			if MineTrace.enabled:
+				MineTrace.mark(&"wall_discard", MineTrace.chunk_fields(coord, -1))
 			_dirty_wall_set.erase(coord)
 
 	var liq_keys: Array = _dirty_liquid_set.keys()
@@ -570,12 +566,16 @@ func _collect_dirty_chunks() -> void:
 		if _dirty_wall_set.has(coord):
 			continue
 		if not active_chunks.has(coord):
+			if MineTrace.enabled:
+				MineTrace.mark(&"liquid_discard", MineTrace.chunk_fields(coord, -1))
 			_dirty_liquid_set.erase(coord)
 			continue
 		var data: ChunkData = chunk_data_map.get(coord) as ChunkData
 		if data != null and data.is_liquid_dirty:
 			_liquid_rebuild_list.append(coord)
 		else:
+			if MineTrace.enabled:
+				MineTrace.mark(&"liquid_discard", MineTrace.chunk_fields(coord, -1))
 			_dirty_liquid_set.erase(coord)
 
 
@@ -670,7 +670,107 @@ func flush_brush_queue() -> Array[Dictionary]:
 	return results
 
 
-func update_chunks_around(positions, immediate: bool = false) -> void:
+func _start_chunk_stream() -> void:
+	if _load_queue.is_empty():
+		return
+	var best_i: int = 0
+	var best_d: int = 1 << 30
+	var best_focus_i: int = 0
+	var focus_count: int = maxi(_focus_chunks.size(), 1)
+	for i in range(_load_queue.size()):
+		var c: Vector2i = _load_queue[i]
+		var candidate_d: int = 1 << 30
+		var candidate_focus_i: int = 0
+		for focus_i in range(_focus_chunks.size()):
+			var focus: Vector2i = _focus_chunks[focus_i]
+			var d: int = (c.x - focus.x) * (c.x - focus.x) + (c.y - focus.y) * (c.y - focus.y)
+			if d < candidate_d:
+				candidate_d = d
+				candidate_focus_i = focus_i
+		var candidate_tie: int = (candidate_focus_i - _focus_load_cursor + focus_count) % focus_count
+		var best_tie: int = (best_focus_i - _focus_load_cursor + focus_count) % focus_count
+		if candidate_d < best_d or (candidate_d == best_d and candidate_tie < best_tie):
+			best_d = candidate_d
+			best_i = i
+			best_focus_i = candidate_focus_i
+	if not _focus_chunks.is_empty():
+		_focus_load_cursor = (best_focus_i + 1) % _focus_chunks.size()
+	var coord: Vector2i = _load_queue[best_i]
+	var data: ChunkData = chunk_data_map.get(coord) as ChunkData
+	_stream_job = ChunkStreamJob.new(coord, _world_epoch, data, _stream_generator,
+		_world_cfg().duplicate(true), ChunkMesher.capture_build_settings(biome), MineTrace.enabled)
+	_stream_task = WorkerThreadPool.add_task(_stream_job.run, false, "Mine chunk preparation")
+
+
+func _advance_chunk_stream(can_publish: bool) -> bool:
+	if not can_publish:
+		return false
+	if not _stream_spawn_queue.is_empty():
+		var spawn_coord: Vector2i = _stream_spawn_queue.pop_front()
+		if active_chunks.has(spawn_coord):
+			_spawn_chunk_enemies(spawn_coord)
+		return true
+	if _stream_job == null:
+		_start_chunk_stream()
+		return false
+	if _stream_task >= 0:
+		if not WorkerThreadPool.is_task_completed(_stream_task):
+			return false
+		WorkerThreadPool.wait_for_task_completion(_stream_task)
+		_stream_task = -1
+		if MineTrace.enabled:
+			MineTrace.mark(&"stream_prepared", MineTrace.chunk_fields(_stream_job.coord).merged({
+				"generate_us": _stream_job.generation_us,
+				"wall_us": _stream_job.wall.finished_us - _stream_job.wall.started_us,
+			}))
+	var coord: Vector2i = _stream_job.coord
+	if _stream_job.epoch != _world_epoch or not _load_queue_set.has(coord) or active_chunks.has(coord):
+		_discard_chunk_stream()
+		_start_chunk_stream()
+		return false
+	var data: ChunkData = chunk_data_map.get(coord) as ChunkData
+	if data == null:
+		data = _stream_job.generated
+		_register_chunk_data(coord, data)
+	_apply_pending_network_liquid_cells(coord, data)
+	if not _stream_job.wall.matches(data):
+		# A brush, snapshot or saved delta changed the canonical data after capture.
+		_discard_chunk_stream()
+		_stream_job = ChunkStreamJob.new(coord, _world_epoch, data, _stream_generator,
+			{}, ChunkMesher.capture_build_settings(biome), MineTrace.enabled)
+		_stream_task = WorkerThreadPool.add_task(_stream_job.run, false, "Mine chunk preparation")
+		return false
+	var started: int = MineTrace.start()
+	if _stream_node == null:
+		_stream_node = _new_chunk_node(coord)
+		_stream_node.prepare_initial_meshes(data, _stream_job.wall.result, _stream_job.floor_result)
+		if started >= 0:
+			MineTrace.span(&"stream_publish_mesh", started, MineTrace.chunk_fields(coord, data.chunk_version))
+		return true
+
+	# Keep the chunk outside the tree until its floor and wall shapes are ready.
+	var node: ChunkNode = _stream_node
+	_stream_node = null
+	node.finish_initial_build(data, _stream_job.wall.result, _stream_job.floor_result,
+		wall_material, liquid_material, _floor_mat)
+	_activate_chunk(coord, data, node, true)
+	_load_queue.erase(coord)
+	_load_queue_set.erase(coord)
+	_stream_job = null
+	if started >= 0:
+		MineTrace.span(&"stream_activate", started, MineTrace.chunk_fields(coord, data.chunk_version))
+	_start_chunk_stream()
+	return true
+
+
+func _discard_chunk_stream() -> void:
+	_stream_job = null
+	if is_instance_valid(_stream_node):
+		_stream_node.free()
+		_stream_node = null
+
+
+func update_chunks_around(positions, immediate: bool = false, immediate_radius: int = -1) -> void:
 	if positions.is_empty():
 		return
 	var first_pos: Vector3 = positions[0] as Vector3
@@ -715,28 +815,43 @@ func update_chunks_around(positions, immediate: bool = false) -> void:
 			if needed.has(q) and not active_chunks.has(q):
 				kept.append(q)
 			else:
+				if MineTrace.enabled:
+					MineTrace.mark(&"load_discard", MineTrace.chunk_fields(q, -1))
 				_load_queue_set.erase(q)
 		_load_queue = kept
 
 	for key: Vector2i in needed:
 		if active_chunks.has(key):
 			continue
-		if immediate:
+		var offset: Vector2i = (key - _last_focus_chunk).abs()
+		if immediate and (immediate_radius < 0 or maxi(offset.x, offset.y) <= immediate_radius):
 			_load_queue_set.erase(key)
-			_load_chunk(key)
+			_load_chunk(key, immediate_radius >= 0)
 		elif not _load_queue_set.has(key):
 			_load_queue_set[key] = true
 			_load_queue.append(key)
+			if MineTrace.enabled:
+				MineTrace.mark(&"load_enqueue", MineTrace.chunk_fields(key, -1))
 
 	if immediate:
-		_load_queue.clear()
-		_load_queue_set.clear()
+		if immediate_radius < 0:
+			_load_queue.clear()
+			_load_queue_set.clear()
+		else:
+			_load_queue = _load_queue.filter(func(key: Vector2i) -> bool: return _load_queue_set.has(key))
 
 
-func _load_chunk(coord: Vector2i) -> void:
+func _load_chunk(coord: Vector2i, stage_spawn: bool = false) -> void:
+	var s0_started: int = MineTrace.start()
 	var data: ChunkData = _get_or_create_data(coord)
 	_apply_pending_network_liquid_cells(coord, data)
 
+	var node: ChunkNode = _new_chunk_node(coord)
+	node.rebuild(data, null, wall_material, liquid_material, biome, _floor_mat)
+	_activate_chunk(coord, data, node, stage_spawn)
+	if s0_started >= 0:
+		MineTrace.span(&"load", s0_started, MineTrace.chunk_fields(coord, data.chunk_version))
+func _new_chunk_node(coord: Vector2i) -> ChunkNode:
 	var node := ChunkNode.new()
 	node.name = "Chunk_%d_%d" % [coord.x, coord.y]
 	node.position = Vector3(
@@ -744,30 +859,58 @@ func _load_chunk(coord: Vector2i) -> void:
 		0.0,
 		coord.y * ChunkData.CHUNK_SIZE
 	)
-	node.rebuild(data, _cave_noise, wall_material, liquid_material, biome, _floor_mat)
+	return node
+
+
+func _activate_chunk(coord: Vector2i, data: ChunkData, node: ChunkNode, stage_spawn: bool) -> void:
 	data.is_dirty = false
 	data.is_liquid_dirty = false
+	if MineTrace.enabled:
+		_trace_dirty_removed(coord)
 	_dirty_wall_set.erase(coord)
 	_dirty_liquid_set.erase(coord)
 	add_child(node)
 	active_chunks[coord] = node
-	_spawn_chunk_enemies(coord)
+	if stage_spawn and not NetUtil.is_client():
+		_stream_spawn_queue.append(coord)
+	elif not stage_spawn:
+		_spawn_chunk_enemies(coord)
 	if NetUtil.is_client() and not _network_snapshot_requested_chunks.has(coord):
 		_network_snapshot_requested_chunks[coord] = true
-		Net.request_network_chunk_snapshot(coord)
-
+		if conditional_chunk_sync:
+			_request_conditional_chunk(coord)
+		elif initial_chunk_checksum_first:
+			_network_initial_checksum_pending[coord] = true
+			Net.request_network_chunk_checksum(coord)
+		else:
+			Net.request_network_chunk_snapshot(coord)
 
 
 func _unload_chunk(coord: Vector2i) -> void:
+	_stream_spawn_queue.erase(coord)
+	var s0_started: int = MineTrace.start()
 	_network_snapshot_requested_chunks.erase(coord)
+	_network_initial_checksum_pending.erase(coord)
+	_conditional_chunk_requests.erase(coord)
 	_network_chunk_audit_pending.erase(coord)
 	_despawn_chunk_enemies(coord)
+	if MineTrace.enabled:
+		_trace_dirty_removed(coord)
 	_dirty_wall_set.erase(coord)
 	_dirty_liquid_set.erase(coord)
 	var node: ChunkNode = active_chunks.get(coord)
 	if node:
 		node.queue_free()
 		active_chunks.erase(coord)
+	if s0_started >= 0:
+		MineTrace.span(&"unload", s0_started, MineTrace.chunk_fields(coord, -1))
+
+
+func _trace_dirty_removed(coord: Vector2i) -> void:
+	if _dirty_wall_set.has(coord):
+		MineTrace.mark(&"wall_discard", MineTrace.chunk_fields(coord))
+	if _dirty_liquid_set.has(coord):
+		MineTrace.mark(&"liquid_discard", MineTrace.chunk_fields(coord))
 
 
 func _world_to_chunk(pos: Vector3) -> Vector2i:
@@ -777,252 +920,48 @@ func _world_to_chunk(pos: Vector3) -> Vector2i:
 	)
 
 
+## Ищет место на уже загруженном полу. Отсутствующие чанки не создаются.
+func has_active_floor_at(pos: Vector3) -> bool:
+	return active_chunks.has(_world_to_chunk(pos))
+
+
+func find_active_ground_spawn(origin: Vector3, clearance: float) -> Variant:
+	if not has_active_floor_at(origin):
+		return null
+	for radius in range(4):
+		for dz in range(-radius, radius + 1):
+			for dx in range(-radius, radius + 1):
+				if maxi(absi(dx), absi(dz)) != radius:
+					continue
+				var candidate := origin + Vector3(float(dx), 0.0, float(dz))
+				var clear: bool = true
+				for offset in [Vector2.ZERO, Vector2(clearance, 0), Vector2(-clearance, 0), Vector2(0, clearance), Vector2(0, -clearance)]:
+					var probe := candidate + Vector3(offset.x, 0.0, offset.y)
+					if not active_chunks.has(_world_to_chunk(probe)) or not is_cell_walkable_cached(roundi(probe.x), roundi(probe.z)):
+						clear = false
+						break
+				if clear:
+					candidate.y = get_floor_height_at(candidate)
+					return candidate
+	return null
+
+
 func _generate_chunk_data(coord: Vector2i) -> ChunkData:
-	var data := ChunkData.new(coord)
-	var ox: int = coord.x * ChunkData.CHUNK_SIZE
-	var oz: int = coord.y * ChunkData.CHUNK_SIZE
-	var openness: float = biome.cave_openness if biome else 0.0
-
-	var g: Dictionary = _world_cfg()
-	var lift_safe: float = float(g.get("lift_safe_radius", 5.8))
-	var base_rock: float = float(g.get("base_rock_density", 0.64))
-	var tunnel_w: float = maxf(0.01, float(g.get("tunnel_width", 0.115)))
-	var ravine_w: float = maxf(0.01, float(g.get("ravine_width", 0.068)))
-	var chamber_thr: float = float(g.get("chamber_threshold", 0.34))
-
-	for gz in range(ChunkData.GRID_SIZE):
-		for gx in range(ChunkData.GRID_SIZE):
-			var wx: float = float(ox + gx)
-			var wz: float = float(oz + gz)
-			var dist_from_lift: float = Vector2(wx, wz).length()
-
-			if dist_from_lift < lift_safe:
-				data.set_density(gx, gz, 0)
-				data.set_material(gx, gz, ChunkData.MaterialType.EMPTY)
-				data.set_floor_height(gx, gz, 0.0)
-				continue
-
-			var ring: int = BiomeConfig.get_ring_index(wx, wz)
-
-			var n_cave: float = _cave_noise.get_noise_2d(wx, wz)
-			var n_region: float = _region_noise.get_noise_2d(wx, wz)
-			var ring_density_shift: float = [0.0, 0.03, 0.06][ring]
-
-			var norm_dens: float = base_rock + n_cave * 0.38 + ring_density_shift - openness
-
-			if n_region > -0.45:
-				var t_band: float = absf(_tunnel_noise.get_noise_2d(wx, wz))
-				if t_band < tunnel_w:
-					var t_strength: float = 1.0 - (t_band / tunnel_w)
-					var fade_in: float = clampf((n_region + 0.45) / 0.20, 0.0, 1.0)
-					norm_dens -= t_strength * 0.58 * fade_in
-
-			if n_region > -0.15 and n_region < 0.55:
-				var r_band: float = absf(_ravine_noise.get_noise_2d(wx * 0.72, wz * 1.28))
-				if r_band < ravine_w:
-					var r_strength: float = 1.0 - (r_band / ravine_w)
-					norm_dens -= r_strength * 0.64
-
-			var n_chamber: float = _chamber_noise.get_noise_2d(wx, wz)
-			if n_chamber > chamber_thr:
-				var c_cut: float = clampf((n_chamber - chamber_thr) / 0.24, 0.0, 1.0)
-				var pillar_keep: float = clampf((n_cave - 0.44) / 0.24, 0.0, 1.0)
-				norm_dens -= c_cut * 0.62 * (1.0 - pillar_keep * 0.85)
-
-			var raw_dens: float = clampf(norm_dens * 255.0, 0.0, 255.0)
-			if dist_from_lift < lift_safe + 2.8:
-				var t: float = clampf((dist_from_lift - lift_safe) / 2.8, 0.0, 1.0)
-				raw_dens *= t
-			var dens: int = int(raw_dens)
-			data.set_density(gx, gz, dens)
-
-			if dens >= ChunkData.ISO_LEVEL:
-				data.set_material(gx, gz, _pick_rock_or_ore(wx, wz, ring, g))
-			else:
-				data.set_material(gx, gz, ChunkData.MaterialType.EMPTY)
-
-			if dist_from_lift > 10.5:
-				_apply_liquid_generation(data, gx, gz, wx, wz, ring, dens)
-
-			var fh: float = _compute_base_floor_height(wx, wz, lift_safe)
-			var l_lvl: int = data.get_liquid_level(gx, gz)
-			if l_lvl >= 18:
-				var basin_t: float = clampf(float(l_lvl - 15) / 110.0, 0.0, 1.0)
-				fh -= 0.36 * basin_t
-			data.set_floor_height(gx, gz, fh)
-
-	TRAPPED_MINER_EVENT.carve_room(data, _spawn_seed(coord) ^ 0x3B449F31, g.get("trapped_miner_event", {}))
-	data.is_dirty = true
-	data.is_liquid_dirty = true
+	var started: int = MineTrace.start()
+	var data: ChunkData = _terrain_generator.generate(coord, _world_cfg())
 	_mark_wall_dirty(coord)
 	_mark_liquid_dirty(coord)
+	if started >= 0:
+		MineTrace.span(&"generate", started, MineTrace.chunk_fields(coord))
 	return data
 
 
-func _ore_sector_hash(wx: float, wz: float, salt: int, sector_size: float) -> float:
-	var bx: int = floori(wx / maxf(sector_size, 2.0))
-	var bz: int = floori(wz / maxf(sector_size, 2.0))
-	var h: int = (bx * 73856093 ^ bz * 19349663 ^ (world_seed + salt) * 83492791) & 0x7fffffff
-	h = ((h ^ (h >> 13)) * 1274126177) & 0x7fffffff
-	h = (h ^ (h >> 16)) & 0x7fffffff
-	return float(h % 1000000) / 1000000.0
-
-
-func _pick_rock_or_ore(wx: float, wz: float, ring: int, g: Dictionary = {}) -> int:
-	if _bedrock_noise.get_noise_2d(wx, wz) > 0.78:
-		return ChunkData.MaterialType.BEDROCK
-
-	var sector_size: float = float(g.get("ore_sector_size", ORE_SECTOR_SIZE))
-	var sector_chances: Array[float] = [
-		float(g.get("ore_sector_chance_near", ORE_SECTOR_CHANCE_BY_RING[0])),
-		float(g.get("ore_sector_chance_mid", ORE_SECTOR_CHANCE_BY_RING[1])),
-		float(g.get("ore_sector_chance_far", ORE_SECTOR_CHANCE_BY_RING[2])),
-	]
-	var ore_thresholds: Array[float] = [
-		float(g.get("ore_threshold_near", ORE_THRESHOLD_BY_RING[0])),
-		float(g.get("ore_threshold_mid", ORE_THRESHOLD_BY_RING[1])),
-		float(g.get("ore_threshold_far", ORE_THRESHOLD_BY_RING[2])),
-	]
-
-	var sector_chance: float = sector_chances[ring]
-	if _ore_sector_hash(wx, wz, 17, sector_size) < sector_chance:
-		var ore_threshold: float = ore_thresholds[ring]
-		if current_level == 1:
-			ore_threshold += ORE_THRESHOLD_L1_BONUS
-		var n_ore: float = _ore_noise.get_noise_2d(wx, wz)
-
-		if n_ore > ore_threshold:
-			var kind_val: float = _ore_sector_hash(wx, wz, 91, sector_size)
-			var configured_ore: int = biome.pick_configured_ore(ring, kind_val)
-			if configured_ore >= 0:
-				return configured_ore
-
-			if current_level >= 2 and not biome.prev_tier_ores.is_empty() and kind_val < 0.15:
-				var pick: int = floori(_ore_sector_hash(wx, wz, 133, sector_size) * biome.prev_tier_ores.size())
-				return biome.prev_tier_ores[clampi(pick, 0, biome.prev_tier_ores.size() - 1)]
-
-			if ring == 2:
-				if biome.allow_singulit and kind_val > 0.95:
-					return ChunkData.MaterialType.ORE_SINGULIT
-				if kind_val >= 0.15 and kind_val < 0.37 and biome.next_tier_ore >= 0:
-					return biome.next_tier_ore
-
-			if current_level == 1:
-				if kind_val < 0.45:
-					return ChunkData.MaterialType.ORE_KORIT
-				elif kind_val < 0.80:
-					return ChunkData.MaterialType.ORE_VYAZNIK
-				else:
-					return ChunkData.MaterialType.ORE_LUMIT
-			if not biome.main_ores.is_empty():
-				var mi: int = floori(_ore_sector_hash(wx, wz, 137, sector_size) * biome.main_ores.size())
-				return biome.main_ores[clampi(mi, 0, biome.main_ores.size() - 1)]
-			return biome.tier_ore
-
-	var hard_thresh: float = 0.32 - biome.hard_rock_bias - float(ring) * 0.12
-	if _hard_noise.get_noise_2d(wx, wz) > hard_thresh:
-		return ChunkData.MaterialType.HARD_ROCK
-	return ChunkData.MaterialType.ROCK
+func _pick_rock_or_ore(wx: float, wz: float, ring: int, cfg: Dictionary = {}) -> int:
+	return _terrain_generator._pick_rock_or_ore(wx, wz, ring, cfg)
 
 
 func _get_water_well_info(wx: float, wz: float) -> Dictionary:
-	var sx: int = floori(wx / WELL_SECTOR_SIZE)
-	var sz: int = floori(wz / WELL_SECTOR_SIZE)
-	var chance: float = clampf(0.86 - (biome.water_threshold if biome else 0.45), 0.24, 0.56)
-	var base_x: float = float(sx) * WELL_SECTOR_SIZE + 1.0
-	var base_z: float = float(sz) * WELL_SECTOR_SIZE + 1.0
-	if _ore_sector_hash(base_x, base_z, 401, WELL_SECTOR_SIZE) > chance:
-		return {}
-	var hx: float = _ore_sector_hash(base_x, base_z, 409, WELL_SECTOR_SIZE)
-	var hz: float = _ore_sector_hash(base_x, base_z, 419, WELL_SECTOR_SIZE)
-	var hr: float = _ore_sector_hash(base_x, base_z, 431, WELL_SECTOR_SIZE)
-	var r: float = 3.1 + hr * 1.4
-	var margin: float = r + WELL_RIM + 0.5
-	var span: float = WELL_SECTOR_SIZE - margin * 2.0
-	var cx: float = float(sx) * WELL_SECTOR_SIZE + margin + hx * span
-	var cz: float = float(sz) * WELL_SECTOR_SIZE + margin + hz * span
-	if Vector2(cx, cz).length() < 18.0:
-		return {}
-	return {"cx": cx, "cz": cz, "r": r}
-
-
-func _apply_liquid_generation(data: ChunkData, gx: int, gz: int, wx: float, wz: float, ring: int, dens: int) -> void:
-	var ring_bonus: float = [-0.05, 0.0, 0.06][ring]
-	var cur_mat: int = data.get_material(gx, gz)
-
-	var well: Dictionary = _get_water_well_info(wx, wz)
-	if not well.is_empty():
-		var wdist: float = Vector2(wx - float(well["cx"]), wz - float(well["cz"])).length()
-		var wrad: float = float(well["r"])
-		if wdist < wrad:
-			if cur_mat != ChunkData.MaterialType.BEDROCK:
-				data.set_density(gx, gz, 0)
-				data.set_material(gx, gz, ChunkData.MaterialType.EMPTY)
-				data.set_liquid(gx, gz, ChunkData.LiquidType.WATER, 255)
-			return
-		if wdist < wrad + WELL_RIM:
-			if cur_mat != ChunkData.MaterialType.BEDROCK and dens < 215:
-				data.set_density(gx, gz, 215)
-				if cur_mat == ChunkData.MaterialType.EMPTY:
-					data.set_material(gx, gz, ChunkData.MaterialType.ROCK)
-				dens = 215
-			data.set_liquid(gx, gz, ChunkData.LiquidType.NONE, 0)
-			return
-
-	if current_level >= 3 and biome.lava_threshold < 1.0:
-		var lava_thr: float = biome.lava_threshold - ring_bonus
-		var n_lava: float = _lava_noise.get_noise_2d(wx, wz)
-		if n_lava > lava_thr:
-			var is_pocket: bool = n_lava > (lava_thr + 0.07)
-			if dens < ChunkData.ISO_LEVEL or (is_pocket and cur_mat != ChunkData.MaterialType.BEDROCK):
-				if dens >= ChunkData.ISO_LEVEL:
-					data.set_density(gx, gz, 0)
-					data.set_material(gx, gz, ChunkData.MaterialType.EMPTY)
-				var lvl: int = int(clampf((n_lava - lava_thr) * 950.0, 110.0, 240.0))
-				data.set_liquid(gx, gz, ChunkData.LiquidType.LAVA, lvl)
-			return
-
-	var water_thr: float = biome.water_threshold - ring_bonus
-
-	var river_mask: float = _river_mask_noise.get_noise_2d(wx, wz)
-	if river_mask > water_thr - 0.30:
-		var r_band: float = absf(_river_noise.get_noise_2d(wx, wz))
-		var r_width: float = 0.072 + clampf((0.5 - water_thr) * 0.15, 0.0, 0.03)
-		if r_band < r_width and cur_mat != ChunkData.MaterialType.BEDROCK:
-			var k: float = 1.0 - (r_band / r_width)
-			if k > 0.25 and dens >= ChunkData.ISO_LEVEL:
-				data.set_density(gx, gz, 0)
-				data.set_material(gx, gz, ChunkData.MaterialType.EMPTY)
-				dens = 0
-			if dens < ChunkData.ISO_LEVEL:
-				var r_lvl: int = int(clampf(42.0 + k * 95.0, 38.0, 138.0))
-				data.set_liquid(gx, gz, ChunkData.LiquidType.WATER, r_lvl)
-				return
-
-	var n_water: float = _water_noise.get_noise_2d(wx, wz)
-	if n_water > water_thr:
-		var excess: float = n_water - water_thr
-		if excess > 0.04 and cur_mat != ChunkData.MaterialType.BEDROCK:
-			if dens >= ChunkData.ISO_LEVEL:
-				data.set_density(gx, gz, 0)
-				data.set_material(gx, gz, ChunkData.MaterialType.EMPTY)
-				dens = 0
-		if dens < ChunkData.ISO_LEVEL:
-			var lake_lvl: int = int(clampf(48.0 + excess * 420.0, 45.0, 145.0))
-			data.set_liquid(gx, gz, ChunkData.LiquidType.WATER, lake_lvl)
-
-
-func _compute_base_floor_height(wx: float, wz: float, lift_safe: float) -> float:
-	var dist_from_lift: float = Vector2(wx, wz).length()
-	if dist_from_lift <= lift_safe:
-		return 0.0
-	var macro: float = _floor_noise.get_noise_2d(wx, wz) * 0.42
-	var detail: float = _floor_detail_noise.get_noise_2d(wx, wz) * 0.08
-	var h: float = macro + detail
-	if dist_from_lift < lift_safe + 4.0:
-		var t: float = clampf((dist_from_lift - lift_safe) / 4.0, 0.0, 1.0)
-		h *= t * t * (3.0 - 2.0 * t)
-	return h
+	return _terrain_generator._get_water_well_info(wx, wz)
 
 
 func get_floor_height_at(world_pos: Vector3) -> float:
@@ -1042,9 +981,9 @@ func get_floor_height_at(world_pos: Vector3) -> float:
 			var h01: float = data.get_floor_height(lx,     lz + 1)
 			var h11: float = data.get_floor_height(lx + 1, lz + 1)
 			return lerpf(lerpf(h00, h10, fx), lerpf(h01, h11, fx), fz)
-	if _floor_noise != null:
+	if _terrain_generator != null:
 		var lift_safe: float = float(_world_cfg().get("lift_safe_radius", 5.8))
-		return _compute_base_floor_height(world_pos.x, world_pos.z, lift_safe)
+		return _terrain_generator._compute_base_floor_height(world_pos.x, world_pos.z, lift_safe)
 	return 0.0
 
 
@@ -1200,7 +1139,10 @@ func _queue_network_liquid_cell(gx: int, gz: int) -> void:
 
 
 func _flush_network_liquid_cells() -> void:
+	var s0_started: int = MineTrace.start()
 	if Net.mode != Net.MODE_HOST or not Net.handshake_complete or _network_liquid_cells.is_empty():
+		if s0_started >= 0:
+			MineTrace.span(&"liquid_flush", s0_started, {})
 		return
 	var cells: Array = []
 	var keys: Array = _network_liquid_cells.keys()
@@ -1213,6 +1155,8 @@ func _flush_network_liquid_cells() -> void:
 		_network_liquid_cells.erase(key)
 	if not cells.is_empty():
 		Net.broadcast_liquid_cells(cells)
+	if s0_started >= 0:
+		MineTrace.span(&"liquid_flush", s0_started, {})
 
 
 func _apply_pending_network_liquid_cells(coord: Vector2i, data: ChunkData) -> void:
@@ -1241,7 +1185,10 @@ func _apply_pending_network_liquid_cells(coord: Vector2i, data: ChunkData) -> vo
 
 
 func apply_network_liquid_cells(cells: Array) -> void:
+	var s0_started: int = MineTrace.start()
 	if not NetUtil.is_client() or cells.is_empty() or cells.size() > MAX_NETWORK_LIQUID_CELLS_PER_PACKET:
+		if s0_started >= 0:
+			MineTrace.span(&"liquid_receive", s0_started, {"cells": cells.size()})
 		return
 	if _flux_age >= LIQUID_TICK_INTERVAL * 0.75:
 		_water_flux.clear()
@@ -1293,6 +1240,8 @@ func apply_network_liquid_cells(cells: Array) -> void:
 			data.is_liquid_dirty = true
 			_mark_liquid_dirty(coord)
 			_sync_liquid_to_neighbors(coord, lx, lz, liquid_type_value, liquid_level_value)
+	if s0_started >= 0:
+		MineTrace.span(&"liquid_receive", s0_started, {"cells": cells.size()})
 
 
 func get_material_at(world_pos: Vector3) -> int:
@@ -1361,9 +1310,12 @@ func water_current_at(pos: Vector3) -> Vector3:
 
 
 func _step_liquids() -> void:
+	var s0_started: int = MineTrace.start()
 	_water_flux.clear()
 	_flux_age = 0.0
 	if _active_liquids.is_empty():
+		if s0_started >= 0:
+			MineTrace.span(&"liquid_step", s0_started, {})
 		return
 
 	_liquid_tick_count += 1
@@ -1483,6 +1435,8 @@ func _step_liquids() -> void:
 	for w: Vector2i in to_wake:
 		_active_liquids[w] = true
 	_brush_data_cache.clear()
+	if s0_started >= 0:
+		MineTrace.span(&"liquid_step", s0_started, {})
 
 
 # ─── Очистка игл и кисть копания/шлака ────────────────────────
@@ -1494,6 +1448,7 @@ func _cleanup_needles(
 	ore_collected: Dictionary,
 	allowed_materials: Dictionary = {}
 ) -> int:
+	var s0_started: int = MineTrace.start()
 	var extra_rock: int = 0
 	for _pass in range(2):
 		for gx in range(min_gx, max_gx + 1):
@@ -1536,6 +1491,8 @@ func _cleanup_needles(
 								+ solid_removed * SOLID_ORE_COMPENSATION
 					elif solid_removed > 0.0:
 						extra_rock += int(solid_removed)
+	if s0_started >= 0:
+		MineTrace.span(&"cleanup_needles", s0_started, {"min_x": min_gx, "min_z": min_gz, "max_x": max_gx, "max_z": max_gz, "extra_rock": extra_rock})
 	return extra_rock
 
 
@@ -1553,6 +1510,7 @@ func apply_brush(
 	op_seed: int = -1,
 	show_destruction_fx: bool = true
 ) -> Dictionary:
+	var s0_started: int = MineTrace.start()
 	_brush_changed_chunks.clear()
 	_brush_version_tracking = true
 	_brush_rng_enabled = op_seed >= 0
@@ -1663,7 +1621,8 @@ func apply_brush(
 				if not dust_emitted and is_solid and new_density < ChunkData.ISO_LEVEL:
 					var hit_chunk := active_chunks.get(coord) as ChunkNode
 					if hit_chunk != null:
-						hit_chunk.emit_wall_dust(Vector3(local_x, data.get_floor_height(local_x, local_z) + 0.85, local_z))
+						if is_instance_valid(_wall_dust):
+							_wall_dust.emit_at(coord, hit_chunk.to_global(Vector3(local_x, data.get_floor_height(local_x, local_z) + 0.85, local_z)))
 						dust_emitted = true
 				if new_density == current_density:
 					continue
@@ -1734,6 +1693,8 @@ func apply_brush(
 	_brush_changed_chunks.clear()
 	_brush_data_cache.clear()
 
+	if s0_started >= 0:
+		MineTrace.span(&"apply_brush", s0_started, MineTrace.chunk_fields(_world_to_chunk(world_pos), -1).merged({"op_seed": op_seed, "versions": changed_chunk_versions, "rock": rock_removed, "ore": ore_collected, "record_delta": record_delta}))
 	return {
 		"op_seed": op_seed,
 		"chunk_versions": changed_chunk_versions,
@@ -1846,14 +1807,21 @@ func _remap_border(lx: int, lz: int, offset: Vector2i) -> Vector2i:
 func _get_or_create_data(coord: Vector2i) -> ChunkData:
 	if chunk_data_map.has(coord):
 		return chunk_data_map[coord] as ChunkData
+	var s0_started: int = MineTrace.start()
 	var data: ChunkData = _generate_chunk_data(coord)
+	_register_chunk_data(coord, data)
+	if s0_started >= 0:
+		MineTrace.span(&"cache_miss", s0_started, MineTrace.chunk_fields(coord, data.chunk_version))
+	return data
+
+
+
+func _register_chunk_data(coord: Vector2i, data: ChunkData) -> void:
 	chunk_data_map[coord] = data
 	_apply_pending_deltas_for_chunk(coord)
 	var version_key: String = "%d,%d" % [coord.x, coord.y]
 	if _saved_chunk_versions.has(version_key):
 		data.chunk_version = maxi(0, int(_saved_chunk_versions[version_key]))
-	return data
-
 
 # ─── Дельты копания/шлака из сейва ────────────────────────────
 func set_level_deltas(deltas: Array) -> void:
@@ -1897,12 +1865,15 @@ func set_saved_chunk_versions(versions: Dictionary) -> void:
 
 # T-43/D-06: export known versions for save data; omit untouched chunks.
 func get_saved_chunk_versions() -> Dictionary:
+	var s0_started: int = MineTrace.start()
 	var versions: Dictionary = _saved_chunk_versions.duplicate(true)
 	for raw_coord in chunk_data_map.keys():
 		var coord: Vector2i = raw_coord as Vector2i
 		var data: ChunkData = chunk_data_map[coord] as ChunkData
 		if data != null and data.chunk_version > 0:
 			versions["%d,%d" % [coord.x, coord.y]] = data.chunk_version
+	if s0_started >= 0:
+		MineTrace.span(&"save_versions", s0_started, {"entries": versions.size()})
 	return versions
 
 
@@ -1914,6 +1885,7 @@ func _apply_pending_deltas_for_chunk(coord: Vector2i) -> void:
 	var list: Array = _deltas_by_chunk.get(coord, [])
 	if list.is_empty():
 		return
+	var s0_started: int = MineTrace.start()
 	for raw in list:
 		var d: Dictionary = raw
 		var pos := Vector3(float(d.get("x", 0.0)), float(d.get("y", 0.0)), float(d.get("z", 0.0)))
@@ -1922,6 +1894,8 @@ func _apply_pending_deltas_for_chunk(coord: Vector2i) -> void:
 		var mat: int = int(d.get("mat", -1))
 		var op_seed: int = int(d.get("op_seed", -1))
 		apply_brush(pos, rad, strength, mat, true, true, false, -1.0, [], 1.0, op_seed, false)
+	if s0_started >= 0:
+		MineTrace.span(&"replay_deltas", s0_started, MineTrace.chunk_fields(coord, -1).merged({"operations": list.size()}))
 
 
 func _max_active_flares() -> int:
@@ -2094,6 +2068,7 @@ func spawn_pickup(item, count: int, spawn_pos: Vector3, throw_velocity: Vector3,
 	pickup.item_data = item
 	pickup.count = count
 	pickup.meta_data = meta_data
+	pickup.ground_world = self
 	pickup.position = spawn_pos
 	pickup.linear_velocity = throw_velocity
 	pickup.angular_velocity = Vector3(randf_range(-6, 6), randf_range(-6, 6), randf_range(-6, 6))
@@ -2284,14 +2259,21 @@ func _is_spawn_key_alive(key: String) -> bool:
 
 
 func _spawn_chunk_enemies(coord: Vector2i) -> void:
+	var s0_started: int = MineTrace.start()
 	# Clients never roll the procedural spawn table. The host's reliable lifecycle
 	# messages are the only source of networked enemies.
 	if NetUtil.is_client():
+		if s0_started >= 0:
+			MineTrace.span(&"spawn_enemies", s0_started, MineTrace.chunk_fields(coord, -1))
 		return
 	if _chunk_enemies.has(coord):
+		if s0_started >= 0:
+			MineTrace.span(&"spawn_enemies", s0_started, MineTrace.chunk_fields(coord, -1))
 		return
 	var data: ChunkData = chunk_data_map.get(coord) as ChunkData
 	if data == null:
+		if s0_started >= 0:
+			MineTrace.span(&"spawn_enemies", s0_started, MineTrace.chunk_fields(coord, -1))
 		return
 
 	var g: Dictionary = _world_cfg()
@@ -2336,6 +2318,8 @@ func _spawn_chunk_enemies(coord: Vector2i) -> void:
 	if miner != null:
 		list.append(miner)
 	_chunk_enemies[coord] = list
+	if s0_started >= 0:
+		MineTrace.span(&"spawn_enemies", s0_started, MineTrace.chunk_fields(coord, -1))
 
 
 func _spawn_trapped_miner(data: ChunkData, cfg: Dictionary) -> PlayerZombie:
@@ -2360,8 +2344,7 @@ func _spawn_trapped_miner(data: ChunkData, cfg: Dictionary) -> PlayerZombie:
 
 
 func _spawn_seed(coord: Vector2i) -> int:
-	var h: int = int((world_seed * 1664525 + coord.x * 1013904223 + coord.y * 22695477 + 9001 * 69069) & 0x7fffffff)
-	return h if h != 0 else 987654321
+	return _terrain_generator.spawn_seed(coord)
 
 
 func _is_spawn_cell_ok(data: ChunkData, lx: int, lz: int, ox: int, oz: int, safe_r: float = ENEMY_SAFE_RADIUS) -> bool:
@@ -2401,6 +2384,8 @@ func spawn_enemy_at(pos: Vector3, key: String = "", enemy_id: String = "cave_mit
 	if not key.is_empty():
 		_active_spawn_keys[key] = e
 	add_child(e)
+	if e is PlayerZombie and not position_is_final:
+		(e as PlayerZombie).prepare_ground_spawn()
 	if e.net_id > 0:
 		_network_enemies_by_id[e.net_id] = e
 	return e
@@ -2408,6 +2393,8 @@ func spawn_enemy_at(pos: Vector3, key: String = "", enemy_id: String = "cave_mit
 
 func _publish_enemy_spawn(enemy: EnemyBase) -> void:
 	if not NetUtil.is_authority() or NetUtil.is_offline() or enemy == null or not is_instance_valid(enemy):
+		return
+	if enemy is PlayerZombie and (enemy as PlayerZombie).is_waiting_for_ground():
 		return
 	if enemy.net_id <= 0:
 		enemy.net_id = Net.allocate_enemy_net_id()
@@ -2667,7 +2654,10 @@ func restore_level_entities(ent_data: Dictionary) -> void:
 
 
 func _despawn_chunk_enemies(coord: Vector2i) -> void:
+	var s0_started: int = MineTrace.start()
 	if not _chunk_enemies.has(coord):
+		if s0_started >= 0:
+			MineTrace.span(&"despawn_enemies", s0_started, MineTrace.chunk_fields(coord, -1))
 		return
 	_capture_corpse_records(coord)
 	for e in _chunk_enemies[coord]:
@@ -2696,6 +2686,8 @@ func _despawn_chunk_enemies(coord: Vector2i) -> void:
 				_broadcast_enemy_despawn(enemy, "chunk_unloaded")
 		e.queue_free()
 	_chunk_enemies.erase(coord)
+	if s0_started >= 0:
+		MineTrace.span(&"despawn_enemies", s0_started, MineTrace.chunk_fields(coord, -1))
 
 
 # ─── Навигация (AStarGrid2D поверх сетки плотностей) ──────────
@@ -2754,8 +2746,9 @@ func find_path(from_pos: Vector3, to_pos: Vector3, flying: bool = false) -> Pack
 
 
 # T-43: expose canonical chunk state for the network snapshot pipeline.
-func mark_network_chunk_checksum_received(coord: Vector2i) -> void:
+func mark_network_chunk_checksum_received(coord: Vector2i) -> bool:
 	_network_chunk_audit_pending.erase(coord)
+	return _network_initial_checksum_pending.erase(coord)
 
 
 # T-43: allow the next checksum audit to retry after a rejected snapshot.
@@ -2767,21 +2760,72 @@ func build_network_chunk_snapshot(coord: Vector2i) -> Dictionary:
 	var data: ChunkData = _get_or_create_data(coord)
 	if data == null:
 		return {}
-	var snapshot: Dictionary = data.build_network_snapshot()
+	return _add_snapshot_context(data.build_network_snapshot())
+
+
+func _add_snapshot_context(snapshot: Dictionary) -> Dictionary:
+	if snapshot.is_empty():
+		return snapshot
 	snapshot["level"] = current_level
 	snapshot["seed"] = world_seed
 	snapshot["generator_version"] = GENERATOR_VERSION
 	return snapshot
 
 
+func _request_conditional_chunk(coord: Vector2i) -> void:
+	var data: ChunkData = chunk_data_map.get(coord) as ChunkData
+	if data == null:
+		return
+	var request_id: int = Net.request_conditional_chunk(coord, current_level, world_seed,
+		data.chunk_version, data.build_network_checksum())
+	if request_id > 0:
+		_conditional_chunk_requests[coord] = request_id
+
+
+func answer_conditional_chunk(peer_id: int, coord: Vector2i, request_id: int, level: int, seed_value: int, version: int, checksum: String) -> void:
+	if level != current_level or seed_value != world_seed:
+		return
+	var data: ChunkData = _get_or_create_data(coord)
+	var host_checksum: String = data.build_network_checksum()
+	if host_checksum.is_empty():
+		return
+	var snapshot: Dictionary = {}
+	if data.chunk_version != version or host_checksum != checksum:
+		snapshot = _add_snapshot_context(data.build_network_snapshot_with_checksum(host_checksum))
+	Net.send_conditional_chunk_reply(peer_id, coord, request_id, snapshot)
+
+
+func accept_conditional_chunk_reply(coord: Vector2i, request_id: int, brush_watermark: int, snapshot: Dictionary) -> bool:
+	if not active_chunks.has(coord) or _conditional_chunk_requests.get(coord, 0) != request_id:
+		return false
+	_conditional_chunk_requests.erase(coord)
+	if brush_watermark < Net.last_received_brush_op_id:
+		if MineTrace.enabled:
+			MineTrace.mark(&"conditional_chunk_stale", MineTrace.chunk_fields(coord))
+		_request_conditional_chunk(coord)
+		return false
+	if snapshot.is_empty():
+		return true
+	if snapshot.get("coord_x") != coord.x or snapshot.get("coord_z") != coord.y:
+		return false
+	return apply_network_chunk_snapshot(snapshot)
+
+
 # T-43: expose canonical hash/version without duplicating snapshot arrays.
 func build_network_chunk_checksum(coord: Vector2i) -> Dictionary:
+	var s0_started: int = MineTrace.start()
 	var data: ChunkData = _get_or_create_data(coord)
 	if data == null:
+		if s0_started >= 0:
+			MineTrace.span(&"checksum_build", s0_started, MineTrace.chunk_fields(coord, -1))
 		return {}
 	var checksum: String = data.build_network_checksum()
 	if checksum.is_empty():
+		if s0_started >= 0:
+			MineTrace.span(&"checksum_build", s0_started, MineTrace.chunk_fields(coord, -1))
 		return {}
+	if s0_started >= 0:
+		MineTrace.span(&"checksum_build", s0_started, MineTrace.chunk_fields(coord, -1))
 	return {
 		"coord": coord,
 		"chunk_version": data.chunk_version,
@@ -2790,21 +2834,49 @@ func build_network_chunk_checksum(coord: Vector2i) -> Dictionary:
 
 
 func apply_network_chunk_snapshot(snapshot: Dictionary) -> bool:
-	if int(snapshot.get("level", -1)) != current_level or \
-	   int(snapshot.get("seed", -1)) != world_seed or \
-	   int(snapshot.get("generator_version", -1)) != GENERATOR_VERSION:
+	var s0_started: int = MineTrace.start()
+	var accepted: bool = _apply_network_chunk_snapshot(snapshot)
+	if s0_started >= 0:
+		MineTrace.span(&"snapshot_world", s0_started, {
+			"x": snapshot.get("coord_x"), "z": snapshot.get("coord_z"),
+			"version": snapshot.get("chunk_version"), "accepted": accepted,
+		})
+	return accepted
+
+
+func _apply_network_chunk_snapshot(snapshot: Dictionary) -> bool:
+	var level: Variant = snapshot.get("level")
+	var seed_value: Variant = snapshot.get("seed")
+	var generator_version: Variant = snapshot.get("generator_version")
+	if not level is int or not seed_value is int or not generator_version is int:
 		return false
-	var coord := Vector2i(int(snapshot.get("coord_x", 2147483647)), int(snapshot.get("coord_z", 2147483647)))
-	if abs(coord.x) > 1000000 or abs(coord.y) > 1000000:
+	if level != current_level or seed_value != world_seed or generator_version != GENERATOR_VERSION:
+		return false
+	var x: Variant = snapshot.get("coord_x")
+	var z: Variant = snapshot.get("coord_z")
+	if not x is int or not z is int or x < -1000000 or x > 1000000 or z < -1000000 or z > 1000000:
+		return false
+	var coord := Vector2i(x, z)
+	if not ChunkData.validate_network_snapshot(snapshot, coord):
 		return false
 	var data: ChunkData = _get_or_create_data(coord)
-	if data == null or not data.apply_network_snapshot(snapshot):
-		return false
-	chunk_data_map[coord] = data
-	if active_chunks.has(coord):
+	var changes: int = data.apply_validated_network_snapshot(snapshot, not snapshot_rebuild_optimization)
+	if MineTrace.enabled:
+		MineTrace.mark(&"snapshot_data_ready", MineTrace.chunk_fields(coord, data.chunk_version).merged({"changes": changes}))
+	if not active_chunks.has(coord):
+		return true
+	if snapshot_rebuild_optimization or limit_heavy_builds or _use_wall_worker:
+		if changes & ChunkData.SNAPSHOT_WALL_CHANGED:
+			_mark_wall_dirty(coord)
+		if changes & ChunkData.SNAPSHOT_LIQUID_CHANGED:
+			var node: ChunkNode = active_chunks[coord] as ChunkNode
+			if is_instance_valid(node):
+				node.invalidate_liquid_snapshot()
+			_mark_liquid_dirty(coord)
+	else:
 		var node: ChunkNode = active_chunks.get(coord) as ChunkNode
 		if node != null and is_instance_valid(node):
-			node.rebuild(data, _cave_noise, wall_material, liquid_material, biome, _floor_mat)
+			node.rebuild(data, null, wall_material, liquid_material, biome, _floor_mat)
 			data.is_dirty = false
 			data.is_liquid_dirty = false
 	return true

@@ -54,6 +54,16 @@ var _grip_nodes: Dictionary = {}
 var _hand_scene_grips: Dictionary = {} # трансформации Grip_* из редакторской сцены
 
 
+func _headlamp_parent() -> Node3D:
+	return _head_sock if is_glb else super._headlamp_parent()
+
+
+func _headlamp_mount_transform() -> Transform3D:
+	if not is_glb:
+		return super._headlamp_mount_transform()
+	return Transform3D(Basis(Vector3.UP, deg_to_rad(-45.0)), Vector3(0.20, 0.22, -0.055))
+
+
 class PoseModifier extends SkeletonModifier3D:
 	var rig: PlayerModelRigGLB
 	func _process_modification_with_delta(_delta: float) -> void:

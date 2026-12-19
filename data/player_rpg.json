@@ -1,52 +1,41 @@
 {
-	"lift_beacon": {
-		"near_drain_per_sec": 0.02,
-		"max_drain_per_sec": 0.15,
-		"interference_start_fraction": 0.75,
-		"reacquire_fraction": 0.98,
-		"sample_interval_sec": 0.4,
-		"max_bearing_error_deg": 85.0,
-		"max_distance_error_fraction": 0.30,
-		"tiers": {
-			"1": { "range_key": "ring_near_radius", "drain_multiplier": 1.0 },
-			"2": { "range_key": "ring_mid_radius", "drain_multiplier": 1.0 },
-			"3": { "range_key": "ring_mid_radius", "drain_multiplier": 0.70 }
-		}
-	},
 	"buffs": {
+		"adrenaline_dig_bonus": 0.35,
+		"adrenaline_duration": 60.0,
+		"adrenaline_speed_bonus": 0.3,
+		"coagulant_duration": 15.0,
 		"stat_buffs": {
 			"well_fed": {
-				"duration_sec": 180,
-				"stats": { "strength": 1, "endurance": 1 }
+				"duration_sec": 180.0,
+				"stats": {
+					"endurance": 1.0,
+					"strength": 1.0
+				}
 			}
-		},
-		"adrenaline_dig_bonus": 0.35,
-		"adrenaline_duration": 60,
-		"adrenaline_speed_bonus": 0.3,
-		"coagulant_duration": 15
+		}
 	},
 	"encumbrance_tiers": [
 		{
 			"can_sprint": true,
 			"color": "#52d17a",
-			"inertia": 1,
+			"inertia": 1.0,
 			"max_ratio": 0.85,
 			"name": "Норма",
-			"raw_speed_penalty": 0,
-			"raw_stamina_penalty": 0,
-			"raw_survival_penalty": 0,
-			"tier": 0
+			"raw_speed_penalty": 0.0,
+			"raw_stamina_penalty": 0.0,
+			"raw_survival_penalty": 0.0,
+			"tier": 0.0
 		},
 		{
 			"can_sprint": true,
 			"color": "#c2e06b",
 			"inertia": 0.9,
-			"max_ratio": 1,
+			"max_ratio": 1.0,
 			"name": "Нагрузка",
 			"raw_speed_penalty": 0.06,
 			"raw_stamina_penalty": 0.15,
-			"raw_survival_penalty": 0,
-			"tier": 1
+			"raw_survival_penalty": 0.0,
+			"tier": 1.0
 		},
 		{
 			"can_sprint": true,
@@ -57,7 +46,7 @@
 			"raw_speed_penalty": 0.22,
 			"raw_stamina_penalty": 0.45,
 			"raw_survival_penalty": 0.25,
-			"tier": 2
+			"tier": 2.0
 		},
 		{
 			"can_sprint": false,
@@ -68,24 +57,47 @@
 			"raw_speed_penalty": 0.42,
 			"raw_stamina_penalty": 0.8,
 			"raw_survival_penalty": 0.55,
-			"tier": 3
+			"tier": 3.0
 		},
 		{
 			"can_sprint": false,
 			"color": "#e8453c",
 			"inertia": 0.4,
-			"max_ratio": 99,
+			"max_ratio": 99.0,
 			"name": "Критичный перегруз III",
 			"raw_speed_penalty": 0.65,
 			"raw_stamina_penalty": 1.2,
-			"raw_survival_penalty": 1,
-			"tier": 4
+			"raw_survival_penalty": 1.0,
+			"tier": 4.0
 		}
 	],
+	"lift_beacon": {
+		"interference_start_fraction": 0.75,
+		"max_bearing_error_deg": 85.0,
+		"max_distance_error_fraction": 0.3,
+		"max_drain_per_sec": 0.15,
+		"near_drain_per_sec": 0.02,
+		"reacquire_fraction": 0.98,
+		"sample_interval_sec": 0.4,
+		"tiers": {
+			"1": {
+				"drain_multiplier": 1.0,
+				"range_key": "ring_near_radius"
+			},
+			"2": {
+				"drain_multiplier": 1.0,
+				"range_key": "ring_mid_radius"
+			},
+			"3": {
+				"drain_multiplier": 0.7,
+				"range_key": "ring_mid_radius"
+			}
+		}
+	},
 	"movement": {
-		"base_accel": 16,
-		"base_friction": 18,
-		"gravity_force": 16,
+		"base_accel": 16.0,
+		"base_friction": 18.0,
+		"gravity_force": 16.0,
 		"interact_distance": 2.5,
 		"jump_velocity": 5.6,
 		"lava_speed_mult": 0.52,
@@ -93,69 +105,105 @@
 		"move_speed": 3.5,
 		"patch_walk_speed_mult": 0.5,
 		"water_breach_speed_mult": 0.52,
-		"water_no_breach_speed_mult": 0.7,
-		"water_current_speed": 5.5,
 		"water_current_response": 24.0,
+		"water_current_speed": 5.5,
+		"water_no_breach_speed_mult": 0.7,
 		"water_speed_mult": 0.74
 	},
 	"rpg_stats": {
 		"agi_speed_bonus_per_lvl": 0.01,
 		"agi_sprint_cost_min": 0.5,
 		"agi_sprint_cost_reduction_per_lvl": 0.02,
-		"base_stamina": 100,
-		"base_weight_limit": 20,
+		"base_stamina": 100.0,
+		"base_weight_limit": 20.0,
 		"crit_chance_max": 0.5,
 		"crit_chance_per_agi": 0.01,
-		"crit_damage_mult": 2,
+		"crit_damage_mult": 2.0,
 		"end_stamina_regen_per_lvl": 0.05,
 		"end_survival_drain_min": 0.55,
 		"end_survival_drain_reduction_per_lvl": 0.02,
 		"eng_battery_drain_min": 0.55,
 		"eng_battery_reduction_per_lvl": 0.02,
 		"eng_dig_speed_per_lvl": 0.05,
-		"stamina_per_end": 2,
+		"stamina_per_end": 2.0,
 		"str_penalty_mitigation_min": 0.44,
 		"str_penalty_mitigation_per_lvl": 0.03,
 		"str_throw_bonus_per_lvl": 0.05,
-		"upgrade_base_cost": 20,
+		"upgrade_base_cost": 20.0,
 		"upgrade_cost_growth": 1.5,
 		"weight_per_str": 1.5
 	},
 	"sneak": {
-		"speed_mult": 0.52,
 		"aggro_range_mult": 0.65,
 		"close_sense_mult": 0.4,
 		"flashlight_off_aggro_mult": 0.75,
-		"footstep_db_offset": -8,
+		"footstep_db_offset": -8.0,
+		"speed_mult": 0.52,
 		"step_cadence_mult": 1.45
 	},
 	"sprint_and_dodge": {
 		"exhaust_recover_ratio": 0.2,
 		"sprint_food_water_mult": 2.5,
-		"sprint_o2_mult": 2,
+		"sprint_o2_mult": 2.0,
 		"sprint_speed_bonus": 0.55,
-		"sprint_stamina_drain": 20,
-		"stamina_regen": 2
+		"sprint_stamina_drain": 20.0,
+		"stamina_regen": 2.0
+	},
+	"status_effects": {
+		"adrenaline": {
+			"description_key": "EFFECT_ADRENALINE_TIP",
+			"dig_bonus": 0.35,
+			"duration_sec": 60.0,
+			"name_key": "EFFECT_ADRENALINE_NAME",
+			"polarity": "positive",
+			"reapply": "refresh",
+			"speed_bonus": 0.3
+		},
+		"coagulant": {
+			"description_key": "EFFECT_COAGULANT_TIP",
+			"duration_sec": 15.0,
+			"name_key": "EFFECT_COAGULANT_NAME",
+			"polarity": "positive",
+			"reapply": "extend"
+		},
+		"echolocator": {
+			"description_key": "EFFECT_ECHOLOCATOR_TIP",
+			"duration_sec": 35.0,
+			"name_key": "EFFECT_ECHOLOCATOR_NAME",
+			"polarity": "positive",
+			"reapply": "refresh"
+		},
+		"well_fed": {
+			"description_key": "BUFF_WELL_FED_TIP",
+			"duration_sec": 180.0,
+			"name_key": "BUFF_WELL_FED_NAME",
+			"polarity": "positive",
+			"reapply": "refresh",
+			"stats": {
+				"endurance": 1.0,
+				"strength": 1.0
+			}
+		}
 	},
 	"survival": {
 		"base_o2_drain": 0.2,
-		"breach_o2_leak": 1.2,
-		"depressurization_drain": 20,
+		"breach_o2_leak": 1.0,
+		"depressurization_drain": 10.0,
 		"food_drain": 0.07,
-		"food_water_penalty_threshold": 15,
+		"food_water_penalty_threshold": 15.0,
 		"hungry_o2_mult": 1.15,
 		"hungry_speed_mult": 0.8,
 		"lava_breach_chance": 0.35,
-		"lava_integrity_damage": 9,
+		"lava_integrity_damage": 9.0,
 		"lava_tick_interval": 0.45,
-		"max_breaches": 5,
-		"patch_duration_sec": 4,
+		"max_breaches": 5.0,
+		"patch_duration_sec": 4.0,
 		"patch_integrity_heal": 4.5,
-		"suffocation_grace_sec": 15,
+		"suffocation_grace_sec": 15.0,
 		"water_drain": 0.07
 	},
 	"throw_ballistics": {
-		"canister_full_extra_weight_kg": 5,
+		"canister_full_extra_weight_kg": 5.0,
 		"heavy_arc_factor": 0.22,
 		"light_weight_threshold_kg": 0.3,
 		"max_throw_distance": 6.4,
@@ -164,21 +212,21 @@
 		"weight_falloff_factor": 0.38
 	},
 	"xp_and_tiers": {
+		"boots_lava_min_mult": 0.45,
+		"boots_lava_reduction_per_tier": 0.18,
 		"drill_battery_min_mult": 0.6,
 		"drill_battery_reduction_per_tier": 0.1,
 		"drill_speed_per_tier": 0.22,
-		"max_upgrade_tier": 4,
-		"rock_density_per_1_xp": 200,
-		"sorter_base_speed": 12,
+		"flashlight_energy_per_tier": 0.15,
+		"flashlight_range_per_tier": 0.12,
+		"max_upgrade_tier": 4.0,
+		"rock_density_per_1_xp": 200.0,
+		"sorter_base_speed": 12.0,
 		"sorter_speed_per_tier": 0.5,
 		"suit_breach_min_mult": 0.55,
 		"suit_breach_reduction_per_tier": 0.05,
-		"suit_integrity_per_tier": 25,
+		"suit_integrity_per_tier": 25.0,
 		"suit_lava_min_mult": 0.45,
-		"suit_lava_reduction_per_tier": 0.18,
-		"flashlight_range_per_tier": 0.12,
-		"flashlight_energy_per_tier": 0.15,
-		"boots_lava_reduction_per_tier": 0.18,
-		"boots_lava_min_mult": 0.45
+		"suit_lava_reduction_per_tier": 0.18
 	}
 }

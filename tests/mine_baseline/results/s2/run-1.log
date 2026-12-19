@@ -1,0 +1,8 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+BENCH empty legacy_us=522 cached_us=516
+BENCH full legacy_us=5725 cached_us=2074
+BENCH sparse legacy_us=919 cached_us=843
+BENCH mixed legacy_us=19388 cached_us=18477
+BENCH terrain legacy_us=6725 cached_us=4647
+CAP CACHE PASS failures=0

@@ -109,6 +109,9 @@ var _dig_xp_accum: float = 0.0
 var locomotion: PlayerLocomotion = PlayerLocomotion.new()
 var progression: ProgressionManager = null
 var _liquid_type: int = 0
+var _jump_water_active: bool = false
+var _jump_started_in_water: bool = false
+var _jump_water_current: Vector3 = Vector3.ZERO
 var _water_drift := Vector3.ZERO
 var _model_rig: PlayerModelRig
 var _contact_shadow: Decal
@@ -459,36 +462,7 @@ func _ready() -> void:
 	add_child(stats)
 	survival.bind_stats(stats)
 
-	_leak_particles = GPUParticles3D.new()
-	_leak_particles.name = "LeakParticles"
-	_leak_particles.local_coords = false
-	_leak_particles.emitting = false
-	_leak_particles.amount = 20
-	_leak_particles.lifetime = 0.5
-	_leak_particles.one_shot = false
-
-	var lmat := ParticleProcessMaterial.new()
-	lmat.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
-	lmat.emission_sphere_radius = 0.08
-	lmat.direction = Vector3(1, 0.3, 0)
-	lmat.spread = 30.0
-	lmat.initial_velocity_min = 3.0
-	lmat.initial_velocity_max = 5.0
-	lmat.gravity = Vector3(0, 1.5, 0)
-	lmat.scale_min = 0.3
-	lmat.scale_max = 0.7
-	lmat.color = Color(0.9, 0.95, 1.0, 0.5)
-	_leak_particles.process_material = lmat
-
-	var sphere := SphereMesh.new()
-	sphere.radius = 0.04
-	sphere.height = 0.08
-	var leak_mat := StandardMaterial3D.new()
-	leak_mat.albedo_color = Color(0.9, 0.95, 1.0, 0.5)
-	leak_mat.transparency = StandardMaterial3D.TRANSPARENCY_ALPHA
-	sphere.surface_set_material(0, leak_mat)
-	_leak_particles.draw_pass_1 = sphere
-	# Стартовое состояние берём из survival: сигнал мог прийти раньше создания частиц.
+	_leak_particles = preload("res://scripts/player/suit_leak_vfx.gd").create()
 	_leak_particles.emitting = survival.breaches > 0
 	_visuals.add_child(_leak_particles)
 
@@ -741,6 +715,12 @@ func _get_buff_dur(key: String, fallback: float) -> float:
 # ═══════════════════════════════════════════════════════════════
 #  Универсальные действия применения предметов (с таймером на ходу)
 # ═══════════════════════════════════════════════════════════════
+func get_network_patch_progress() -> float:
+	if _action_anim != PlayerModelRig.ActionAnim.PATCH_SUIT or _action_timer <= 0.0 or _action_duration <= 0.0:
+		return -1.0
+	return clampf(1.0 - _action_timer / _action_duration, 0.0, 1.0)
+
+
 func _start_timed_action(
 	kind: String,
 	duration: float,
@@ -846,13 +826,13 @@ func _complete_timed_action(data: Dictionary) -> void:
 					spent.body_entered.connect(_on_injector_landed.bind(spent), CONNECT_ONE_SHOT)
 			match kind:
 				"adrenaline":
-					survival.apply_buff("adrenaline", _get_buff_dur("adrenaline_duration", SuitSurvivalComponent.ADRENALINE_DUR))
+					survival.try_apply_effect("adrenaline")
 					status_message.emit("Адреналин: скорость и бурение усилены", 2.0)
 				"echolocator":
-					survival.apply_buff("echolocator", 35.0)
+					survival.try_apply_effect("echolocator")
 					status_message.emit("Био-эхолокатор: слабое ночное зрение активировано", 2.5)
 				"coagulant":
-					survival.extend_coagulant(_get_buff_dur("coagulant_duration", SuitSurvivalComponent.COAGULANT_DUR))
+					survival.try_apply_effect("coagulant")
 					status_message.emit("Коагулянт: отсчёт удушья приостановлен", 2.0)
 		"o2_swap":
 			if inventory.quick_swap_equipment_from(c_id, c_idx):
@@ -1143,14 +1123,24 @@ func _physics_process(delta: float) -> void:
 			velocity.y -= gravity_force * delta
 		move_and_slide()
 		return
+	var liq: Dictionary = world_manager.peek_liquid_at(global_position) if world_manager else {}
+	var l_type: int = liq.get("type", 0)
+	var l_lvl: float = liq.get("level", 0.0)
+	var ground_water: bool = l_type == ChunkData.LiquidType.WATER and l_lvl > 0.12
+	if is_on_floor():
+		_jump_water_active = false
 	if not is_on_floor():
 		velocity.y -= gravity_force * delta
 	elif not is_inventory_open and Input.is_action_just_pressed("move_jump"):
 		velocity.y = jump_velocity
+		_jump_water_active = true
+		_jump_started_in_water = ground_water
+		_jump_water_current = world_manager.water_current_at(global_position) if ground_water and world_manager else Vector3.ZERO
 	velocity.y = clampf(velocity.y, -40.0, jump_velocity)
 	var input_dir: Vector2 = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	var in_water: bool = _jump_started_in_water if _jump_water_active else ground_water
 	var sprint_intent: bool = not is_inventory_open and Input.is_action_pressed("move_sprint") \
-		and input_dir.length_squared() > 0.01 and _action_timer <= 0.0
+		and input_dir.length_squared() > 0.01 and _action_timer <= 0.0 and not in_water
 
 	# Скрытность на Ctrl: спринт выводит из приседа, в воздухе присед не активен.
 	var sneak_pressed: bool = not is_inventory_open and not build_mode_active \
@@ -1161,6 +1151,8 @@ func _physics_process(delta: float) -> void:
 	var weight_ratio: float = _weight_ratio()
 	if survival:
 		survival.set_external_factors(weight_ratio, horiz_speed > 0.2, sprint_intent)
+		if in_water:
+			survival.is_sprinting = false
 
 	var is_sprinting: bool = survival.is_sprinting if survival else sprint_intent
 
@@ -1182,18 +1174,17 @@ func _physics_process(delta: float) -> void:
 	_liquid_type = 0
 	var current := Vector3.ZERO
 	if world_manager:
-		var liq: Dictionary = world_manager.peek_liquid_at(global_position)
-		var l_type: int = liq.get("type", 0)
-		var l_lvl: float = liq.get("level", 0.0)
-		if l_lvl > 0.12:
+		if in_water:
+			_liquid_type = ChunkData.LiquidType.WATER
+			var water_current: Vector3 = _jump_water_current if _jump_water_active else world_manager.water_current_at(global_position)
+			current = water_current * float(mov_cfg.get("water_current_speed", 5.5))
+			if survival and survival.breaches > 0:
+				effective_speed *= float(mov_cfg.get("water_breach_speed_mult", 0.52))
+			else:
+				effective_speed *= float(mov_cfg.get("water_no_breach_speed_mult", 0.70))
+		elif l_lvl > 0.12 and l_type != ChunkData.LiquidType.WATER:
 			_liquid_type = l_type
-			if l_type == ChunkData.LiquidType.WATER:
-				current = world_manager.water_current_at(global_position) * float(mov_cfg.get("water_current_speed", 5.5))
-				if survival and survival.breaches > 0:
-					effective_speed *= float(mov_cfg.get("water_breach_speed_mult", 0.52))
-				else:
-					effective_speed *= float(mov_cfg.get("water_no_breach_speed_mult", 0.70))
-			elif l_type == ChunkData.LiquidType.LAVA:
+			if l_type == ChunkData.LiquidType.LAVA:
 				effective_speed *= float(mov_cfg.get("lava_walk_speed_mult", 0.60))
 				_lava_damage_timer -= delta
 				if _lava_damage_timer <= 0.0:
@@ -1263,6 +1254,8 @@ func _physics_process(delta: float) -> void:
 
 	_tick_echolocator(delta)
 	_tick_flashlight(delta)
+	if _model_rig != null:
+		_model_rig.sync_headlamp(_visuals.get_node_or_null("Flashlight") as SpotLight3D, _base_flash_energy)
 
 	_update_world_hover()
 	var target_point: Vector3 = _get_target_point()

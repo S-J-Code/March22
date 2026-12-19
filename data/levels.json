@@ -1,27 +1,12 @@
 {
 	"global": {
-		"base_rock_density": 0.64,
-		"chamber_threshold": 0.34,
-		"enemy_chunk_chance": 0.52,
-		"enemy_max_per_chunk": 3.0,
-		"enemy_safe_radius": 20.0,
-		"enemy_spawn_tries": 36.0,
+		"base_rock_density": 0.7,
+		"chamber_threshold": 0.44,
+		"enemy_chunk_chance": 0.45,
+		"enemy_max_per_chunk": 2.0,
+		"enemy_safe_radius": 25.0,
+		"enemy_spawn_tries": 30.0,
 		"lift_safe_radius": 5.8,
-		"trapped_miner_event": {
-			"candidate_chance": 0.32,
-			"min_distance": 38.0,
-			"ore_canister_chance": 0.78,
-			"oxygen_tank_chance": 0.60,
-			"ore_fill_min": 0.12,
-			"ore_fill_max": 0.32,
-			"oxygen_fill_min": 0.20,
-			"oxygen_fill_max": 0.65,
-			"supplies": [
-				{"item_id": "patch_kit", "min": 1, "max": 2},
-				{"item_id": "flare", "min": 1, "max": 3},
-				{"item_id": "ration", "min": 1, "max": 2}
-			]
-		},
 		"max_floor_details_per_chunk": 16.0,
 		"max_floor_dust_per_chunk": 22.0,
 		"max_floor_rocks_per_chunk": 38.0,
@@ -31,9 +16,9 @@
 		"ore_light_energy_mult": 1.15,
 		"ore_light_range": 5.0,
 		"ore_noise_frequency": 0.15,
-		"ore_sector_chance_far": 0.54,
-		"ore_sector_chance_mid": 0.38,
-		"ore_sector_chance_near": 0.24,
+		"ore_sector_chance_far": 0.65,
+		"ore_sector_chance_mid": 0.45,
+		"ore_sector_chance_near": 0.35,
 		"ore_sector_size": 17.0,
 		"ore_threshold_far": 0.48,
 		"ore_threshold_mid": 0.54,
@@ -41,47 +26,74 @@
 		"ravine_width": 0.068,
 		"ring_mid_radius": 300.0,
 		"ring_near_radius": 150.0,
+		"trapped_miner_event": {
+			"candidate_chance": 0.32,
+			"min_distance": 38.0,
+			"ore_canister_chance": 0.78,
+			"ore_fill_max": 0.32,
+			"ore_fill_min": 0.12,
+			"oxygen_fill_max": 0.65,
+			"oxygen_fill_min": 0.2,
+			"oxygen_tank_chance": 0.6,
+			"supplies": [
+				{
+					"item_id": "patch_kit",
+					"max": 2.0,
+					"min": 1.0
+				},
+				{
+					"item_id": "flare",
+					"max": 3.0,
+					"min": 1.0
+				},
+				{
+					"item_id": "ration",
+					"max": 2.0,
+					"min": 1.0
+				}
+			]
+		},
 		"tunnel_width": 0.115,
 		"water_full_depth": 1.25,
-		"water_spill_reserve": 24
-	},
-	"wall_profiles": {
-		"shale": {
-			"slope_x": 0.13, "slope_z": -0.08,
-			"strata_strength": 1.0, "fracture_strength": 0.8,
-			"roughness_offset": 0.0, "scree_chance": 0.23
-		},
-		"granite": {
-			"slope_x": -0.32, "slope_z": 0.24,
-			"strata_strength": 0.45, "fracture_strength": 1.0,
-			"roughness_offset": 0.08, "scree_chance": 0.32
-		},
-		"basalt": {
-			"slope_x": 0.04, "slope_z": 0.31,
-			"strata_strength": 0.58, "fracture_strength": 0.95,
-			"roughness_offset": -0.10, "scree_chance": 0.15
-		}
+		"water_spill_reserve": 24.0
 	},
 	"levels": {
 		"1": {
 			"allow_singulit": false,
 			"bedrock_color": "#14141a",
 			"biome_name": "Сырые катакомбы",
-			"cave_openness": 0.08,
+			"cave_openness": 0.07,
 			"floor_accent": "#1a2e33",
 			"floor_primary": "#383029",
 			"floor_secondary": "#212426",
-			"hard_rock_bias": -0.05,
+			"hard_rock_bias": -0.07,
 			"hard_rock_color": "#4a4f5c",
 			"lava_threshold": 2.0,
+			"main_ores": [
+				"ore_korit",
+				"ore_vyaznik"
+			],
 			"next_tier_ore": "ore_valf",
 			"ore_distribution_by_ring": [
-				{"ore_korit": 50, "ore_vyaznik": 25, "ore_lumit": 25},
-				{"ore_korit": 55, "ore_vyaznik": 25, "ore_lumit": 20},
-				{"ore_korit": 40, "ore_vyaznik": 25, "ore_lumit": 15, "ore_valf": 20}
+				{
+					"ore_korit": 40.0,
+					"ore_lumit": 30.0,
+					"ore_vyaznik": 30.0
+				},
+				{
+					"ore_korit": 55.0,
+					"ore_lumit": 20.0,
+					"ore_vyaznik": 25.0
+				},
+				{
+					"ore_korit": 40.0,
+					"ore_lumit": 15.0,
+					"ore_valf": 20.0,
+					"ore_vyaznik": 25.0
+				}
 			],
+			"prev_tier_ores": [],
 			"rock_color": "#505e69",
-			"wall_profile": "shale",
 			"spawn_table": [
 				{
 					"enemy_id": "cave_mite",
@@ -93,17 +105,13 @@
 				},
 				{
 					"enemy_id": "pale_crawler",
-					"weight": 0.65,
-					"min_ring": 2
+					"min_ring": 2.0,
+					"weight": 0.65
 				}
 			],
 			"tier_ore": "ore_korit",
-			"water_threshold": 0.42,
-			"main_ores": [
-				"ore_korit",
-				"ore_vyaznik"
-			],
-			"prev_tier_ores": []
+			"wall_profile": "shale",
+			"water_threshold": 0.42
 		},
 		"2": {
 			"allow_singulit": false,
@@ -116,9 +124,16 @@
 			"hard_rock_bias": 0.02,
 			"hard_rock_color": "#334552",
 			"lava_threshold": 2.0,
+			"main_ores": [
+				"ore_valf",
+				"ore_lumit"
+			],
 			"next_tier_ore": "ore_piroklast",
+			"prev_tier_ores": [
+				"ore_korit",
+				"ore_vyaznik"
+			],
 			"rock_color": "#47574d",
-			"wall_profile": "granite",
 			"spawn_table": [
 				{
 					"enemy_id": "cave_mite",
@@ -130,15 +145,8 @@
 				}
 			],
 			"tier_ore": "ore_valf",
-			"water_threshold": 0.34,
-			"main_ores": [
-				"ore_valf",
-				"ore_lumit"
-			],
-			"prev_tier_ores": [
-				"ore_korit",
-				"ore_vyaznik"
-			]
+			"wall_profile": "granite",
+			"water_threshold": 0.34
 		},
 		"3": {
 			"allow_singulit": false,
@@ -151,9 +159,16 @@
 			"hard_rock_bias": 0.08,
 			"hard_rock_color": "#382e33",
 			"lava_threshold": 0.56,
+			"main_ores": [
+				"ore_piroklast",
+				"ore_aurit"
+			],
 			"next_tier_ore": "ore_kriolit",
+			"prev_tier_ores": [
+				"ore_valf",
+				"ore_lumit"
+			],
 			"rock_color": "#40383a",
-			"wall_profile": "basalt",
 			"spawn_table": [
 				{
 					"enemy_id": "cave_mite",
@@ -165,15 +180,8 @@
 				}
 			],
 			"tier_ore": "ore_piroklast",
-			"water_threshold": 0.35,
-			"main_ores": [
-				"ore_piroklast",
-				"ore_aurit"
-			],
-			"prev_tier_ores": [
-				"ore_valf",
-				"ore_lumit"
-			]
+			"wall_profile": "basalt",
+			"water_threshold": 0.35
 		},
 		"4": {
 			"allow_singulit": true,
@@ -186,9 +194,15 @@
 			"hard_rock_bias": 0.14,
 			"hard_rock_color": "#2b304f",
 			"lava_threshold": 0.5,
+			"main_ores": [
+				"ore_kriolit",
+				"ore_aurit"
+			],
 			"next_tier_ore": "ore_nekrit",
+			"prev_tier_ores": [
+				"ore_piroklast"
+			],
 			"rock_color": "#454061",
-			"wall_profile": "granite",
 			"spawn_table": [
 				{
 					"enemy_id": "cave_mite",
@@ -200,14 +214,8 @@
 				}
 			],
 			"tier_ore": "ore_kriolit",
-			"water_threshold": 0.4,
-			"main_ores": [
-				"ore_kriolit",
-				"ore_aurit"
-			],
-			"prev_tier_ores": [
-				"ore_piroklast"
-			]
+			"wall_profile": "granite",
+			"water_threshold": 0.4
 		},
 		"5": {
 			"allow_singulit": true,
@@ -220,9 +228,15 @@
 			"hard_rock_bias": 0.2,
 			"hard_rock_color": "#2e1a29",
 			"lava_threshold": 0.44,
+			"main_ores": [
+				"ore_nekrit",
+				"ore_singulit"
+			],
 			"next_tier_ore": "",
+			"prev_tier_ores": [
+				"ore_kriolit"
+			],
 			"rock_color": "#4d2938",
-			"wall_profile": "basalt",
 			"spawn_table": [
 				{
 					"enemy_id": "cave_mite",
@@ -234,14 +248,34 @@
 				}
 			],
 			"tier_ore": "ore_nekrit",
-			"water_threshold": 0.48,
-			"main_ores": [
-				"ore_nekrit",
-				"ore_singulit"
-			],
-			"prev_tier_ores": [
-				"ore_kriolit"
-			]
+			"wall_profile": "basalt",
+			"water_threshold": 0.48
+		}
+	},
+	"wall_profiles": {
+		"basalt": {
+			"fracture_strength": 0.95,
+			"roughness_offset": -0.1,
+			"scree_chance": 0.15,
+			"slope_x": 0.04,
+			"slope_z": 0.31,
+			"strata_strength": 0.58
+		},
+		"granite": {
+			"fracture_strength": 1.0,
+			"roughness_offset": 0.08,
+			"scree_chance": 0.32,
+			"slope_x": -0.32,
+			"slope_z": 0.24,
+			"strata_strength": 0.45
+		},
+		"shale": {
+			"fracture_strength": 0.8,
+			"roughness_offset": 0.0,
+			"scree_chance": 0.23,
+			"slope_x": 0.13,
+			"slope_z": -0.08,
+			"strata_strength": 1.0
 		}
 	}
 }

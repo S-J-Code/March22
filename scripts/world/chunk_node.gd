@@ -1,4 +1,6 @@
 class_name ChunkNode extends StaticBody3D
+
+const MineTrace = preload("res://scripts/world/mine_s0_trace.gd")
 # 3D-нода одного чанка: меш стен + коллизия + 3 архетипа руды + 3 слоя декора пола + подсветки жил + жидкости + пол чанка.
 
 var mesh_instance: MeshInstance3D
@@ -24,7 +26,6 @@ var _wall_source: ShaderMaterial
 var _wall_liquid_map: ImageTexture
 var _last_liquid_hash: int = -1
 var _last_liquid_fx_sig: int = -1
-var _wall_dust: GPUParticles3D
 
 const ARCH_CRYSTALS: int = 0
 const ARCH_METALS: int = 1
@@ -316,15 +317,41 @@ static func _get_ore_mesh() -> CylinderMesh:
 
 
 func rebuild(data: ChunkData, noise: FastNoiseLite, material: ShaderMaterial, liquid_mat: ShaderMaterial = null, biome: BiomeConfig = null, floor_mat: ShaderMaterial = null) -> void:
+	var s0_started: int = MineTrace.start()
 	var result: Dictionary = ChunkMesher.build_chunk(data, noise, biome)
+	_rebuild_from_result(data, result, material, liquid_mat, floor_mat, s0_started)
 
+
+func publish_wall_build(data: ChunkData, result: Dictionary, material: ShaderMaterial, liquid_mat: ShaderMaterial, floor_mat: ShaderMaterial) -> void:
+	var started: int = MineTrace.start()
+	ChunkMesher.publish_mesh(data, result)
+	_rebuild_from_result(data, result, material, liquid_mat, floor_mat, started)
+
+
+func prepare_initial_meshes(data: ChunkData, walls: Dictionary, floor_result: Dictionary) -> void:
+	ChunkMesher.publish_mesh(data, walls)
+	ChunkMesher.publish_floor_mesh(data, floor_result)
+	mesh_instance.mesh = walls["mesh"] as ArrayMesh
+	floor_mesh_instance.mesh = floor_result["mesh"] as ArrayMesh
+
+
+func finish_initial_build(data: ChunkData, walls: Dictionary, floor_result: Dictionary,
+		material: ShaderMaterial, liquid_mat: ShaderMaterial, floor_mat: ShaderMaterial) -> void:
+	_rebuild_from_result(data, walls, material, liquid_mat, floor_mat, MineTrace.start(), floor_result)
+
+
+func _rebuild_from_result(data: ChunkData, result: Dictionary, material: ShaderMaterial,
+		liquid_mat: ShaderMaterial, floor_mat: ShaderMaterial, s0_started: int, prepared_floor: Dictionary = {}) -> void:
 	mesh_instance.mesh = result["mesh"] as ArrayMesh
+	if MineTrace.enabled:
+		MineTrace.mark(&"wall_mesh", MineTrace.chunk_fields(data.chunk_coord, data.chunk_version))
 	if material and material != _wall_source:
 		_wall_source = material
 		mesh_instance.material_override = material
 		_wall_liquid_map = null
 		_last_liquid_hash = -1
 
+	var s0_shape: int = MineTrace.start()
 	var faces: PackedVector3Array = result["collision_faces"] as PackedVector3Array
 	if faces.size() >= 3:
 		var shape := ConcavePolygonShape3D.new()
@@ -333,9 +360,12 @@ func rebuild(data: ChunkData, noise: FastNoiseLite, material: ShaderMaterial, li
 	else:
 		collision_shape.shape = null
 
+	if s0_shape >= 0:
+		MineTrace.span(&"wall_shape", s0_shape, MineTrace.chunk_fields(data.chunk_coord, data.chunk_version))
 	if not _floor_built:
-		var f_res: Dictionary = ChunkMesher.build_floor_mesh(data)
+		var f_res: Dictionary = ChunkMesher.build_floor_mesh(data) if prepared_floor.is_empty() else prepared_floor
 		floor_mesh_instance.mesh = f_res["mesh"] as ArrayMesh
+		var s0_floor: int = MineTrace.start()
 		var f_faces: PackedVector3Array = f_res["collision_faces"] as PackedVector3Array
 		_floor_has_collision = f_faces.size() >= 3
 		if _floor_has_collision:
@@ -345,18 +375,28 @@ func rebuild(data: ChunkData, noise: FastNoiseLite, material: ShaderMaterial, li
 		else:
 			floor_collision_shape.shape = null
 		_floor_built = true
+		if s0_floor >= 0:
+			MineTrace.span(&"floor_shape", s0_floor, MineTrace.chunk_fields(data.chunk_coord, data.chunk_version))
 	if floor_mat != null and floor_mesh_instance.material_override != floor_mat:
 		floor_mesh_instance.material_override = floor_mat
 
+	var s0_decor: int = MineTrace.start()
 	_apply_ore_layer(ore_multimesh, result, "ore_crystals", "ore_crystal_colors")
 	_apply_ore_layer(ore_metals_multimesh, result, "ore_metals", "ore_metal_colors")
 	_apply_ore_layer(ore_blobs_multimesh, result, "ore_blobs", "ore_blob_colors")
 	_apply_ore_layer(floor_rocks_multimesh, result, "floor_rocks", "floor_rock_colors")
 	_apply_ore_layer(floor_dust_multimesh, result, "floor_dust", "floor_dust_colors")
 	_apply_ore_layer(floor_details_multimesh, result, "floor_details", "floor_detail_colors")
+	if s0_decor >= 0:
+		MineTrace.span(&"multimesh", s0_decor, MineTrace.chunk_fields(data.chunk_coord, data.chunk_version))
+	var s0_lights: int = MineTrace.start()
 	_apply_ore_lights(result.get("ore_lights", []))
 
+	if s0_lights >= 0:
+		MineTrace.span(&"lights", s0_lights, MineTrace.chunk_fields(data.chunk_coord, data.chunk_version))
 	rebuild_liquid(data, liquid_mat, true)
+	if s0_started >= 0:
+		MineTrace.span(&"rebuild", s0_started, MineTrace.chunk_fields(data.chunk_coord, data.chunk_version))
 
 
 func set_floor_material(mat: ShaderMaterial) -> void:
@@ -434,7 +474,10 @@ static func _wall_liquid_image(data: ChunkData) -> Image:
 
 
 func _update_wall_liquid(data: ChunkData) -> void:
+	var s0_started: int = MineTrace.start()
 	if _wall_source == null or DisplayServer.get_name() == "headless":
+		if s0_started >= 0:
+			MineTrace.span(&"wall_liquid_map", s0_started, MineTrace.chunk_fields(data.chunk_coord, data.chunk_version))
 		return
 	if data.liquid_level.count(0) != data.liquid_level.size():
 		var image := _wall_liquid_image(data)
@@ -448,15 +491,26 @@ func _update_wall_liquid(data: ChunkData) -> void:
 	elif _wall_liquid_map != null:
 		mesh_instance.material_override = _wall_source
 		_wall_liquid_map = null
+	if s0_started >= 0:
+		MineTrace.span(&"wall_liquid_map", s0_started, MineTrace.chunk_fields(data.chunk_coord, data.chunk_version))
+
+
+func invalidate_liquid_snapshot() -> void:
+	# The incoming arrays differed byte for byte. The compact signatures can collide.
+	_last_liquid_hash = -1
+	_last_liquid_fx_sig = -1
 
 
 func rebuild_liquid(data: ChunkData, liquid_mat: ShaderMaterial, terrain_changed: bool = false) -> void:
+	var s0_started: int = MineTrace.start()
 	var h: int = _liquid_signature(data)
 	if h == _last_liquid_hash:
 		if terrain_changed and data.liquid_type.has(ChunkData.LiquidType.WATER):
 			_rebuild_liquid_ambient_fx(data)
 		if liquid_mat != null and liquid_mesh_instance.material_override != liquid_mat:
 			liquid_mesh_instance.material_override = liquid_mat
+		if s0_started >= 0:
+			MineTrace.span(&"rebuild_liquid", s0_started, MineTrace.chunk_fields(data.chunk_coord, data.chunk_version))
 		return
 	_last_liquid_hash = h
 	_update_wall_liquid(data)
@@ -467,6 +521,8 @@ func rebuild_liquid(data: ChunkData, liquid_mat: ShaderMaterial, terrain_changed
 	if terrain_changed or fx_sig != _last_liquid_fx_sig:
 		_last_liquid_fx_sig = fx_sig
 		_rebuild_liquid_ambient_fx(data)
+	if s0_started >= 0:
+		MineTrace.span(&"rebuild_liquid", s0_started, MineTrace.chunk_fields(data.chunk_coord, data.chunk_version))
 
 
 func _liquid_signature(data: ChunkData) -> int:
@@ -494,14 +550,21 @@ func _liquid_fx_signature(data: ChunkData) -> int:
 
 
 func _rebuild_liquid_ambient_fx(data: ChunkData) -> void:
+	var s0_started: int = MineTrace.start()
 	if ambient_fx_root == null:
+		if s0_started >= 0:
+			MineTrace.span(&"liquid_fx", s0_started, MineTrace.chunk_fields(data.chunk_coord, data.chunk_version))
 		return
 	for ch in ambient_fx_root.get_children():
 		ch.queue_free()
 	if DisplayServer.get_name() == "headless" or data == null:
+		if s0_started >= 0:
+			MineTrace.span(&"liquid_fx", s0_started, MineTrace.chunk_fields(data.chunk_coord, data.chunk_version))
 		return
 	_build_lava_steam(data)
 	_build_well_drips(data)
+	if s0_started >= 0:
+		MineTrace.span(&"liquid_fx", s0_started, MineTrace.chunk_fields(data.chunk_coord, data.chunk_version))
 
 
 func _build_lava_steam(data: ChunkData) -> void:
@@ -629,44 +692,6 @@ func _spawn_well_drip(pos: Vector3) -> void:
 	fx.add_to_group("ambient_fx")
 	ambient_fx_root.add_child(fx)
 	fx.emitting = true
-
-
-func emit_wall_dust(at: Vector3) -> void:
-	if DisplayServer.get_name() == "headless" or is_instance_valid(_wall_dust):
-		return
-	_wall_dust = GPUParticles3D.new()
-	_wall_dust.position = at
-	_wall_dust.amount = 9
-	_wall_dust.lifetime = 0.55
-	_wall_dust.one_shot = true
-	_wall_dust.explosiveness = 0.9
-	_wall_dust.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var motion := ParticleProcessMaterial.new()
-	motion.direction = Vector3.UP
-	motion.spread = 85.0
-	motion.initial_velocity_min = 0.35
-	motion.initial_velocity_max = 1.1
-	motion.gravity = Vector3.DOWN * 1.8
-	motion.scale_min = 0.45
-	var fade := CurveTexture.new()
-	fade.curve = Curve.new()
-	fade.curve.add_point(Vector2(0.0, 1.0))
-	fade.curve.add_point(Vector2(1.0, 0.0))
-	motion.scale_curve = fade
-	_wall_dust.process_material = motion
-	var puff := SphereMesh.new()
-	puff.radius = 0.09
-	puff.height = 0.13
-	puff.radial_segments = 5
-	puff.rings = 2
-	var mat := ShaderMaterial.new()
-	mat.shader = preload("res://shaders/cave_wall_fx.gdshader")
-	mat.set_shader_parameter("tint", Color(0.52, 0.48, 0.44, 0.36))
-	puff.material = mat
-	_wall_dust.draw_pass_1 = puff
-	add_child(_wall_dust)
-	_wall_dust.finished.connect(_wall_dust.queue_free)
-	_wall_dust.restart()
 
 
 func get_total_ore_instances() -> int:

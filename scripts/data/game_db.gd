@@ -325,6 +325,19 @@ func validate_all() -> PackedStringArray:
 				errors.append("Уровень %s: неизвестная руда %s='%s'" % [lk, ore_field, oid])
 
 	var stat_buffs: Dictionary = (player_rpg.get("buffs", {}) as Dictionary).get("stat_buffs", {})
+	var effects: Dictionary = player_rpg.get("status_effects", {})
+	for effect_id: String in effects:
+		var effect: Variant = effects[effect_id]
+		if not (effect is Dictionary):
+			errors.append("player_rpg.json: неверный эффект '%s'" % effect_id)
+			continue
+		var duration: float = float(effect.get("duration_sec", 0.0))
+		if not is_finite(duration) or duration <= 0.0:
+			errors.append("player_rpg.json: неверная длительность эффекта '%s'" % effect_id)
+		if effect.get("reapply", "") not in ["refresh", "extend"]:
+			errors.append("player_rpg.json: неверное правило повторного применения '%s'" % effect_id)
+		if str(effect.get("name_key", "")).is_empty() or str(effect.get("description_key", "")).is_empty():
+			errors.append("player_rpg.json: нет локализации эффекта '%s'" % effect_id)
 	for buff_id: String in stat_buffs:
 		var definition: Variant = stat_buffs[buff_id]
 		if not (definition is Dictionary):
@@ -342,7 +355,7 @@ func validate_all() -> PackedStringArray:
 	for item_id: String in (items_db.get("items", {}) as Dictionary):
 		var item: Dictionary = items_db["items"][item_id]
 		var buff_id: String = str(item.get("buff_id", ""))
-		if not buff_id.is_empty() and not stat_buffs.has(buff_id):
+		if not buff_id.is_empty() and not effects.has(buff_id):
 			errors.append("Предмет '%s': неизвестный бафф '%s'" % [item_id, buff_id])
 
 	errors.append_array(_validate_noise_dread())

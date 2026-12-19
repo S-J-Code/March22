@@ -1,0 +1,7642 @@
+{
+  "header": {
+    "capacity": 262144,
+    "columns": [
+      "event",
+      "start_us",
+      "end_us",
+      "frame",
+      "physics_tick",
+      "net_mode",
+      "level",
+      "seed",
+      "fields"
+    ],
+    "engine": {
+      "build": "official",
+      "hash": "ed1daf0bf001b61586d9930840f2f1394092c079",
+      "hex": 263938,
+      "major": 4,
+      "minor": 7,
+      "patch": 2,
+      "status": "stable",
+      "string": "4.7.2-stable (official)",
+      "timestamp": 0
+    },
+    "overwritten": 0,
+    "revision": "9cb01a07c3657a55f8e532124a62eb5833e797270d5f5c6e43c4ca2e4f58af26",
+    "schema": 1
+  },
+  "file": "s0-solo-repeat-on.jsonl",
+  "role": "offline",
+  "level": 1,
+  "seeds": [
+    292143597
+  ],
+  "warmup_s": 30,
+  "requested_s": 90,
+  "actual_s": 90.001244,
+  "frames": 12452,
+  "p50_ms": 6.328,
+  "p95_ms": 13.905,
+  "p99_ms": 20.516,
+  "max_ms": 273.298,
+  "thresholds_per_min": {
+    "16.67": 207.33046756553722,
+    "33.3": 5.333259615833755,
+    "50": 1.9999723559376579,
+    "100": 1.9999723559376579
+  },
+  "physics_steps": {
+    "0": 7135,
+    "1": 5265,
+    "2": 48,
+    "8": 3,
+    "4": 1
+  },
+  "events": {
+    "world_frame": {
+      "n": 12452,
+      "p50_ms": 0.0,
+      "p95_ms": 0.0,
+      "max_ms": 0.0
+    },
+    "liquid_step": {
+      "n": 691,
+      "p50_ms": 0.002,
+      "p95_ms": 0.002,
+      "max_ms": 0.085
+    },
+    "despawn_enemies": {
+      "n": 15,
+      "p50_ms": 0.003,
+      "p95_ms": 0.024,
+      "max_ms": 0.024
+    },
+    "unload": {
+      "n": 15,
+      "p50_ms": 0.007,
+      "p95_ms": 0.038,
+      "max_ms": 0.038
+    },
+    "load_enqueue": {
+      "n": 15,
+      "p50_ms": 0.0,
+      "p95_ms": 0.0,
+      "max_ms": 0.0
+    },
+    "load_dequeue": {
+      "n": 15,
+      "p50_ms": 0.0,
+      "p95_ms": 0.0,
+      "max_ms": 0.0
+    },
+    "wall_enqueue": {
+      "n": 2768,
+      "p50_ms": 0.0,
+      "p95_ms": 0.0,
+      "max_ms": 0.0
+    },
+    "liquid_enqueue": {
+      "n": 10,
+      "p50_ms": 0.0,
+      "p95_ms": 0.0,
+      "max_ms": 0.0
+    },
+    "generate": {
+      "n": 10,
+      "p50_ms": 2.512,
+      "p95_ms": 2.875,
+      "max_ms": 2.875
+    },
+    "cache_miss": {
+      "n": 10,
+      "p50_ms": 2.522,
+      "p95_ms": 2.883,
+      "max_ms": 2.883
+    },
+    "cap_total": {
+      "n": 2773,
+      "p50_ms": 0.0,
+      "p95_ms": 0.0,
+      "max_ms": 0.0
+    },
+    "array_mesh_build_chunk": {
+      "n": 2773,
+      "p50_ms": 0.21,
+      "p95_ms": 0.277,
+      "max_ms": 0.354
+    },
+    "build_chunk": {
+      "n": 2773,
+      "p50_ms": 7.29,
+      "p95_ms": 9.639,
+      "max_ms": 13.143
+    },
+    "wall_shape": {
+      "n": 2773,
+      "p50_ms": 0.102,
+      "p95_ms": 0.154,
+      "max_ms": 0.22
+    },
+    "array_mesh_build_floor_mesh": {
+      "n": 15,
+      "p50_ms": 0.036,
+      "p95_ms": 0.048,
+      "max_ms": 0.048
+    },
+    "build_floor_mesh": {
+      "n": 15,
+      "p50_ms": 0.565,
+      "p95_ms": 0.753,
+      "max_ms": 0.753
+    },
+    "floor_shape": {
+      "n": 15,
+      "p50_ms": 0.32,
+      "p95_ms": 0.4,
+      "max_ms": 0.4
+    },
+    "multimesh": {
+      "n": 2773,
+      "p50_ms": 0.027,
+      "p95_ms": 0.043,
+      "max_ms": 0.097
+    },
+    "lights": {
+      "n": 2773,
+      "p50_ms": 0.015,
+      "p95_ms": 0.063,
+      "max_ms": 0.111
+    },
+    "wall_liquid_map": {
+      "n": 15,
+      "p50_ms": 0.193,
+      "p95_ms": 0.321,
+      "max_ms": 0.321
+    },
+    "array_mesh_build_liquid_mesh": {
+      "n": 13,
+      "p50_ms": 0.034,
+      "p95_ms": 0.088,
+      "max_ms": 0.088
+    },
+    "build_liquid_mesh": {
+      "n": 15,
+      "p50_ms": 0.476,
+      "p95_ms": 1.632,
+      "max_ms": 1.632
+    },
+    "liquid_fx": {
+      "n": 15,
+      "p50_ms": 0.315,
+      "p95_ms": 0.544,
+      "max_ms": 0.544
+    },
+    "rebuild_liquid": {
+      "n": 2773,
+      "p50_ms": 0.017,
+      "p95_ms": 0.027,
+      "max_ms": 2.015
+    },
+    "rebuild": {
+      "n": 2773,
+      "p50_ms": 7.527,
+      "p95_ms": 10.003,
+      "max_ms": 13.476
+    },
+    "wall_discard": {
+      "n": 10,
+      "p50_ms": 0.0,
+      "p95_ms": 0.0,
+      "max_ms": 0.0
+    },
+    "liquid_discard": {
+      "n": 10,
+      "p50_ms": 0.0,
+      "p95_ms": 0.0,
+      "max_ms": 0.0
+    },
+    "spawn_enemies": {
+      "n": 15,
+      "p50_ms": 0.03,
+      "p95_ms": 1.305,
+      "max_ms": 1.305
+    },
+    "load": {
+      "n": 15,
+      "p50_ms": 13.056,
+      "p95_ms": 15.351,
+      "max_ms": 15.351
+    },
+    "cleanup_needles": {
+      "n": 3103,
+      "p50_ms": 0.656,
+      "p95_ms": 0.986,
+      "max_ms": 1.61
+    },
+    "save_versions": {
+      "n": 2671,
+      "p50_ms": 0.026,
+      "p95_ms": 0.038,
+      "max_ms": 0.124
+    },
+    "apply_brush": {
+      "n": 3103,
+      "p50_ms": 0.786,
+      "p95_ms": 1.175,
+      "max_ms": 19.162
+    },
+    "wall_dequeue": {
+      "n": 2758,
+      "p50_ms": 0.0,
+      "p95_ms": 0.0,
+      "max_ms": 0.0
+    }
+  },
+  "all_event_counts": {
+    "frame": 23950,
+    "wall_enqueue": 4230,
+    "liquid_enqueue": 40,
+    "generate": 40,
+    "cache_miss": 40,
+    "cap_total": 4235,
+    "array_mesh_build_chunk": 4235,
+    "build_chunk": 4235,
+    "wall_shape": 4235,
+    "array_mesh_build_floor_mesh": 45,
+    "build_floor_mesh": 45,
+    "floor_shape": 45,
+    "multimesh": 4235,
+    "lights": 4235,
+    "wall_liquid_map": 45,
+    "array_mesh_build_liquid_mesh": 33,
+    "build_liquid_mesh": 45,
+    "liquid_fx": 1476,
+    "rebuild_liquid": 4235,
+    "rebuild": 4235,
+    "wall_discard": 40,
+    "liquid_discard": 40,
+    "spawn_enemies": 45,
+    "load": 45,
+    "world_frame": 20661,
+    "liquid_step": 1152,
+    "cleanup_needles": 4766,
+    "apply_brush": 4766,
+    "despawn_enemies": 20,
+    "unload": 20,
+    "load_enqueue": 20,
+    "load_dequeue": 20,
+    "save_versions": 4084,
+    "wall_dequeue": 4190
+  },
+  "worst_frames": [
+    {
+      "frame": 19145,
+      "ms": 273.298,
+      "physics_steps": 8,
+      "neighbors_ms": [
+        45.785,
+        273.298,
+        11.502
+      ],
+      "events": [
+        {
+          "name": "world_frame",
+          "start_us": 146533199,
+          "end_us": 146533199,
+          "frame": 19143,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 0
+          }
+        },
+        {
+          "name": "world_frame",
+          "start_us": 146579168,
+          "end_us": 146579168,
+          "frame": 19144,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 0
+          }
+        },
+        {
+          "name": "liquid_step",
+          "start_us": 146852314,
+          "end_us": 146852315,
+          "frame": 19145,
+          "fields": {}
+        },
+        {
+          "name": "world_frame",
+          "start_us": 146852328,
+          "end_us": 146852328,
+          "frame": 19145,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 0
+          }
+        }
+      ]
+    },
+    {
+      "frame": 10946,
+      "ms": 175.71,
+      "physics_steps": 8,
+      "neighbors_ms": [
+        40.231,
+        175.71,
+        29.63
+      ],
+      "events": [
+        {
+          "name": "liquid_step",
+          "start_us": 83067624,
+          "end_us": 83067626,
+          "frame": 10944,
+          "fields": {}
+        },
+        {
+          "name": "wall_dequeue",
+          "start_us": 83067636,
+          "end_us": 83067636,
+          "frame": 10944,
+          "fields": {
+            "version": 15,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "cap_total",
+          "start_us": 83075274,
+          "end_us": 83075274,
+          "frame": 10944,
+          "fields": {
+            "calls": 187,
+            "duration_us": 3584,
+            "version": 15,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "array_mesh_build_chunk",
+          "start_us": 83075277,
+          "end_us": 83075556,
+          "frame": 10944,
+          "fields": {
+            "version": 15,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "build_chunk",
+          "start_us": 83067643,
+          "end_us": 83075560,
+          "frame": 10944,
+          "fields": {
+            "version": 15,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "wall_shape",
+          "start_us": 83075615,
+          "end_us": 83075755,
+          "frame": 10944,
+          "fields": {
+            "version": 15,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "multimesh",
+          "start_us": 83075760,
+          "end_us": 83075788,
+          "frame": 10944,
+          "fields": {
+            "version": 15,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "lights",
+          "start_us": 83075789,
+          "end_us": 83075808,
+          "frame": 10944,
+          "fields": {
+            "version": 15,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "rebuild_liquid",
+          "start_us": 83075812,
+          "end_us": 83075833,
+          "frame": 10944,
+          "fields": {
+            "version": 15,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "rebuild",
+          "start_us": 83067641,
+          "end_us": 83075835,
+          "frame": 10944,
+          "fields": {
+            "version": 15,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "wall_dequeue",
+          "start_us": 83075846,
+          "end_us": 83075846,
+          "frame": 10944,
+          "fields": {
+            "version": 13,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "cap_total",
+          "start_us": 83082697,
+          "end_us": 83082697,
+          "frame": 10944,
+          "fields": {
+            "calls": 195,
+            "duration_us": 3729,
+            "version": 13,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "array_mesh_build_chunk",
+          "start_us": 83082700,
+          "end_us": 83082895,
+          "frame": 10944,
+          "fields": {
+            "version": 13,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "build_chunk",
+          "start_us": 83075853,
+          "end_us": 83082898,
+          "frame": 10944,
+          "fields": {
+            "version": 13,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "wall_shape",
+          "start_us": 83082938,
+          "end_us": 83083038,
+          "frame": 10944,
+          "fields": {
+            "version": 13,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "multimesh",
+          "start_us": 83083041,
+          "end_us": 83083064,
+          "frame": 10944,
+          "fields": {
+            "version": 13,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "lights",
+          "start_us": 83083065,
+          "end_us": 83083079,
+          "frame": 10944,
+          "fields": {
+            "version": 13,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "rebuild_liquid",
+          "start_us": 83083081,
+          "end_us": 83083097,
+          "frame": 10944,
+          "fields": {
+            "version": 13,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "rebuild",
+          "start_us": 83075852,
+          "end_us": 83083098,
+          "frame": 10944,
+          "fields": {
+            "version": 13,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "world_frame",
+          "start_us": 83083116,
+          "end_us": 83083116,
+          "frame": 10944,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 2
+          }
+        },
+        {
+          "name": "wall_enqueue",
+          "start_us": 83085410,
+          "end_us": 83085410,
+          "frame": 10945,
+          "fields": {
+            "version": 16,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "wall_enqueue",
+          "start_us": 83085421,
+          "end_us": 83085421,
+          "frame": 10945,
+          "fields": {
+            "version": 14,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 83085439,
+          "end_us": 83086045,
+          "frame": 10945,
+          "fields": {
+            "extra_rock": 0,
+            "max_x": 5,
+            "max_z": -4,
+            "min_x": -4,
+            "min_z": -13
+          }
+        },
+        {
+          "name": "save_versions",
+          "start_us": 83086080,
+          "end_us": 83086101,
+          "frame": 10945,
+          "fields": {
+            "entries": 2
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 83085379,
+          "end_us": 83086113,
+          "frame": 10945,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 1,
+            "version": -1,
+            "versions": {
+              "-1,-1": 14,
+              "0,-1": 16
+            },
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 83105237,
+          "end_us": 83106331,
+          "frame": 10945,
+          "fields": {
+            "extra_rock": 5,
+            "max_x": 5,
+            "max_z": -4,
+            "min_x": -4,
+            "min_z": -13
+          }
+        },
+        {
+          "name": "save_versions",
+          "start_us": 83106402,
+          "end_us": 83106441,
+          "frame": 10945,
+          "fields": {
+            "entries": 2
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 83087301,
+          "end_us": 83106463,
+          "frame": 10945,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 6,
+            "version": -1,
+            "versions": {
+              "-1,-1": 15,
+              "0,-1": 17
+            },
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "wall_dequeue",
+          "start_us": 83108072,
+          "end_us": 83108072,
+          "frame": 10945,
+          "fields": {
+            "version": 17,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "cap_total",
+          "start_us": 83115631,
+          "end_us": 83115631,
+          "frame": 10945,
+          "fields": {
+            "calls": 185,
+            "duration_us": 3636,
+            "version": 17,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "array_mesh_build_chunk",
+          "start_us": 83115635,
+          "end_us": 83115872,
+          "frame": 10945,
+          "fields": {
+            "version": 17,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "build_chunk",
+          "start_us": 83108083,
+          "end_us": 83115874,
+          "frame": 10945,
+          "fields": {
+            "version": 17,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "wall_shape",
+          "start_us": 83115920,
+          "end_us": 83116044,
+          "frame": 10945,
+          "fields": {
+            "version": 17,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "multimesh",
+          "start_us": 83116047,
+          "end_us": 83116087,
+          "frame": 10945,
+          "fields": {
+            "version": 17,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "lights",
+          "start_us": 83116088,
+          "end_us": 83116105,
+          "frame": 10945,
+          "fields": {
+            "version": 17,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "rebuild_liquid",
+          "start_us": 83116108,
+          "end_us": 83116125,
+          "frame": 10945,
+          "fields": {
+            "version": 17,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "rebuild",
+          "start_us": 83108081,
+          "end_us": 83116127,
+          "frame": 10945,
+          "fields": {
+            "version": 17,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "wall_dequeue",
+          "start_us": 83116135,
+          "end_us": 83116135,
+          "frame": 10945,
+          "fields": {
+            "version": 15,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "cap_total",
+          "start_us": 83122806,
+          "end_us": 83122806,
+          "frame": 10945,
+          "fields": {
+            "calls": 195,
+            "duration_us": 3621,
+            "version": 15,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "array_mesh_build_chunk",
+          "start_us": 83122809,
+          "end_us": 83122996,
+          "frame": 10945,
+          "fields": {
+            "version": 15,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "build_chunk",
+          "start_us": 83116142,
+          "end_us": 83122998,
+          "frame": 10945,
+          "fields": {
+            "version": 15,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "wall_shape",
+          "start_us": 83123030,
+          "end_us": 83123125,
+          "frame": 10945,
+          "fields": {
+            "version": 15,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "multimesh",
+          "start_us": 83123127,
+          "end_us": 83123146,
+          "frame": 10945,
+          "fields": {
+            "version": 15,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "lights",
+          "start_us": 83123147,
+          "end_us": 83123158,
+          "frame": 10945,
+          "fields": {
+            "version": 15,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "rebuild_liquid",
+          "start_us": 83123160,
+          "end_us": 83123176,
+          "frame": 10945,
+          "fields": {
+            "version": 15,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "rebuild",
+          "start_us": 83116141,
+          "end_us": 83123178,
+          "frame": 10945,
+          "fields": {
+            "version": 15,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "world_frame",
+          "start_us": 83123194,
+          "end_us": 83123194,
+          "frame": 10945,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 2
+          }
+        },
+        {
+          "name": "wall_enqueue",
+          "start_us": 83268961,
+          "end_us": 83268961,
+          "frame": 10946,
+          "fields": {
+            "version": 18,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "wall_enqueue",
+          "start_us": 83269064,
+          "end_us": 83269064,
+          "frame": 10946,
+          "fields": {
+            "version": 16,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 83269097,
+          "end_us": 83269763,
+          "frame": 10946,
+          "fields": {
+            "extra_rock": 0,
+            "max_x": 5,
+            "max_z": -4,
+            "min_x": -4,
+            "min_z": -13
+          }
+        },
+        {
+          "name": "save_versions",
+          "start_us": 83269818,
+          "end_us": 83269849,
+          "frame": 10946,
+          "fields": {
+            "entries": 2
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 83268912,
+          "end_us": 83269867,
+          "frame": 10946,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 0,
+            "version": -1,
+            "versions": {
+              "-1,-1": 16,
+              "0,-1": 18
+            },
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 83271482,
+          "end_us": 83272430,
+          "frame": 10946,
+          "fields": {
+            "extra_rock": 0,
+            "max_x": 5,
+            "max_z": -4,
+            "min_x": -4,
+            "min_z": -13
+          }
+        },
+        {
+          "name": "save_versions",
+          "start_us": 83272499,
+          "end_us": 83272532,
+          "frame": 10946,
+          "fields": {
+            "entries": 2
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 83271417,
+          "end_us": 83272553,
+          "frame": 10946,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 0,
+            "version": -1,
+            "versions": {
+              "-1,-1": 17,
+              "0,-1": 19
+            },
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 83273897,
+          "end_us": 83274475,
+          "frame": 10946,
+          "fields": {
+            "extra_rock": 0,
+            "max_x": 5,
+            "max_z": -4,
+            "min_x": -4,
+            "min_z": -13
+          }
+        },
+        {
+          "name": "save_versions",
+          "start_us": 83274510,
+          "end_us": 83274530,
+          "frame": 10946,
+          "fields": {
+            "entries": 2
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 83273847,
+          "end_us": 83274541,
+          "frame": 10946,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 0,
+            "version": -1,
+            "versions": {
+              "-1,-1": 18,
+              "0,-1": 20
+            },
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 83275508,
+          "end_us": 83276243,
+          "frame": 10946,
+          "fields": {
+            "extra_rock": 0,
+            "max_x": 5,
+            "max_z": -4,
+            "min_x": -4,
+            "min_z": -13
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 83275478,
+          "end_us": 83276252,
+          "frame": 10946,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 0,
+            "version": -1,
+            "versions": {},
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 83277156,
+          "end_us": 83277988,
+          "frame": 10946,
+          "fields": {
+            "extra_rock": 0,
+            "max_x": 5,
+            "max_z": -4,
+            "min_x": -4,
+            "min_z": -13
+          }
+        },
+        {
+          "name": "save_versions",
+          "start_us": 83278035,
+          "end_us": 83278061,
+          "frame": 10946,
+          "fields": {
+            "entries": 2
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 83277116,
+          "end_us": 83278073,
+          "frame": 10946,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 0,
+            "version": -1,
+            "versions": {
+              "-1,-1": 19,
+              "0,-1": 21
+            },
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 83279000,
+          "end_us": 83279570,
+          "frame": 10946,
+          "fields": {
+            "extra_rock": 0,
+            "max_x": 5,
+            "max_z": -4,
+            "min_x": -4,
+            "min_z": -13
+          }
+        },
+        {
+          "name": "save_versions",
+          "start_us": 83279600,
+          "end_us": 83279629,
+          "frame": 10946,
+          "fields": {
+            "entries": 2
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 83278958,
+          "end_us": 83279641,
+          "frame": 10946,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 0,
+            "version": -1,
+            "versions": {
+              "-1,-1": 20,
+              "0,-1": 22
+            },
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 83280533,
+          "end_us": 83281097,
+          "frame": 10946,
+          "fields": {
+            "extra_rock": 0,
+            "max_x": 5,
+            "max_z": -4,
+            "min_x": -4,
+            "min_z": -13
+          }
+        },
+        {
+          "name": "save_versions",
+          "start_us": 83281126,
+          "end_us": 83281140,
+          "frame": 10946,
+          "fields": {
+            "entries": 2
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 83280490,
+          "end_us": 83281152,
+          "frame": 10946,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 0,
+            "version": -1,
+            "versions": {
+              "-1,-1": 21,
+              "0,-1": 23
+            },
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 83282093,
+          "end_us": 83282769,
+          "frame": 10946,
+          "fields": {
+            "extra_rock": 0,
+            "max_x": 5,
+            "max_z": -4,
+            "min_x": -4,
+            "min_z": -13
+          }
+        },
+        {
+          "name": "save_versions",
+          "start_us": 83282806,
+          "end_us": 83282821,
+          "frame": 10946,
+          "fields": {
+            "entries": 2
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 83282057,
+          "end_us": 83282831,
+          "frame": 10946,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 0,
+            "version": -1,
+            "versions": {
+              "0,-1": 24
+            },
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "liquid_step",
+          "start_us": 83283593,
+          "end_us": 83283594,
+          "frame": 10946,
+          "fields": {}
+        },
+        {
+          "name": "wall_dequeue",
+          "start_us": 83283604,
+          "end_us": 83283604,
+          "frame": 10946,
+          "fields": {
+            "version": 24,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "cap_total",
+          "start_us": 83290807,
+          "end_us": 83290807,
+          "frame": 10946,
+          "fields": {
+            "calls": 184,
+            "duration_us": 3308,
+            "version": 24,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "array_mesh_build_chunk",
+          "start_us": 83290810,
+          "end_us": 83291019,
+          "frame": 10946,
+          "fields": {
+            "version": 24,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "build_chunk",
+          "start_us": 83283612,
+          "end_us": 83291021,
+          "frame": 10946,
+          "fields": {
+            "version": 24,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "wall_shape",
+          "start_us": 83291058,
+          "end_us": 83291168,
+          "frame": 10946,
+          "fields": {
+            "version": 24,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "multimesh",
+          "start_us": 83291171,
+          "end_us": 83291202,
+          "frame": 10946,
+          "fields": {
+            "version": 24,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "lights",
+          "start_us": 83291203,
+          "end_us": 83291213,
+          "frame": 10946,
+          "fields": {
+            "version": 24,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "rebuild_liquid",
+          "start_us": 83291216,
+          "end_us": 83291231,
+          "frame": 10946,
+          "fields": {
+            "version": 24,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "rebuild",
+          "start_us": 83283610,
+          "end_us": 83291233,
+          "frame": 10946,
+          "fields": {
+            "version": 24,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "wall_dequeue",
+          "start_us": 83291239,
+          "end_us": 83291239,
+          "frame": 10946,
+          "fields": {
+            "version": 21,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "cap_total",
+          "start_us": 83298855,
+          "end_us": 83298855,
+          "frame": 10946,
+          "fields": {
+            "calls": 195,
+            "duration_us": 4361,
+            "version": 21,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "array_mesh_build_chunk",
+          "start_us": 83298858,
+          "end_us": 83299041,
+          "frame": 10946,
+          "fields": {
+            "version": 21,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "build_chunk",
+          "start_us": 83291245,
+          "end_us": 83299043,
+          "frame": 10946,
+          "fields": {
+            "version": 21,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "wall_shape",
+          "start_us": 83299077,
+          "end_us": 83299172,
+          "frame": 10946,
+          "fields": {
+            "version": 21,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "multimesh",
+          "start_us": 83299175,
+          "end_us": 83299194,
+          "frame": 10946,
+          "fields": {
+            "version": 21,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "lights",
+          "start_us": 83299195,
+          "end_us": 83299206,
+          "frame": 10946,
+          "fields": {
+            "version": 21,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "rebuild_liquid",
+          "start_us": 83299208,
+          "end_us": 83299222,
+          "frame": 10946,
+          "fields": {
+            "version": 21,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "rebuild",
+          "start_us": 83291243,
+          "end_us": 83299224,
+          "frame": 10946,
+          "fields": {
+            "version": 21,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "world_frame",
+          "start_us": 83299237,
+          "end_us": 83299237,
+          "frame": 10946,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 2
+          }
+        },
+        {
+          "name": "wall_enqueue",
+          "start_us": 83306469,
+          "end_us": 83306469,
+          "frame": 10947,
+          "fields": {
+            "version": 25,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 83306487,
+          "end_us": 83307216,
+          "frame": 10947,
+          "fields": {
+            "extra_rock": 0,
+            "max_x": 5,
+            "max_z": -4,
+            "min_x": -4,
+            "min_z": -13
+          }
+        },
+        {
+          "name": "save_versions",
+          "start_us": 83307256,
+          "end_us": 83307278,
+          "frame": 10947,
+          "fields": {
+            "entries": 2
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 83306415,
+          "end_us": 83307289,
+          "frame": 10947,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 0,
+            "version": -1,
+            "versions": {
+              "0,-1": 25
+            },
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "wall_enqueue",
+          "start_us": 83308466,
+          "end_us": 83308466,
+          "frame": 10947,
+          "fields": {
+            "version": 22,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 83308486,
+          "end_us": 83309117,
+          "frame": 10947,
+          "fields": {
+            "extra_rock": 0,
+            "max_x": 5,
+            "max_z": -4,
+            "min_x": -4,
+            "min_z": -13
+          }
+        },
+        {
+          "name": "save_versions",
+          "start_us": 83309156,
+          "end_us": 83309177,
+          "frame": 10947,
+          "fields": {
+            "entries": 2
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 83308433,
+          "end_us": 83309188,
+          "frame": 10947,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 0,
+            "version": -1,
+            "versions": {
+              "-1,-1": 22,
+              "0,-1": 26
+            },
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 83310252,
+          "end_us": 83310803,
+          "frame": 10947,
+          "fields": {
+            "extra_rock": 0,
+            "max_x": 5,
+            "max_z": -4,
+            "min_x": -4,
+            "min_z": -13
+          }
+        },
+        {
+          "name": "save_versions",
+          "start_us": 83310832,
+          "end_us": 83310847,
+          "frame": 10947,
+          "fields": {
+            "entries": 2
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 83310209,
+          "end_us": 83310857,
+          "frame": 10947,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 0,
+            "version": -1,
+            "versions": {
+              "-1,-1": 23,
+              "0,-1": 27
+            },
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 83311817,
+          "end_us": 83312377,
+          "frame": 10947,
+          "fields": {
+            "extra_rock": 0,
+            "max_x": 5,
+            "max_z": -4,
+            "min_x": -4,
+            "min_z": -13
+          }
+        },
+        {
+          "name": "save_versions",
+          "start_us": 83312411,
+          "end_us": 83312425,
+          "frame": 10947,
+          "fields": {
+            "entries": 2
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 83311774,
+          "end_us": 83312434,
+          "frame": 10947,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 0,
+            "version": -1,
+            "versions": {
+              "-1,-1": 24,
+              "0,-1": 28
+            },
+            "x": 0,
+            "z": -1
+          }
+        }
+      ]
+    },
+    {
+      "frame": 19183,
+      "ms": 163.346,
+      "physics_steps": 8,
+      "neighbors_ms": [
+        32.987,
+        163.346,
+        9.8
+      ],
+      "events": [
+        {
+          "name": "world_frame",
+          "start_us": 147079796,
+          "end_us": 147079796,
+          "frame": 19181,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 0
+          }
+        },
+        {
+          "name": "world_frame",
+          "start_us": 147113009,
+          "end_us": 147113009,
+          "frame": 19182,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 0
+          }
+        },
+        {
+          "name": "liquid_step",
+          "start_us": 147276166,
+          "end_us": 147276167,
+          "frame": 19183,
+          "fields": {}
+        },
+        {
+          "name": "world_frame",
+          "start_us": 147276179,
+          "end_us": 147276179,
+          "frame": 19183,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 0
+          }
+        }
+      ]
+    },
+    {
+      "frame": 19144,
+      "ms": 45.785,
+      "physics_steps": 1,
+      "neighbors_ms": [
+        6.177,
+        45.785,
+        273.298
+      ],
+      "events": [
+        {
+          "name": "world_frame",
+          "start_us": 146527047,
+          "end_us": 146527047,
+          "frame": 19142,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 0
+          }
+        },
+        {
+          "name": "world_frame",
+          "start_us": 146533199,
+          "end_us": 146533199,
+          "frame": 19143,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 0
+          }
+        },
+        {
+          "name": "world_frame",
+          "start_us": 146579168,
+          "end_us": 146579168,
+          "frame": 19144,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 0
+          }
+        }
+      ]
+    },
+    {
+      "frame": 10942,
+      "ms": 42.755,
+      "physics_steps": 2,
+      "neighbors_ms": [
+        22.664,
+        42.755,
+        24.214
+      ],
+      "events": [
+        {
+          "name": "liquid_step",
+          "start_us": 82953894,
+          "end_us": 82953896,
+          "frame": 10940,
+          "fields": {}
+        },
+        {
+          "name": "wall_dequeue",
+          "start_us": 82953913,
+          "end_us": 82953913,
+          "frame": 10940,
+          "fields": {
+            "version": 8,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "cap_total",
+          "start_us": 82961918,
+          "end_us": 82961918,
+          "frame": 10940,
+          "fields": {
+            "calls": 187,
+            "duration_us": 3768,
+            "version": 8,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "array_mesh_build_chunk",
+          "start_us": 82961923,
+          "end_us": 82962157,
+          "frame": 10940,
+          "fields": {
+            "version": 8,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "build_chunk",
+          "start_us": 82953924,
+          "end_us": 82962160,
+          "frame": 10940,
+          "fields": {
+            "version": 8,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "wall_shape",
+          "start_us": 82962206,
+          "end_us": 82962339,
+          "frame": 10940,
+          "fields": {
+            "version": 8,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "multimesh",
+          "start_us": 82962343,
+          "end_us": 82962370,
+          "frame": 10940,
+          "fields": {
+            "version": 8,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "lights",
+          "start_us": 82962371,
+          "end_us": 82962387,
+          "frame": 10940,
+          "fields": {
+            "version": 8,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "rebuild_liquid",
+          "start_us": 82962390,
+          "end_us": 82962407,
+          "frame": 10940,
+          "fields": {
+            "version": 8,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "rebuild",
+          "start_us": 82953922,
+          "end_us": 82962409,
+          "frame": 10940,
+          "fields": {
+            "version": 8,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "wall_dequeue",
+          "start_us": 82962418,
+          "end_us": 82962418,
+          "frame": 10940,
+          "fields": {
+            "version": 6,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "cap_total",
+          "start_us": 82969128,
+          "end_us": 82969128,
+          "frame": 10940,
+          "fields": {
+            "calls": 195,
+            "duration_us": 3664,
+            "version": 6,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "array_mesh_build_chunk",
+          "start_us": 82969131,
+          "end_us": 82969318,
+          "frame": 10940,
+          "fields": {
+            "version": 6,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "build_chunk",
+          "start_us": 82962424,
+          "end_us": 82969320,
+          "frame": 10940,
+          "fields": {
+            "version": 6,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "wall_shape",
+          "start_us": 82969352,
+          "end_us": 82969440,
+          "frame": 10940,
+          "fields": {
+            "version": 6,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "multimesh",
+          "start_us": 82969443,
+          "end_us": 82969462,
+          "frame": 10940,
+          "fields": {
+            "version": 6,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "lights",
+          "start_us": 82969463,
+          "end_us": 82969475,
+          "frame": 10940,
+          "fields": {
+            "version": 6,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "rebuild_liquid",
+          "start_us": 82969477,
+          "end_us": 82969493,
+          "frame": 10940,
+          "fields": {
+            "version": 6,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "rebuild",
+          "start_us": 82962423,
+          "end_us": 82969495,
+          "frame": 10940,
+          "fields": {
+            "version": 6,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "world_frame",
+          "start_us": 82969511,
+          "end_us": 82969511,
+          "frame": 10940,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 2
+          }
+        },
+        {
+          "name": "wall_enqueue",
+          "start_us": 82971775,
+          "end_us": 82971775,
+          "frame": 10941,
+          "fields": {
+            "version": 9,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "wall_enqueue",
+          "start_us": 82971790,
+          "end_us": 82971790,
+          "frame": 10941,
+          "fields": {
+            "version": 7,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 82971822,
+          "end_us": 82972688,
+          "frame": 10941,
+          "fields": {
+            "extra_rock": 0,
+            "max_x": 5,
+            "max_z": -4,
+            "min_x": -4,
+            "min_z": -13
+          }
+        },
+        {
+          "name": "save_versions",
+          "start_us": 82972741,
+          "end_us": 82972771,
+          "frame": 10941,
+          "fields": {
+            "entries": 2
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 82971736,
+          "end_us": 82972787,
+          "frame": 10941,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 1,
+            "version": -1,
+            "versions": {
+              "-1,-1": 7,
+              "0,-1": 9
+            },
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 82974426,
+          "end_us": 82975182,
+          "frame": 10941,
+          "fields": {
+            "extra_rock": 0,
+            "max_x": 5,
+            "max_z": -4,
+            "min_x": -4,
+            "min_z": -13
+          }
+        },
+        {
+          "name": "save_versions",
+          "start_us": 82975238,
+          "end_us": 82975268,
+          "frame": 10941,
+          "fields": {
+            "entries": 2
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 82974370,
+          "end_us": 82975286,
+          "frame": 10941,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 1,
+            "version": -1,
+            "versions": {
+              "-1,-1": 8,
+              "0,-1": 10
+            },
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "wall_dequeue",
+          "start_us": 82976661,
+          "end_us": 82976661,
+          "frame": 10941,
+          "fields": {
+            "version": 10,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "cap_total",
+          "start_us": 82989531,
+          "end_us": 82989531,
+          "frame": 10941,
+          "fields": {
+            "calls": 187,
+            "duration_us": 6078,
+            "version": 10,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "array_mesh_build_chunk",
+          "start_us": 82989537,
+          "end_us": 82989812,
+          "frame": 10941,
+          "fields": {
+            "version": 10,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "build_chunk",
+          "start_us": 82976673,
+          "end_us": 82989816,
+          "frame": 10941,
+          "fields": {
+            "version": 10,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "wall_shape",
+          "start_us": 82989876,
+          "end_us": 82990048,
+          "frame": 10941,
+          "fields": {
+            "version": 10,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "multimesh",
+          "start_us": 82990053,
+          "end_us": 82990093,
+          "frame": 10941,
+          "fields": {
+            "version": 10,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "lights",
+          "start_us": 82990094,
+          "end_us": 82990113,
+          "frame": 10941,
+          "fields": {
+            "version": 10,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "rebuild_liquid",
+          "start_us": 82990117,
+          "end_us": 82990144,
+          "frame": 10941,
+          "fields": {
+            "version": 10,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "rebuild",
+          "start_us": 82976670,
+          "end_us": 82990146,
+          "frame": 10941,
+          "fields": {
+            "version": 10,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "wall_dequeue",
+          "start_us": 82990158,
+          "end_us": 82990158,
+          "frame": 10941,
+          "fields": {
+            "version": 8,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "cap_total",
+          "start_us": 83002154,
+          "end_us": 83002154,
+          "frame": 10941,
+          "fields": {
+            "calls": 195,
+            "duration_us": 6465,
+            "version": 8,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "array_mesh_build_chunk",
+          "start_us": 83002159,
+          "end_us": 83002392,
+          "frame": 10941,
+          "fields": {
+            "version": 8,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "build_chunk",
+          "start_us": 82990166,
+          "end_us": 83002397,
+          "frame": 10941,
+          "fields": {
+            "version": 8,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "wall_shape",
+          "start_us": 83002458,
+          "end_us": 83002588,
+          "frame": 10941,
+          "fields": {
+            "version": 8,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "multimesh",
+          "start_us": 83002593,
+          "end_us": 83002628,
+          "frame": 10941,
+          "fields": {
+            "version": 8,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "lights",
+          "start_us": 83002629,
+          "end_us": 83002648,
+          "frame": 10941,
+          "fields": {
+            "version": 8,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "rebuild_liquid",
+          "start_us": 83002651,
+          "end_us": 83002677,
+          "frame": 10941,
+          "fields": {
+            "version": 8,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "rebuild",
+          "start_us": 82990164,
+          "end_us": 83002680,
+          "frame": 10941,
+          "fields": {
+            "version": 8,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "world_frame",
+          "start_us": 83002703,
+          "end_us": 83002703,
+          "frame": 10941,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 2
+          }
+        },
+        {
+          "name": "wall_enqueue",
+          "start_us": 83014678,
+          "end_us": 83014678,
+          "frame": 10942,
+          "fields": {
+            "version": 11,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "wall_enqueue",
+          "start_us": 83014695,
+          "end_us": 83014695,
+          "frame": 10942,
+          "fields": {
+            "version": 9,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 83014730,
+          "end_us": 83015758,
+          "frame": 10942,
+          "fields": {
+            "extra_rock": 0,
+            "max_x": 5,
+            "max_z": -4,
+            "min_x": -4,
+            "min_z": -13
+          }
+        },
+        {
+          "name": "save_versions",
+          "start_us": 83015825,
+          "end_us": 83015857,
+          "frame": 10942,
+          "fields": {
+            "entries": 2
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 83014632,
+          "end_us": 83015877,
+          "frame": 10942,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 2,
+            "version": -1,
+            "versions": {
+              "-1,-1": 9,
+              "0,-1": 11
+            },
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 83017489,
+          "end_us": 83018109,
+          "frame": 10942,
+          "fields": {
+            "extra_rock": 0,
+            "max_x": 5,
+            "max_z": -4,
+            "min_x": -4,
+            "min_z": -13
+          }
+        },
+        {
+          "name": "save_versions",
+          "start_us": 83018146,
+          "end_us": 83018166,
+          "frame": 10942,
+          "fields": {
+            "entries": 2
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 83017431,
+          "end_us": 83018178,
+          "frame": 10942,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 2,
+            "version": -1,
+            "versions": {
+              "-1,-1": 10,
+              "0,-1": 12
+            },
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "wall_dequeue",
+          "start_us": 83019123,
+          "end_us": 83019123,
+          "frame": 10942,
+          "fields": {
+            "version": 12,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "cap_total",
+          "start_us": 83029071,
+          "end_us": 83029071,
+          "frame": 10942,
+          "fields": {
+            "calls": 187,
+            "duration_us": 4692,
+            "version": 12,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "array_mesh_build_chunk",
+          "start_us": 83029075,
+          "end_us": 83029315,
+          "frame": 10942,
+          "fields": {
+            "version": 12,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "build_chunk",
+          "start_us": 83019132,
+          "end_us": 83029317,
+          "frame": 10942,
+          "fields": {
+            "version": 12,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "wall_shape",
+          "start_us": 83029365,
+          "end_us": 83029493,
+          "frame": 10942,
+          "fields": {
+            "version": 12,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "multimesh",
+          "start_us": 83029497,
+          "end_us": 83029523,
+          "frame": 10942,
+          "fields": {
+            "version": 12,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "lights",
+          "start_us": 83029524,
+          "end_us": 83029540,
+          "frame": 10942,
+          "fields": {
+            "version": 12,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "rebuild_liquid",
+          "start_us": 83029543,
+          "end_us": 83029559,
+          "frame": 10942,
+          "fields": {
+            "version": 12,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "rebuild",
+          "start_us": 83019130,
+          "end_us": 83029561,
+          "frame": 10942,
+          "fields": {
+            "version": 12,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "wall_dequeue",
+          "start_us": 83029570,
+          "end_us": 83029570,
+          "frame": 10942,
+          "fields": {
+            "version": 10,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "cap_total",
+          "start_us": 83036319,
+          "end_us": 83036319,
+          "frame": 10942,
+          "fields": {
+            "calls": 195,
+            "duration_us": 3681,
+            "version": 10,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "array_mesh_build_chunk",
+          "start_us": 83036322,
+          "end_us": 83036512,
+          "frame": 10942,
+          "fields": {
+            "version": 10,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "build_chunk",
+          "start_us": 83029576,
+          "end_us": 83036514,
+          "frame": 10942,
+          "fields": {
+            "version": 10,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "wall_shape",
+          "start_us": 83036549,
+          "end_us": 83036640,
+          "frame": 10942,
+          "fields": {
+            "version": 10,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "multimesh",
+          "start_us": 83036642,
+          "end_us": 83036663,
+          "frame": 10942,
+          "fields": {
+            "version": 10,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "lights",
+          "start_us": 83036663,
+          "end_us": 83036676,
+          "frame": 10942,
+          "fields": {
+            "version": 10,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "rebuild_liquid",
+          "start_us": 83036678,
+          "end_us": 83036693,
+          "frame": 10942,
+          "fields": {
+            "version": 10,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "rebuild",
+          "start_us": 83029575,
+          "end_us": 83036695,
+          "frame": 10942,
+          "fields": {
+            "version": 10,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "world_frame",
+          "start_us": 83036712,
+          "end_us": 83036712,
+          "frame": 10942,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 2
+          }
+        },
+        {
+          "name": "wall_enqueue",
+          "start_us": 83039565,
+          "end_us": 83039565,
+          "frame": 10943,
+          "fields": {
+            "version": 13,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "wall_enqueue",
+          "start_us": 83039578,
+          "end_us": 83039578,
+          "frame": 10943,
+          "fields": {
+            "version": 11,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 83039605,
+          "end_us": 83040250,
+          "frame": 10943,
+          "fields": {
+            "extra_rock": 0,
+            "max_x": 5,
+            "max_z": -4,
+            "min_x": -4,
+            "min_z": -13
+          }
+        },
+        {
+          "name": "save_versions",
+          "start_us": 83040285,
+          "end_us": 83040308,
+          "frame": 10943,
+          "fields": {
+            "entries": 2
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 83039531,
+          "end_us": 83040320,
+          "frame": 10943,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 2,
+            "version": -1,
+            "versions": {
+              "-1,-1": 11,
+              "0,-1": 13
+            },
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 83041694,
+          "end_us": 83042270,
+          "frame": 10943,
+          "fields": {
+            "extra_rock": 0,
+            "max_x": 5,
+            "max_z": -4,
+            "min_x": -4,
+            "min_z": -13
+          }
+        },
+        {
+          "name": "save_versions",
+          "start_us": 83042303,
+          "end_us": 83042328,
+          "frame": 10943,
+          "fields": {
+            "entries": 2
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 83041645,
+          "end_us": 83042341,
+          "frame": 10943,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 1,
+            "version": -1,
+            "versions": {
+              "-1,-1": 12,
+              "0,-1": 14
+            },
+            "x": 0,
+            "z": -1
+          }
+        }
+      ]
+    },
+    {
+      "frame": 10945,
+      "ms": 40.231,
+      "physics_steps": 2,
+      "neighbors_ms": [
+        24.285,
+        40.231,
+        175.71
+      ],
+      "events": [
+        {
+          "name": "wall_dequeue",
+          "start_us": 83043356,
+          "end_us": 83043356,
+          "frame": 10943,
+          "fields": {
+            "version": 14,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "cap_total",
+          "start_us": 83050517,
+          "end_us": 83050517,
+          "frame": 10943,
+          "fields": {
+            "calls": 187,
+            "duration_us": 3420,
+            "version": 14,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "array_mesh_build_chunk",
+          "start_us": 83050520,
+          "end_us": 83050747,
+          "frame": 10943,
+          "fields": {
+            "version": 14,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "build_chunk",
+          "start_us": 83043365,
+          "end_us": 83050750,
+          "frame": 10943,
+          "fields": {
+            "version": 14,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "wall_shape",
+          "start_us": 83050789,
+          "end_us": 83050907,
+          "frame": 10943,
+          "fields": {
+            "version": 14,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "multimesh",
+          "start_us": 83050909,
+          "end_us": 83050933,
+          "frame": 10943,
+          "fields": {
+            "version": 14,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "lights",
+          "start_us": 83050934,
+          "end_us": 83050944,
+          "frame": 10943,
+          "fields": {
+            "version": 14,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "rebuild_liquid",
+          "start_us": 83050947,
+          "end_us": 83050963,
+          "frame": 10943,
+          "fields": {
+            "version": 14,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "rebuild",
+          "start_us": 83043363,
+          "end_us": 83050965,
+          "frame": 10943,
+          "fields": {
+            "version": 14,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "wall_dequeue",
+          "start_us": 83050972,
+          "end_us": 83050972,
+          "frame": 10943,
+          "fields": {
+            "version": 12,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "cap_total",
+          "start_us": 83058773,
+          "end_us": 83058773,
+          "frame": 10943,
+          "fields": {
+            "calls": 195,
+            "duration_us": 4341,
+            "version": 12,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "array_mesh_build_chunk",
+          "start_us": 83058777,
+          "end_us": 83058974,
+          "frame": 10943,
+          "fields": {
+            "version": 12,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "build_chunk",
+          "start_us": 83050977,
+          "end_us": 83058977,
+          "frame": 10943,
+          "fields": {
+            "version": 12,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "wall_shape",
+          "start_us": 83059018,
+          "end_us": 83059113,
+          "frame": 10943,
+          "fields": {
+            "version": 12,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "multimesh",
+          "start_us": 83059116,
+          "end_us": 83059140,
+          "frame": 10943,
+          "fields": {
+            "version": 12,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "lights",
+          "start_us": 83059141,
+          "end_us": 83059156,
+          "frame": 10943,
+          "fields": {
+            "version": 12,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "rebuild_liquid",
+          "start_us": 83059158,
+          "end_us": 83059174,
+          "frame": 10943,
+          "fields": {
+            "version": 12,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "rebuild",
+          "start_us": 83050976,
+          "end_us": 83059176,
+          "frame": 10943,
+          "fields": {
+            "version": 12,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "world_frame",
+          "start_us": 83059192,
+          "end_us": 83059192,
+          "frame": 10943,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 2
+          }
+        },
+        {
+          "name": "wall_enqueue",
+          "start_us": 83065890,
+          "end_us": 83065890,
+          "frame": 10944,
+          "fields": {
+            "version": 15,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "wall_enqueue",
+          "start_us": 83065902,
+          "end_us": 83065902,
+          "frame": 10944,
+          "fields": {
+            "version": 13,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 83065923,
+          "end_us": 83066536,
+          "frame": 10944,
+          "fields": {
+            "extra_rock": 0,
+            "max_x": 5,
+            "max_z": -4,
+            "min_x": -4,
+            "min_z": -13
+          }
+        },
+        {
+          "name": "save_versions",
+          "start_us": 83066573,
+          "end_us": 83066594,
+          "frame": 10944,
+          "fields": {
+            "entries": 2
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 83065859,
+          "end_us": 83066605,
+          "frame": 10944,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 2,
+            "version": -1,
+            "versions": {
+              "-1,-1": 13,
+              "0,-1": 15
+            },
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "liquid_step",
+          "start_us": 83067624,
+          "end_us": 83067626,
+          "frame": 10944,
+          "fields": {}
+        },
+        {
+          "name": "wall_dequeue",
+          "start_us": 83067636,
+          "end_us": 83067636,
+          "frame": 10944,
+          "fields": {
+            "version": 15,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "cap_total",
+          "start_us": 83075274,
+          "end_us": 83075274,
+          "frame": 10944,
+          "fields": {
+            "calls": 187,
+            "duration_us": 3584,
+            "version": 15,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "array_mesh_build_chunk",
+          "start_us": 83075277,
+          "end_us": 83075556,
+          "frame": 10944,
+          "fields": {
+            "version": 15,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "build_chunk",
+          "start_us": 83067643,
+          "end_us": 83075560,
+          "frame": 10944,
+          "fields": {
+            "version": 15,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "wall_shape",
+          "start_us": 83075615,
+          "end_us": 83075755,
+          "frame": 10944,
+          "fields": {
+            "version": 15,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "multimesh",
+          "start_us": 83075760,
+          "end_us": 83075788,
+          "frame": 10944,
+          "fields": {
+            "version": 15,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "lights",
+          "start_us": 83075789,
+          "end_us": 83075808,
+          "frame": 10944,
+          "fields": {
+            "version": 15,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "rebuild_liquid",
+          "start_us": 83075812,
+          "end_us": 83075833,
+          "frame": 10944,
+          "fields": {
+            "version": 15,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "rebuild",
+          "start_us": 83067641,
+          "end_us": 83075835,
+          "frame": 10944,
+          "fields": {
+            "version": 15,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "wall_dequeue",
+          "start_us": 83075846,
+          "end_us": 83075846,
+          "frame": 10944,
+          "fields": {
+            "version": 13,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "cap_total",
+          "start_us": 83082697,
+          "end_us": 83082697,
+          "frame": 10944,
+          "fields": {
+            "calls": 195,
+            "duration_us": 3729,
+            "version": 13,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "array_mesh_build_chunk",
+          "start_us": 83082700,
+          "end_us": 83082895,
+          "frame": 10944,
+          "fields": {
+            "version": 13,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "build_chunk",
+          "start_us": 83075853,
+          "end_us": 83082898,
+          "frame": 10944,
+          "fields": {
+            "version": 13,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "wall_shape",
+          "start_us": 83082938,
+          "end_us": 83083038,
+          "frame": 10944,
+          "fields": {
+            "version": 13,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "multimesh",
+          "start_us": 83083041,
+          "end_us": 83083064,
+          "frame": 10944,
+          "fields": {
+            "version": 13,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "lights",
+          "start_us": 83083065,
+          "end_us": 83083079,
+          "frame": 10944,
+          "fields": {
+            "version": 13,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "rebuild_liquid",
+          "start_us": 83083081,
+          "end_us": 83083097,
+          "frame": 10944,
+          "fields": {
+            "version": 13,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "rebuild",
+          "start_us": 83075852,
+          "end_us": 83083098,
+          "frame": 10944,
+          "fields": {
+            "version": 13,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "world_frame",
+          "start_us": 83083116,
+          "end_us": 83083116,
+          "frame": 10944,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 2
+          }
+        },
+        {
+          "name": "wall_enqueue",
+          "start_us": 83085410,
+          "end_us": 83085410,
+          "frame": 10945,
+          "fields": {
+            "version": 16,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "wall_enqueue",
+          "start_us": 83085421,
+          "end_us": 83085421,
+          "frame": 10945,
+          "fields": {
+            "version": 14,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 83085439,
+          "end_us": 83086045,
+          "frame": 10945,
+          "fields": {
+            "extra_rock": 0,
+            "max_x": 5,
+            "max_z": -4,
+            "min_x": -4,
+            "min_z": -13
+          }
+        },
+        {
+          "name": "save_versions",
+          "start_us": 83086080,
+          "end_us": 83086101,
+          "frame": 10945,
+          "fields": {
+            "entries": 2
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 83085379,
+          "end_us": 83086113,
+          "frame": 10945,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 1,
+            "version": -1,
+            "versions": {
+              "-1,-1": 14,
+              "0,-1": 16
+            },
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 83105237,
+          "end_us": 83106331,
+          "frame": 10945,
+          "fields": {
+            "extra_rock": 5,
+            "max_x": 5,
+            "max_z": -4,
+            "min_x": -4,
+            "min_z": -13
+          }
+        },
+        {
+          "name": "save_versions",
+          "start_us": 83106402,
+          "end_us": 83106441,
+          "frame": 10945,
+          "fields": {
+            "entries": 2
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 83087301,
+          "end_us": 83106463,
+          "frame": 10945,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 6,
+            "version": -1,
+            "versions": {
+              "-1,-1": 15,
+              "0,-1": 17
+            },
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "wall_dequeue",
+          "start_us": 83108072,
+          "end_us": 83108072,
+          "frame": 10945,
+          "fields": {
+            "version": 17,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "cap_total",
+          "start_us": 83115631,
+          "end_us": 83115631,
+          "frame": 10945,
+          "fields": {
+            "calls": 185,
+            "duration_us": 3636,
+            "version": 17,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "array_mesh_build_chunk",
+          "start_us": 83115635,
+          "end_us": 83115872,
+          "frame": 10945,
+          "fields": {
+            "version": 17,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "build_chunk",
+          "start_us": 83108083,
+          "end_us": 83115874,
+          "frame": 10945,
+          "fields": {
+            "version": 17,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "wall_shape",
+          "start_us": 83115920,
+          "end_us": 83116044,
+          "frame": 10945,
+          "fields": {
+            "version": 17,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "multimesh",
+          "start_us": 83116047,
+          "end_us": 83116087,
+          "frame": 10945,
+          "fields": {
+            "version": 17,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "lights",
+          "start_us": 83116088,
+          "end_us": 83116105,
+          "frame": 10945,
+          "fields": {
+            "version": 17,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "rebuild_liquid",
+          "start_us": 83116108,
+          "end_us": 83116125,
+          "frame": 10945,
+          "fields": {
+            "version": 17,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "rebuild",
+          "start_us": 83108081,
+          "end_us": 83116127,
+          "frame": 10945,
+          "fields": {
+            "version": 17,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "wall_dequeue",
+          "start_us": 83116135,
+          "end_us": 83116135,
+          "frame": 10945,
+          "fields": {
+            "version": 15,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "cap_total",
+          "start_us": 83122806,
+          "end_us": 83122806,
+          "frame": 10945,
+          "fields": {
+            "calls": 195,
+            "duration_us": 3621,
+            "version": 15,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "array_mesh_build_chunk",
+          "start_us": 83122809,
+          "end_us": 83122996,
+          "frame": 10945,
+          "fields": {
+            "version": 15,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "build_chunk",
+          "start_us": 83116142,
+          "end_us": 83122998,
+          "frame": 10945,
+          "fields": {
+            "version": 15,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "wall_shape",
+          "start_us": 83123030,
+          "end_us": 83123125,
+          "frame": 10945,
+          "fields": {
+            "version": 15,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "multimesh",
+          "start_us": 83123127,
+          "end_us": 83123146,
+          "frame": 10945,
+          "fields": {
+            "version": 15,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "lights",
+          "start_us": 83123147,
+          "end_us": 83123158,
+          "frame": 10945,
+          "fields": {
+            "version": 15,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "rebuild_liquid",
+          "start_us": 83123160,
+          "end_us": 83123176,
+          "frame": 10945,
+          "fields": {
+            "version": 15,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "rebuild",
+          "start_us": 83116141,
+          "end_us": 83123178,
+          "frame": 10945,
+          "fields": {
+            "version": 15,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "world_frame",
+          "start_us": 83123194,
+          "end_us": 83123194,
+          "frame": 10945,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 2
+          }
+        },
+        {
+          "name": "wall_enqueue",
+          "start_us": 83268961,
+          "end_us": 83268961,
+          "frame": 10946,
+          "fields": {
+            "version": 18,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "wall_enqueue",
+          "start_us": 83269064,
+          "end_us": 83269064,
+          "frame": 10946,
+          "fields": {
+            "version": 16,
+            "x": -1,
+            "z": -1
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 83269097,
+          "end_us": 83269763,
+          "frame": 10946,
+          "fields": {
+            "extra_rock": 0,
+            "max_x": 5,
+            "max_z": -4,
+            "min_x": -4,
+            "min_z": -13
+          }
+        },
+        {
+          "name": "save_versions",
+          "start_us": 83269818,
+          "end_us": 83269849,
+          "frame": 10946,
+          "fields": {
+            "entries": 2
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 83268912,
+          "end_us": 83269867,
+          "frame": 10946,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 0,
+            "version": -1,
+            "versions": {
+              "-1,-1": 16,
+              "0,-1": 18
+            },
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 83271482,
+          "end_us": 83272430,
+          "frame": 10946,
+          "fields": {
+            "extra_rock": 0,
+            "max_x": 5,
+            "max_z": -4,
+            "min_x": -4,
+            "min_z": -13
+          }
+        },
+        {
+          "name": "save_versions",
+          "start_us": 83272499,
+          "end_us": 83272532,
+          "frame": 10946,
+          "fields": {
+            "entries": 2
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 83271417,
+          "end_us": 83272553,
+          "frame": 10946,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 0,
+            "version": -1,
+            "versions": {
+              "-1,-1": 17,
+              "0,-1": 19
+            },
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 83273897,
+          "end_us": 83274475,
+          "frame": 10946,
+          "fields": {
+            "extra_rock": 0,
+            "max_x": 5,
+            "max_z": -4,
+            "min_x": -4,
+            "min_z": -13
+          }
+        },
+        {
+          "name": "save_versions",
+          "start_us": 83274510,
+          "end_us": 83274530,
+          "frame": 10946,
+          "fields": {
+            "entries": 2
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 83273847,
+          "end_us": 83274541,
+          "frame": 10946,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 0,
+            "version": -1,
+            "versions": {
+              "-1,-1": 18,
+              "0,-1": 20
+            },
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 83275508,
+          "end_us": 83276243,
+          "frame": 10946,
+          "fields": {
+            "extra_rock": 0,
+            "max_x": 5,
+            "max_z": -4,
+            "min_x": -4,
+            "min_z": -13
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 83275478,
+          "end_us": 83276252,
+          "frame": 10946,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 0,
+            "version": -1,
+            "versions": {},
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 83277156,
+          "end_us": 83277988,
+          "frame": 10946,
+          "fields": {
+            "extra_rock": 0,
+            "max_x": 5,
+            "max_z": -4,
+            "min_x": -4,
+            "min_z": -13
+          }
+        },
+        {
+          "name": "save_versions",
+          "start_us": 83278035,
+          "end_us": 83278061,
+          "frame": 10946,
+          "fields": {
+            "entries": 2
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 83277116,
+          "end_us": 83278073,
+          "frame": 10946,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 0,
+            "version": -1,
+            "versions": {
+              "-1,-1": 19,
+              "0,-1": 21
+            },
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 83279000,
+          "end_us": 83279570,
+          "frame": 10946,
+          "fields": {
+            "extra_rock": 0,
+            "max_x": 5,
+            "max_z": -4,
+            "min_x": -4,
+            "min_z": -13
+          }
+        },
+        {
+          "name": "save_versions",
+          "start_us": 83279600,
+          "end_us": 83279629,
+          "frame": 10946,
+          "fields": {
+            "entries": 2
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 83278958,
+          "end_us": 83279641,
+          "frame": 10946,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 0,
+            "version": -1,
+            "versions": {
+              "-1,-1": 20,
+              "0,-1": 22
+            },
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 83280533,
+          "end_us": 83281097,
+          "frame": 10946,
+          "fields": {
+            "extra_rock": 0,
+            "max_x": 5,
+            "max_z": -4,
+            "min_x": -4,
+            "min_z": -13
+          }
+        },
+        {
+          "name": "save_versions",
+          "start_us": 83281126,
+          "end_us": 83281140,
+          "frame": 10946,
+          "fields": {
+            "entries": 2
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 83280490,
+          "end_us": 83281152,
+          "frame": 10946,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 0,
+            "version": -1,
+            "versions": {
+              "-1,-1": 21,
+              "0,-1": 23
+            },
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 83282093,
+          "end_us": 83282769,
+          "frame": 10946,
+          "fields": {
+            "extra_rock": 0,
+            "max_x": 5,
+            "max_z": -4,
+            "min_x": -4,
+            "min_z": -13
+          }
+        },
+        {
+          "name": "save_versions",
+          "start_us": 83282806,
+          "end_us": 83282821,
+          "frame": 10946,
+          "fields": {
+            "entries": 2
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 83282057,
+          "end_us": 83282831,
+          "frame": 10946,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 0,
+            "version": -1,
+            "versions": {
+              "0,-1": 24
+            },
+            "x": 0,
+            "z": -1
+          }
+        }
+      ]
+    },
+    {
+      "frame": 14211,
+      "ms": 38.188,
+      "physics_steps": 2,
+      "neighbors_ms": [
+        31.425,
+        38.188,
+        15.076
+      ],
+      "events": [
+        {
+          "name": "load_dequeue",
+          "start_us": 108215905,
+          "end_us": 108215905,
+          "frame": 14209,
+          "fields": {
+            "version": -1,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "wall_enqueue",
+          "start_us": 108218123,
+          "end_us": 108218123,
+          "frame": 14209,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "liquid_enqueue",
+          "start_us": 108218128,
+          "end_us": 108218128,
+          "frame": 14209,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "generate",
+          "start_us": 108215912,
+          "end_us": 108218131,
+          "frame": 14209,
+          "fields": {
+            "version": -1,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "cache_miss",
+          "start_us": 108215911,
+          "end_us": 108218137,
+          "frame": 14209,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "cap_total",
+          "start_us": 108226634,
+          "end_us": 108226634,
+          "frame": 14209,
+          "fields": {
+            "calls": 217,
+            "duration_us": 4861,
+            "version": 0,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "array_mesh_build_chunk",
+          "start_us": 108226639,
+          "end_us": 108226851,
+          "frame": 14209,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "build_chunk",
+          "start_us": 108218226,
+          "end_us": 108226854,
+          "frame": 14209,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "wall_shape",
+          "start_us": 108226886,
+          "end_us": 108226967,
+          "frame": 14209,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "array_mesh_build_floor_mesh",
+          "start_us": 108227670,
+          "end_us": 108227718,
+          "frame": 14209,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "build_floor_mesh",
+          "start_us": 108226969,
+          "end_us": 108227722,
+          "frame": 14209,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "floor_shape",
+          "start_us": 108227734,
+          "end_us": 108228076,
+          "frame": 14209,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "multimesh",
+          "start_us": 108228082,
+          "end_us": 108228125,
+          "frame": 14209,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "lights",
+          "start_us": 108228126,
+          "end_us": 108228147,
+          "frame": 14209,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "wall_liquid_map",
+          "start_us": 108228173,
+          "end_us": 108228494,
+          "frame": 14209,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "array_mesh_build_liquid_mesh",
+          "start_us": 108229155,
+          "end_us": 108229189,
+          "frame": 14209,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "build_liquid_mesh",
+          "start_us": 108228500,
+          "end_us": 108229191,
+          "frame": 14209,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "liquid_fx",
+          "start_us": 108229213,
+          "end_us": 108229477,
+          "frame": 14209,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "rebuild_liquid",
+          "start_us": 108228151,
+          "end_us": 108229479,
+          "frame": 14209,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "rebuild",
+          "start_us": 108218224,
+          "end_us": 108229482,
+          "frame": 14209,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "wall_discard",
+          "start_us": 108229490,
+          "end_us": 108229490,
+          "frame": 14209,
+          "fields": {
+            "version": -1,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "liquid_discard",
+          "start_us": 108229492,
+          "end_us": 108229492,
+          "frame": 14209,
+          "fields": {
+            "version": -1,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "spawn_enemies",
+          "start_us": 108229541,
+          "end_us": 108229562,
+          "frame": 14209,
+          "fields": {
+            "version": -1,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "load",
+          "start_us": 108215910,
+          "end_us": 108229566,
+          "frame": 14209,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "wall_dequeue",
+          "start_us": 108229577,
+          "end_us": 108229577,
+          "frame": 14209,
+          "fields": {
+            "version": 71,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "cap_total",
+          "start_us": 108239338,
+          "end_us": 108239338,
+          "frame": 14209,
+          "fields": {
+            "calls": 176,
+            "duration_us": 3942,
+            "version": 71,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "array_mesh_build_chunk",
+          "start_us": 108239343,
+          "end_us": 108239626,
+          "frame": 14209,
+          "fields": {
+            "version": 71,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "build_chunk",
+          "start_us": 108229582,
+          "end_us": 108239630,
+          "frame": 14209,
+          "fields": {
+            "version": 71,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "wall_shape",
+          "start_us": 108239682,
+          "end_us": 108239822,
+          "frame": 14209,
+          "fields": {
+            "version": 71,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "multimesh",
+          "start_us": 108239826,
+          "end_us": 108239857,
+          "frame": 14209,
+          "fields": {
+            "version": 71,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "lights",
+          "start_us": 108239858,
+          "end_us": 108239915,
+          "frame": 14209,
+          "fields": {
+            "version": 71,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "rebuild_liquid",
+          "start_us": 108239917,
+          "end_us": 108239935,
+          "frame": 14209,
+          "fields": {
+            "version": 71,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "rebuild",
+          "start_us": 108229581,
+          "end_us": 108239937,
+          "frame": 14209,
+          "fields": {
+            "version": 71,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "world_frame",
+          "start_us": 108239955,
+          "end_us": 108239955,
+          "frame": 14209,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 1,
+            "loaded": 1,
+            "wall_queue": 0,
+            "wall_rebuilt": 1
+          }
+        },
+        {
+          "name": "wall_enqueue",
+          "start_us": 108243144,
+          "end_us": 108243144,
+          "frame": 14210,
+          "fields": {
+            "version": 72,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 108243174,
+          "end_us": 108243963,
+          "frame": 14210,
+          "fields": {
+            "extra_rock": 0,
+            "max_x": 8,
+            "max_z": -13,
+            "min_x": -1,
+            "min_z": -22
+          }
+        },
+        {
+          "name": "save_versions",
+          "start_us": 108244021,
+          "end_us": 108244057,
+          "frame": 14210,
+          "fields": {
+            "entries": 4
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 108243116,
+          "end_us": 108244075,
+          "frame": 14210,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 0,
+            "version": -1,
+            "versions": {
+              "0,-2": 72
+            },
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 108245752,
+          "end_us": 108246397,
+          "frame": 14210,
+          "fields": {
+            "extra_rock": 0,
+            "max_x": 8,
+            "max_z": -13,
+            "min_x": -1,
+            "min_z": -22
+          }
+        },
+        {
+          "name": "save_versions",
+          "start_us": 108246433,
+          "end_us": 108246456,
+          "frame": 14210,
+          "fields": {
+            "entries": 4
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 108245710,
+          "end_us": 108246467,
+          "frame": 14210,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 0,
+            "version": -1,
+            "versions": {
+              "0,-2": 73
+            },
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "load_dequeue",
+          "start_us": 108247316,
+          "end_us": 108247316,
+          "frame": 14210,
+          "fields": {
+            "version": -1,
+            "x": 2,
+            "z": -4
+          }
+        },
+        {
+          "name": "wall_enqueue",
+          "start_us": 108250074,
+          "end_us": 108250074,
+          "frame": 14210,
+          "fields": {
+            "version": 0,
+            "x": 2,
+            "z": -4
+          }
+        },
+        {
+          "name": "liquid_enqueue",
+          "start_us": 108250078,
+          "end_us": 108250078,
+          "frame": 14210,
+          "fields": {
+            "version": 0,
+            "x": 2,
+            "z": -4
+          }
+        },
+        {
+          "name": "generate",
+          "start_us": 108247321,
+          "end_us": 108250080,
+          "frame": 14210,
+          "fields": {
+            "version": -1,
+            "x": 2,
+            "z": -4
+          }
+        },
+        {
+          "name": "cache_miss",
+          "start_us": 108247320,
+          "end_us": 108250086,
+          "frame": 14210,
+          "fields": {
+            "version": 0,
+            "x": 2,
+            "z": -4
+          }
+        },
+        {
+          "name": "cap_total",
+          "start_us": 108259175,
+          "end_us": 108259175,
+          "frame": 14210,
+          "fields": {
+            "calls": 173,
+            "duration_us": 3473,
+            "version": 0,
+            "x": 2,
+            "z": -4
+          }
+        },
+        {
+          "name": "array_mesh_build_chunk",
+          "start_us": 108259181,
+          "end_us": 108259518,
+          "frame": 14210,
+          "fields": {
+            "version": 0,
+            "x": 2,
+            "z": -4
+          }
+        },
+        {
+          "name": "build_chunk",
+          "start_us": 108250172,
+          "end_us": 108259527,
+          "frame": 14210,
+          "fields": {
+            "version": 0,
+            "x": 2,
+            "z": -4
+          }
+        },
+        {
+          "name": "wall_shape",
+          "start_us": 108259589,
+          "end_us": 108259748,
+          "frame": 14210,
+          "fields": {
+            "version": 0,
+            "x": 2,
+            "z": -4
+          }
+        },
+        {
+          "name": "array_mesh_build_floor_mesh",
+          "start_us": 108260312,
+          "end_us": 108260359,
+          "frame": 14210,
+          "fields": {
+            "version": 0,
+            "x": 2,
+            "z": -4
+          }
+        },
+        {
+          "name": "build_floor_mesh",
+          "start_us": 108259752,
+          "end_us": 108260362,
+          "frame": 14210,
+          "fields": {
+            "version": 0,
+            "x": 2,
+            "z": -4
+          }
+        },
+        {
+          "name": "floor_shape",
+          "start_us": 108260371,
+          "end_us": 108260697,
+          "frame": 14210,
+          "fields": {
+            "version": 0,
+            "x": 2,
+            "z": -4
+          }
+        },
+        {
+          "name": "multimesh",
+          "start_us": 108260702,
+          "end_us": 108260740,
+          "frame": 14210,
+          "fields": {
+            "version": 0,
+            "x": 2,
+            "z": -4
+          }
+        },
+        {
+          "name": "lights",
+          "start_us": 108260746,
+          "end_us": 108260760,
+          "frame": 14210,
+          "fields": {
+            "version": 0,
+            "x": 2,
+            "z": -4
+          }
+        },
+        {
+          "name": "wall_liquid_map",
+          "start_us": 108260779,
+          "end_us": 108260990,
+          "frame": 14210,
+          "fields": {
+            "version": 0,
+            "x": 2,
+            "z": -4
+          }
+        },
+        {
+          "name": "array_mesh_build_liquid_mesh",
+          "start_us": 108262074,
+          "end_us": 108262138,
+          "frame": 14210,
+          "fields": {
+            "version": 0,
+            "x": 2,
+            "z": -4
+          }
+        },
+        {
+          "name": "build_liquid_mesh",
+          "start_us": 108260993,
+          "end_us": 108262141,
+          "frame": 14210,
+          "fields": {
+            "version": 0,
+            "x": 2,
+            "z": -4
+          }
+        },
+        {
+          "name": "liquid_fx",
+          "start_us": 108262178,
+          "end_us": 108262572,
+          "frame": 14210,
+          "fields": {
+            "version": 0,
+            "x": 2,
+            "z": -4
+          }
+        },
+        {
+          "name": "rebuild_liquid",
+          "start_us": 108260763,
+          "end_us": 108262575,
+          "frame": 14210,
+          "fields": {
+            "version": 0,
+            "x": 2,
+            "z": -4
+          }
+        },
+        {
+          "name": "rebuild",
+          "start_us": 108250170,
+          "end_us": 108262577,
+          "frame": 14210,
+          "fields": {
+            "version": 0,
+            "x": 2,
+            "z": -4
+          }
+        },
+        {
+          "name": "wall_discard",
+          "start_us": 108262588,
+          "end_us": 108262588,
+          "frame": 14210,
+          "fields": {
+            "version": -1,
+            "x": 2,
+            "z": -4
+          }
+        },
+        {
+          "name": "liquid_discard",
+          "start_us": 108262590,
+          "end_us": 108262590,
+          "frame": 14210,
+          "fields": {
+            "version": -1,
+            "x": 2,
+            "z": -4
+          }
+        },
+        {
+          "name": "spawn_enemies",
+          "start_us": 108262643,
+          "end_us": 108262667,
+          "frame": 14210,
+          "fields": {
+            "version": -1,
+            "x": 2,
+            "z": -4
+          }
+        },
+        {
+          "name": "load",
+          "start_us": 108247320,
+          "end_us": 108262671,
+          "frame": 14210,
+          "fields": {
+            "version": 0,
+            "x": 2,
+            "z": -4
+          }
+        },
+        {
+          "name": "wall_dequeue",
+          "start_us": 108262684,
+          "end_us": 108262684,
+          "frame": 14210,
+          "fields": {
+            "version": 73,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "cap_total",
+          "start_us": 108271880,
+          "end_us": 108271880,
+          "frame": 14210,
+          "fields": {
+            "calls": 176,
+            "duration_us": 3786,
+            "version": 73,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "array_mesh_build_chunk",
+          "start_us": 108271885,
+          "end_us": 108272156,
+          "frame": 14210,
+          "fields": {
+            "version": 73,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "build_chunk",
+          "start_us": 108262689,
+          "end_us": 108272158,
+          "frame": 14210,
+          "fields": {
+            "version": 73,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "wall_shape",
+          "start_us": 108272208,
+          "end_us": 108272346,
+          "frame": 14210,
+          "fields": {
+            "version": 73,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "multimesh",
+          "start_us": 108272349,
+          "end_us": 108272381,
+          "frame": 14210,
+          "fields": {
+            "version": 73,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "lights",
+          "start_us": 108272382,
+          "end_us": 108272440,
+          "frame": 14210,
+          "fields": {
+            "version": 73,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "rebuild_liquid",
+          "start_us": 108272444,
+          "end_us": 108272459,
+          "frame": 14210,
+          "fields": {
+            "version": 73,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "rebuild",
+          "start_us": 108262688,
+          "end_us": 108272461,
+          "frame": 14210,
+          "fields": {
+            "version": 73,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "world_frame",
+          "start_us": 108272480,
+          "end_us": 108272480,
+          "frame": 14210,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 1,
+            "wall_queue": 0,
+            "wall_rebuilt": 1
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 108281868,
+          "end_us": 108282524,
+          "frame": 14211,
+          "fields": {
+            "extra_rock": 0,
+            "max_x": 8,
+            "max_z": -13,
+            "min_x": -1,
+            "min_z": -22
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 108281830,
+          "end_us": 108282535,
+          "frame": 14211,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 0,
+            "version": -1,
+            "versions": {},
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "wall_enqueue",
+          "start_us": 108283882,
+          "end_us": 108283882,
+          "frame": 14211,
+          "fields": {
+            "version": 74,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 108283911,
+          "end_us": 108284545,
+          "frame": 14211,
+          "fields": {
+            "extra_rock": 0,
+            "max_x": 8,
+            "max_z": -13,
+            "min_x": -1,
+            "min_z": -22
+          }
+        },
+        {
+          "name": "save_versions",
+          "start_us": 108284581,
+          "end_us": 108284607,
+          "frame": 14211,
+          "fields": {
+            "entries": 4
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 108283855,
+          "end_us": 108284617,
+          "frame": 14211,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 0,
+            "version": -1,
+            "versions": {
+              "0,-2": 74
+            },
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "liquid_step",
+          "start_us": 108285412,
+          "end_us": 108285413,
+          "frame": 14211,
+          "fields": {}
+        },
+        {
+          "name": "wall_dequeue",
+          "start_us": 108285422,
+          "end_us": 108285422,
+          "frame": 14211,
+          "fields": {
+            "version": 74,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "cap_total",
+          "start_us": 108294809,
+          "end_us": 108294809,
+          "frame": 14211,
+          "fields": {
+            "calls": 176,
+            "duration_us": 3876,
+            "version": 74,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "array_mesh_build_chunk",
+          "start_us": 108294813,
+          "end_us": 108295076,
+          "frame": 14211,
+          "fields": {
+            "version": 74,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "build_chunk",
+          "start_us": 108285431,
+          "end_us": 108295078,
+          "frame": 14211,
+          "fields": {
+            "version": 74,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "wall_shape",
+          "start_us": 108295135,
+          "end_us": 108295317,
+          "frame": 14211,
+          "fields": {
+            "version": 74,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "multimesh",
+          "start_us": 108295325,
+          "end_us": 108295373,
+          "frame": 14211,
+          "fields": {
+            "version": 74,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "lights",
+          "start_us": 108295374,
+          "end_us": 108295475,
+          "frame": 14211,
+          "fields": {
+            "version": 74,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "rebuild_liquid",
+          "start_us": 108295480,
+          "end_us": 108295502,
+          "frame": 14211,
+          "fields": {
+            "version": 74,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "rebuild",
+          "start_us": 108285429,
+          "end_us": 108295505,
+          "frame": 14211,
+          "fields": {
+            "version": 74,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "world_frame",
+          "start_us": 108295534,
+          "end_us": 108295534,
+          "frame": 14211,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 1
+          }
+        },
+        {
+          "name": "wall_enqueue",
+          "start_us": 108298870,
+          "end_us": 108298870,
+          "frame": 14212,
+          "fields": {
+            "version": 75,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 108298878,
+          "end_us": 108299540,
+          "frame": 14212,
+          "fields": {
+            "extra_rock": 0,
+            "max_x": 8,
+            "max_z": -13,
+            "min_x": -1,
+            "min_z": -22
+          }
+        },
+        {
+          "name": "save_versions",
+          "start_us": 108299581,
+          "end_us": 108299607,
+          "frame": 14212,
+          "fields": {
+            "entries": 4
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 108298826,
+          "end_us": 108299617,
+          "frame": 14212,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 0,
+            "version": -1,
+            "versions": {
+              "0,-2": 75
+            },
+            "x": 0,
+            "z": -2
+          }
+        }
+      ]
+    },
+    {
+      "frame": 14209,
+      "ms": 34.841,
+      "physics_steps": 2,
+      "neighbors_ms": [
+        23.25,
+        34.841,
+        31.425
+      ],
+      "events": [
+        {
+          "name": "load_dequeue",
+          "start_us": 108157713,
+          "end_us": 108157713,
+          "frame": 14207,
+          "fields": {
+            "version": -1,
+            "x": -1,
+            "z": -4
+          }
+        },
+        {
+          "name": "wall_enqueue",
+          "start_us": 108159938,
+          "end_us": 108159938,
+          "frame": 14207,
+          "fields": {
+            "version": 0,
+            "x": -1,
+            "z": -4
+          }
+        },
+        {
+          "name": "liquid_enqueue",
+          "start_us": 108159942,
+          "end_us": 108159942,
+          "frame": 14207,
+          "fields": {
+            "version": 0,
+            "x": -1,
+            "z": -4
+          }
+        },
+        {
+          "name": "generate",
+          "start_us": 108157718,
+          "end_us": 108159944,
+          "frame": 14207,
+          "fields": {
+            "version": -1,
+            "x": -1,
+            "z": -4
+          }
+        },
+        {
+          "name": "cache_miss",
+          "start_us": 108157718,
+          "end_us": 108159950,
+          "frame": 14207,
+          "fields": {
+            "version": 0,
+            "x": -1,
+            "z": -4
+          }
+        },
+        {
+          "name": "cap_total",
+          "start_us": 108166917,
+          "end_us": 108166917,
+          "frame": 14207,
+          "fields": {
+            "calls": 253,
+            "duration_us": 4852,
+            "version": 0,
+            "x": -1,
+            "z": -4
+          }
+        },
+        {
+          "name": "array_mesh_build_chunk",
+          "start_us": 108166920,
+          "end_us": 108167090,
+          "frame": 14207,
+          "fields": {
+            "version": 0,
+            "x": -1,
+            "z": -4
+          }
+        },
+        {
+          "name": "build_chunk",
+          "start_us": 108160034,
+          "end_us": 108167092,
+          "frame": 14207,
+          "fields": {
+            "version": 0,
+            "x": -1,
+            "z": -4
+          }
+        },
+        {
+          "name": "wall_shape",
+          "start_us": 108167123,
+          "end_us": 108167169,
+          "frame": 14207,
+          "fields": {
+            "version": 0,
+            "x": -1,
+            "z": -4
+          }
+        },
+        {
+          "name": "array_mesh_build_floor_mesh",
+          "start_us": 108167717,
+          "end_us": 108167753,
+          "frame": 14207,
+          "fields": {
+            "version": 0,
+            "x": -1,
+            "z": -4
+          }
+        },
+        {
+          "name": "build_floor_mesh",
+          "start_us": 108167171,
+          "end_us": 108167756,
+          "frame": 14207,
+          "fields": {
+            "version": 0,
+            "x": -1,
+            "z": -4
+          }
+        },
+        {
+          "name": "floor_shape",
+          "start_us": 108167762,
+          "end_us": 108168086,
+          "frame": 14207,
+          "fields": {
+            "version": 0,
+            "x": -1,
+            "z": -4
+          }
+        },
+        {
+          "name": "multimesh",
+          "start_us": 108168091,
+          "end_us": 108168122,
+          "frame": 14207,
+          "fields": {
+            "version": 0,
+            "x": -1,
+            "z": -4
+          }
+        },
+        {
+          "name": "lights",
+          "start_us": 108168123,
+          "end_us": 108168155,
+          "frame": 14207,
+          "fields": {
+            "version": 0,
+            "x": -1,
+            "z": -4
+          }
+        },
+        {
+          "name": "wall_liquid_map",
+          "start_us": 108168179,
+          "end_us": 108168372,
+          "frame": 14207,
+          "fields": {
+            "version": 0,
+            "x": -1,
+            "z": -4
+          }
+        },
+        {
+          "name": "array_mesh_build_liquid_mesh",
+          "start_us": 108168717,
+          "end_us": 108168730,
+          "frame": 14207,
+          "fields": {
+            "version": 0,
+            "x": -1,
+            "z": -4
+          }
+        },
+        {
+          "name": "build_liquid_mesh",
+          "start_us": 108168375,
+          "end_us": 108168731,
+          "frame": 14207,
+          "fields": {
+            "version": 0,
+            "x": -1,
+            "z": -4
+          }
+        },
+        {
+          "name": "liquid_fx",
+          "start_us": 108168748,
+          "end_us": 108168859,
+          "frame": 14207,
+          "fields": {
+            "version": 0,
+            "x": -1,
+            "z": -4
+          }
+        },
+        {
+          "name": "rebuild_liquid",
+          "start_us": 108168158,
+          "end_us": 108168861,
+          "frame": 14207,
+          "fields": {
+            "version": 0,
+            "x": -1,
+            "z": -4
+          }
+        },
+        {
+          "name": "rebuild",
+          "start_us": 108160031,
+          "end_us": 108168863,
+          "frame": 14207,
+          "fields": {
+            "version": 0,
+            "x": -1,
+            "z": -4
+          }
+        },
+        {
+          "name": "wall_discard",
+          "start_us": 108168871,
+          "end_us": 108168871,
+          "frame": 14207,
+          "fields": {
+            "version": -1,
+            "x": -1,
+            "z": -4
+          }
+        },
+        {
+          "name": "liquid_discard",
+          "start_us": 108168873,
+          "end_us": 108168873,
+          "frame": 14207,
+          "fields": {
+            "version": -1,
+            "x": -1,
+            "z": -4
+          }
+        },
+        {
+          "name": "spawn_enemies",
+          "start_us": 108168918,
+          "end_us": 108169059,
+          "frame": 14207,
+          "fields": {
+            "version": -1,
+            "x": -1,
+            "z": -4
+          }
+        },
+        {
+          "name": "load",
+          "start_us": 108157717,
+          "end_us": 108169064,
+          "frame": 14207,
+          "fields": {
+            "version": 0,
+            "x": -1,
+            "z": -4
+          }
+        },
+        {
+          "name": "wall_dequeue",
+          "start_us": 108169075,
+          "end_us": 108169075,
+          "frame": 14207,
+          "fields": {
+            "version": 1,
+            "x": -1,
+            "z": -2
+          }
+        },
+        {
+          "name": "cap_total",
+          "start_us": 108175681,
+          "end_us": 108175681,
+          "frame": 14207,
+          "fields": {
+            "calls": 173,
+            "duration_us": 3229,
+            "version": 1,
+            "x": -1,
+            "z": -2
+          }
+        },
+        {
+          "name": "array_mesh_build_chunk",
+          "start_us": 108175683,
+          "end_us": 108175876,
+          "frame": 14207,
+          "fields": {
+            "version": 1,
+            "x": -1,
+            "z": -2
+          }
+        },
+        {
+          "name": "build_chunk",
+          "start_us": 108169081,
+          "end_us": 108175878,
+          "frame": 14207,
+          "fields": {
+            "version": 1,
+            "x": -1,
+            "z": -2
+          }
+        },
+        {
+          "name": "wall_shape",
+          "start_us": 108175915,
+          "end_us": 108176012,
+          "frame": 14207,
+          "fields": {
+            "version": 1,
+            "x": -1,
+            "z": -2
+          }
+        },
+        {
+          "name": "multimesh",
+          "start_us": 108176015,
+          "end_us": 108176034,
+          "frame": 14207,
+          "fields": {
+            "version": 1,
+            "x": -1,
+            "z": -2
+          }
+        },
+        {
+          "name": "lights",
+          "start_us": 108176035,
+          "end_us": 108176045,
+          "frame": 14207,
+          "fields": {
+            "version": 1,
+            "x": -1,
+            "z": -2
+          }
+        },
+        {
+          "name": "rebuild_liquid",
+          "start_us": 108176046,
+          "end_us": 108176062,
+          "frame": 14207,
+          "fields": {
+            "version": 1,
+            "x": -1,
+            "z": -2
+          }
+        },
+        {
+          "name": "rebuild",
+          "start_us": 108169079,
+          "end_us": 108176063,
+          "frame": 14207,
+          "fields": {
+            "version": 1,
+            "x": -1,
+            "z": -2
+          }
+        },
+        {
+          "name": "world_frame",
+          "start_us": 108176076,
+          "end_us": 108176076,
+          "frame": 14207,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 3,
+            "loaded": 1,
+            "wall_queue": 1,
+            "wall_rebuilt": 1
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 108178947,
+          "end_us": 108179854,
+          "frame": 14208,
+          "fields": {
+            "extra_rock": 0,
+            "max_x": 8,
+            "max_z": -13,
+            "min_x": -1,
+            "min_z": -22
+          }
+        },
+        {
+          "name": "save_versions",
+          "start_us": 108179909,
+          "end_us": 108179946,
+          "frame": 14208,
+          "fields": {
+            "entries": 4
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 108178879,
+          "end_us": 108179964,
+          "frame": 14208,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 0,
+            "version": -1,
+            "versions": {
+              "0,-2": 69
+            },
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "load_dequeue",
+          "start_us": 108180997,
+          "end_us": 108180997,
+          "frame": 14208,
+          "fields": {
+            "version": -1,
+            "x": 1,
+            "z": -4
+          }
+        },
+        {
+          "name": "wall_enqueue",
+          "start_us": 108183873,
+          "end_us": 108183873,
+          "frame": 14208,
+          "fields": {
+            "version": 0,
+            "x": 1,
+            "z": -4
+          }
+        },
+        {
+          "name": "liquid_enqueue",
+          "start_us": 108183877,
+          "end_us": 108183877,
+          "frame": 14208,
+          "fields": {
+            "version": 0,
+            "x": 1,
+            "z": -4
+          }
+        },
+        {
+          "name": "generate",
+          "start_us": 108181004,
+          "end_us": 108183879,
+          "frame": 14208,
+          "fields": {
+            "version": -1,
+            "x": 1,
+            "z": -4
+          }
+        },
+        {
+          "name": "cache_miss",
+          "start_us": 108181003,
+          "end_us": 108183886,
+          "frame": 14208,
+          "fields": {
+            "version": 0,
+            "x": 1,
+            "z": -4
+          }
+        },
+        {
+          "name": "cap_total",
+          "start_us": 108191877,
+          "end_us": 108191877,
+          "frame": 14208,
+          "fields": {
+            "calls": 245,
+            "duration_us": 4647,
+            "version": 0,
+            "x": 1,
+            "z": -4
+          }
+        },
+        {
+          "name": "array_mesh_build_chunk",
+          "start_us": 108191881,
+          "end_us": 108192107,
+          "frame": 14208,
+          "fields": {
+            "version": 0,
+            "x": 1,
+            "z": -4
+          }
+        },
+        {
+          "name": "build_chunk",
+          "start_us": 108183977,
+          "end_us": 108192110,
+          "frame": 14208,
+          "fields": {
+            "version": 0,
+            "x": 1,
+            "z": -4
+          }
+        },
+        {
+          "name": "wall_shape",
+          "start_us": 108192142,
+          "end_us": 108192219,
+          "frame": 14208,
+          "fields": {
+            "version": 0,
+            "x": 1,
+            "z": -4
+          }
+        },
+        {
+          "name": "array_mesh_build_floor_mesh",
+          "start_us": 108192775,
+          "end_us": 108192814,
+          "frame": 14208,
+          "fields": {
+            "version": 0,
+            "x": 1,
+            "z": -4
+          }
+        },
+        {
+          "name": "build_floor_mesh",
+          "start_us": 108192222,
+          "end_us": 108192816,
+          "frame": 14208,
+          "fields": {
+            "version": 0,
+            "x": 1,
+            "z": -4
+          }
+        },
+        {
+          "name": "floor_shape",
+          "start_us": 108192822,
+          "end_us": 108193145,
+          "frame": 14208,
+          "fields": {
+            "version": 0,
+            "x": 1,
+            "z": -4
+          }
+        },
+        {
+          "name": "multimesh",
+          "start_us": 108193150,
+          "end_us": 108193186,
+          "frame": 14208,
+          "fields": {
+            "version": 0,
+            "x": 1,
+            "z": -4
+          }
+        },
+        {
+          "name": "lights",
+          "start_us": 108193187,
+          "end_us": 108193200,
+          "frame": 14208,
+          "fields": {
+            "version": 0,
+            "x": 1,
+            "z": -4
+          }
+        },
+        {
+          "name": "wall_liquid_map",
+          "start_us": 108193218,
+          "end_us": 108193413,
+          "frame": 14208,
+          "fields": {
+            "version": 0,
+            "x": 1,
+            "z": -4
+          }
+        },
+        {
+          "name": "array_mesh_build_liquid_mesh",
+          "start_us": 108193765,
+          "end_us": 108193777,
+          "frame": 14208,
+          "fields": {
+            "version": 0,
+            "x": 1,
+            "z": -4
+          }
+        },
+        {
+          "name": "build_liquid_mesh",
+          "start_us": 108193416,
+          "end_us": 108193778,
+          "frame": 14208,
+          "fields": {
+            "version": 0,
+            "x": 1,
+            "z": -4
+          }
+        },
+        {
+          "name": "liquid_fx",
+          "start_us": 108193795,
+          "end_us": 108193975,
+          "frame": 14208,
+          "fields": {
+            "version": 0,
+            "x": 1,
+            "z": -4
+          }
+        },
+        {
+          "name": "rebuild_liquid",
+          "start_us": 108193202,
+          "end_us": 108193977,
+          "frame": 14208,
+          "fields": {
+            "version": 0,
+            "x": 1,
+            "z": -4
+          }
+        },
+        {
+          "name": "rebuild",
+          "start_us": 108183975,
+          "end_us": 108193979,
+          "frame": 14208,
+          "fields": {
+            "version": 0,
+            "x": 1,
+            "z": -4
+          }
+        },
+        {
+          "name": "wall_discard",
+          "start_us": 108193987,
+          "end_us": 108193987,
+          "frame": 14208,
+          "fields": {
+            "version": -1,
+            "x": 1,
+            "z": -4
+          }
+        },
+        {
+          "name": "liquid_discard",
+          "start_us": 108193988,
+          "end_us": 108193988,
+          "frame": 14208,
+          "fields": {
+            "version": -1,
+            "x": 1,
+            "z": -4
+          }
+        },
+        {
+          "name": "spawn_enemies",
+          "start_us": 108194033,
+          "end_us": 108194053,
+          "frame": 14208,
+          "fields": {
+            "version": -1,
+            "x": 1,
+            "z": -4
+          }
+        },
+        {
+          "name": "load",
+          "start_us": 108181001,
+          "end_us": 108194057,
+          "frame": 14208,
+          "fields": {
+            "version": 0,
+            "x": 1,
+            "z": -4
+          }
+        },
+        {
+          "name": "wall_dequeue",
+          "start_us": 108194067,
+          "end_us": 108194067,
+          "frame": 14208,
+          "fields": {
+            "version": 69,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "cap_total",
+          "start_us": 108202680,
+          "end_us": 108202680,
+          "frame": 14208,
+          "fields": {
+            "calls": 176,
+            "duration_us": 3569,
+            "version": 69,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "array_mesh_build_chunk",
+          "start_us": 108202684,
+          "end_us": 108202963,
+          "frame": 14208,
+          "fields": {
+            "version": 69,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "build_chunk",
+          "start_us": 108194073,
+          "end_us": 108202966,
+          "frame": 14208,
+          "fields": {
+            "version": 69,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "wall_shape",
+          "start_us": 108203017,
+          "end_us": 108203174,
+          "frame": 14208,
+          "fields": {
+            "version": 69,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "multimesh",
+          "start_us": 108203179,
+          "end_us": 108203224,
+          "frame": 14208,
+          "fields": {
+            "version": 69,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "lights",
+          "start_us": 108203226,
+          "end_us": 108203299,
+          "frame": 14208,
+          "fields": {
+            "version": 69,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "rebuild_liquid",
+          "start_us": 108203304,
+          "end_us": 108203329,
+          "frame": 14208,
+          "fields": {
+            "version": 69,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "rebuild",
+          "start_us": 108194071,
+          "end_us": 108203332,
+          "frame": 14208,
+          "fields": {
+            "version": 69,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "world_frame",
+          "start_us": 108203357,
+          "end_us": 108203357,
+          "frame": 14208,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 2,
+            "loaded": 1,
+            "wall_queue": 0,
+            "wall_rebuilt": 1
+          }
+        },
+        {
+          "name": "wall_enqueue",
+          "start_us": 108211232,
+          "end_us": 108211232,
+          "frame": 14209,
+          "fields": {
+            "version": 70,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 108211256,
+          "end_us": 108211929,
+          "frame": 14209,
+          "fields": {
+            "extra_rock": 0,
+            "max_x": 8,
+            "max_z": -13,
+            "min_x": -1,
+            "min_z": -22
+          }
+        },
+        {
+          "name": "save_versions",
+          "start_us": 108211972,
+          "end_us": 108212004,
+          "frame": 14209,
+          "fields": {
+            "entries": 4
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 108211197,
+          "end_us": 108212020,
+          "frame": 14209,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 0,
+            "version": -1,
+            "versions": {
+              "0,-2": 70
+            },
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 108214172,
+          "end_us": 108214876,
+          "frame": 14209,
+          "fields": {
+            "extra_rock": 0,
+            "max_x": 8,
+            "max_z": -13,
+            "min_x": -1,
+            "min_z": -22
+          }
+        },
+        {
+          "name": "save_versions",
+          "start_us": 108214916,
+          "end_us": 108214940,
+          "frame": 14209,
+          "fields": {
+            "entries": 4
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 108214125,
+          "end_us": 108214951,
+          "frame": 14209,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 0,
+            "version": -1,
+            "versions": {
+              "0,-2": 71
+            },
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "load_dequeue",
+          "start_us": 108215905,
+          "end_us": 108215905,
+          "frame": 14209,
+          "fields": {
+            "version": -1,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "wall_enqueue",
+          "start_us": 108218123,
+          "end_us": 108218123,
+          "frame": 14209,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "liquid_enqueue",
+          "start_us": 108218128,
+          "end_us": 108218128,
+          "frame": 14209,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "generate",
+          "start_us": 108215912,
+          "end_us": 108218131,
+          "frame": 14209,
+          "fields": {
+            "version": -1,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "cache_miss",
+          "start_us": 108215911,
+          "end_us": 108218137,
+          "frame": 14209,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "cap_total",
+          "start_us": 108226634,
+          "end_us": 108226634,
+          "frame": 14209,
+          "fields": {
+            "calls": 217,
+            "duration_us": 4861,
+            "version": 0,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "array_mesh_build_chunk",
+          "start_us": 108226639,
+          "end_us": 108226851,
+          "frame": 14209,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "build_chunk",
+          "start_us": 108218226,
+          "end_us": 108226854,
+          "frame": 14209,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "wall_shape",
+          "start_us": 108226886,
+          "end_us": 108226967,
+          "frame": 14209,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "array_mesh_build_floor_mesh",
+          "start_us": 108227670,
+          "end_us": 108227718,
+          "frame": 14209,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "build_floor_mesh",
+          "start_us": 108226969,
+          "end_us": 108227722,
+          "frame": 14209,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "floor_shape",
+          "start_us": 108227734,
+          "end_us": 108228076,
+          "frame": 14209,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "multimesh",
+          "start_us": 108228082,
+          "end_us": 108228125,
+          "frame": 14209,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "lights",
+          "start_us": 108228126,
+          "end_us": 108228147,
+          "frame": 14209,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "wall_liquid_map",
+          "start_us": 108228173,
+          "end_us": 108228494,
+          "frame": 14209,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "array_mesh_build_liquid_mesh",
+          "start_us": 108229155,
+          "end_us": 108229189,
+          "frame": 14209,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "build_liquid_mesh",
+          "start_us": 108228500,
+          "end_us": 108229191,
+          "frame": 14209,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "liquid_fx",
+          "start_us": 108229213,
+          "end_us": 108229477,
+          "frame": 14209,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "rebuild_liquid",
+          "start_us": 108228151,
+          "end_us": 108229479,
+          "frame": 14209,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "rebuild",
+          "start_us": 108218224,
+          "end_us": 108229482,
+          "frame": 14209,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "wall_discard",
+          "start_us": 108229490,
+          "end_us": 108229490,
+          "frame": 14209,
+          "fields": {
+            "version": -1,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "liquid_discard",
+          "start_us": 108229492,
+          "end_us": 108229492,
+          "frame": 14209,
+          "fields": {
+            "version": -1,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "spawn_enemies",
+          "start_us": 108229541,
+          "end_us": 108229562,
+          "frame": 14209,
+          "fields": {
+            "version": -1,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "load",
+          "start_us": 108215910,
+          "end_us": 108229566,
+          "frame": 14209,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": -4
+          }
+        },
+        {
+          "name": "wall_dequeue",
+          "start_us": 108229577,
+          "end_us": 108229577,
+          "frame": 14209,
+          "fields": {
+            "version": 71,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "cap_total",
+          "start_us": 108239338,
+          "end_us": 108239338,
+          "frame": 14209,
+          "fields": {
+            "calls": 176,
+            "duration_us": 3942,
+            "version": 71,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "array_mesh_build_chunk",
+          "start_us": 108239343,
+          "end_us": 108239626,
+          "frame": 14209,
+          "fields": {
+            "version": 71,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "build_chunk",
+          "start_us": 108229582,
+          "end_us": 108239630,
+          "frame": 14209,
+          "fields": {
+            "version": 71,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "wall_shape",
+          "start_us": 108239682,
+          "end_us": 108239822,
+          "frame": 14209,
+          "fields": {
+            "version": 71,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "multimesh",
+          "start_us": 108239826,
+          "end_us": 108239857,
+          "frame": 14209,
+          "fields": {
+            "version": 71,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "lights",
+          "start_us": 108239858,
+          "end_us": 108239915,
+          "frame": 14209,
+          "fields": {
+            "version": 71,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "rebuild_liquid",
+          "start_us": 108239917,
+          "end_us": 108239935,
+          "frame": 14209,
+          "fields": {
+            "version": 71,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "rebuild",
+          "start_us": 108229581,
+          "end_us": 108239937,
+          "frame": 14209,
+          "fields": {
+            "version": 71,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "world_frame",
+          "start_us": 108239955,
+          "end_us": 108239955,
+          "frame": 14209,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 1,
+            "loaded": 1,
+            "wall_queue": 0,
+            "wall_rebuilt": 1
+          }
+        },
+        {
+          "name": "wall_enqueue",
+          "start_us": 108243144,
+          "end_us": 108243144,
+          "frame": 14210,
+          "fields": {
+            "version": 72,
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 108243174,
+          "end_us": 108243963,
+          "frame": 14210,
+          "fields": {
+            "extra_rock": 0,
+            "max_x": 8,
+            "max_z": -13,
+            "min_x": -1,
+            "min_z": -22
+          }
+        },
+        {
+          "name": "save_versions",
+          "start_us": 108244021,
+          "end_us": 108244057,
+          "frame": 14210,
+          "fields": {
+            "entries": 4
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 108243116,
+          "end_us": 108244075,
+          "frame": 14210,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 0,
+            "version": -1,
+            "versions": {
+              "0,-2": 72
+            },
+            "x": 0,
+            "z": -2
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 108245752,
+          "end_us": 108246397,
+          "frame": 14210,
+          "fields": {
+            "extra_rock": 0,
+            "max_x": 8,
+            "max_z": -13,
+            "min_x": -1,
+            "min_z": -22
+          }
+        },
+        {
+          "name": "save_versions",
+          "start_us": 108246433,
+          "end_us": 108246456,
+          "frame": 14210,
+          "fields": {
+            "entries": 4
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 108245710,
+          "end_us": 108246467,
+          "frame": 14210,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 0,
+            "version": -1,
+            "versions": {
+              "0,-2": 73
+            },
+            "x": 0,
+            "z": -2
+          }
+        }
+      ]
+    },
+    {
+      "frame": 19182,
+      "ms": 32.987,
+      "physics_steps": 1,
+      "neighbors_ms": [
+        6.848,
+        32.987,
+        163.346
+      ],
+      "events": [
+        {
+          "name": "world_frame",
+          "start_us": 147072911,
+          "end_us": 147072911,
+          "frame": 19180,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 0
+          }
+        },
+        {
+          "name": "world_frame",
+          "start_us": 147079796,
+          "end_us": 147079796,
+          "frame": 19181,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 0
+          }
+        },
+        {
+          "name": "world_frame",
+          "start_us": 147113009,
+          "end_us": 147113009,
+          "frame": 19182,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 0,
+            "loaded": 0,
+            "wall_queue": 0,
+            "wall_rebuilt": 0
+          }
+        }
+      ]
+    },
+    {
+      "frame": 15748,
+      "ms": 32.713,
+      "physics_steps": 2,
+      "neighbors_ms": [
+        17.838,
+        32.713,
+        22.02
+      ],
+      "events": [
+        {
+          "name": "load_dequeue",
+          "start_us": 121544810,
+          "end_us": 121544810,
+          "frame": 15746,
+          "fields": {
+            "version": -1,
+            "x": -1,
+            "z": 1
+          }
+        },
+        {
+          "name": "cap_total",
+          "start_us": 121547419,
+          "end_us": 121547419,
+          "frame": 15746,
+          "fields": {
+            "calls": 53,
+            "duration_us": 1024,
+            "version": 0,
+            "x": -1,
+            "z": 1
+          }
+        },
+        {
+          "name": "array_mesh_build_chunk",
+          "start_us": 121547422,
+          "end_us": 121547503,
+          "frame": 15746,
+          "fields": {
+            "version": 0,
+            "x": -1,
+            "z": 1
+          }
+        },
+        {
+          "name": "build_chunk",
+          "start_us": 121544897,
+          "end_us": 121547505,
+          "frame": 15746,
+          "fields": {
+            "version": 0,
+            "x": -1,
+            "z": 1
+          }
+        },
+        {
+          "name": "wall_shape",
+          "start_us": 121547530,
+          "end_us": 121547565,
+          "frame": 15746,
+          "fields": {
+            "version": 0,
+            "x": -1,
+            "z": 1
+          }
+        },
+        {
+          "name": "array_mesh_build_floor_mesh",
+          "start_us": 121548097,
+          "end_us": 121548136,
+          "frame": 15746,
+          "fields": {
+            "version": 0,
+            "x": -1,
+            "z": 1
+          }
+        },
+        {
+          "name": "build_floor_mesh",
+          "start_us": 121547567,
+          "end_us": 121548138,
+          "frame": 15746,
+          "fields": {
+            "version": 0,
+            "x": -1,
+            "z": 1
+          }
+        },
+        {
+          "name": "floor_shape",
+          "start_us": 121548144,
+          "end_us": 121548462,
+          "frame": 15746,
+          "fields": {
+            "version": 0,
+            "x": -1,
+            "z": 1
+          }
+        },
+        {
+          "name": "multimesh",
+          "start_us": 121548466,
+          "end_us": 121548481,
+          "frame": 15746,
+          "fields": {
+            "version": 0,
+            "x": -1,
+            "z": 1
+          }
+        },
+        {
+          "name": "lights",
+          "start_us": 121548482,
+          "end_us": 121548493,
+          "frame": 15746,
+          "fields": {
+            "version": 0,
+            "x": -1,
+            "z": 1
+          }
+        },
+        {
+          "name": "wall_liquid_map",
+          "start_us": 121548510,
+          "end_us": 121548689,
+          "frame": 15746,
+          "fields": {
+            "version": 0,
+            "x": -1,
+            "z": 1
+          }
+        },
+        {
+          "name": "array_mesh_build_liquid_mesh",
+          "start_us": 121550234,
+          "end_us": 121550322,
+          "frame": 15746,
+          "fields": {
+            "version": 0,
+            "x": -1,
+            "z": 1
+          }
+        },
+        {
+          "name": "build_liquid_mesh",
+          "start_us": 121548692,
+          "end_us": 121550324,
+          "frame": 15746,
+          "fields": {
+            "version": 0,
+            "x": -1,
+            "z": 1
+          }
+        },
+        {
+          "name": "liquid_fx",
+          "start_us": 121550359,
+          "end_us": 121550507,
+          "frame": 15746,
+          "fields": {
+            "version": 0,
+            "x": -1,
+            "z": 1
+          }
+        },
+        {
+          "name": "rebuild_liquid",
+          "start_us": 121548495,
+          "end_us": 121550510,
+          "frame": 15746,
+          "fields": {
+            "version": 0,
+            "x": -1,
+            "z": 1
+          }
+        },
+        {
+          "name": "rebuild",
+          "start_us": 121544895,
+          "end_us": 121550512,
+          "frame": 15746,
+          "fields": {
+            "version": 0,
+            "x": -1,
+            "z": 1
+          }
+        },
+        {
+          "name": "spawn_enemies",
+          "start_us": 121550557,
+          "end_us": 121550686,
+          "frame": 15746,
+          "fields": {
+            "version": -1,
+            "x": -1,
+            "z": 1
+          }
+        },
+        {
+          "name": "load",
+          "start_us": 121544814,
+          "end_us": 121550691,
+          "frame": 15746,
+          "fields": {
+            "version": 0,
+            "x": -1,
+            "z": 1
+          }
+        },
+        {
+          "name": "wall_dequeue",
+          "start_us": 121550700,
+          "end_us": 121550700,
+          "frame": 15746,
+          "fields": {
+            "version": 816,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "cap_total",
+          "start_us": 121557714,
+          "end_us": 121557714,
+          "frame": 15746,
+          "fields": {
+            "calls": 147,
+            "duration_us": 3254,
+            "version": 816,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "array_mesh_build_chunk",
+          "start_us": 121557719,
+          "end_us": 121557904,
+          "frame": 15746,
+          "fields": {
+            "version": 816,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "build_chunk",
+          "start_us": 121550706,
+          "end_us": 121557907,
+          "frame": 15746,
+          "fields": {
+            "version": 816,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "wall_shape",
+          "start_us": 121557953,
+          "end_us": 121558042,
+          "frame": 15746,
+          "fields": {
+            "version": 816,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "multimesh",
+          "start_us": 121558046,
+          "end_us": 121558071,
+          "frame": 15746,
+          "fields": {
+            "version": 816,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "lights",
+          "start_us": 121558072,
+          "end_us": 121558087,
+          "frame": 15746,
+          "fields": {
+            "version": 816,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "rebuild_liquid",
+          "start_us": 121558089,
+          "end_us": 121558107,
+          "frame": 15746,
+          "fields": {
+            "version": 816,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "rebuild",
+          "start_us": 121550704,
+          "end_us": 121558109,
+          "frame": 15746,
+          "fields": {
+            "version": 816,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "world_frame",
+          "start_us": 121558126,
+          "end_us": 121558126,
+          "frame": 15746,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 3,
+            "loaded": 1,
+            "wall_queue": 0,
+            "wall_rebuilt": 1
+          }
+        },
+        {
+          "name": "wall_enqueue",
+          "start_us": 121561068,
+          "end_us": 121561068,
+          "frame": 15747,
+          "fields": {
+            "version": 817,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 121561088,
+          "end_us": 121561593,
+          "frame": 15747,
+          "fields": {
+            "extra_rock": 0,
+            "max_x": 9,
+            "max_z": -10,
+            "min_x": 0,
+            "min_z": -19
+          }
+        },
+        {
+          "name": "save_versions",
+          "start_us": 121561632,
+          "end_us": 121561658,
+          "frame": 15747,
+          "fields": {
+            "entries": 4
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 121561042,
+          "end_us": 121561669,
+          "frame": 15747,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 1,
+            "version": -1,
+            "versions": {
+              "0,-1": 817
+            },
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "load_dequeue",
+          "start_us": 121562670,
+          "end_us": 121562670,
+          "frame": 15747,
+          "fields": {
+            "version": -1,
+            "x": 1,
+            "z": 1
+          }
+        },
+        {
+          "name": "cap_total",
+          "start_us": 121573606,
+          "end_us": 121573606,
+          "frame": 15747,
+          "fields": {
+            "calls": 172,
+            "duration_us": 4149,
+            "version": 0,
+            "x": 1,
+            "z": 1
+          }
+        },
+        {
+          "name": "array_mesh_build_chunk",
+          "start_us": 121573611,
+          "end_us": 121573915,
+          "frame": 15747,
+          "fields": {
+            "version": 0,
+            "x": 1,
+            "z": 1
+          }
+        },
+        {
+          "name": "build_chunk",
+          "start_us": 121562867,
+          "end_us": 121573918,
+          "frame": 15747,
+          "fields": {
+            "version": 0,
+            "x": 1,
+            "z": 1
+          }
+        },
+        {
+          "name": "wall_shape",
+          "start_us": 121573952,
+          "end_us": 121574095,
+          "frame": 15747,
+          "fields": {
+            "version": 0,
+            "x": 1,
+            "z": 1
+          }
+        },
+        {
+          "name": "array_mesh_build_floor_mesh",
+          "start_us": 121574630,
+          "end_us": 121574668,
+          "frame": 15747,
+          "fields": {
+            "version": 0,
+            "x": 1,
+            "z": 1
+          }
+        },
+        {
+          "name": "build_floor_mesh",
+          "start_us": 121574098,
+          "end_us": 121574670,
+          "frame": 15747,
+          "fields": {
+            "version": 0,
+            "x": 1,
+            "z": 1
+          }
+        },
+        {
+          "name": "floor_shape",
+          "start_us": 121574677,
+          "end_us": 121574990,
+          "frame": 15747,
+          "fields": {
+            "version": 0,
+            "x": 1,
+            "z": 1
+          }
+        },
+        {
+          "name": "multimesh",
+          "start_us": 121574994,
+          "end_us": 121575029,
+          "frame": 15747,
+          "fields": {
+            "version": 0,
+            "x": 1,
+            "z": 1
+          }
+        },
+        {
+          "name": "lights",
+          "start_us": 121575030,
+          "end_us": 121575046,
+          "frame": 15747,
+          "fields": {
+            "version": 0,
+            "x": 1,
+            "z": 1
+          }
+        },
+        {
+          "name": "wall_liquid_map",
+          "start_us": 121575064,
+          "end_us": 121575262,
+          "frame": 15747,
+          "fields": {
+            "version": 0,
+            "x": 1,
+            "z": 1
+          }
+        },
+        {
+          "name": "array_mesh_build_liquid_mesh",
+          "start_us": 121575720,
+          "end_us": 121575739,
+          "frame": 15747,
+          "fields": {
+            "version": 0,
+            "x": 1,
+            "z": 1
+          }
+        },
+        {
+          "name": "build_liquid_mesh",
+          "start_us": 121575265,
+          "end_us": 121575741,
+          "frame": 15747,
+          "fields": {
+            "version": 0,
+            "x": 1,
+            "z": 1
+          }
+        },
+        {
+          "name": "liquid_fx",
+          "start_us": 121575761,
+          "end_us": 121576173,
+          "frame": 15747,
+          "fields": {
+            "version": 0,
+            "x": 1,
+            "z": 1
+          }
+        },
+        {
+          "name": "rebuild_liquid",
+          "start_us": 121575048,
+          "end_us": 121576175,
+          "frame": 15747,
+          "fields": {
+            "version": 0,
+            "x": 1,
+            "z": 1
+          }
+        },
+        {
+          "name": "rebuild",
+          "start_us": 121562865,
+          "end_us": 121576177,
+          "frame": 15747,
+          "fields": {
+            "version": 0,
+            "x": 1,
+            "z": 1
+          }
+        },
+        {
+          "name": "spawn_enemies",
+          "start_us": 121576230,
+          "end_us": 121576840,
+          "frame": 15747,
+          "fields": {
+            "version": -1,
+            "x": 1,
+            "z": 1
+          }
+        },
+        {
+          "name": "load",
+          "start_us": 121562673,
+          "end_us": 121576846,
+          "frame": 15747,
+          "fields": {
+            "version": 0,
+            "x": 1,
+            "z": 1
+          }
+        },
+        {
+          "name": "wall_dequeue",
+          "start_us": 121576857,
+          "end_us": 121576857,
+          "frame": 15747,
+          "fields": {
+            "version": 817,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "cap_total",
+          "start_us": 121583766,
+          "end_us": 121583766,
+          "frame": 15747,
+          "fields": {
+            "calls": 147,
+            "duration_us": 3205,
+            "version": 817,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "array_mesh_build_chunk",
+          "start_us": 121583770,
+          "end_us": 121583953,
+          "frame": 15747,
+          "fields": {
+            "version": 817,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "build_chunk",
+          "start_us": 121576864,
+          "end_us": 121583956,
+          "frame": 15747,
+          "fields": {
+            "version": 817,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "wall_shape",
+          "start_us": 121584002,
+          "end_us": 121584094,
+          "frame": 15747,
+          "fields": {
+            "version": 817,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "multimesh",
+          "start_us": 121584098,
+          "end_us": 121584123,
+          "frame": 15747,
+          "fields": {
+            "version": 817,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "lights",
+          "start_us": 121584124,
+          "end_us": 121584139,
+          "frame": 15747,
+          "fields": {
+            "version": 817,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "rebuild_liquid",
+          "start_us": 121584141,
+          "end_us": 121584158,
+          "frame": 15747,
+          "fields": {
+            "version": 817,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "rebuild",
+          "start_us": 121576862,
+          "end_us": 121584159,
+          "frame": 15747,
+          "fields": {
+            "version": 817,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "world_frame",
+          "start_us": 121584176,
+          "end_us": 121584176,
+          "frame": 15747,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 2,
+            "loaded": 1,
+            "wall_queue": 0,
+            "wall_rebuilt": 1
+          }
+        },
+        {
+          "name": "wall_enqueue",
+          "start_us": 121591666,
+          "end_us": 121591666,
+          "frame": 15748,
+          "fields": {
+            "version": 818,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 121591674,
+          "end_us": 121592280,
+          "frame": 15748,
+          "fields": {
+            "extra_rock": 0,
+            "max_x": 9,
+            "max_z": -10,
+            "min_x": 0,
+            "min_z": -19
+          }
+        },
+        {
+          "name": "save_versions",
+          "start_us": 121592330,
+          "end_us": 121592361,
+          "frame": 15748,
+          "fields": {
+            "entries": 4
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 121591629,
+          "end_us": 121592375,
+          "frame": 15748,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 1,
+            "version": -1,
+            "versions": {
+              "0,-1": 818
+            },
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 121593853,
+          "end_us": 121594356,
+          "frame": 15748,
+          "fields": {
+            "extra_rock": 0,
+            "max_x": 9,
+            "max_z": -10,
+            "min_x": 0,
+            "min_z": -19
+          }
+        },
+        {
+          "name": "save_versions",
+          "start_us": 121594392,
+          "end_us": 121594414,
+          "frame": 15748,
+          "fields": {
+            "entries": 4
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 121593819,
+          "end_us": 121594424,
+          "frame": 15748,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 1,
+            "version": -1,
+            "versions": {
+              "0,-1": 819
+            },
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "load_dequeue",
+          "start_us": 121595348,
+          "end_us": 121595348,
+          "frame": 15748,
+          "fields": {
+            "version": -1,
+            "x": -2,
+            "z": 1
+          }
+        },
+        {
+          "name": "cap_total",
+          "start_us": 121603577,
+          "end_us": 121603577,
+          "frame": 15748,
+          "fields": {
+            "calls": 208,
+            "duration_us": 4098,
+            "version": 0,
+            "x": -2,
+            "z": 1
+          }
+        },
+        {
+          "name": "array_mesh_build_chunk",
+          "start_us": 121603580,
+          "end_us": 121603823,
+          "frame": 15748,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": 1
+          }
+        },
+        {
+          "name": "build_chunk",
+          "start_us": 121595437,
+          "end_us": 121603825,
+          "frame": 15748,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": 1
+          }
+        },
+        {
+          "name": "wall_shape",
+          "start_us": 121603853,
+          "end_us": 121603956,
+          "frame": 15748,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": 1
+          }
+        },
+        {
+          "name": "array_mesh_build_floor_mesh",
+          "start_us": 121604487,
+          "end_us": 121604522,
+          "frame": 15748,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": 1
+          }
+        },
+        {
+          "name": "build_floor_mesh",
+          "start_us": 121603958,
+          "end_us": 121604523,
+          "frame": 15748,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": 1
+          }
+        },
+        {
+          "name": "floor_shape",
+          "start_us": 121604530,
+          "end_us": 121604844,
+          "frame": 15748,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": 1
+          }
+        },
+        {
+          "name": "multimesh",
+          "start_us": 121604849,
+          "end_us": 121604881,
+          "frame": 15748,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": 1
+          }
+        },
+        {
+          "name": "lights",
+          "start_us": 121604882,
+          "end_us": 121604897,
+          "frame": 15748,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": 1
+          }
+        },
+        {
+          "name": "wall_liquid_map",
+          "start_us": 121604915,
+          "end_us": 121605108,
+          "frame": 15748,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": 1
+          }
+        },
+        {
+          "name": "array_mesh_build_liquid_mesh",
+          "start_us": 121605833,
+          "end_us": 121605885,
+          "frame": 15748,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": 1
+          }
+        },
+        {
+          "name": "build_liquid_mesh",
+          "start_us": 121605111,
+          "end_us": 121605888,
+          "frame": 15748,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": 1
+          }
+        },
+        {
+          "name": "liquid_fx",
+          "start_us": 121605917,
+          "end_us": 121606232,
+          "frame": 15748,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": 1
+          }
+        },
+        {
+          "name": "rebuild_liquid",
+          "start_us": 121604900,
+          "end_us": 121606236,
+          "frame": 15748,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": 1
+          }
+        },
+        {
+          "name": "rebuild",
+          "start_us": 121595435,
+          "end_us": 121606240,
+          "frame": 15748,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": 1
+          }
+        },
+        {
+          "name": "spawn_enemies",
+          "start_us": 121606313,
+          "end_us": 121606430,
+          "frame": 15748,
+          "fields": {
+            "version": -1,
+            "x": -2,
+            "z": 1
+          }
+        },
+        {
+          "name": "load",
+          "start_us": 121595351,
+          "end_us": 121606437,
+          "frame": 15748,
+          "fields": {
+            "version": 0,
+            "x": -2,
+            "z": 1
+          }
+        },
+        {
+          "name": "wall_dequeue",
+          "start_us": 121606463,
+          "end_us": 121606463,
+          "frame": 15748,
+          "fields": {
+            "version": 819,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "cap_total",
+          "start_us": 121612430,
+          "end_us": 121612430,
+          "frame": 15748,
+          "fields": {
+            "calls": 147,
+            "duration_us": 2754,
+            "version": 819,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "array_mesh_build_chunk",
+          "start_us": 121612433,
+          "end_us": 121612609,
+          "frame": 15748,
+          "fields": {
+            "version": 819,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "build_chunk",
+          "start_us": 121606472,
+          "end_us": 121612611,
+          "frame": 15748,
+          "fields": {
+            "version": 819,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "wall_shape",
+          "start_us": 121612650,
+          "end_us": 121612735,
+          "frame": 15748,
+          "fields": {
+            "version": 819,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "multimesh",
+          "start_us": 121612738,
+          "end_us": 121612761,
+          "frame": 15748,
+          "fields": {
+            "version": 819,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "lights",
+          "start_us": 121612762,
+          "end_us": 121612772,
+          "frame": 15748,
+          "fields": {
+            "version": 819,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "rebuild_liquid",
+          "start_us": 121612774,
+          "end_us": 121612790,
+          "frame": 15748,
+          "fields": {
+            "version": 819,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "rebuild",
+          "start_us": 121606470,
+          "end_us": 121612792,
+          "frame": 15748,
+          "fields": {
+            "version": 819,
+            "x": 0,
+            "z": -1
+          }
+        },
+        {
+          "name": "world_frame",
+          "start_us": 121612806,
+          "end_us": 121612806,
+          "frame": 15748,
+          "fields": {
+            "brush_queue": 0,
+            "liquid_queue": 0,
+            "liquid_rebuilt": 0,
+            "load_queue": 1,
+            "loaded": 1,
+            "wall_queue": 0,
+            "wall_rebuilt": 1
+          }
+        },
+        {
+          "name": "cleanup_needles",
+          "start_us": 121615990,
+          "end_us": 121616479,
+          "frame": 15749,
+          "fields": {
+            "extra_rock": 0,
+            "max_x": 9,
+            "max_z": -10,
+            "min_x": 0,
+            "min_z": -19
+          }
+        },
+        {
+          "name": "apply_brush",
+          "start_us": 121615961,
+          "end_us": 121616488,
+          "frame": 15749,
+          "fields": {
+            "op_seed": -1,
+            "ore": {},
+            "record_delta": true,
+            "rock": 0,
+            "version": -1,
+            "versions": {},
+            "x": 0,
+            "z": -1
+          }
+        }
+      ]
+    }
+  ],
+  "queue_max": {
+    "load_queue": 4,
+    "wall_queue": 1,
+    "liquid_queue": 0,
+    "brush_queue": 0
+  },
+  "brush_to_shape_proxy_ms": {
+    "matched_chunk_updates": 2829,
+    "unmatched": 0,
+    "p50": 8.604,
+    "p95": 16.552,
+    "max": 51.31,
+    "note": "Local brush end to wall_shape end, matching coordinate and same or later version. Coalesced updates may share a shape."
+  }
+}

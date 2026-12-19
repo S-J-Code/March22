@@ -105,11 +105,54 @@ var _mat_screen_cyan: StandardMaterial3D
 var _mat_screen_green: StandardMaterial3D
 var _mat_led_red: StandardMaterial3D
 var _mat_flame_orange: StandardMaterial3D
+var _headlamp_material: StandardMaterial3D
+var _headlamp_lens: MeshInstance3D
 
 
 func _ready() -> void:
 	_init_materials()
 	_build_rig()
+	_build_headlamp()
+
+
+func _build_headlamp() -> void:
+	var head_parent: Node3D = _headlamp_parent()
+	if head_parent == null:
+		return
+	var mount := Node3D.new()
+	mount.name = "Headlamp"
+	mount.transform = _headlamp_mount_transform()
+	head_parent.add_child(mount)
+	_headlamp_material = StandardMaterial3D.new()
+	_headlamp_material.albedo_color = Color(0.25, 0.23, 0.18)
+	_headlamp_material.emission = Color(1.0, 0.94, 0.82)
+	_headlamp_lens = _add_sphere(mount, 0.026, Vector3(1.0, 1.0, 0.22), Vector3.ZERO, _headlamp_material)
+	_headlamp_lens.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	set_headlamp_brightness(0.0)
+
+
+func _headlamp_parent() -> Node3D:
+	return _head
+
+
+func _headlamp_mount_transform() -> Transform3D:
+	return Transform3D(Basis.IDENTITY, Vector3(0.22, 0.20, -0.095))
+
+
+func sync_headlamp(flashlight: SpotLight3D, reference_energy: float) -> void:
+	var brightness: float = 0.0
+	if flashlight != null and flashlight.visible and reference_energy > 0.0:
+		brightness = flashlight.light_energy / reference_energy
+	set_headlamp_brightness(brightness)
+
+
+func set_headlamp_brightness(brightness: float) -> void:
+	if _headlamp_material == null:
+		return
+	var level: float = maxf(brightness, 0.0)
+	_headlamp_material.emission_enabled = level > 0.0
+	_headlamp_material.emission_energy_multiplier = 3.0 * level
+	_headlamp_material.albedo_color = Color(0.25, 0.23, 0.18).lerp(Color(1.0, 0.94, 0.82), clampf(level, 0.0, 1.0))
 
 
 func _init_materials() -> void:
@@ -256,7 +299,7 @@ func _build_rig() -> void:
 	_add_sphere(_head, 0.16, Vector3(0.92, 0.84, 0.50), Vector3(0.0, 0.15, -0.145), _mat_visor)
 	for sx in [-1.0, 1.0]:
 		_add_box(_head, Vector3(0.07, 0.09, 0.09), Vector3(sx * 0.22, 0.20, -0.03), _mat_metal)
-		_add_cyl(_head, 0.03, 0.03, 0.02, Vector3(sx * 0.22, 0.20, -0.08), _mat_lamp, Vector3(90, 0, 0))
+		_add_cyl(_head, 0.03, 0.03, 0.02, Vector3(sx * 0.22, 0.20, -0.08), _mat_metal, Vector3(90, 0, 0))
 
 	# ══ РУКИ ══
 	_arm_l = _build_arm(false)

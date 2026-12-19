@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://tests/mine_s3_queue_probe.gd" id="1"]
+
+[node name="MineS3QueueProbe" type="Node3D"]
+script = ExtResource("1")

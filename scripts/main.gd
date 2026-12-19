@@ -1,5 +1,7 @@
 extends Node3D
 
+const MineTrace = preload("res://scripts/world/mine_s0_trace.gd")
+
 const RESOURCE_PAYMENT = preload("res://scripts/base/resource_payment.gd")
 # Координатор сессий: держит UI, SaveManager и ровно одну активную локацию.
 # База и шахта — раздельные сцены; при переходе старая выгружается целиком.
@@ -11,6 +13,12 @@ const CLIENT_CHEST_RECOVERY = preload("res://scripts/save/client_chest_inventory
 var players: Dictionary = {}
 var network_player_spawner: Node = null
 var _network_pose_timer: float = 0.0
+const DOPPEL_BEACON_INTERVAL: float = 0.5
+const DOPPEL_BEACON_TIMEOUT_MS: int = 3000
+var _doppel_beacon_timer: float = 0.0
+var _remote_doppel_beacon: Vector3 = Vector3.INF
+var _remote_doppel_beacon_level: int = 0
+var _remote_doppel_beacon_ms: int = 0
 var _network_world_props = preload("res://scripts/networking/network_world_props.gd").new()
 var _network_pickup_transactions = preload("res://scripts/networking/network_pickup_transactions.gd").new()
 var _network_corpse_transactions = preload("res://scripts/networking/network_corpse_transactions.gd").new()
@@ -98,6 +106,7 @@ var loading_screen: LoadingScreenUI
 var death_screen: DeathScreenUI
 var _is_player_dead: bool = false
 var _death_report_pending: bool = false
+var _network_death_owner_ready: bool = false
 var _pending_death_pos: Vector3 = Vector3.ZERO
 var _pending_wake_fx: bool = false
 
@@ -158,6 +167,8 @@ func _ready() -> void:
 	Net.chunk_snapshot_received.connect(_on_network_chunk_snapshot_received)
 	Net.chunk_checksum_requested.connect(_on_network_chunk_checksum_requested)
 	Net.chunk_checksum_received.connect(_on_network_chunk_checksum_received)
+	Net.conditional_chunk_requested.connect(_on_conditional_chunk_requested)
+	Net.conditional_chunk_received.connect(_on_conditional_chunk_received)
 	Net.brush_request_received.connect(_on_network_brush_request_received)
 	Net.brush_commit_received.connect(_on_network_brush_commit_received)
 	Net.brush_rejected.connect(_on_network_brush_rejected)
@@ -172,6 +183,7 @@ func _ready() -> void:
 	Net.enemy_snapshot_requested.connect(_on_network_enemy_snapshot_requested)
 	Net.enemy_snapshot_received.connect(_on_network_enemy_snapshot_received)
 	Net.enemy_states_received.connect(_on_network_enemy_states_received)
+	Net.doppel_beacon_received.connect(_on_network_doppel_beacon_received)
 	Net.enemy_damaged_received.connect(_on_network_enemy_damaged_received)
 	Net.enemy_died_received.connect(_on_network_enemy_died_received)
 	Net.enemy_kill_xp_received.connect(_on_network_enemy_kill_xp_received)
@@ -282,6 +294,7 @@ func _ready() -> void:
 	top_buff_bar.name = "TopBuffBarUI"
 	ui_layer.add_child(top_buff_bar)
 	top_buff_bar.bind_sources(player.survival, inv, player.stats)
+	player.survival.buffs_changed.connect(_on_personal_effects_changed)
 	lift_beacon.name = "LiftBeaconUI"
 	lift_beacon.process_mode = Node.PROCESS_MODE_PAUSABLE
 	ui_layer.add_child(lift_beacon)
@@ -339,7 +352,8 @@ func _ready() -> void:
 
 	build_toggle_btn = Button.new()
 	build_toggle_btn.name = "BuildToggleButton"
-	build_toggle_btn.text = "Стройка [B]"
+	build_toggle_btn.text = GameDB.t("HUD_BUILD", "Стройка [B]")
+	GameDB.locale_changed.connect(_refresh_build_label)
 	build_toggle_btn.focus_mode = Control.FOCUS_NONE
 	build_toggle_btn.visible = false
 	build_toggle_btn.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
@@ -374,8 +388,6 @@ func _ready() -> void:
 	death_screen.respawn_requested.connect(_on_death_respawn_requested)
 	death_screen.main_menu_requested.connect(_on_death_main_menu_requested)
 	ui_layer.add_child(death_screen)
-	if player.survival:
-		player.survival.suffocation_changed.connect(death_screen.update_suffocation)
 
 	save_menu = SaveMenuUI.new()
 	save_menu.name = "SaveMenuUI"
@@ -569,9 +581,14 @@ const GUEST_PROFILE_INTERVAL: float = 3.0
 var _guest_profile_timer: float = 0.0
 
 
+func _on_personal_effects_changed(_effects: Dictionary) -> void:
+	if _session_active and Net.is_client() and not _is_transitioning and not _is_player_dead:
+		_checkpoint_client_inventory_at_safe_point()
+
+
 func _submit_guest_profile() -> void:
 	if not _session_active or not Net.is_client() or player == null or player.inventory == null \
-			or player.stats == null or player.survival == null or _is_player_dead:
+			or player.stats == null or player.survival == null or (_is_player_dead and not _network_death_owner_ready):
 		return
 	var world_id: String = Net.client_chest_world_id
 	if world_id.is_empty() or save_manager.data.get("world_id", "") != world_id:
@@ -579,7 +596,7 @@ func _submit_guest_profile() -> void:
 	for record: Dictionary in Net.get_unresolved_base_chest_transactions().values():
 		if record.get("world_id", world_id) == world_id:
 			return
-	if not CLIENT_CHEST_RECOVERY.save_inventory_snapshot(save_manager, player.inventory, world_id):
+	if not CLIENT_CHEST_RECOVERY.save_inventory_snapshot(save_manager, player.inventory, world_id, player.survival):
 		return
 	save_manager.capture_player_stats(player.stats)
 	save_manager.capture_player_survival(player.survival)
@@ -615,7 +632,7 @@ func _checkpoint_client_inventory_at_safe_point() -> void:
 				and operation.get("type", "") != "chest_withdraw":
 			return
 	var world_id: String = str(save_manager.data.get("world_id", ""))
-	if not world_id.is_empty() and not CLIENT_CHEST_RECOVERY.save_inventory_snapshot(save_manager, player.inventory, world_id):
+	if not world_id.is_empty() and not CLIENT_CHEST_RECOVERY.save_inventory_snapshot(save_manager, player.inventory, world_id, player.survival):
 		push_warning("Client chest recovery: guest inventory safe-point checkpoint save failed")
 
 
@@ -843,6 +860,9 @@ func _start_loaded_game(restore_player_profile: bool) -> void:
 			var saved_inventory: Dictionary = checkpoint.get("player_inventory", {})
 			if not saved_inventory.is_empty():
 				save_manager.player_profile["player_inventory"] = saved_inventory.duplicate(true)
+				var saved_survival: Dictionary = checkpoint.get("player_survival", {})
+				if not saved_survival.is_empty():
+					save_manager.player_profile["player_survival"] = saved_survival.duplicate(true)
 		if player and player.inventory:
 			save_manager.restore_player_inventory(player.inventory)
 		if player and player.stats:
@@ -966,6 +986,10 @@ func _enter_location_session(target_loc: Location, target_mine_level: int = 0, s
 			if load_generation != _location_load_generation:
 				return
 			_load_mine_level(current_level)
+			if not OS.get_cmdline_user_args().has("--mine-stage-show-off") and DisplayServer.get_name() != "headless":
+				await _wait_for_mine_spawn_chunks(load_generation)
+				if load_generation != _location_load_generation:
+					return
 
 	_save_all_state()
 	loading_screen.set_progress("Готово", 95.0)
@@ -983,6 +1007,27 @@ func _enter_location_session(target_loc: Location, target_mine_level: int = 0, s
 	_set_gameplay_active(true)
 	_is_transitioning = false
 
+
+
+func _wait_for_mine_spawn_chunks(load_generation: int) -> void:
+	if not is_instance_valid(world_manager) or not is_instance_valid(player):
+		return
+	var world: WorldManager = world_manager
+	var focus: Vector2i = world._world_to_chunk(player.global_position)
+	var radius: int = mini(1, world.active_radius)
+	await get_tree().process_frame
+	if load_generation != _location_load_generation or not is_instance_valid(world):
+		return
+	if not OS.get_cmdline_user_args().has("--mine-zombie-warmup-off"):
+		var camera: Camera3D = player.get_node_or_null("CameraPivot/Camera3D") as Camera3D
+		PlayerZombie.warmup_visuals(world, camera)
+	for z in range(focus.y - radius, focus.y + radius + 1):
+		for x in range(focus.x - radius, focus.x + radius + 1):
+			var coord := Vector2i(x, z)
+			while not world.active_chunks.has(coord):
+				await get_tree().process_frame
+				if load_generation != _location_load_generation or not is_instance_valid(world):
+					return
 
 
 # T-25: snapshot общей локации формируется только хостом и применяется клиентом до загрузки сцены.
@@ -1393,8 +1438,12 @@ func _load_mine_level(level_num: int) -> void:
 		if player.survival:
 			player.survival.set_environment(SuitSurvivalComponent.EnvKind.MINE, 1.0)
 		player.global_position = mine_level.get_spawn_position()
-		world_manager.update_chunks_around([player.global_position], true)
+		var staged: bool = DisplayServer.get_name() != "headless" and not OS.get_cmdline_user_args().has("--mine-stage-show-off")
+		world_manager.update_chunks_around([player.global_position], true, 0 if staged else 1)
 		var cam: Camera3D = player.get_node_or_null("CameraPivot/Camera3D") as Camera3D
+		world_manager.warmup_wall_dust(cam)
+		if not staged and not OS.get_cmdline_user_args().has("--mine-zombie-warmup-off"):
+			PlayerZombie.warmup_visuals(world_manager, cam)
 		GoreFX.warmup(world_manager, cam)
 		ExplosionFX.warmup(world_manager, cam)
 		player.status_message.emit("Уровень %d (сид %d)" % [level_num, lvl_seed], 2.2)
@@ -1676,6 +1725,11 @@ func _update_lift_beacon(delta: float) -> void:
 	lift_beacon.update_receiver(delta, player, mine_return_pad, player.survival, player.get_camera(), tier, multiplier)
 
 
+func _refresh_build_label(_locale: String) -> void:
+	if build_toggle_btn != null:
+		build_toggle_btn.text = GameDB.t("HUD_BUILD", "Стройка [B]")
+
+
 func _process(_delta: float) -> void:
 	if not _session_active:
 		return
@@ -1702,7 +1756,7 @@ func _process(_delta: float) -> void:
 			var inv = player.inventory
 			var ore_fill: Vector2 = inv.get_ore_fill() if inv != null else Vector2.ZERO
 			var slag_fill: Vector2 = inv.get_slag_fill() if inv != null else Vector2.ZERO
-			Net.send_player_pose(player.global_position, player.get_visual_yaw(), player.is_flashlight_on, player.velocity.length() > 0.15, int(player.call("_resolve_equipped_tool")), player.is_sneaking and not (player.survival != null and player.survival.is_sprinting), player.has_selected_pistol_battery(), inv != null and inv.ore_canister_slot.get("item") != null, ore_fill.x / maxf(ore_fill.y, 1.0), inv != null and inv.slag_canister_slot.get("item") != null, slag_fill.x / maxf(slag_fill.y, 1.0), inv != null and inv.backpack_equip_slot.get("item") != null, inv != null and inv.get_battery_fill().x > 0.0)
+			Net.send_player_pose(player.global_position, player.get_visual_yaw(), player.is_flashlight_on and (player.survival == null or player.survival.battery > 0.0), player.velocity.length() > 0.15, int(player.call("_resolve_equipped_tool")), player.is_sneaking and not (player.survival != null and player.survival.is_sprinting), player.has_selected_pistol_battery(), inv != null and inv.ore_canister_slot.get("item") != null, ore_fill.x / maxf(ore_fill.y, 1.0), inv != null and inv.slag_canister_slot.get("item") != null, slag_fill.x / maxf(slag_fill.y, 1.0), inv != null and inv.backpack_equip_slot.get("item") != null, inv != null and inv.get_battery_fill().x > 0.0, player.get_network_patch_progress(), player.survival != null and player.survival.breaches > 0)
 
 	if player and world_manager and current_level > 0:
 		var world_focus_positions: Array[Vector3] = [player.global_position]
@@ -1723,6 +1777,7 @@ func _process(_delta: float) -> void:
 		surface_world.chunk_manager.update_around(player.global_position)
 
 	_sync_elevator_ui()
+	_tick_doppel_beacon(_delta)
 	_update_beacon()
 	if build_toggle_btn != null:
 		build_toggle_btn.visible = current_location == Location.BASE and base_world != null \
@@ -2388,7 +2443,14 @@ func _on_death_respawn_requested() -> void:
 
 
 func _on_death_main_menu_requested() -> void:
-	if Net.mode != Net.MODE_OFFLINE or not _is_player_dead:
+	if not _is_player_dead:
+		return
+	if Net.mode != Net.MODE_OFFLINE:
+		if not _network_death_owner_ready:
+			return
+		_reset_to_main_menu(true)
+		_is_player_dead = false
+		_network_death_owner_ready = false
 		return
 	_is_player_dead = false
 	if death_screen:
@@ -2410,6 +2472,11 @@ func _spawn_hand_drops(inv: InventoryComponent, death_pos: Vector3) -> void:
 		var r: float = randf_range(0.7, 1.4)
 		var dir := Vector3(cos(ang), 0.0, sin(ang))
 		var pos: Vector3 = death_pos + dir * r + Vector3(0.0, 0.5, 0.0)
+		var ground: Variant = world_manager.find_active_ground_spawn(pos, 0.18)
+		if not (ground is Vector3):
+			ground = world_manager.find_active_ground_spawn(death_pos, 0.18)
+		if ground is Vector3:
+			pos = (ground as Vector3) + Vector3.UP * 0.6
 		var vel: Vector3 = dir * 1.4 + Vector3(0.0, 1.5, 0.0)
 		world_manager.spawn_pickup(
 			item,
@@ -2546,6 +2613,10 @@ func _heal_tunnels(level_num: int) -> void:
 
 func _spawn_doppelgangers(level_num: int) -> void:
 	_live_doppelgangers.clear()
+	_remote_doppel_beacon = Vector3.INF
+	_remote_doppel_beacon_level = 0
+	_remote_doppel_beacon_ms = 0
+	_doppel_beacon_timer = 0.0
 	if world_manager == null or save_manager == null:
 		return
 	# Doppelgangers are persistent expedition entities: only the authority restores
@@ -2601,10 +2672,8 @@ func _on_doppelganger_killed(zombie_node: PlayerZombie, spawn_key: String) -> vo
 		player.status_message.emit("Двойник уничтожен. Резонанс Сущности ослаб.", 3.0)
 
 
-func _update_beacon() -> void:
-	if hotbar == null:
-		return
-	var nearest: PlayerZombie = null
+func _nearest_doppel_position(origin: Vector3) -> Vector3:
+	var nearest: Vector3 = Vector3.INF
 	var best_dist: float = INF
 	var alive: Array[PlayerZombie] = []
 	for z in _live_doppelgangers:
@@ -2613,13 +2682,53 @@ func _update_beacon() -> void:
 		if z.has_method("is_dead") and bool(z.call("is_dead")):
 			continue
 		alive.append(z)
-		if player != null:
-			var d: float = player.global_position.distance_to(z.global_position)
-			if d < best_dist:
-				best_dist = d
-				nearest = z
+		var d: float = origin.distance_squared_to(z.global_position)
+		if d < best_dist:
+			best_dist = d
+			nearest = z.global_position
 	_live_doppelgangers = alive
-	hotbar.update_beacon(nearest, player)
+	return nearest
+
+
+func _tick_doppel_beacon(delta: float) -> void:
+	if Net.mode != Net.MODE_HOST or not Net.handshake_complete \
+			or current_location != Location.MINE or network_player_spawner == null:
+		return
+	_doppel_beacon_timer -= delta
+	if _doppel_beacon_timer > 0.0:
+		return
+	_doppel_beacon_timer = DOPPEL_BEACON_INTERVAL
+	var avatars: Dictionary = network_player_spawner.get("avatars_by_peer")
+	for peer_raw in avatars:
+		var avatar: Node3D = avatars[peer_raw] as Node3D
+		if avatar == null or not is_instance_valid(avatar) or not bool(avatar.get("has_network_pose")) \
+				or bool(avatar.get("is_network_dead")):
+			continue
+		var origin: Vector3 = avatar.get("target_position")
+		if origin.is_finite():
+			Net.send_doppel_beacon(int(peer_raw), current_level, _nearest_doppel_position(origin))
+
+
+func _on_network_doppel_beacon_received(level: int, target_position: Vector3) -> void:
+	if current_location != Location.MINE or current_level != level or _is_transitioning:
+		return
+	_remote_doppel_beacon = target_position
+	_remote_doppel_beacon_level = level
+	_remote_doppel_beacon_ms = Time.get_ticks_msec()
+
+
+func _update_beacon() -> void:
+	if hotbar == null:
+		return
+	var target: Vector3 = Vector3.INF
+	if player != null and current_location == Location.MINE:
+		if Net.mode == Net.MODE_CLIENT:
+			if _remote_doppel_beacon_level == current_level \
+					and Time.get_ticks_msec() - _remote_doppel_beacon_ms < DOPPEL_BEACON_TIMEOUT_MS:
+				target = _remote_doppel_beacon
+		else:
+			target = _nearest_doppel_position(player.global_position)
+	hotbar.update_beacon(target, player)
 
 
 func _apply_progression() -> void:
@@ -2942,12 +3051,17 @@ func _on_network_brush_session_ended() -> void:
 
 # T-41: only the host validates and applies shared terrain operations.
 func _on_network_brush_request_received(peer_id: int, request_id: int, operation: Dictionary) -> void:
+	var s0_started: int = MineTrace.start()
 	if Net.mode != Net.MODE_HOST or world_manager == null or current_level <= 0 \
 			or current_location != Location.MINE or _is_transitioning or NetUtil.in_barrier():
 		Net.reject_brush_request(peer_id, request_id, "world_unavailable", operation)
+		if s0_started >= 0:
+			MineTrace.span(&"host_brush_request", s0_started, {"peer": peer_id, "request_id": request_id, "kind": operation.get("kind")})
 		return
 	if player == null or operation.is_empty() or operation.size() > 16:
 		Net.reject_brush_request(peer_id, request_id, "invalid_payload", operation)
+		if s0_started >= 0:
+			MineTrace.span(&"host_brush_request", s0_started, {"peer": peer_id, "request_id": request_id, "kind": operation.get("kind")})
 		return
 
 	var actor_position: Vector3 = Vector3.ZERO
@@ -2962,11 +3076,15 @@ func _on_network_brush_request_received(peer_id: int, request_id: int, operation
 	else:
 		if network_player_spawner == null:
 			Net.reject_brush_request(peer_id, request_id, "unknown_peer", operation)
+			if s0_started >= 0:
+				MineTrace.span(&"host_brush_request", s0_started, {"peer": peer_id, "request_id": request_id, "kind": operation.get("kind")})
 			return
 		var avatars: Dictionary = network_player_spawner.get("avatars_by_peer")
 		var avatar: Node3D = avatars.get(peer_id) as Node3D
 		if avatar == null or not is_instance_valid(avatar):
 			Net.reject_brush_request(peer_id, request_id, "unknown_peer", operation)
+			if s0_started >= 0:
+				MineTrace.span(&"host_brush_request", s0_started, {"peer": peer_id, "request_id": request_id, "kind": operation.get("kind")})
 			return
 		actor_position = avatar.get("target_position")
 		actor_yaw = float(avatar.get("target_yaw"))
@@ -2975,13 +3093,19 @@ func _on_network_brush_request_received(peer_id: int, request_id: int, operation
 	if not is_finite(actor_position.x) or not is_finite(actor_position.y) \
 			or not is_finite(actor_position.z) or not is_finite(actor_yaw):
 		Net.reject_brush_request(peer_id, request_id, "invalid_area", operation)
+		if s0_started >= 0:
+			MineTrace.span(&"host_brush_request", s0_started, {"peer": peer_id, "request_id": request_id, "kind": operation.get("kind")})
 		return
 	if actor_dead:
 		Net.reject_brush_request(peer_id, request_id, "dead", operation)
+		if s0_started >= 0:
+			MineTrace.span(&"host_brush_request", s0_started, {"peer": peer_id, "request_id": request_id, "kind": operation.get("kind")})
 		return
 
 	if typeof(operation.get("pos")) != TYPE_VECTOR3:
 		Net.reject_brush_request(peer_id, request_id, "invalid_area", operation)
+		if s0_started >= 0:
+			MineTrace.span(&"host_brush_request", s0_started, {"peer": peer_id, "request_id": request_id, "kind": operation.get("kind")})
 		return
 	var pos: Vector3 = operation["pos"]
 	var radius: float = float(operation.get("radius", 0.0))
@@ -2990,6 +3114,8 @@ func _on_network_brush_request_received(peer_id: int, request_id: int, operation
 			or absf(pos.x) > 100000.0 or absf(pos.z) > 100000.0 \
 			or not is_finite(radius) or not is_finite(strength):
 		Net.reject_brush_request(peer_id, request_id, "invalid_area", operation)
+		if s0_started >= 0:
+			MineTrace.span(&"host_brush_request", s0_started, {"peer": peer_id, "request_id": request_id, "kind": operation.get("kind")})
 		return
 
 	var kind: String = str(operation.get("kind", ""))
@@ -2999,6 +3125,8 @@ func _on_network_brush_request_received(peer_id: int, request_id: int, operation
 	var previous_ms: int = int(_network_brush_rate_ms.get(rate_key, -1000000))
 	if now_ms - previous_ms < minimum_interval_ms:
 		Net.reject_brush_request(peer_id, request_id, "rate_limited", operation)
+		if s0_started >= 0:
+			MineTrace.span(&"host_brush_request", s0_started, {"peer": peer_id, "request_id": request_id, "kind": operation.get("kind")})
 		return
 	_network_brush_rate_ms[rate_key] = now_ms
 
@@ -3022,6 +3150,8 @@ func _on_network_brush_request_received(peer_id: int, request_id: int, operation
 		"explosion":
 			if equipped_tool != PlayerModelRig.EquippedTool.ITEM:
 				Net.reject_brush_request(peer_id, request_id, "tool_mismatch", operation)
+				if s0_started >= 0:
+					MineTrace.span(&"host_brush_request", s0_started, {"peer": peer_id, "request_id": request_id, "kind": operation.get("kind")})
 				return
 			var dynamite_cfg: Dictionary = GameDB.get_weapon("dynamite")
 			expected_radius = float(dynamite_cfg.get("blast_radius", 3.2))
@@ -3030,24 +3160,34 @@ func _on_network_brush_request_received(peer_id: int, request_id: int, operation
 			if radius != expected_radius or not is_equal_approx(strength, expected_strength) \
 					or actor_distance > max_distance:
 				Net.reject_brush_request(peer_id, request_id, "invalid_explosion", operation)
+				if s0_started >= 0:
+					MineTrace.span(&"host_brush_request", s0_started, {"peer": peer_id, "request_id": request_id, "kind": operation.get("kind")})
 				return
 		"drill":
 			if equipped_tool != PlayerModelRig.EquippedTool.DRILL:
 				Net.reject_brush_request(peer_id, request_id, "tool_mismatch", operation)
+				if s0_started >= 0:
+					MineTrace.span(&"host_brush_request", s0_started, {"peer": peer_id, "request_id": request_id, "kind": operation.get("kind")})
 				return
 			expected_radius = player.dig_radius
 			max_distance = player.dig_range + expected_radius + 0.85
 			if duration < 0.03 or duration > 0.15 or strength >= 0.0 \
 					or absf(strength) > player.dig_strength * duration * 6.0:
 				Net.reject_brush_request(peer_id, request_id, "invalid_area", operation)
+				if s0_started >= 0:
+					MineTrace.span(&"host_brush_request", s0_started, {"peer": peer_id, "request_id": request_id, "kind": operation.get("kind")})
 				return
 			if typeof(operation.get("can_rock")) != TYPE_BOOL or typeof(operation.get("can_ore")) != TYPE_BOOL:
 				Net.reject_brush_request(peer_id, request_id, "invalid_payload", operation)
+				if s0_started >= 0:
+					MineTrace.span(&"host_brush_request", s0_started, {"peer": peer_id, "request_id": request_id, "kind": operation.get("kind")})
 				return
 			can_rock = bool(operation.get("can_rock"))
 			can_ore = bool(operation.get("can_ore"))
 			if not can_rock and not can_ore:
 				Net.reject_brush_request(peer_id, request_id, "invalid_cost", operation)
+				if s0_started >= 0:
+					MineTrace.span(&"host_brush_request", s0_started, {"peer": peer_id, "request_id": request_id, "kind": operation.get("kind")})
 				return
 			battery_cost = float(operation.get("battery_cost", -1.0))
 			durability_cost = float(operation.get("durability_cost", -1.0))
@@ -3055,13 +3195,19 @@ func _on_network_brush_request_received(peer_id: int, request_id: int, operation
 					or battery_cost > player._dig_battery_per_sec * duration * 10.0 \
 					or not is_equal_approx(durability_cost, 0.275 * duration):
 				Net.reject_brush_request(peer_id, request_id, "invalid_cost", operation)
+				if s0_started >= 0:
+					MineTrace.span(&"host_brush_request", s0_started, {"peer": peer_id, "request_id": request_id, "kind": operation.get("kind")})
 				return
 			if slot_index < 0 or slot_index >= InventoryComponent.HOTBAR_SIZE:
 				Net.reject_brush_request(peer_id, request_id, "invalid_payload", operation)
+				if s0_started >= 0:
+					MineTrace.span(&"host_brush_request", s0_started, {"peer": peer_id, "request_id": request_id, "kind": operation.get("kind")})
 				return
 		"pickaxe":
 			if equipped_tool != PlayerModelRig.EquippedTool.PICKAXE:
 				Net.reject_brush_request(peer_id, request_id, "tool_mismatch", operation)
+				if s0_started >= 0:
+					MineTrace.span(&"host_brush_request", s0_started, {"peer": peer_id, "request_id": request_id, "kind": operation.get("kind")})
 				return
 			expected_radius = player._pickaxe_dig_radius
 			max_distance = player._pickaxe_dig_range + 0.85
@@ -3069,14 +3215,20 @@ func _on_network_brush_request_received(peer_id: int, request_id: int, operation
 			var target_direction_2d := Vector2(pos.x - actor_position.x, pos.z - actor_position.z).normalized()
 			if actor_forward_2d.dot(target_direction_2d) < cos(deg_to_rad(player._pickaxe_arc_deg)):
 				Net.reject_brush_request(peer_id, request_id, "out_of_range", operation)
+				if s0_started >= 0:
+					MineTrace.span(&"host_brush_request", s0_started, {"peer": peer_id, "request_id": request_id, "kind": operation.get("kind")})
 				return
 			push_dir = Vector3(sin(actor_yaw), 0.0, cos(actor_yaw))
 			if strength >= 0.0 or absf(strength) > player._pickaxe_dig_strength * 2.0:
 				Net.reject_brush_request(peer_id, request_id, "invalid_area", operation)
+				if s0_started >= 0:
+					MineTrace.span(&"host_brush_request", s0_started, {"peer": peer_id, "request_id": request_id, "kind": operation.get("kind")})
 				return
 			upgrade_lvl = int(operation.get("upgrade_lvl", -1))
 			if upgrade_lvl < 0 or upgrade_lvl > 4:
 				Net.reject_brush_request(peer_id, request_id, "invalid_payload", operation)
+				if s0_started >= 0:
+					MineTrace.span(&"host_brush_request", s0_started, {"peer": peer_id, "request_id": request_id, "kind": operation.get("kind")})
 				return
 			material_whitelist = InventoryComponent.get_pickaxe_allowed_materials(upgrade_lvl)
 			ore_strength_mult = player._pickaxe_ore_dig_mult
@@ -3084,6 +3236,8 @@ func _on_network_brush_request_received(peer_id: int, request_id: int, operation
 			if not is_equal_approx(durability_cost, 1.8) or slot_index < 0 \
 					or slot_index >= InventoryComponent.HOTBAR_SIZE:
 				Net.reject_brush_request(peer_id, request_id, "invalid_cost", operation)
+				if s0_started >= 0:
+					MineTrace.span(&"host_brush_request", s0_started, {"peer": peer_id, "request_id": request_id, "kind": operation.get("kind")})
 				return
 		"slag":
 			expected_radius = player.slag_radius
@@ -3091,21 +3245,31 @@ func _on_network_brush_request_received(peer_id: int, request_id: int, operation
 			if duration < 0.03 or duration > 0.15 or strength <= 0.0 \
 					or strength > player.slag_strength * duration * 1.10:
 				Net.reject_brush_request(peer_id, request_id, "invalid_area", operation)
+				if s0_started >= 0:
+					MineTrace.span(&"host_brush_request", s0_started, {"peer": peer_id, "request_id": request_id, "kind": operation.get("kind")})
 				return
 			slag_cost = float(operation.get("slag_cost", -1.0))
 			if not is_finite(slag_cost) or not is_equal_approx(slag_cost, duration * player.slag_dump_speed):
 				Net.reject_brush_request(peer_id, request_id, "invalid_cost", operation)
+				if s0_started >= 0:
+					MineTrace.span(&"host_brush_request", s0_started, {"peer": peer_id, "request_id": request_id, "kind": operation.get("kind")})
 				return
 			if actor_distance < player.slag_min_distance or actor_distance > max_distance:
 				Net.reject_brush_request(peer_id, request_id, "out_of_range", operation)
+				if s0_started >= 0:
+					MineTrace.span(&"host_brush_request", s0_started, {"peer": peer_id, "request_id": request_id, "kind": operation.get("kind")})
 				return
 			mode_material = ChunkData.MaterialType.SLAG
 		_:
 			Net.reject_brush_request(peer_id, request_id, "invalid_payload", operation)
+			if s0_started >= 0:
+				MineTrace.span(&"host_brush_request", s0_started, {"peer": peer_id, "request_id": request_id, "kind": operation.get("kind")})
 			return
 
 	if not is_equal_approx(radius, expected_radius) or actor_distance > max_distance:
 		Net.reject_brush_request(peer_id, request_id, "out_of_range", operation)
+		if s0_started >= 0:
+			MineTrace.span(&"host_brush_request", s0_started, {"peer": peer_id, "request_id": request_id, "kind": operation.get("kind")})
 		return
 	var center_chunk := Vector2i(
 		floori(pos.x / float(ChunkData.CHUNK_SIZE)),
@@ -3113,11 +3277,15 @@ func _on_network_brush_request_received(peer_id: int, request_id: int, operation
 	)
 	if not world_manager.active_chunks.has(center_chunk):
 		Net.reject_brush_request(peer_id, request_id, "invalid_area", operation)
+		if s0_started >= 0:
+			MineTrace.span(&"host_brush_request", s0_started, {"peer": peer_id, "request_id": request_id, "kind": operation.get("kind")})
 		return
 
 	var op_id: int = Net.next_brush_op_id()
 	if op_id <= 0:
 		Net.reject_brush_request(peer_id, request_id, "world_unavailable", operation)
+		if s0_started >= 0:
+			MineTrace.span(&"host_brush_request", s0_started, {"peer": peer_id, "request_id": request_id, "kind": operation.get("kind")})
 		return
 	var op_seed: int = world_manager.make_brush_op_seed(op_id)
 	var result: Dictionary = world_manager.apply_brush(
@@ -3170,12 +3338,19 @@ func _on_network_brush_request_received(peer_id: int, request_id: int, operation
 		"upgrade_lvl": upgrade_lvl
 	}
 	Net.complete_brush_request(peer_id, request_id, commit)
+	if s0_started >= 0:
+		MineTrace.span(&"host_brush_request", s0_started, {"peer": peer_id, "request_id": request_id, "kind": operation.get("kind")})
 
 
 func _on_network_brush_commit_received(commit: Dictionary) -> void:
+	var s0_started: int = MineTrace.start()
 	if current_location != Location.MINE:
+		if s0_started >= 0:
+			MineTrace.span(&"brush_commit_apply", s0_started, {"peer": commit.get("requester_peer_id"), "request_id": commit.get("request_id"), "op_id": commit.get("op_id"), "op_seed": commit.get("op_seed"), "versions": commit.get("chunk_versions"), "rock": commit.get("rock_removed"), "ore": commit.get("ore_collected")})
 		return
 	_network_brush_commits.apply_commit(self, commit)
+	if s0_started >= 0:
+		MineTrace.span(&"brush_commit_apply", s0_started, {"peer": commit.get("requester_peer_id"), "request_id": commit.get("request_id"), "op_id": commit.get("op_id"), "op_seed": commit.get("op_seed"), "versions": commit.get("chunk_versions"), "rock": commit.get("rock_removed"), "ore": commit.get("ore_collected")})
 
 
 func _brush_chunk_versions_match(local_versions: Dictionary, host_versions: Dictionary) -> bool:
@@ -3183,6 +3358,8 @@ func _brush_chunk_versions_match(local_versions: Dictionary, host_versions: Dict
 
 
 func _on_network_brush_rejected(request_id: int, reason: String, _operation: Dictionary) -> void:
+	if MineTrace.enabled:
+		MineTrace.mark(&"brush_reject_receive", {"request_id": request_id, "reason": reason})
 	_network_brush_commits.handle_rejected(self, request_id, reason)
 
 
@@ -3268,7 +3445,7 @@ func _prepare_client_chest_payment(operation: Dictionary) -> bool:
 	var previous: Dictionary = save_manager.player_profile["player_inventory"].duplicate(true)
 	_applying_client_chest_recovery = true
 	RESOURCE_PAYMENT.apply(plan, inventory, null)
-	var saved: bool = CLIENT_CHEST_RECOVERY.commit_inventory(save_manager, inventory, str(operation["operation_id"]), Net.client_chest_world_id, 1)
+	var saved: bool = CLIENT_CHEST_RECOVERY.commit_inventory(save_manager, inventory, str(operation["operation_id"]), Net.client_chest_world_id, 1, player.survival)
 	if not saved:
 		save_manager.player_profile["player_inventory"] = previous
 		save_manager.restore_player_inventory(inventory)
@@ -3306,7 +3483,7 @@ func _reconcile_workbench_craft(operation_id: String, operation: Dictionary, acc
 		if inventory.add_item(item, entry["count"], entry["meta"]) != 0:
 			granted = false
 			break
-	var saved: bool = granted and CLIENT_CHEST_RECOVERY.commit_inventory(save_manager, inventory, operation_id, Net.client_chest_world_id)
+	var saved: bool = granted and CLIENT_CHEST_RECOVERY.commit_inventory(save_manager, inventory, operation_id, Net.client_chest_world_id, 0, player.survival)
 	if not saved:
 		save_manager.player_profile["player_inventory"] = previous
 		save_manager.restore_player_inventory(inventory)
@@ -3339,7 +3516,7 @@ func _prepare_client_chest_deposit(operation: Dictionary) -> bool:
 		inventory._relink_or_clear_empty_ref(container, index, item.id)
 	else:
 		slot["count"] = count - amount
-	var saved: bool = CLIENT_CHEST_RECOVERY.commit_inventory(save_manager, inventory, str(operation["operation_id"]), Net.client_chest_world_id, amount)
+	var saved: bool = CLIENT_CHEST_RECOVERY.commit_inventory(save_manager, inventory, str(operation["operation_id"]), Net.client_chest_world_id, amount, player.survival)
 	if not saved:
 		save_manager.player_profile["player_inventory"] = previous
 		save_manager.restore_player_inventory(inventory)
@@ -3461,7 +3638,7 @@ func _on_network_base_chest_operations_reconciled(owner_id: String, resolved_ope
 			_applying_client_chest_recovery = false
 			manual_count += 1
 			continue
-		if CLIENT_CHEST_RECOVERY.commit_inventory(save_manager, player.inventory, operation_id, Net.client_chest_world_id, remaining):
+		if CLIENT_CHEST_RECOVERY.commit_inventory(save_manager, player.inventory, operation_id, Net.client_chest_world_id, remaining, player.survival):
 			if remaining == 0:
 				safely_reconciled.append(operation_id)
 			else:
@@ -3540,8 +3717,8 @@ func _on_base_chest_changed() -> void:
 	elif Net.mode == Net.MODE_CLIENT:
 		Net.request_base_chest_change(snapshot, _base_chest_revision)
 
-func _on_network_player_pose_received(peer_id: int, stamp: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool, pistol_battery_present: bool, has_ore_canister: bool, ore_fill_ratio: float, has_slag_canister: bool, slag_fill_ratio: float, has_backpack: bool, suit_powered: bool) -> void:
-	_network_session_events.player_pose_received(self, peer_id, stamp, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered)
+func _on_network_player_pose_received(peer_id: int, stamp: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool, pistol_battery_present: bool, has_ore_canister: bool, ore_fill_ratio: float, has_slag_canister: bool, slag_fill_ratio: float, has_backpack: bool, suit_powered: bool, patch_progress: float, suit_leaking: bool) -> void:
+	_network_session_events.player_pose_received(self, peer_id, stamp, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered, patch_progress, suit_leaking)
 
 func _on_network_peer_left(peer_id: int) -> void:
 	# Chest request IDs are scoped to a connected peer. Drop that peer's
@@ -3574,17 +3751,40 @@ func _on_network_chunk_checksum_requested(peer_id: int, coord: Vector2i) -> void
 func _on_network_chunk_checksum_received(coord: Vector2i, _host_chunk_version: int, host_checksum: String) -> void:
 	if Net.mode != Net.MODE_CLIENT or world_manager == null or not is_instance_valid(world_manager):
 		return
-	world_manager.mark_network_chunk_checksum_received(coord)
+	var initial_check: bool = world_manager.mark_network_chunk_checksum_received(coord)
+	if world_manager.initial_chunk_checksum_first and not world_manager.active_chunks.has(coord):
+		return
 	var local_audit: Dictionary = world_manager.build_network_chunk_checksum(coord)
-	if local_audit.is_empty() or str(local_audit.get("checksum", "")) != host_checksum:
+	var matches_bytes: bool = not local_audit.is_empty() and str(local_audit.get("checksum", "")) == host_checksum
+	var needs_snapshot: bool = not matches_bytes or (initial_check and int(local_audit.get("chunk_version", -1)) != _host_chunk_version)
+	if MineTrace.enabled and initial_check:
+		MineTrace.mark(&"initial_chunk_checksum", MineTrace.chunk_fields(coord, _host_chunk_version).merged({
+			"matches_bytes": matches_bytes, "needs_snapshot": needs_snapshot,
+		}))
+	if needs_snapshot:
+		if MineTrace.enabled:
+			MineTrace.mark(&"checksum_mismatch", MineTrace.chunk_fields(coord, _host_chunk_version))
 		Net.request_network_chunk_snapshot(coord)
 
 
 func _on_network_chunk_snapshot_received(snapshot: Dictionary) -> void:
 	if Net.mode != Net.MODE_CLIENT or world_manager == null or not is_instance_valid(world_manager):
 		return
+	if world_manager.conditional_chunk_sync:
+		return
 	if not world_manager.apply_network_chunk_snapshot(snapshot):
-		var coord := Vector2i(int(snapshot.get("coord_x", 2147483647)), int(snapshot.get("coord_z", 2147483647)))
-		if abs(coord.x) <= 1000000 and abs(coord.y) <= 1000000:
-			world_manager.mark_network_chunk_snapshot_rejected(coord)
+		var x: Variant = snapshot.get("coord_x")
+		var z: Variant = snapshot.get("coord_z")
+		if x is int and z is int and x >= -1000000 and x <= 1000000 and z >= -1000000 and z <= 1000000:
+			world_manager.mark_network_chunk_snapshot_rejected(Vector2i(x, z))
 		print_debug("T-43: rejected chunk snapshot; checksum audit may retry")
+
+
+func _on_conditional_chunk_requested(peer_id: int, coord: Vector2i, request_id: int, level: int, seed_value: int, version: int, checksum: String) -> void:
+	if Net.mode == Net.MODE_HOST and is_instance_valid(world_manager):
+		world_manager.answer_conditional_chunk(peer_id, coord, request_id, level, seed_value, version, checksum)
+
+
+func _on_conditional_chunk_received(coord: Vector2i, request_id: int, brush_watermark: int, snapshot: Dictionary) -> void:
+	if Net.mode == Net.MODE_CLIENT and is_instance_valid(world_manager) and world_manager.conditional_chunk_sync:
+		world_manager.accept_conditional_chunk_reply(coord, request_id, brush_watermark, snapshot)

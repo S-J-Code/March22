@@ -1,0 +1,2697 @@
+diff --git a/AGENT.txt b/AGENT.txt
+index 1120f38..748a008 100644
+--- a/AGENT.txt
++++ b/AGENT.txt
+@@ -192,3 +192,11 @@
+    * *Новый враг:* создать наследника `EnemyBase` → зарегистрировать в `EnemyRegistry.SCRIPTS` → добавить статы, `loot_table`, секции `hearing` и `audio` в `enemies.json` → прописать веса в `levels.json` (`spawn_table`).
+    * После любых правок JSON запускать `GameDB.validate_all()` (или кнопку «Проверить ошибки» в плагине) — список ошибок обязан быть пустым.
+ 
++## Эффекты игрока и верхний HUD костюма
++
++Текущая цепочка: PlayerController (завершение применения предмета) → SuitSurvivalComponent (таймеры и модификаторы) → PlayerStatsComponent (эффективные характеристики). SaveManager переносит личное состояние через player_survival. Для UI проверить TopBuffBarUI, HotbarUI и баннер удушья DeathScreenUI.
++
++ТЗ на перенос и критерии приёмки: docs/PLAYER_STATUS_EFFECTS.md. Для нового эффекта фиксировать стабильный ID, источник, параметры, полярность, правило повторного применения и поведение при восстановлении. Производные состояния читают значения костюма, инвентаря и статов. HUD использует те же пороги и модификаторы, что и симуляция, как предусмотрено ТЗ.
++
++Личные таймеры считает владелец. NetworkPlayerAvatar представляет другого игрока. Для сетевого сохранения проверять связку расходника и эффекта после восстановления по UUID и world_id. Сохранять семантику коагулянта: повтор продлевает паузу, счётчик удушья восстанавливается вместе с остатком эффекта.
++
+diff --git a/AGENTS.md b/AGENTS.md
+index 8aaaafe..b7216fe 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -46,6 +46,8 @@ March22 — 3D extraction-выживание для ПК с разрушаемы
+ 
+ ### Замысел и игровые системы
+ 
++- [Эффекты игрока и HUD костюма](docs/PLAYER_STATUS_EFFECTS.md) — аудит, целевая архитектура, правила повтора и сохранения, макет и приёмка в соло и кооперативе. Перед изменениями сверяйте этап внедрения с кодом. Личный костюм ведёт владелец игрока, общие изменения мира подтверждает хост.
++
+ - [IDEA.md](IDEA.md) — жанр, игровой цикл, мир, прогрессия, существа и дизайн-состояние.
+ - [AGENT.txt](AGENT.txt) — детальные технические правила, устройство мира, врагов, сохранений, UI и `GameDB`.
+ 
+diff --git a/addons/game_db_editor/plugin.gd b/addons/game_db_editor/plugin.gd
+index a078742..a6a1cac 100644
+--- a/addons/game_db_editor/plugin.gd
++++ b/addons/game_db_editor/plugin.gd
+@@ -332,7 +332,6 @@ const FIELD_HINTS: Dictionary = {
+ 	"sorter": "Рецепты апгрейда сортировщика по текущему тиру (\"1\" -> Тир 2, \"2\" -> Тир 3, \"3\" -> Тир 4).",
+ 	"workbench_processes": "Фоновые процессы Верстака: сбор росы и ускоренная заправка O2 (параметры живут в данных, а не в коде).",
+ 	"dew_collection": "Медленный сбор росы: сколько секунд длится один цикл и сколько задач можно поставить в очередь.",
+-	"duration_sec": "Длительность одного цикла процесса в секундах.",
+ 	"max_queue": "Максимум задач процесса в очереди одновременно.",
+ 	"o2_refill": "Заправка баллона O2 на Верстаке: базовая и ускоренная (за руду) скорость.",
+ 	"base_rate_per_sec": "Скорость заправки O2 в секунду без топлива.",
+diff --git a/data/enemies.json b/data/enemies.json
+index 3d3ba30..a9f8855 100644
+--- a/data/enemies.json
++++ b/data/enemies.json
+@@ -248,15 +248,15 @@
+ 			"loot_table": [],
+ 			"lose_range": 24.0,
+ 			"max_health": 50.0,
+-			"move_speed_factor": 0.42,
+-			"sprint_drain_per_sec": 34.0,
+-			"sprint_regen_per_sec": 14.0,
+-			"sprint_speed_mult": 2.15,
++			"move_speed_factor": 0.5,
++			"sprint_drain_per_sec": 25.0,
++			"sprint_regen_per_sec": 10.0,
++			"sprint_speed_mult": 3.0,
+ 			"sprint_stamina_max": 100.0,
+-			"wander_radius": 4.0,
++			"wander_radius": 6.0,
+ 			"wander_speed_factor": 0.35,
+ 			"windup_time": 0.24,
+ 			"xp_reward": 60.0
+ 		}
+ 	}
+-}
++}
+\ No newline at end of file
+diff --git a/data/levels.json b/data/levels.json
+index 43e5f9e..720de72 100644
+--- a/data/levels.json
++++ b/data/levels.json
+@@ -1,27 +1,12 @@
+ {
+ 	"global": {
+-		"base_rock_density": 0.64,
+-		"chamber_threshold": 0.34,
+-		"enemy_chunk_chance": 0.52,
+-		"enemy_max_per_chunk": 3.0,
+-		"enemy_safe_radius": 20.0,
+-		"enemy_spawn_tries": 36.0,
++		"base_rock_density": 0.7,
++		"chamber_threshold": 0.44,
++		"enemy_chunk_chance": 0.45,
++		"enemy_max_per_chunk": 2.0,
++		"enemy_safe_radius": 25.0,
++		"enemy_spawn_tries": 30.0,
+ 		"lift_safe_radius": 5.8,
+-		"trapped_miner_event": {
+-			"candidate_chance": 0.32,
+-			"min_distance": 38.0,
+-			"ore_canister_chance": 0.78,
+-			"oxygen_tank_chance": 0.60,
+-			"ore_fill_min": 0.12,
+-			"ore_fill_max": 0.32,
+-			"oxygen_fill_min": 0.20,
+-			"oxygen_fill_max": 0.65,
+-			"supplies": [
+-				{"item_id": "patch_kit", "min": 1, "max": 2},
+-				{"item_id": "flare", "min": 1, "max": 3},
+-				{"item_id": "ration", "min": 1, "max": 2}
+-			]
+-		},
+ 		"max_floor_details_per_chunk": 16.0,
+ 		"max_floor_dust_per_chunk": 22.0,
+ 		"max_floor_rocks_per_chunk": 38.0,
+@@ -31,9 +16,9 @@
+ 		"ore_light_energy_mult": 1.15,
+ 		"ore_light_range": 5.0,
+ 		"ore_noise_frequency": 0.15,
+-		"ore_sector_chance_far": 0.54,
+-		"ore_sector_chance_mid": 0.38,
+-		"ore_sector_chance_near": 0.24,
++		"ore_sector_chance_far": 0.65,
++		"ore_sector_chance_mid": 0.45,
++		"ore_sector_chance_near": 0.35,
+ 		"ore_sector_size": 17.0,
+ 		"ore_threshold_far": 0.48,
+ 		"ore_threshold_mid": 0.54,
+@@ -41,47 +26,74 @@
+ 		"ravine_width": 0.068,
+ 		"ring_mid_radius": 300.0,
+ 		"ring_near_radius": 150.0,
++		"trapped_miner_event": {
++			"candidate_chance": 0.32,
++			"min_distance": 38.0,
++			"ore_canister_chance": 0.78,
++			"ore_fill_max": 0.32,
++			"ore_fill_min": 0.12,
++			"oxygen_fill_max": 0.65,
++			"oxygen_fill_min": 0.2,
++			"oxygen_tank_chance": 0.6,
++			"supplies": [
++				{
++					"item_id": "patch_kit",
++					"max": 2.0,
++					"min": 1.0
++				},
++				{
++					"item_id": "flare",
++					"max": 3.0,
++					"min": 1.0
++				},
++				{
++					"item_id": "ration",
++					"max": 2.0,
++					"min": 1.0
++				}
++			]
++		},
+ 		"tunnel_width": 0.115,
+ 		"water_full_depth": 1.25,
+-		"water_spill_reserve": 24
+-	},
+-	"wall_profiles": {
+-		"shale": {
+-			"slope_x": 0.13, "slope_z": -0.08,
+-			"strata_strength": 1.0, "fracture_strength": 0.8,
+-			"roughness_offset": 0.0, "scree_chance": 0.23
+-		},
+-		"granite": {
+-			"slope_x": -0.32, "slope_z": 0.24,
+-			"strata_strength": 0.45, "fracture_strength": 1.0,
+-			"roughness_offset": 0.08, "scree_chance": 0.32
+-		},
+-		"basalt": {
+-			"slope_x": 0.04, "slope_z": 0.31,
+-			"strata_strength": 0.58, "fracture_strength": 0.95,
+-			"roughness_offset": -0.10, "scree_chance": 0.15
+-		}
++		"water_spill_reserve": 24.0
+ 	},
+ 	"levels": {
+ 		"1": {
+ 			"allow_singulit": false,
+ 			"bedrock_color": "#14141a",
+ 			"biome_name": "Сырые катакомбы",
+-			"cave_openness": 0.08,
++			"cave_openness": 0.07,
+ 			"floor_accent": "#1a2e33",
+ 			"floor_primary": "#383029",
+ 			"floor_secondary": "#212426",
+-			"hard_rock_bias": -0.05,
++			"hard_rock_bias": -0.07,
+ 			"hard_rock_color": "#4a4f5c",
+ 			"lava_threshold": 2.0,
++			"main_ores": [
++				"ore_korit",
++				"ore_vyaznik"
++			],
+ 			"next_tier_ore": "ore_valf",
+ 			"ore_distribution_by_ring": [
+-				{"ore_korit": 50, "ore_vyaznik": 25, "ore_lumit": 25},
+-				{"ore_korit": 55, "ore_vyaznik": 25, "ore_lumit": 20},
+-				{"ore_korit": 40, "ore_vyaznik": 25, "ore_lumit": 15, "ore_valf": 20}
++				{
++					"ore_korit": 40.0,
++					"ore_lumit": 30.0,
++					"ore_vyaznik": 30.0
++				},
++				{
++					"ore_korit": 55.0,
++					"ore_lumit": 20.0,
++					"ore_vyaznik": 25.0
++				},
++				{
++					"ore_korit": 40.0,
++					"ore_lumit": 15.0,
++					"ore_valf": 20.0,
++					"ore_vyaznik": 25.0
++				}
+ 			],
++			"prev_tier_ores": [],
+ 			"rock_color": "#505e69",
+-			"wall_profile": "shale",
+ 			"spawn_table": [
+ 				{
+ 					"enemy_id": "cave_mite",
+@@ -93,17 +105,13 @@
+ 				},
+ 				{
+ 					"enemy_id": "pale_crawler",
+-					"weight": 0.65,
+-					"min_ring": 2
++					"min_ring": 2.0,
++					"weight": 0.65
+ 				}
+ 			],
+ 			"tier_ore": "ore_korit",
+-			"water_threshold": 0.42,
+-			"main_ores": [
+-				"ore_korit",
+-				"ore_vyaznik"
+-			],
+-			"prev_tier_ores": []
++			"wall_profile": "shale",
++			"water_threshold": 0.42
+ 		},
+ 		"2": {
+ 			"allow_singulit": false,
+@@ -116,9 +124,16 @@
+ 			"hard_rock_bias": 0.02,
+ 			"hard_rock_color": "#334552",
+ 			"lava_threshold": 2.0,
++			"main_ores": [
++				"ore_valf",
++				"ore_lumit"
++			],
+ 			"next_tier_ore": "ore_piroklast",
++			"prev_tier_ores": [
++				"ore_korit",
++				"ore_vyaznik"
++			],
+ 			"rock_color": "#47574d",
+-			"wall_profile": "granite",
+ 			"spawn_table": [
+ 				{
+ 					"enemy_id": "cave_mite",
+@@ -130,15 +145,8 @@
+ 				}
+ 			],
+ 			"tier_ore": "ore_valf",
+-			"water_threshold": 0.34,
+-			"main_ores": [
+-				"ore_valf",
+-				"ore_lumit"
+-			],
+-			"prev_tier_ores": [
+-				"ore_korit",
+-				"ore_vyaznik"
+-			]
++			"wall_profile": "granite",
++			"water_threshold": 0.34
+ 		},
+ 		"3": {
+ 			"allow_singulit": false,
+@@ -151,9 +159,16 @@
+ 			"hard_rock_bias": 0.08,
+ 			"hard_rock_color": "#382e33",
+ 			"lava_threshold": 0.56,
++			"main_ores": [
++				"ore_piroklast",
++				"ore_aurit"
++			],
+ 			"next_tier_ore": "ore_kriolit",
++			"prev_tier_ores": [
++				"ore_valf",
++				"ore_lumit"
++			],
+ 			"rock_color": "#40383a",
+-			"wall_profile": "basalt",
+ 			"spawn_table": [
+ 				{
+ 					"enemy_id": "cave_mite",
+@@ -165,15 +180,8 @@
+ 				}
+ 			],
+ 			"tier_ore": "ore_piroklast",
+-			"water_threshold": 0.35,
+-			"main_ores": [
+-				"ore_piroklast",
+-				"ore_aurit"
+-			],
+-			"prev_tier_ores": [
+-				"ore_valf",
+-				"ore_lumit"
+-			]
++			"wall_profile": "basalt",
++			"water_threshold": 0.35
+ 		},
+ 		"4": {
+ 			"allow_singulit": true,
+@@ -186,9 +194,15 @@
+ 			"hard_rock_bias": 0.14,
+ 			"hard_rock_color": "#2b304f",
+ 			"lava_threshold": 0.5,
++			"main_ores": [
++				"ore_kriolit",
++				"ore_aurit"
++			],
+ 			"next_tier_ore": "ore_nekrit",
++			"prev_tier_ores": [
++				"ore_piroklast"
++			],
+ 			"rock_color": "#454061",
+-			"wall_profile": "granite",
+ 			"spawn_table": [
+ 				{
+ 					"enemy_id": "cave_mite",
+@@ -200,14 +214,8 @@
+ 				}
+ 			],
+ 			"tier_ore": "ore_kriolit",
+-			"water_threshold": 0.4,
+-			"main_ores": [
+-				"ore_kriolit",
+-				"ore_aurit"
+-			],
+-			"prev_tier_ores": [
+-				"ore_piroklast"
+-			]
++			"wall_profile": "granite",
++			"water_threshold": 0.4
+ 		},
+ 		"5": {
+ 			"allow_singulit": true,
+@@ -220,9 +228,15 @@
+ 			"hard_rock_bias": 0.2,
+ 			"hard_rock_color": "#2e1a29",
+ 			"lava_threshold": 0.44,
++			"main_ores": [
++				"ore_nekrit",
++				"ore_singulit"
++			],
+ 			"next_tier_ore": "",
++			"prev_tier_ores": [
++				"ore_kriolit"
++			],
+ 			"rock_color": "#4d2938",
+-			"wall_profile": "basalt",
+ 			"spawn_table": [
+ 				{
+ 					"enemy_id": "cave_mite",
+@@ -234,14 +248,34 @@
+ 				}
+ 			],
+ 			"tier_ore": "ore_nekrit",
+-			"water_threshold": 0.48,
+-			"main_ores": [
+-				"ore_nekrit",
+-				"ore_singulit"
+-			],
+-			"prev_tier_ores": [
+-				"ore_kriolit"
+-			]
++			"wall_profile": "basalt",
++			"water_threshold": 0.48
++		}
++	},
++	"wall_profiles": {
++		"basalt": {
++			"fracture_strength": 0.95,
++			"roughness_offset": -0.1,
++			"scree_chance": 0.15,
++			"slope_x": 0.04,
++			"slope_z": 0.31,
++			"strata_strength": 0.58
++		},
++		"granite": {
++			"fracture_strength": 1.0,
++			"roughness_offset": 0.08,
++			"scree_chance": 0.32,
++			"slope_x": -0.32,
++			"slope_z": 0.24,
++			"strata_strength": 0.45
++		},
++		"shale": {
++			"fracture_strength": 0.8,
++			"roughness_offset": 0.0,
++			"scree_chance": 0.23,
++			"slope_x": 0.13,
++			"slope_z": -0.08,
++			"strata_strength": 1.0
+ 		}
+ 	}
+-}
++}
+\ No newline at end of file
+diff --git a/data/localization.json b/data/localization.json
+index 5ee2763..d9e984f 100644
+--- a/data/localization.json
++++ b/data/localization.json
+@@ -1,6 +1,38 @@
+ {
++	"HUD_BUILD": {"ru": "Стройка [B]", "en": "Build [B]"},
++	"HUD_CONTAINERS": {"ru": "КОНТЕЙНЕРЫ", "en": "CONTAINERS"},
++	"HUD_LOG": {"ru": "ЛОГ [L]", "en": "LOG [L]"},
++	"HUD_LOG_COUNT": {"ru": "ЛОГ (%d) [L]", "en": "LOG (%d) [L]"},
++	"HUD_LOG_COLLAPSE": {"ru": "СВЕРНУТЬ [L]", "en": "COLLAPSE [L]"},
++	"HUD_NO_BATTERY": {"ru": "! НЕТ БАТАРЕИ", "en": "! NO BATTERY"},
++	"HUD_NO_BATTERY_TIP": {"ru": "Нет аккумулятора: бур и фонарик не работают.", "en": "No battery: drill and flashlight are unavailable."},
++	"HUD_BATTERY": {"ru": "! ЗАРЯД %d%%", "en": "! CHARGE %d%%"},
++	"HUD_BATTERY_TIP": {"ru": "Низкий заряд аккумулятора.", "en": "Battery charge is low."},
++	"HUD_BREACHES": {"ru": "! ПРОБОИНЫ ×%d", "en": "! BREACHES ×%d"},
++	"HUD_BREACHES_TIP": {"ru": "Утечка O₂ и шум. Заклейте заплаткой.", "en": "O₂ leak and noise. Apply a patch."},
++	"HUD_SUIT": {"ru": "! КОСТЮМ ПОВРЕЖДЁН", "en": "! SUIT DAMAGED"},
++	"HUD_SUIT_TIP": {"ru": "Критическая целостность костюма.", "en": "Suit integrity is critical."},
++	"HUD_HUNGER": {"ru": "! ГОЛОД", "en": "! HUNGRY"},
++	"HUD_HUNGER_TIP": {"ru": "Низкая сытость снижает скорость и увеличивает расход O₂.", "en": "Low food reduces speed and increases O₂ consumption."},
++	"HUD_THIRST": {"ru": "! ЖАЖДА", "en": "! THIRSTY"},
++	"HUD_THIRST_TIP": {"ru": "Обезвоживание снижает скорость и увеличивает расход O₂.", "en": "Dehydration reduces speed and increases O₂ consumption."},
++	"HUD_EXHAUSTED": {"ru": "! ИСТОЩЕНИЕ", "en": "! EXHAUSTED"},
++	"HUD_EXHAUSTED_TIP": {"ru": "Бег недоступен до восстановления стамины.", "en": "Sprinting is unavailable until stamina recovers."},
++	"HUD_SUFFOCATION": {"ru": "УДУШЬЕ · %.1f с   %s", "en": "SUFFOCATING · %.1f s   %s"},
++	"HUD_INSTALL_TANK": {"ru": "Установите баллон", "en": "Install an oxygen tank"},
++	"HUD_RESTORE_OXYGEN": {"ru": "Восстановите подачу кислорода", "en": "Restore oxygen supply"},
++	"HUD_PAUSED": {"ru": "Отсчёт приостановлен", "en": "Countdown paused"},
++	"HUD_NO_TANK": {"ru": "НЕТ БАЛЛОНА · Установите баллон", "en": "NO TANK · Install an oxygen tank"},
++	"HUD_OXYGEN_CRITICAL": {"ru": "O₂ %d%% · Замените баллон", "en": "O₂ %d%% · Replace the tank"},
++	"HUD_OXYGEN_LOW": {"ru": "O₂ %d%% · Подготовьте запасной баллон", "en": "O₂ %d%% · Prepare a spare tank"},
++	"EFFECT_ADRENALINE_NAME": {"ru": "Адреналин", "en": "Adrenaline"},
++	"EFFECT_ADRENALINE_TIP": {"ru": "Скорость +{speed}%, бурение +{dig}%. Повторное применение обновляет время.", "en": "Speed +{speed}%, drilling +{dig}%. Reapplying refreshes duration."},
++	"EFFECT_COAGULANT_NAME": {"ru": "Коагулянт", "en": "Coagulant"},
++	"EFFECT_COAGULANT_TIP": {"ru": "Приостанавливает отсчёт удушья. Повторное применение продлевает действие.", "en": "Pauses suffocation countdown. Reapplying extends duration."},
++	"EFFECT_ECHOLOCATOR_NAME": {"ru": "Эхолокатор", "en": "Echolocator"},
++	"EFFECT_ECHOLOCATOR_TIP": {"ru": "Слабая подсветка вокруг игрока. Повторное применение обновляет время.", "en": "Provides a faint light around the player. Reapplying refreshes duration."},
+ 	"BUFF_WELL_FED_NAME": { "ru": "СЫТОСТЬ", "en": "WELL FED" },
+-	"BUFF_WELL_FED_TIP": { "ru": "+1 к силе и выносливости", "en": "+1 strength and endurance" },
++	"BUFF_WELL_FED_TIP": { "ru": "Сила +{strength}, выносливость +{endurance}. Повторное применение обновляет время.", "en": "Strength +{strength}, endurance +{endurance}. Reapplying refreshes duration." },
+ 	"LIFT_BEACON_TITLE": { "en": "Lift beacon", "ru": "Маячок лифта" },
+ 	"LIFT_BEACON_ON_ACTION": { "en": "ON", "ru": "ВКЛ" },
+ 	"LIFT_BEACON_OFF_ACTION": { "en": "OFF", "ru": "ВЫКЛ" },
+diff --git a/data/noise.json b/data/noise.json
+index f3ba8f2..5bc30f9 100644
+--- a/data/noise.json
++++ b/data/noise.json
+@@ -18,10 +18,10 @@
+ 	"continuous_interval": 0.4,
+ 	"encumbrance_multipliers": [
+ 		1.0,
+-		1.15,
+ 		1.3,
+-		1.45,
+-		1.6
++		1.6,
++		2.0,
++		2.5
+ 	],
+ 	"noise_dampener_mult": 0.5,
+ 	"occlusion_meters_per_cell": 2.5,
+diff --git a/data/player_rpg.json b/data/player_rpg.json
+index 10268cd..88a6849 100644
+--- a/data/player_rpg.json
++++ b/data/player_rpg.json
+@@ -1,52 +1,41 @@
+ {
+-	"lift_beacon": {
+-		"near_drain_per_sec": 0.02,
+-		"max_drain_per_sec": 0.15,
+-		"interference_start_fraction": 0.75,
+-		"reacquire_fraction": 0.98,
+-		"sample_interval_sec": 0.4,
+-		"max_bearing_error_deg": 85.0,
+-		"max_distance_error_fraction": 0.30,
+-		"tiers": {
+-			"1": { "range_key": "ring_near_radius", "drain_multiplier": 1.0 },
+-			"2": { "range_key": "ring_mid_radius", "drain_multiplier": 1.0 },
+-			"3": { "range_key": "ring_mid_radius", "drain_multiplier": 0.70 }
+-		}
+-	},
+ 	"buffs": {
++		"adrenaline_dig_bonus": 0.35,
++		"adrenaline_duration": 60.0,
++		"adrenaline_speed_bonus": 0.3,
++		"coagulant_duration": 15.0,
+ 		"stat_buffs": {
+ 			"well_fed": {
+-				"duration_sec": 180,
+-				"stats": { "strength": 1, "endurance": 1 }
++				"duration_sec": 180.0,
++				"stats": {
++					"endurance": 1.0,
++					"strength": 1.0
++				}
+ 			}
+-		},
+-		"adrenaline_dig_bonus": 0.35,
+-		"adrenaline_duration": 60,
+-		"adrenaline_speed_bonus": 0.3,
+-		"coagulant_duration": 15
++		}
+ 	},
+ 	"encumbrance_tiers": [
+ 		{
+ 			"can_sprint": true,
+ 			"color": "#52d17a",
+-			"inertia": 1,
++			"inertia": 1.0,
+ 			"max_ratio": 0.85,
+ 			"name": "Норма",
+-			"raw_speed_penalty": 0,
+-			"raw_stamina_penalty": 0,
+-			"raw_survival_penalty": 0,
+-			"tier": 0
++			"raw_speed_penalty": 0.0,
++			"raw_stamina_penalty": 0.0,
++			"raw_survival_penalty": 0.0,
++			"tier": 0.0
+ 		},
+ 		{
+ 			"can_sprint": true,
+ 			"color": "#c2e06b",
+ 			"inertia": 0.9,
+-			"max_ratio": 1,
++			"max_ratio": 1.0,
+ 			"name": "Нагрузка",
+ 			"raw_speed_penalty": 0.06,
+ 			"raw_stamina_penalty": 0.15,
+-			"raw_survival_penalty": 0,
+-			"tier": 1
++			"raw_survival_penalty": 0.0,
++			"tier": 1.0
+ 		},
+ 		{
+ 			"can_sprint": true,
+@@ -57,7 +46,7 @@
+ 			"raw_speed_penalty": 0.22,
+ 			"raw_stamina_penalty": 0.45,
+ 			"raw_survival_penalty": 0.25,
+-			"tier": 2
++			"tier": 2.0
+ 		},
+ 		{
+ 			"can_sprint": false,
+@@ -68,24 +57,47 @@
+ 			"raw_speed_penalty": 0.42,
+ 			"raw_stamina_penalty": 0.8,
+ 			"raw_survival_penalty": 0.55,
+-			"tier": 3
++			"tier": 3.0
+ 		},
+ 		{
+ 			"can_sprint": false,
+ 			"color": "#e8453c",
+ 			"inertia": 0.4,
+-			"max_ratio": 99,
++			"max_ratio": 99.0,
+ 			"name": "Критичный перегруз III",
+ 			"raw_speed_penalty": 0.65,
+ 			"raw_stamina_penalty": 1.2,
+-			"raw_survival_penalty": 1,
+-			"tier": 4
++			"raw_survival_penalty": 1.0,
++			"tier": 4.0
+ 		}
+ 	],
++	"lift_beacon": {
++		"interference_start_fraction": 0.75,
++		"max_bearing_error_deg": 85.0,
++		"max_distance_error_fraction": 0.3,
++		"max_drain_per_sec": 0.15,
++		"near_drain_per_sec": 0.02,
++		"reacquire_fraction": 0.98,
++		"sample_interval_sec": 0.4,
++		"tiers": {
++			"1": {
++				"drain_multiplier": 1.0,
++				"range_key": "ring_near_radius"
++			},
++			"2": {
++				"drain_multiplier": 1.0,
++				"range_key": "ring_mid_radius"
++			},
++			"3": {
++				"drain_multiplier": 0.7,
++				"range_key": "ring_mid_radius"
++			}
++		}
++	},
+ 	"movement": {
+-		"base_accel": 16,
+-		"base_friction": 18,
+-		"gravity_force": 16,
++		"base_accel": 16.0,
++		"base_friction": 18.0,
++		"gravity_force": 16.0,
+ 		"interact_distance": 2.5,
+ 		"jump_velocity": 5.6,
+ 		"lava_speed_mult": 0.52,
+@@ -93,69 +105,105 @@
+ 		"move_speed": 3.5,
+ 		"patch_walk_speed_mult": 0.5,
+ 		"water_breach_speed_mult": 0.52,
+-		"water_no_breach_speed_mult": 0.7,
+-		"water_current_speed": 5.5,
+ 		"water_current_response": 24.0,
++		"water_current_speed": 5.5,
++		"water_no_breach_speed_mult": 0.7,
+ 		"water_speed_mult": 0.74
+ 	},
+ 	"rpg_stats": {
+ 		"agi_speed_bonus_per_lvl": 0.01,
+ 		"agi_sprint_cost_min": 0.5,
+ 		"agi_sprint_cost_reduction_per_lvl": 0.02,
+-		"base_stamina": 100,
+-		"base_weight_limit": 20,
++		"base_stamina": 100.0,
++		"base_weight_limit": 20.0,
+ 		"crit_chance_max": 0.5,
+ 		"crit_chance_per_agi": 0.01,
+-		"crit_damage_mult": 2,
++		"crit_damage_mult": 2.0,
+ 		"end_stamina_regen_per_lvl": 0.05,
+ 		"end_survival_drain_min": 0.55,
+ 		"end_survival_drain_reduction_per_lvl": 0.02,
+ 		"eng_battery_drain_min": 0.55,
+ 		"eng_battery_reduction_per_lvl": 0.02,
+ 		"eng_dig_speed_per_lvl": 0.05,
+-		"stamina_per_end": 2,
++		"stamina_per_end": 2.0,
+ 		"str_penalty_mitigation_min": 0.44,
+ 		"str_penalty_mitigation_per_lvl": 0.03,
+ 		"str_throw_bonus_per_lvl": 0.05,
+-		"upgrade_base_cost": 20,
++		"upgrade_base_cost": 20.0,
+ 		"upgrade_cost_growth": 1.5,
+ 		"weight_per_str": 1.5
+ 	},
+ 	"sneak": {
+-		"speed_mult": 0.52,
+ 		"aggro_range_mult": 0.65,
+ 		"close_sense_mult": 0.4,
+ 		"flashlight_off_aggro_mult": 0.75,
+-		"footstep_db_offset": -8,
++		"footstep_db_offset": -8.0,
++		"speed_mult": 0.52,
+ 		"step_cadence_mult": 1.45
+ 	},
+ 	"sprint_and_dodge": {
+ 		"exhaust_recover_ratio": 0.2,
+ 		"sprint_food_water_mult": 2.5,
+-		"sprint_o2_mult": 2,
++		"sprint_o2_mult": 2.0,
+ 		"sprint_speed_bonus": 0.55,
+-		"sprint_stamina_drain": 20,
+-		"stamina_regen": 2
++		"sprint_stamina_drain": 20.0,
++		"stamina_regen": 2.0
++	},
++	"status_effects": {
++		"adrenaline": {
++			"description_key": "EFFECT_ADRENALINE_TIP",
++			"dig_bonus": 0.35,
++			"duration_sec": 60.0,
++			"name_key": "EFFECT_ADRENALINE_NAME",
++			"polarity": "positive",
++			"reapply": "refresh",
++			"speed_bonus": 0.3
++		},
++		"coagulant": {
++			"description_key": "EFFECT_COAGULANT_TIP",
++			"duration_sec": 15.0,
++			"name_key": "EFFECT_COAGULANT_NAME",
++			"polarity": "positive",
++			"reapply": "extend"
++		},
++		"echolocator": {
++			"description_key": "EFFECT_ECHOLOCATOR_TIP",
++			"duration_sec": 35.0,
++			"name_key": "EFFECT_ECHOLOCATOR_NAME",
++			"polarity": "positive",
++			"reapply": "refresh"
++		},
++		"well_fed": {
++			"description_key": "BUFF_WELL_FED_TIP",
++			"duration_sec": 180.0,
++			"name_key": "BUFF_WELL_FED_NAME",
++			"polarity": "positive",
++			"reapply": "refresh",
++			"stats": {
++				"endurance": 1.0,
++				"strength": 1.0
++			}
++		}
+ 	},
+ 	"survival": {
+ 		"base_o2_drain": 0.2,
+-		"breach_o2_leak": 1.2,
+-		"depressurization_drain": 20,
++		"breach_o2_leak": 1.0,
++		"depressurization_drain": 10.0,
+ 		"food_drain": 0.07,
+-		"food_water_penalty_threshold": 15,
++		"food_water_penalty_threshold": 15.0,
+ 		"hungry_o2_mult": 1.15,
+ 		"hungry_speed_mult": 0.8,
+ 		"lava_breach_chance": 0.35,
+-		"lava_integrity_damage": 9,
++		"lava_integrity_damage": 9.0,
+ 		"lava_tick_interval": 0.45,
+-		"max_breaches": 5,
+-		"patch_duration_sec": 4,
++		"max_breaches": 5.0,
++		"patch_duration_sec": 4.0,
+ 		"patch_integrity_heal": 4.5,
+-		"suffocation_grace_sec": 15,
++		"suffocation_grace_sec": 15.0,
+ 		"water_drain": 0.07
+ 	},
+ 	"throw_ballistics": {
+-		"canister_full_extra_weight_kg": 5,
++		"canister_full_extra_weight_kg": 5.0,
+ 		"heavy_arc_factor": 0.22,
+ 		"light_weight_threshold_kg": 0.3,
+ 		"max_throw_distance": 6.4,
+@@ -164,21 +212,21 @@
+ 		"weight_falloff_factor": 0.38
+ 	},
+ 	"xp_and_tiers": {
++		"boots_lava_min_mult": 0.45,
++		"boots_lava_reduction_per_tier": 0.18,
+ 		"drill_battery_min_mult": 0.6,
+ 		"drill_battery_reduction_per_tier": 0.1,
+ 		"drill_speed_per_tier": 0.22,
+-		"max_upgrade_tier": 4,
+-		"rock_density_per_1_xp": 200,
+-		"sorter_base_speed": 12,
++		"flashlight_energy_per_tier": 0.15,
++		"flashlight_range_per_tier": 0.12,
++		"max_upgrade_tier": 4.0,
++		"rock_density_per_1_xp": 200.0,
++		"sorter_base_speed": 12.0,
+ 		"sorter_speed_per_tier": 0.5,
+ 		"suit_breach_min_mult": 0.55,
+ 		"suit_breach_reduction_per_tier": 0.05,
+-		"suit_integrity_per_tier": 25,
++		"suit_integrity_per_tier": 25.0,
+ 		"suit_lava_min_mult": 0.45,
+-		"suit_lava_reduction_per_tier": 0.18,
+-		"flashlight_range_per_tier": 0.12,
+-		"flashlight_energy_per_tier": 0.15,
+-		"boots_lava_reduction_per_tier": 0.18,
+-		"boots_lava_min_mult": 0.45
++		"suit_lava_reduction_per_tier": 0.18
+ 	}
+-}
++}
+\ No newline at end of file
+diff --git a/data/weapons_tools.json b/data/weapons_tools.json
+index fdc0d55..30b4a9e 100644
+--- a/data/weapons_tools.json
++++ b/data/weapons_tools.json
+@@ -123,13 +123,13 @@
+ 				14.0
+ 			]
+ 		},
+-		"arc_half_angle_deg": 50.0,
++		"arc_half_angle_deg": 60.0,
+ 		"cooldown": 0.55,
+ 		"damage": 8.0,
+ 		"damage_per_upgrade": 1.5,
+ 		"dig_radius": 1.05,
+ 		"dig_range": 1.45,
+-		"dig_strength": 52.0,
++		"dig_strength": 35.0,
+ 		"exhausted_cooldown_mult": 1.35,
+ 		"exhausted_damage_mult": 0.65,
+ 		"knockback": 4.2,
+@@ -140,4 +140,4 @@
+ 		"stamina_cost": 10.0,
+ 		"weight_reduction_per_upgrade": 0.2
+ 	}
+-}
++}
+\ No newline at end of file
+diff --git a/docs/network/PROTOCOL.md b/docs/network/PROTOCOL.md
+index 73c0422..db594d8 100644
+--- a/docs/network/PROTOCOL.md
++++ b/docs/network/PROTOCOL.md
+@@ -24,7 +24,7 @@
+ |---|---|---|---|
+ | `_rpc_handshake_request` / `_rpc_handshake_response` | C→H / H→C | 0 reliable | версия / accepted, версия, причина, поколение движения |
+ | `_rpc_shared_expedition_start` | H→все | 0 reliable | slot, seed (**см. D-01**) |
+-| `_rpc_submit_player_pose` / `_rpc_replicate_player_pose` | C→H / H→все | 4 `unreliable_ordered` | поколение последнего подтверждённого перехода, позиция, yaw и визуальные поля. Хост добавляет монотонную метку времени в ретрансляцию |
++| `_rpc_submit_player_pose` / `_rpc_replicate_player_pose` | C→H / H→все | 4 `unreliable_ordered` | поколение последнего подтверждённого перехода, позиция, yaw и визуальные поля, включая `patch_progress` и `suit_leaking`. Хост добавляет монотонную метку времени в ретрансляцию |
+ | `_rpc_report_player_death` | C→H | 0 reliable | позиция, location, level, сериализованный инвентарь |
+ | `_rpc_player_death_confirmed` / `_rpc_player_death_owner_committed` / `_rpc_player_death_report_rejected` | H→все / H→owner / H→owner | 0 reliable | peer_id, позиция, location, level / peer_id / причина |
+ | `_rpc_player_hit` | H→owner | 0 reliable | урон целостности, шанс пробоины, отталкивание, тексты |
+@@ -35,6 +35,7 @@
+ | `_rpc_enemy_spawn` / `_rpc_enemy_despawn` | H→все | 0 reliable | net_id, enemy_id, spawn_key, позиция, yaw / net_id, причина |
+ | `_rpc_request_enemy_snapshot` / `_rpc_enemy_snapshot` | C→H / H→C | 0 reliable | — / ≤512 записей |
+ | `_rpc_enemy_states` | H→все | 1 `unreliable` | token, время хоста, sequence, до трёх записей: net_id, позиция, velocity, yaw, state, `attack_winding_up`, `health`, `max_health` |
++| `_rpc_doppel_beacon` | H→клиент | 1 `unreliable` | поколение движения, уровень, наличие цели и позиция ближайшего двойника; доступно без загруженного визуального узла |
+ | `_rpc_request_enemy_combat` / `_rpc_enemy_combat_result` | C→H / H→C | 0 reliable | тип атаки, payload, request_id / accepted, причина |
+ | `_rpc_enemy_damaged` | H→все | 0 reliable | net_id, урон, направление, точка, тип, crit, HP, max HP |
+ | `_rpc_request_laser_shot` / `_rpc_laser_shot` | C→H / H→все (кроме инициатора) | 3 `unreliable` | мировая позиция дула, нормализованное направление; только косметический болт и impact FX, без урона |
+@@ -90,6 +91,9 @@
+ | 36 | T-37 | Handshake передаёт действующее поколение движения. Оно меняется при commit перехода, включая возвращение на базу с возрождением. Хост ограничивает перемещение гостя по времени приёма. |
+ | 37 | Износ снаряжения | Запросы `laser`, `melee` и `flame` передают `efficiency` из инвентаря гостя. Хост принимает конечное число от 0,5 до 1,0 и умножает на него базовый урон и урон горения. |
+ | 38 | Питание костюма | Снимок позы передаёт `suit_powered` для свечения визора и других элементов костюма. Значение определяется наличием заряженной батарейки в слоте. |
++| 39 | Анимация заплатки | Снимок позы передаёт `patch_progress` от 0 до 1 во время заклеивания и -1 вне действия. Хост проверяет диапазон и передаёт значение наблюдателям. Поле управляет только визуализацией. |
++| 40 | Утечка кислорода | `suit_leaking` включает частицы утечки у сетевого аватара при наличии пробоины. Состояние костюма рассчитывает владелец. |
++| 41 | Маяк двойника | Хост периодически отправляет каждому гостю позицию ближайшего живого двойника на уровне. Клиент отображает направление независимо от загрузки модели. |
+ 
+ ### Применение снимков движения T-37
+ 
+diff --git a/docs/network/TESTING.md b/docs/network/TESTING.md
+index 204bec0..12d03f0 100644
+--- a/docs/network/TESTING.md
++++ b/docs/network/TESTING.md
+@@ -79,3 +79,37 @@ godot --headless --path . res://tests/network_weapon_durability_check.tscn -- gu
+ Тест использует локальный ENet и игровую обработку атак в контролируемой сцене. Гость атакует пистолетом, киркой и огнемётом сначала при 30% прочности, затем после восстановления до 90% через метод ячейки верстака. Хост сравнивает потерю здоровья клеща с ожидаемыми значениями и отдельно измеряет один тик горения.
+ 
+ Проверено на Windows с Godot 4.7.2. Хост и гость завершились с кодом 0, все шесть атак приняты. Потеря здоровья при 30% и 90% прочности соответственно составила 3,750 и 4,821 для пистолета, 6,000 и 7,714 для кирки, 0,225 и 0,289 для импульса огнемёта, 1,500 и 1,929 для тика горения. Переход команды между локациями и интерфейс ремонта гостя этим сценарием не проверяются.
++
++Повторный вход после обрыва на базе проверяется командой `python tests/run_effect_disconnect.py`. Проверка запускает хост и гостя ENet с временными профилями, завершает процесс гостя после расхода пайка и проверяет остаток предмета и сытость после входа к тому же хосту.
++
++# Проверка выхода наблюдателя после смерти
++
++На двух компьютерах по очереди убить клиента и хоста в шахте. После подтверждения смерти проверить кнопку «Выйти в меню», выход и продолжение игры оставшимся участником при выходе клиента. При выходе хоста клиент должен получить уведомление об отключении. Повторно подключиться и проверить сохранность последствий смерти и отсутствие возвращённого снаряжения. В одиночной игре проверить обе кнопки экрана смерти.
++
++## Проверка анимации заплатки
++
++На двух компьютерах по очереди заклеить пробоину у хоста и клиента. Наблюдатель должен видеть заплатку в руке, движение рук и прижатие к костюму. Проверить отмену действия сменой слота и обычную позу после завершения. Личная целостность и расход предмета должны изменяться у владельца один раз.
++
++Проверка применения сетевой позы к модели запускается сценой `tests/network_patch_animation_check.tscn` в headless.
++
++## Проверка утечки костюма
++
++На двух компьютерах по очереди получить пробоину, проверить частицы у напарника, заклеить пробоину и убедиться, что новые частицы исчезают. Повторить после смерти и возвращения на базу. Расход кислорода и таймер удушья остаются у владельца костюма.
++
++Headless-проверка включения и выключения эффекта доступна в `tests/network_suit_leak_check.tscn`.
++
++## Положение сетевого тела при смерти
++
++На ровном полу и склоне проверить смерть обоих участников по очереди. Наблюдатель должен видеть падение модели от уровня ног. После возвращения на базу проверить положение стоящего аватара. Привязку рига и сброс позы проверяет `tests/network_avatar_ground_check.tscn`.
++
++## Спавн двойника на загруженном полу
++
++Создать двойника далеко от лифта, вернуться на базу и снова войти в шахту. Подойти к месту гибели, проверить положение двойника у хоста и клиента. Отойти до выгрузки чанка и вернуться. Проверить двойника на склоне и рядом с выкопанной стеной. Тест ожидания загрузки и повторного выравнивания запускается сценой `tests/zombie_ground_spawn_check.tscn`.
++
++## Предметы при смерти и загрузка пола
++
++На границе чанков погибнуть с предметами в руках. Проверить их доступность у хоста и клиента после выгрузки и повторной загрузки чанка. Ожидание пола и возобновление физики проверяет `tests/death_drop_floor_check.tscn`.
++
++## Маяк двойника
++
++Создать двойника, вернуться в шахту вдвоём и проверить направление и расстояние на HUD обоих игроков. Разойтись ближе к разным двойникам, затем уничтожить ближайшего и проверить переключение или исчезновение маяка. Повторить для двойника в незагруженном у клиента чанке и после перехода на базу. Передачу позиции и отсутствия цели между двумя процессами проверяет `tests/network_doppel_beacon_check.tscn` с аргументами `--host` и `--guest`.
+diff --git a/scripts/data/game_db.gd b/scripts/data/game_db.gd
+index e9e3bb1..0c68cae 100644
+--- a/scripts/data/game_db.gd
++++ b/scripts/data/game_db.gd
+@@ -325,6 +325,19 @@ func validate_all() -> PackedStringArray:
+ 				errors.append("Уровень %s: неизвестная руда %s='%s'" % [lk, ore_field, oid])
+ 
+ 	var stat_buffs: Dictionary = (player_rpg.get("buffs", {}) as Dictionary).get("stat_buffs", {})
++	var effects: Dictionary = player_rpg.get("status_effects", {})
++	for effect_id: String in effects:
++		var effect: Variant = effects[effect_id]
++		if not (effect is Dictionary):
++			errors.append("player_rpg.json: неверный эффект '%s'" % effect_id)
++			continue
++		var duration: float = float(effect.get("duration_sec", 0.0))
++		if not is_finite(duration) or duration <= 0.0:
++			errors.append("player_rpg.json: неверная длительность эффекта '%s'" % effect_id)
++		if effect.get("reapply", "") not in ["refresh", "extend"]:
++			errors.append("player_rpg.json: неверное правило повторного применения '%s'" % effect_id)
++		if str(effect.get("name_key", "")).is_empty() or str(effect.get("description_key", "")).is_empty():
++			errors.append("player_rpg.json: нет локализации эффекта '%s'" % effect_id)
+ 	for buff_id: String in stat_buffs:
+ 		var definition: Variant = stat_buffs[buff_id]
+ 		if not (definition is Dictionary):
+@@ -342,7 +355,7 @@ func validate_all() -> PackedStringArray:
+ 	for item_id: String in (items_db.get("items", {}) as Dictionary):
+ 		var item: Dictionary = items_db["items"][item_id]
+ 		var buff_id: String = str(item.get("buff_id", ""))
+-		if not buff_id.is_empty() and not stat_buffs.has(buff_id):
++		if not buff_id.is_empty() and not effects.has(buff_id):
+ 			errors.append("Предмет '%s': неизвестный бафф '%s'" % [item_id, buff_id])
+ 
+ 	errors.append_array(_validate_noise_dread())
+diff --git a/scripts/enemies/player_zombie.gd b/scripts/enemies/player_zombie.gd
+index 5eb6eaa..4dc931c 100644
+--- a/scripts/enemies/player_zombie.gd
++++ b/scripts/enemies/player_zombie.gd
+@@ -41,6 +41,8 @@ var _zone_mat: ShaderMaterial
+ var _gas_particles: GPUParticles3D
+ var _blink_t: float = 0.0
+ var _zone_active: bool = true
++var _waiting_for_ground: bool = false
++var _ground_retry_timer: float = 0.0
+ 
+ signal doppelganger_killed(level_num: int)
+ var _ambient_glow: OmniLight3D
+@@ -431,7 +433,49 @@ func _drop_orphan_backpack_items() -> void:
+ # ═══════════════════════════════════════════════════════════════
+ #  Рывок на стамине
+ # ═══════════════════════════════════════════════════════════════
++func prepare_ground_spawn() -> void:
++	_waiting_for_ground = true
++	_ground_retry_timer = 0.0
++	if _model != null:
++		_model.visible = false
++	_try_align_to_ground()
++
++
++func is_waiting_for_ground() -> bool:
++	return _waiting_for_ground
++
++
++func _try_align_to_ground() -> bool:
++	if world_manager == null or not is_instance_valid(world_manager):
++		return false
++	var point: Variant = world_manager.find_active_ground_spawn(global_position, 0.38)
++	if not (point is Vector3):
++		return false
++	var ground: Vector3 = point
++	global_position = ground + Vector3.UP * spawn_height
++	home_position = global_position
++	velocity = Vector3.ZERO
++	_waiting_for_ground = false
++	if _model != null:
++		_model.visible = true
++	return true
++
++
+ func _physics_process(delta: float) -> void:
++	if state == State.DEAD:
++		return
++	if not is_network_puppet and world_manager != null and is_instance_valid(world_manager):
++		if not world_manager.has_active_floor_at(global_position):
++			_waiting_for_ground = true
++			if _model != null:
++				_model.visible = false
++		if _waiting_for_ground:
++			_ground_retry_timer -= delta
++			if _ground_retry_timer <= 0.0:
++				_ground_retry_timer = 0.5
++				if _try_align_to_ground() and net_id <= 0:
++					world_manager._publish_enemy_spawn(self)
++			return
+ 	if state != State.DEAD:
+ 		_update_sprint_state(delta)
+ 	super._physics_process(delta)
+@@ -470,7 +514,7 @@ func _play_strike_fx(hit: bool) -> void:
+ #  Кадровая логика: фонарик, анимация, заражённая зона
+ # ═══════════════════════════════════════════════════════════════
+ func _process(delta: float) -> void:
+-	if state == State.DEAD:
++	if state == State.DEAD or _waiting_for_ground:
+ 		return
+ 	_strike_anim_t = maxf(0.0, _strike_anim_t - delta)
+ 	_blink_t += delta
+@@ -567,6 +611,9 @@ func apply_dismembered_corpse_visuals() -> void:
+ 
+ 
+ func restore_as_corpse(pos: Vector3, yaw: float, slots: Array[Dictionary]) -> void:
++	_waiting_for_ground = false
++	if _model != null:
++		_model.visible = true
+ 	_zone_active = false
+ 	visible = true
+ 	if _rig:
+diff --git a/scripts/items/world_pickup.gd b/scripts/items/world_pickup.gd
+index 9ff57c0..82b5ac1 100644
+--- a/scripts/items/world_pickup.gd
++++ b/scripts/items/world_pickup.gd
+@@ -11,6 +11,8 @@ var network_reserved: bool = false
+ var _network_sync_elapsed: float = 0.0
+ var _network_quiet_elapsed: float = 0.0
+ var _network_settled: bool = false
++var ground_world: WorldManager
++var _waiting_for_floor: bool = false
+ const NETWORK_SYNC_INTERVAL: float = 0.10
+ const NETWORK_SETTLE_LINEAR_SPEED: float = 0.08
+ const NETWORK_SETTLE_ANGULAR_SPEED: float = 0.12
+@@ -36,6 +38,9 @@ func _ready() -> void:
+ 	if Net.mode == Net.MODE_CLIENT and net_id > 0:
+ 		freeze = true
+ 		set_process(false)
++	elif ground_world != null and not ground_world.has_active_floor_at(global_position):
++		_waiting_for_floor = true
++		freeze = true
+ 
+ 	# Первое касание пола/поверхности — звук по покрытию ног
+ 	contact_monitor = true
+@@ -52,6 +57,27 @@ func _ready() -> void:
+ 	_apply_highlight_overlay()
+ 
+ 
++func _physics_process(_delta: float) -> void:
++	if ground_world == null or not is_instance_valid(ground_world):
++		return
++	if not ground_world.has_active_floor_at(global_position):
++		if not _waiting_for_floor:
++			_waiting_for_floor = true
++			freeze = true
++		return
++	if _waiting_for_floor:
++		var pos: Vector3 = global_position
++		pos.y = maxf(pos.y, ground_world.get_floor_height_at(pos) + 0.25)
++		global_position = pos
++		linear_velocity = Vector3.ZERO
++		angular_velocity = Vector3.ZERO
++		_waiting_for_floor = false
++		_network_settled = false
++		_network_quiet_elapsed = 0.0
++		freeze = false
++		sleeping = false
++
++
+ func _build_pickup_visual() -> void:
+ 	if item_data != null and item_data.item_type == ItemData.ItemType.FLARE:
+ 		var flare_rig: Dictionary = FlareVisual.build_visual(self, 0.85, false, 0.0, false)
+@@ -113,6 +139,8 @@ func set_hover_state(hovered: bool, in_range: bool) -> void:
+ 
+ 
+ func _process(delta: float) -> void:
++	if _waiting_for_floor:
++		return
+ 	if Net.mode == Net.MODE_HOST and net_id > 0 and not _network_settled:
+ 		_network_sync_elapsed += delta
+ 		if _network_sync_elapsed >= NETWORK_SYNC_INTERVAL:
+diff --git a/scripts/main.gd b/scripts/main.gd
+index 5b9d924..0a41ed1 100644
+--- a/scripts/main.gd
++++ b/scripts/main.gd
+@@ -11,6 +11,12 @@ const CLIENT_CHEST_RECOVERY = preload("res://scripts/save/client_chest_inventory
+ var players: Dictionary = {}
+ var network_player_spawner: Node = null
+ var _network_pose_timer: float = 0.0
++const DOPPEL_BEACON_INTERVAL: float = 0.5
++const DOPPEL_BEACON_TIMEOUT_MS: int = 3000
++var _doppel_beacon_timer: float = 0.0
++var _remote_doppel_beacon: Vector3 = Vector3.INF
++var _remote_doppel_beacon_level: int = 0
++var _remote_doppel_beacon_ms: int = 0
+ var _network_world_props = preload("res://scripts/networking/network_world_props.gd").new()
+ var _network_pickup_transactions = preload("res://scripts/networking/network_pickup_transactions.gd").new()
+ var _network_corpse_transactions = preload("res://scripts/networking/network_corpse_transactions.gd").new()
+@@ -98,6 +104,7 @@ var loading_screen: LoadingScreenUI
+ var death_screen: DeathScreenUI
+ var _is_player_dead: bool = false
+ var _death_report_pending: bool = false
++var _network_death_owner_ready: bool = false
+ var _pending_death_pos: Vector3 = Vector3.ZERO
+ var _pending_wake_fx: bool = false
+ 
+@@ -172,6 +179,7 @@ func _ready() -> void:
+ 	Net.enemy_snapshot_requested.connect(_on_network_enemy_snapshot_requested)
+ 	Net.enemy_snapshot_received.connect(_on_network_enemy_snapshot_received)
+ 	Net.enemy_states_received.connect(_on_network_enemy_states_received)
++	Net.doppel_beacon_received.connect(_on_network_doppel_beacon_received)
+ 	Net.enemy_damaged_received.connect(_on_network_enemy_damaged_received)
+ 	Net.enemy_died_received.connect(_on_network_enemy_died_received)
+ 	Net.enemy_kill_xp_received.connect(_on_network_enemy_kill_xp_received)
+@@ -282,6 +290,7 @@ func _ready() -> void:
+ 	top_buff_bar.name = "TopBuffBarUI"
+ 	ui_layer.add_child(top_buff_bar)
+ 	top_buff_bar.bind_sources(player.survival, inv, player.stats)
++	player.survival.buffs_changed.connect(_on_personal_effects_changed)
+ 	lift_beacon.name = "LiftBeaconUI"
+ 	lift_beacon.process_mode = Node.PROCESS_MODE_PAUSABLE
+ 	ui_layer.add_child(lift_beacon)
+@@ -339,7 +348,8 @@ func _ready() -> void:
+ 
+ 	build_toggle_btn = Button.new()
+ 	build_toggle_btn.name = "BuildToggleButton"
+-	build_toggle_btn.text = "Стройка [B]"
++	build_toggle_btn.text = GameDB.t("HUD_BUILD", "Стройка [B]")
++	GameDB.locale_changed.connect(_refresh_build_label)
+ 	build_toggle_btn.focus_mode = Control.FOCUS_NONE
+ 	build_toggle_btn.visible = false
+ 	build_toggle_btn.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+@@ -374,8 +384,6 @@ func _ready() -> void:
+ 	death_screen.respawn_requested.connect(_on_death_respawn_requested)
+ 	death_screen.main_menu_requested.connect(_on_death_main_menu_requested)
+ 	ui_layer.add_child(death_screen)
+-	if player.survival:
+-		player.survival.suffocation_changed.connect(death_screen.update_suffocation)
+ 
+ 	save_menu = SaveMenuUI.new()
+ 	save_menu.name = "SaveMenuUI"
+@@ -569,9 +577,14 @@ const GUEST_PROFILE_INTERVAL: float = 3.0
+ var _guest_profile_timer: float = 0.0
+ 
+ 
++func _on_personal_effects_changed(_effects: Dictionary) -> void:
++	if _session_active and Net.is_client() and not _is_transitioning and not _is_player_dead:
++		_checkpoint_client_inventory_at_safe_point()
++
++
+ func _submit_guest_profile() -> void:
+ 	if not _session_active or not Net.is_client() or player == null or player.inventory == null \
+-			or player.stats == null or player.survival == null or _is_player_dead:
++			or player.stats == null or player.survival == null or (_is_player_dead and not _network_death_owner_ready):
+ 		return
+ 	var world_id: String = Net.client_chest_world_id
+ 	if world_id.is_empty() or save_manager.data.get("world_id", "") != world_id:
+@@ -579,7 +592,7 @@ func _submit_guest_profile() -> void:
+ 	for record: Dictionary in Net.get_unresolved_base_chest_transactions().values():
+ 		if record.get("world_id", world_id) == world_id:
+ 			return
+-	if not CLIENT_CHEST_RECOVERY.save_inventory_snapshot(save_manager, player.inventory, world_id):
++	if not CLIENT_CHEST_RECOVERY.save_inventory_snapshot(save_manager, player.inventory, world_id, player.survival):
+ 		return
+ 	save_manager.capture_player_stats(player.stats)
+ 	save_manager.capture_player_survival(player.survival)
+@@ -615,7 +628,7 @@ func _checkpoint_client_inventory_at_safe_point() -> void:
+ 				and operation.get("type", "") != "chest_withdraw":
+ 			return
+ 	var world_id: String = str(save_manager.data.get("world_id", ""))
+-	if not world_id.is_empty() and not CLIENT_CHEST_RECOVERY.save_inventory_snapshot(save_manager, player.inventory, world_id):
++	if not world_id.is_empty() and not CLIENT_CHEST_RECOVERY.save_inventory_snapshot(save_manager, player.inventory, world_id, player.survival):
+ 		push_warning("Client chest recovery: guest inventory safe-point checkpoint save failed")
+ 
+ 
+@@ -843,6 +856,9 @@ func _start_loaded_game(restore_player_profile: bool) -> void:
+ 			var saved_inventory: Dictionary = checkpoint.get("player_inventory", {})
+ 			if not saved_inventory.is_empty():
+ 				save_manager.player_profile["player_inventory"] = saved_inventory.duplicate(true)
++				var saved_survival: Dictionary = checkpoint.get("player_survival", {})
++				if not saved_survival.is_empty():
++					save_manager.player_profile["player_survival"] = saved_survival.duplicate(true)
+ 		if player and player.inventory:
+ 			save_manager.restore_player_inventory(player.inventory)
+ 		if player and player.stats:
+@@ -1676,6 +1692,11 @@ func _update_lift_beacon(delta: float) -> void:
+ 	lift_beacon.update_receiver(delta, player, mine_return_pad, player.survival, player.get_camera(), tier, multiplier)
+ 
+ 
++func _refresh_build_label(_locale: String) -> void:
++	if build_toggle_btn != null:
++		build_toggle_btn.text = GameDB.t("HUD_BUILD", "Стройка [B]")
++
++
+ func _process(_delta: float) -> void:
+ 	if not _session_active:
+ 		return
+@@ -1702,7 +1723,7 @@ func _process(_delta: float) -> void:
+ 			var inv = player.inventory
+ 			var ore_fill: Vector2 = inv.get_ore_fill() if inv != null else Vector2.ZERO
+ 			var slag_fill: Vector2 = inv.get_slag_fill() if inv != null else Vector2.ZERO
+-			Net.send_player_pose(player.global_position, player.get_visual_yaw(), player.is_flashlight_on, player.velocity.length() > 0.15, int(player.call("_resolve_equipped_tool")), player.is_sneaking and not (player.survival != null and player.survival.is_sprinting), player.has_selected_pistol_battery(), inv != null and inv.ore_canister_slot.get("item") != null, ore_fill.x / maxf(ore_fill.y, 1.0), inv != null and inv.slag_canister_slot.get("item") != null, slag_fill.x / maxf(slag_fill.y, 1.0), inv != null and inv.backpack_equip_slot.get("item") != null, inv != null and inv.get_battery_fill().x > 0.0)
++			Net.send_player_pose(player.global_position, player.get_visual_yaw(), player.is_flashlight_on and (player.survival == null or player.survival.battery > 0.0), player.velocity.length() > 0.15, int(player.call("_resolve_equipped_tool")), player.is_sneaking and not (player.survival != null and player.survival.is_sprinting), player.has_selected_pistol_battery(), inv != null and inv.ore_canister_slot.get("item") != null, ore_fill.x / maxf(ore_fill.y, 1.0), inv != null and inv.slag_canister_slot.get("item") != null, slag_fill.x / maxf(slag_fill.y, 1.0), inv != null and inv.backpack_equip_slot.get("item") != null, inv != null and inv.get_battery_fill().x > 0.0, player.get_network_patch_progress(), player.survival != null and player.survival.breaches > 0)
+ 
+ 	if player and world_manager and current_level > 0:
+ 		var world_focus_positions: Array[Vector3] = [player.global_position]
+@@ -1723,6 +1744,7 @@ func _process(_delta: float) -> void:
+ 		surface_world.chunk_manager.update_around(player.global_position)
+ 
+ 	_sync_elevator_ui()
++	_tick_doppel_beacon(_delta)
+ 	_update_beacon()
+ 	if build_toggle_btn != null:
+ 		build_toggle_btn.visible = current_location == Location.BASE and base_world != null \
+@@ -2388,7 +2410,14 @@ func _on_death_respawn_requested() -> void:
+ 
+ 
+ func _on_death_main_menu_requested() -> void:
+-	if Net.mode != Net.MODE_OFFLINE or not _is_player_dead:
++	if not _is_player_dead:
++		return
++	if Net.mode != Net.MODE_OFFLINE:
++		if not _network_death_owner_ready:
++			return
++		_reset_to_main_menu(true)
++		_is_player_dead = false
++		_network_death_owner_ready = false
+ 		return
+ 	_is_player_dead = false
+ 	if death_screen:
+@@ -2410,6 +2439,11 @@ func _spawn_hand_drops(inv: InventoryComponent, death_pos: Vector3) -> void:
+ 		var r: float = randf_range(0.7, 1.4)
+ 		var dir := Vector3(cos(ang), 0.0, sin(ang))
+ 		var pos: Vector3 = death_pos + dir * r + Vector3(0.0, 0.5, 0.0)
++		var ground: Variant = world_manager.find_active_ground_spawn(pos, 0.18)
++		if not (ground is Vector3):
++			ground = world_manager.find_active_ground_spawn(death_pos, 0.18)
++		if ground is Vector3:
++			pos = (ground as Vector3) + Vector3.UP * 0.6
+ 		var vel: Vector3 = dir * 1.4 + Vector3(0.0, 1.5, 0.0)
+ 		world_manager.spawn_pickup(
+ 			item,
+@@ -2546,6 +2580,10 @@ func _heal_tunnels(level_num: int) -> void:
+ 
+ func _spawn_doppelgangers(level_num: int) -> void:
+ 	_live_doppelgangers.clear()
++	_remote_doppel_beacon = Vector3.INF
++	_remote_doppel_beacon_level = 0
++	_remote_doppel_beacon_ms = 0
++	_doppel_beacon_timer = 0.0
+ 	if world_manager == null or save_manager == null:
+ 		return
+ 	# Doppelgangers are persistent expedition entities: only the authority restores
+@@ -2601,10 +2639,8 @@ func _on_doppelganger_killed(zombie_node: PlayerZombie, spawn_key: String) -> vo
+ 		player.status_message.emit("Двойник уничтожен. Резонанс Сущности ослаб.", 3.0)
+ 
+ 
+-func _update_beacon() -> void:
+-	if hotbar == null:
+-		return
+-	var nearest: PlayerZombie = null
++func _nearest_doppel_position(origin: Vector3) -> Vector3:
++	var nearest: Vector3 = Vector3.INF
+ 	var best_dist: float = INF
+ 	var alive: Array[PlayerZombie] = []
+ 	for z in _live_doppelgangers:
+@@ -2613,13 +2649,53 @@ func _update_beacon() -> void:
+ 		if z.has_method("is_dead") and bool(z.call("is_dead")):
+ 			continue
+ 		alive.append(z)
+-		if player != null:
+-			var d: float = player.global_position.distance_to(z.global_position)
+-			if d < best_dist:
+-				best_dist = d
+-				nearest = z
++		var d: float = origin.distance_squared_to(z.global_position)
++		if d < best_dist:
++			best_dist = d
++			nearest = z.global_position
+ 	_live_doppelgangers = alive
+-	hotbar.update_beacon(nearest, player)
++	return nearest
++
++
++func _tick_doppel_beacon(delta: float) -> void:
++	if Net.mode != Net.MODE_HOST or not Net.handshake_complete \
++			or current_location != Location.MINE or network_player_spawner == null:
++		return
++	_doppel_beacon_timer -= delta
++	if _doppel_beacon_timer > 0.0:
++		return
++	_doppel_beacon_timer = DOPPEL_BEACON_INTERVAL
++	var avatars: Dictionary = network_player_spawner.get("avatars_by_peer")
++	for peer_raw in avatars:
++		var avatar: Node3D = avatars[peer_raw] as Node3D
++		if avatar == null or not is_instance_valid(avatar) or not bool(avatar.get("has_network_pose")) \
++				or bool(avatar.get("is_network_dead")):
++			continue
++		var origin: Vector3 = avatar.get("target_position")
++		if origin.is_finite():
++			Net.send_doppel_beacon(int(peer_raw), current_level, _nearest_doppel_position(origin))
++
++
++func _on_network_doppel_beacon_received(level: int, target_position: Vector3) -> void:
++	if current_location != Location.MINE or current_level != level or _is_transitioning:
++		return
++	_remote_doppel_beacon = target_position
++	_remote_doppel_beacon_level = level
++	_remote_doppel_beacon_ms = Time.get_ticks_msec()
++
++
++func _update_beacon() -> void:
++	if hotbar == null:
++		return
++	var target: Vector3 = Vector3.INF
++	if player != null and current_location == Location.MINE:
++		if Net.mode == Net.MODE_CLIENT:
++			if _remote_doppel_beacon_level == current_level \
++					and Time.get_ticks_msec() - _remote_doppel_beacon_ms < DOPPEL_BEACON_TIMEOUT_MS:
++				target = _remote_doppel_beacon
++		else:
++			target = _nearest_doppel_position(player.global_position)
++	hotbar.update_beacon(target, player)
+ 
+ 
+ func _apply_progression() -> void:
+@@ -3268,7 +3344,7 @@ func _prepare_client_chest_payment(operation: Dictionary) -> bool:
+ 	var previous: Dictionary = save_manager.player_profile["player_inventory"].duplicate(true)
+ 	_applying_client_chest_recovery = true
+ 	RESOURCE_PAYMENT.apply(plan, inventory, null)
+-	var saved: bool = CLIENT_CHEST_RECOVERY.commit_inventory(save_manager, inventory, str(operation["operation_id"]), Net.client_chest_world_id, 1)
++	var saved: bool = CLIENT_CHEST_RECOVERY.commit_inventory(save_manager, inventory, str(operation["operation_id"]), Net.client_chest_world_id, 1, player.survival)
+ 	if not saved:
+ 		save_manager.player_profile["player_inventory"] = previous
+ 		save_manager.restore_player_inventory(inventory)
+@@ -3306,7 +3382,7 @@ func _reconcile_workbench_craft(operation_id: String, operation: Dictionary, acc
+ 		if inventory.add_item(item, entry["count"], entry["meta"]) != 0:
+ 			granted = false
+ 			break
+-	var saved: bool = granted and CLIENT_CHEST_RECOVERY.commit_inventory(save_manager, inventory, operation_id, Net.client_chest_world_id)
++	var saved: bool = granted and CLIENT_CHEST_RECOVERY.commit_inventory(save_manager, inventory, operation_id, Net.client_chest_world_id, 0, player.survival)
+ 	if not saved:
+ 		save_manager.player_profile["player_inventory"] = previous
+ 		save_manager.restore_player_inventory(inventory)
+@@ -3339,7 +3415,7 @@ func _prepare_client_chest_deposit(operation: Dictionary) -> bool:
+ 		inventory._relink_or_clear_empty_ref(container, index, item.id)
+ 	else:
+ 		slot["count"] = count - amount
+-	var saved: bool = CLIENT_CHEST_RECOVERY.commit_inventory(save_manager, inventory, str(operation["operation_id"]), Net.client_chest_world_id, amount)
++	var saved: bool = CLIENT_CHEST_RECOVERY.commit_inventory(save_manager, inventory, str(operation["operation_id"]), Net.client_chest_world_id, amount, player.survival)
+ 	if not saved:
+ 		save_manager.player_profile["player_inventory"] = previous
+ 		save_manager.restore_player_inventory(inventory)
+@@ -3461,7 +3537,7 @@ func _on_network_base_chest_operations_reconciled(owner_id: String, resolved_ope
+ 			_applying_client_chest_recovery = false
+ 			manual_count += 1
+ 			continue
+-		if CLIENT_CHEST_RECOVERY.commit_inventory(save_manager, player.inventory, operation_id, Net.client_chest_world_id, remaining):
++		if CLIENT_CHEST_RECOVERY.commit_inventory(save_manager, player.inventory, operation_id, Net.client_chest_world_id, remaining, player.survival):
+ 			if remaining == 0:
+ 				safely_reconciled.append(operation_id)
+ 			else:
+@@ -3540,8 +3616,8 @@ func _on_base_chest_changed() -> void:
+ 	elif Net.mode == Net.MODE_CLIENT:
+ 		Net.request_base_chest_change(snapshot, _base_chest_revision)
+ 
+-func _on_network_player_pose_received(peer_id: int, stamp: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool, pistol_battery_present: bool, has_ore_canister: bool, ore_fill_ratio: float, has_slag_canister: bool, slag_fill_ratio: float, has_backpack: bool, suit_powered: bool) -> void:
+-	_network_session_events.player_pose_received(self, peer_id, stamp, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered)
++func _on_network_player_pose_received(peer_id: int, stamp: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool, pistol_battery_present: bool, has_ore_canister: bool, ore_fill_ratio: float, has_slag_canister: bool, slag_fill_ratio: float, has_backpack: bool, suit_powered: bool, patch_progress: float, suit_leaking: bool) -> void:
++	_network_session_events.player_pose_received(self, peer_id, stamp, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered, patch_progress, suit_leaking)
+ 
+ func _on_network_peer_left(peer_id: int) -> void:
+ 	# Chest request IDs are scoped to a connected peer. Drop that peer's
+diff --git a/scripts/networking/network_manager.gd b/scripts/networking/network_manager.gd
+index b6a0de4..a8ed817 100644
+--- a/scripts/networking/network_manager.gd
++++ b/scripts/networking/network_manager.gd
+@@ -34,7 +34,7 @@ var authoritative_level: int = -1
+ var pending_death_peers: Dictionary = {}
+ var confirmed_death_peers: Dictionary = {}
+ 
+-const PROTOCOL_VERSION: int = 38
++const PROTOCOL_VERSION: int = 41
+ const GuestMotionBudget = preload("res://scripts/networking/net_guest_motion_budget.gd")
+ var _guest_motion_by_peer: Dictionary = {}
+ var GAME_VERSION: String = str(ProjectSettings.get_setting("application/config/version", "0.0.1"))
+@@ -45,6 +45,7 @@ var local_name: String = "Player"
+ var _handshake_started_ms: int = 0
+ var _handshake_deadline_by_peer: Dictionary = {}
+ var _peer_uuid_by_id: Dictionary = {}
++var _waiting_for_disconnect: Dictionary = {}
+ var _peer_name_by_id: Dictionary = {}
+ var _guest_profile_received_at: Dictionary = {}
+ const MAX_GUEST_PROFILE_BYTES: int = 64 * 1024
+@@ -107,6 +108,7 @@ signal enemy_despawn_received(net_id: int, reason: String)
+ signal enemy_snapshot_requested(peer_id: int)
+ signal enemy_snapshot_received(enemies: Array)
+ signal enemy_states_received(sequence: int, states: Array)
++signal doppel_beacon_received(level: int, target_position: Vector3)
+ signal enemy_died_received(net_id: int, enemy_id: String, spawn_key: String, position: Vector3, yaw: float, dismembered: bool)
+ signal enemy_kill_xp_received(enemy_id: String, xp_reward: int)
+ signal enemy_combat_request_received(peer_id: int, request_id: int, attack_type: String, payload: Dictionary)
+@@ -123,7 +125,7 @@ var _last_noise_request_by_peer: Dictionary = {}
+ var _last_sound_request_by_peer: Dictionary = {}
+ var _last_laser_shot_by_peer: Dictionary = {}
+ var _last_tool_loop_request_by_peer: Dictionary = {}
+-signal player_pose_received(peer_id: int, stamp: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool, pistol_battery_present: bool, has_ore_canister: bool, ore_fill_ratio: float, has_slag_canister: bool, slag_fill_ratio: float, has_backpack: bool, suit_powered: bool)
++signal player_pose_received(peer_id: int, stamp: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool, pistol_battery_present: bool, has_ore_canister: bool, ore_fill_ratio: float, has_slag_canister: bool, slag_fill_ratio: float, has_backpack: bool, suit_powered: bool, patch_progress: float, suit_leaking: bool)
+ signal player_death_report_received(peer_id: int, death_position: Vector3, location: int, level: int, inventory_snapshot: Dictionary)
+ signal player_death_confirmed(peer_id: int, death_position: Vector3, location: int, level: int)
+ signal player_death_owner_committed(peer_id: int)
+@@ -399,6 +401,7 @@ func leave_session() -> void:
+ 	_handshake_started_ms = 0
+ 	_handshake_deadline_by_peer.clear()
+ 	_peer_uuid_by_id.clear()
++	_waiting_for_disconnect.clear()
+ 	_peer_name_by_id.clear()
+ 	_guest_profile_received_at.clear()
+ 	_last_chest_transaction_request_by_peer.clear()
+@@ -441,6 +444,9 @@ func leave_session() -> void:
+ 
+ 
+ func _on_peer_connected(peer_id: int) -> void:
++	if mode == MODE_HOST and multiplayer_peer is ENetMultiplayerPeer:
++		var connection := (multiplayer_peer as ENetMultiplayerPeer).get_peer(peer_id)
++		connection.set_timeout(16, 2000, 4000)
+ 	connected_peers[peer_id] = true
+ 	_handshake_deadline_by_peer[peer_id] = Time.get_ticks_msec() + HANDSHAKE_TIMEOUT_MS
+ 	peer_joined.emit(peer_id)
+@@ -454,6 +460,7 @@ func _on_peer_disconnected(peer_id: int) -> void:
+ 	handshake_peers.erase(peer_id)
+ 	_handshake_deadline_by_peer.erase(peer_id)
+ 	_peer_uuid_by_id.erase(peer_id)
++	_waiting_for_disconnect.erase(peer_id)
+ 	_peer_name_by_id.erase(peer_id)
+ 	_guest_profile_received_at.erase(peer_id)
+ 	_last_chest_transaction_request_by_peer.erase(peer_id)
+@@ -562,7 +569,19 @@ func _rpc_handshake_request(info: Dictionary) -> void:
+ 	var sender_id: int = multiplayer.get_remote_sender_id()
+ 	if sender_id <= 1 or not connected_peers.has(sender_id):
+ 		return
++	if handshake_peers.has(sender_id) or _waiting_for_disconnect.has(sender_id):
++		return
+ 	var rejection: String = _validate_handshake(sender_id, info)
++	if rejection == "duplicate_player" and info.get("uuid") != local_uuid:
++		var ticket := RefCounted.new()
++		_waiting_for_disconnect[sender_id] = ticket
++		var deadline: int = Time.get_ticks_msec() + 4200
++		while rejection == "duplicate_player" and Time.get_ticks_msec() < deadline:
++			await get_tree().create_timer(0.1).timeout
++			if _waiting_for_disconnect.get(sender_id) != ticket or mode != MODE_HOST:
++				return
++			rejection = _validate_handshake(sender_id, info)
++		_waiting_for_disconnect.erase(sender_id)
+ 	if not rejection.is_empty():
+ 		_rpc_handshake_response.rpc_id(sender_id, false, PROTOCOL_VERSION, rejection, 0)
+ 		handshake_rejected.emit(sender_id, rejection)
+@@ -669,16 +688,16 @@ func _accept_guest_motion(peer_id: int, position: Vector3, stamp: int) -> bool:
+ 	return budget.accept(position, stamp)
+ 
+ 
+-func send_player_pose(world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool = false, pistol_battery_present: bool = false, has_ore_canister: bool = false, ore_fill_ratio: float = 0.0, has_slag_canister: bool = false, slag_fill_ratio: float = 0.0, has_backpack: bool = false, suit_powered: bool = false) -> void:
++func send_player_pose(world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool = false, pistol_battery_present: bool = false, has_ore_canister: bool = false, ore_fill_ratio: float = 0.0, has_slag_canister: bool = false, slag_fill_ratio: float = 0.0, has_backpack: bool = false, suit_powered: bool = false, patch_progress: float = -1.0, suit_leaking: bool = false) -> void:
+ 	if mode == MODE_OFFLINE or not handshake_complete:
+ 		return
+ 	if mode == MODE_HOST:
+-		_send_to_ready_peers(_rpc_replicate_player_pose, [1, raid.motion_epoch, Time.get_ticks_msec(), world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered])
++		_send_to_ready_peers(_rpc_replicate_player_pose, [1, raid.motion_epoch, Time.get_ticks_msec(), world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered, patch_progress, suit_leaking])
+ 	elif mode == MODE_CLIENT:
+-		_rpc_submit_player_pose.rpc_id(1, raid.motion_epoch, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered)
++		_rpc_submit_player_pose.rpc_id(1, raid.motion_epoch, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered, patch_progress, suit_leaking)
+ 
+ @rpc("any_peer", "call_remote", "unreliable_ordered", 4)
+-func _rpc_submit_player_pose(epoch: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool, pistol_battery_present: bool, has_ore_canister: bool, ore_fill_ratio: float, has_slag_canister: bool, slag_fill_ratio: float, has_backpack: bool, suit_powered: bool = false) -> void:
++func _rpc_submit_player_pose(epoch: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool, pistol_battery_present: bool, has_ore_canister: bool, ore_fill_ratio: float, has_slag_canister: bool, slag_fill_ratio: float, has_backpack: bool, suit_powered: bool = false, patch_progress: float = -1.0, suit_leaking: bool = false) -> void:
+ 	if mode != MODE_HOST:
+ 		return
+ 	var sender_id: int = multiplayer.get_remote_sender_id()
+@@ -686,17 +705,20 @@ func _rpc_submit_player_pose(epoch: int, world_position: Vector3, yaw: float, fl
+ 			or not world_position.is_finite() or not is_finite(yaw):
+ 		return
+ 	var stamp: int = Time.get_ticks_msec()
++	if not is_finite(patch_progress) or patch_progress < -1.0 or patch_progress > 1.0:
++		return
+ 	if confirmed_death_peers.has(sender_id) or not _accept_guest_motion(sender_id, world_position, stamp):
+ 		return
+ 	# Host also needs to apply the client pose locally; rpc() only sends to remote peers.
+-	player_pose_received.emit(sender_id, stamp, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered)
+-	_send_to_ready_peers(_rpc_replicate_player_pose, [sender_id, epoch, stamp, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered])
++	player_pose_received.emit(sender_id, stamp, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered, patch_progress, suit_leaking)
++	_send_to_ready_peers(_rpc_replicate_player_pose, [sender_id, epoch, stamp, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered, patch_progress, suit_leaking])
+ 
+ @rpc("authority", "call_remote", "unreliable_ordered", 4)
+-func _rpc_replicate_player_pose(peer_id: int, epoch: int, stamp: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool, pistol_battery_present: bool, has_ore_canister: bool, ore_fill_ratio: float, has_slag_canister: bool, slag_fill_ratio: float, has_backpack: bool, suit_powered: bool = false) -> void:
+-	if mode != MODE_CLIENT or epoch != raid.motion_epoch or raid.in_barrier():
++func _rpc_replicate_player_pose(peer_id: int, epoch: int, stamp: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool, pistol_battery_present: bool, has_ore_canister: bool, ore_fill_ratio: float, has_slag_canister: bool, slag_fill_ratio: float, has_backpack: bool, suit_powered: bool = false, patch_progress: float = -1.0, suit_leaking: bool = false) -> void:
++	if mode != MODE_CLIENT or epoch != raid.motion_epoch or raid.in_barrier() \
++			or not is_finite(patch_progress) or patch_progress < -1.0 or patch_progress > 1.0:
+ 		return
+-	player_pose_received.emit(peer_id, stamp, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered)
++	player_pose_received.emit(peer_id, stamp, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered, patch_progress, suit_leaking)
+ 
+ 
+ 
+@@ -1216,6 +1238,22 @@ func _rpc_enemy_states(epoch: int, stamp: int, sequence: int, states: Array) ->
+ 	enemy_states_received.emit(sequence, states)
+ 
+ 
++func send_doppel_beacon(peer_id: int, level: int, target_position: Vector3) -> void:
++	if mode != MODE_HOST or not _is_ready_sender(peer_id) or raid.in_barrier() or level < 1:
++		return
++	var has_target: bool = target_position.is_finite()
++	_rpc_doppel_beacon.rpc_id(peer_id, raid.motion_epoch, level, has_target,
++		target_position if has_target else Vector3.ZERO)
++
++
++@rpc("authority", "call_remote", "unreliable", 1)
++func _rpc_doppel_beacon(epoch: int, level: int, has_target: bool, target_position: Vector3) -> void:
++	if mode != MODE_CLIENT or epoch != raid.motion_epoch or raid.in_barrier() \
++			or level < 1 or (has_target and not target_position.is_finite()):
++		return
++	doppel_beacon_received.emit(level, target_position if has_target else Vector3.INF)
++
++
+ 
+ # T-53: client noises are relayed to the host; only the host distributes them to AI.
+ func request_noise(position: Vector3, noise_id: String, multiplier: float = 1.0) -> void:
+diff --git a/scripts/networking/network_player_avatar.gd b/scripts/networking/network_player_avatar.gd
+index 63179ef..28cc2e9 100644
+--- a/scripts/networking/network_player_avatar.gd
++++ b/scripts/networking/network_player_avatar.gd
+@@ -1,11 +1,16 @@
+ extends Node3D
+ ## Визуальный сетевой персонаж без локального управления и игровой симуляции.
+ 
++# Центр сетевой позиции совпадает с центром капсулы player.tscn высотой 1,6 м.
++const CAPSULE_HALF_HEIGHT: float = 0.8
++
+ @onready var visuals: Node3D = $Visuals
+ @onready var flashlight: SpotLight3D = $Visuals/Flashlight
+ @onready var flashlight_spill: SpotLight3D = $Visuals/FlashlightSpill
+ 
+ var model_rig: PlayerModelRig
++var _remote_patch_item: ItemData
++var _leak_particles: GPUParticles3D
+ var peer_id: int = 0
+ var move_speed: float = 3.5
+ var velocity: Vector3 = Vector3.ZERO
+@@ -19,6 +24,7 @@ var target_pistol_battery_present: bool = false
+ var has_network_pose: bool = false
+ var is_network_dead: bool = false
+ var _network_audio_loops: Dictionary = {}
++var _flashlight_reference_energy: float = 1.0
+ 
+ 
+ func set_network_audio_loop(loop_id: String, active: bool) -> void:
+@@ -77,17 +83,21 @@ func get_stealth_close_sense_mult() -> float:
+ 
+ 
+ func _ready() -> void:
++	_leak_particles = preload("res://scripts/player/suit_leak_vfx.gd").create()
++	visuals.add_child(_leak_particles)
+ 	model_rig = PlayerModelRigGLB.new()
+ 	model_rig.name = "RemoteModelRig"
+ 	# Match the local PlayerModelRig origin: CharacterBody3D is centered on its capsule.
+-	model_rig.position = Vector3(0.0, -0.8, 0.0)
++	model_rig.position = Vector3(0.0, -CAPSULE_HALF_HEIGHT, 0.0)
+ 	visuals.add_child(model_rig)
++	_flashlight_reference_energy = flashlight.light_energy
+ 	model_rig.set_suit_powered(target_suit_powered)
++	model_rig.sync_headlamp(flashlight, _flashlight_reference_energy)
+ 
+ var _motion := preload("res://scripts/networking/net_motion_buffer.gd").new()
+ 
+ 
+-func apply_network_pose(world_position: Vector3, yaw: float, flashlight_on: bool = true, moving: bool = false, equipped_tool: int = PlayerModelRig.EquippedTool.NONE, sneaking: bool = false, pistol_battery_present: bool = false, has_ore_canister: bool = false, ore_fill_ratio: float = 0.0, has_slag_canister: bool = false, slag_fill_ratio: float = 0.0, has_backpack: bool = false, stamp: int = -1, suit_powered: bool = false) -> void:
++func apply_network_pose(world_position: Vector3, yaw: float, flashlight_on: bool = true, moving: bool = false, equipped_tool: int = PlayerModelRig.EquippedTool.NONE, sneaking: bool = false, pistol_battery_present: bool = false, has_ore_canister: bool = false, ore_fill_ratio: float = 0.0, has_slag_canister: bool = false, slag_fill_ratio: float = 0.0, has_backpack: bool = false, stamp: int = -1, suit_powered: bool = false, patch_progress: float = -1.0, suit_leaking: bool = false) -> void:
+ 	if is_network_dead:
+ 		return
+ 	if stamp < 0:
+@@ -101,11 +111,22 @@ func apply_network_pose(world_position: Vector3, yaw: float, flashlight_on: bool
+ 	target_equipped_tool = equipped_tool
+ 	target_sneaking = sneaking
+ 	target_pistol_battery_present = pistol_battery_present
++	if _leak_particles != null and _leak_particles.emitting != suit_leaking:
++		_leak_particles.emitting = suit_leaking
+ 	flashlight.visible = flashlight_on
+ 	flashlight_spill.visible = flashlight_on
+ 	if model_rig != null:
++		model_rig.sync_headlamp(flashlight, _flashlight_reference_energy)
+ 		model_rig.set_suit_powered(suit_powered)
+ 		model_rig.set_equipped_tool(equipped_tool as PlayerModelRig.EquippedTool)
++		if is_finite(patch_progress) and patch_progress >= 0.0 and patch_progress <= 1.0:
++			if _remote_patch_item == null:
++				_remote_patch_item = GameDB.make_item_data("patch_kit")
++			model_rig.set_action_anim(PlayerModelRig.ActionAnim.PATCH_SUIT, patch_progress)
++			model_rig.set_held_item(_remote_patch_item)
++		else:
++			model_rig.set_held_item(null)
++			model_rig.set_action_anim(PlayerModelRig.ActionAnim.NONE)
+ 		model_rig.set_pistol_battery_visible(pistol_battery_present)
+ 		model_rig.set_back_containers(has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack)
+ 	if not has_network_pose:
+@@ -114,7 +135,7 @@ func apply_network_pose(world_position: Vector3, yaw: float, flashlight_on: bool
+ 		has_network_pose = true
+ 
+ func _process(delta: float) -> void:
+-	if not has_network_pose:
++	if not has_network_pose or is_network_dead:
+ 		return
+ 	var old_position: Vector3 = global_position
+ 	var pose: Dictionary = _motion.sample(Time.get_ticks_msec())
+@@ -151,20 +172,28 @@ func _update_network_loop_occlusion() -> void:
+ 
+ func apply_network_death(death_position: Vector3) -> void:
+ 	_stop_network_audio_loops()
++	if _leak_particles != null:
++		_leak_particles.emitting = false
+ 	_motion.clear()
+ 	is_network_dead = true
+ 	velocity = Vector3.ZERO
+ 	target_position = death_position
+ 	global_position = death_position
+ 	if model_rig != null:
++		model_rig.set_held_item(null)
++		model_rig.set_action_anim(PlayerModelRig.ActionAnim.NONE)
+ 		model_rig.set_suit_powered(false)
+-		model_rig.update_animation_v2(0.1, Vector3.ZERO, Vector3.FORWARD, false, true, 0.0)
+-	visuals.rotation.x = deg_to_rad(82.0)
++		# Падение происходит относительно ног, как у локального игрока.
++		model_rig.play_death_fall()
+ 	flashlight.visible = false
+ 	flashlight_spill.visible = false
++	if model_rig != null:
++		model_rig.sync_headlamp(flashlight, _flashlight_reference_energy)
+ 
+ 
+ func apply_network_revive(world_position: Vector3, yaw: float = 0.0) -> void:
++	if _leak_particles != null:
++		_leak_particles.emitting = false
+ 	_motion.clear()
+ 	is_network_dead = false
+ 	target_position = world_position
+@@ -174,8 +203,11 @@ func apply_network_revive(world_position: Vector3, yaw: float = 0.0) -> void:
+ 	visuals.rotation = Vector3(0.0, yaw, 0.0)
+ 	if model_rig != null:
+ 		model_rig.reset_death_pose()
++		model_rig.position = Vector3(0.0, -CAPSULE_HALF_HEIGHT, 0.0)
+ 		model_rig.set_suit_powered(target_suit_powered)
+ 		model_rig.set_equipped_tool(target_equipped_tool as PlayerModelRig.EquippedTool)
+ 		model_rig.set_pistol_battery_visible(target_pistol_battery_present)
+ 	flashlight.visible = target_flashlight_on
+ 	flashlight_spill.visible = target_flashlight_on
++	if model_rig != null:
++		model_rig.sync_headlamp(flashlight, _flashlight_reference_energy)
+diff --git a/scripts/networking/network_player_death_events.gd b/scripts/networking/network_player_death_events.gd
+index 9720259..880ab72 100644
+--- a/scripts/networking/network_player_death_events.gd
++++ b/scripts/networking/network_player_death_events.gd
+@@ -42,6 +42,7 @@ func death_confirmed(main, peer_id: int, death_pos: Vector3, location: int, leve
+ 	main._death_report_pending = false
+ 	if main._is_player_dead:
+ 		return
++	main._network_death_owner_ready = false
+ 	main._is_player_dead = true
+ 	main._pending_death_pos = death_pos
+ 	main._set_gameplay_active(false)
+@@ -61,6 +62,12 @@ func death_owner_committed(main, peer_id: int) -> void:
+ 		else:
+ 			main.player.survival.safe_zone = true
+ 		main.player.survival.reset_suit()
++	main._network_death_owner_ready = true
++	if main.death_screen != null:
++		main.death_screen.allow_spectator_exit()
++	if Net.is_client():
++		main._checkpoint_client_inventory_at_safe_point()
++		main._submit_guest_profile()
+ 
+ 
+ func report_rejected(main, peer_id: int, reason: String) -> void:
+diff --git a/scripts/networking/network_session_events.gd b/scripts/networking/network_session_events.gd
+index 034cbad..a11a5cf 100644
+--- a/scripts/networking/network_session_events.gd
++++ b/scripts/networking/network_session_events.gd
+@@ -106,6 +106,6 @@ func join_requested(main, address: String) -> void:
+ 	else:
+ 		main.save_menu.show_network_status("Не удалось подключиться (код %d)" % result)
+ 
+-func player_pose_received(main, peer_id: int, stamp: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool, pistol_battery_present: bool, has_ore_canister: bool, ore_fill_ratio: float, has_slag_canister: bool, slag_fill_ratio: float, has_backpack: bool, suit_powered: bool) -> void:
++func player_pose_received(main, peer_id: int, stamp: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool, pistol_battery_present: bool, has_ore_canister: bool, ore_fill_ratio: float, has_slag_canister: bool, slag_fill_ratio: float, has_backpack: bool, suit_powered: bool, patch_progress: float = -1.0, suit_leaking: bool = false) -> void:
+ 	if main.network_player_spawner != null and peer_id != main.get_tree().get_multiplayer().get_unique_id():
+-		main.network_player_spawner.call("update_remote_pose", peer_id, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, stamp, suit_powered)
++		main.network_player_spawner.call("update_remote_pose", peer_id, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, stamp, suit_powered, patch_progress, suit_leaking)
+diff --git a/scripts/networking/player_spawner.gd b/scripts/networking/player_spawner.gd
+index 024fabb..afaf69a 100644
+--- a/scripts/networking/player_spawner.gd
++++ b/scripts/networking/player_spawner.gd
+@@ -26,10 +26,10 @@ func spawn_remote_avatar(peer_id: int, world_position: Vector3 = Vector3.ZERO, y
+ 	avatars_by_peer[peer_id] = avatar
+ 	return avatar
+ 
+-func update_remote_pose(peer_id: int, world_position: Vector3, yaw: float, flashlight_on: bool = true, moving: bool = false, equipped_tool: int = 0, sneaking: bool = false, pistol_battery_present: bool = false, has_ore_canister: bool = false, ore_fill_ratio: float = 0.0, has_slag_canister: bool = false, slag_fill_ratio: float = 0.0, has_backpack: bool = false, stamp: int = -1, suit_powered: bool = false) -> void:
++func update_remote_pose(peer_id: int, world_position: Vector3, yaw: float, flashlight_on: bool = true, moving: bool = false, equipped_tool: int = 0, sneaking: bool = false, pistol_battery_present: bool = false, has_ore_canister: bool = false, ore_fill_ratio: float = 0.0, has_slag_canister: bool = false, slag_fill_ratio: float = 0.0, has_backpack: bool = false, stamp: int = -1, suit_powered: bool = false, patch_progress: float = -1.0, suit_leaking: bool = false) -> void:
+ 	var avatar: Node3D = avatars_by_peer.get(peer_id) as Node3D
+ 	if avatar != null and is_instance_valid(avatar):
+-		avatar.call("apply_network_pose", world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, stamp, suit_powered)
++		avatar.call("apply_network_pose", world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, stamp, suit_powered, patch_progress, suit_leaking)
+ 
+ func despawn_remote_avatar(peer_id: int) -> void:
+ 	var avatar: Node3D = avatars_by_peer.get(peer_id) as Node3D
+diff --git a/scripts/player/player_controller.gd b/scripts/player/player_controller.gd
+index 7b6a779..b55a0dc 100644
+--- a/scripts/player/player_controller.gd
++++ b/scripts/player/player_controller.gd
+@@ -109,6 +109,9 @@ var _dig_xp_accum: float = 0.0
+ var locomotion: PlayerLocomotion = PlayerLocomotion.new()
+ var progression: ProgressionManager = null
+ var _liquid_type: int = 0
++var _jump_water_active: bool = false
++var _jump_started_in_water: bool = false
++var _jump_water_current: Vector3 = Vector3.ZERO
+ var _water_drift := Vector3.ZERO
+ var _model_rig: PlayerModelRig
+ var _contact_shadow: Decal
+@@ -459,36 +462,7 @@ func _ready() -> void:
+ 	add_child(stats)
+ 	survival.bind_stats(stats)
+ 
+-	_leak_particles = GPUParticles3D.new()
+-	_leak_particles.name = "LeakParticles"
+-	_leak_particles.local_coords = false
+-	_leak_particles.emitting = false
+-	_leak_particles.amount = 20
+-	_leak_particles.lifetime = 0.5
+-	_leak_particles.one_shot = false
+-
+-	var lmat := ParticleProcessMaterial.new()
+-	lmat.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+-	lmat.emission_sphere_radius = 0.08
+-	lmat.direction = Vector3(1, 0.3, 0)
+-	lmat.spread = 30.0
+-	lmat.initial_velocity_min = 3.0
+-	lmat.initial_velocity_max = 5.0
+-	lmat.gravity = Vector3(0, 1.5, 0)
+-	lmat.scale_min = 0.3
+-	lmat.scale_max = 0.7
+-	lmat.color = Color(0.9, 0.95, 1.0, 0.5)
+-	_leak_particles.process_material = lmat
+-
+-	var sphere := SphereMesh.new()
+-	sphere.radius = 0.04
+-	sphere.height = 0.08
+-	var leak_mat := StandardMaterial3D.new()
+-	leak_mat.albedo_color = Color(0.9, 0.95, 1.0, 0.5)
+-	leak_mat.transparency = StandardMaterial3D.TRANSPARENCY_ALPHA
+-	sphere.surface_set_material(0, leak_mat)
+-	_leak_particles.draw_pass_1 = sphere
+-	# Стартовое состояние берём из survival: сигнал мог прийти раньше создания частиц.
++	_leak_particles = preload("res://scripts/player/suit_leak_vfx.gd").create()
+ 	_leak_particles.emitting = survival.breaches > 0
+ 	_visuals.add_child(_leak_particles)
+ 
+@@ -741,6 +715,12 @@ func _get_buff_dur(key: String, fallback: float) -> float:
+ # ═══════════════════════════════════════════════════════════════
+ #  Универсальные действия применения предметов (с таймером на ходу)
+ # ═══════════════════════════════════════════════════════════════
++func get_network_patch_progress() -> float:
++	if _action_anim != PlayerModelRig.ActionAnim.PATCH_SUIT or _action_timer <= 0.0 or _action_duration <= 0.0:
++		return -1.0
++	return clampf(1.0 - _action_timer / _action_duration, 0.0, 1.0)
++
++
+ func _start_timed_action(
+ 	kind: String,
+ 	duration: float,
+@@ -846,13 +826,13 @@ func _complete_timed_action(data: Dictionary) -> void:
+ 					spent.body_entered.connect(_on_injector_landed.bind(spent), CONNECT_ONE_SHOT)
+ 			match kind:
+ 				"adrenaline":
+-					survival.apply_buff("adrenaline", _get_buff_dur("adrenaline_duration", SuitSurvivalComponent.ADRENALINE_DUR))
++					survival.try_apply_effect("adrenaline")
+ 					status_message.emit("Адреналин: скорость и бурение усилены", 2.0)
+ 				"echolocator":
+-					survival.apply_buff("echolocator", 35.0)
++					survival.try_apply_effect("echolocator")
+ 					status_message.emit("Био-эхолокатор: слабое ночное зрение активировано", 2.5)
+ 				"coagulant":
+-					survival.extend_coagulant(_get_buff_dur("coagulant_duration", SuitSurvivalComponent.COAGULANT_DUR))
++					survival.try_apply_effect("coagulant")
+ 					status_message.emit("Коагулянт: отсчёт удушья приостановлен", 2.0)
+ 		"o2_swap":
+ 			if inventory.quick_swap_equipment_from(c_id, c_idx):
+@@ -1143,14 +1123,24 @@ func _physics_process(delta: float) -> void:
+ 			velocity.y -= gravity_force * delta
+ 		move_and_slide()
+ 		return
++	var liq: Dictionary = world_manager.peek_liquid_at(global_position) if world_manager else {}
++	var l_type: int = liq.get("type", 0)
++	var l_lvl: float = liq.get("level", 0.0)
++	var ground_water: bool = l_type == ChunkData.LiquidType.WATER and l_lvl > 0.12
++	if is_on_floor():
++		_jump_water_active = false
+ 	if not is_on_floor():
+ 		velocity.y -= gravity_force * delta
+ 	elif not is_inventory_open and Input.is_action_just_pressed("move_jump"):
+ 		velocity.y = jump_velocity
++		_jump_water_active = true
++		_jump_started_in_water = ground_water
++		_jump_water_current = world_manager.water_current_at(global_position) if ground_water and world_manager else Vector3.ZERO
+ 	velocity.y = clampf(velocity.y, -40.0, jump_velocity)
+ 	var input_dir: Vector2 = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
++	var in_water: bool = _jump_started_in_water if _jump_water_active else ground_water
+ 	var sprint_intent: bool = not is_inventory_open and Input.is_action_pressed("move_sprint") \
+-		and input_dir.length_squared() > 0.01 and _action_timer <= 0.0
++		and input_dir.length_squared() > 0.01 and _action_timer <= 0.0 and not in_water
+ 
+ 	# Скрытность на Ctrl: спринт выводит из приседа, в воздухе присед не активен.
+ 	var sneak_pressed: bool = not is_inventory_open and not build_mode_active \
+@@ -1161,6 +1151,8 @@ func _physics_process(delta: float) -> void:
+ 	var weight_ratio: float = _weight_ratio()
+ 	if survival:
+ 		survival.set_external_factors(weight_ratio, horiz_speed > 0.2, sprint_intent)
++		if in_water:
++			survival.is_sprinting = false
+ 
+ 	var is_sprinting: bool = survival.is_sprinting if survival else sprint_intent
+ 
+@@ -1182,18 +1174,17 @@ func _physics_process(delta: float) -> void:
+ 	_liquid_type = 0
+ 	var current := Vector3.ZERO
+ 	if world_manager:
+-		var liq: Dictionary = world_manager.peek_liquid_at(global_position)
+-		var l_type: int = liq.get("type", 0)
+-		var l_lvl: float = liq.get("level", 0.0)
+-		if l_lvl > 0.12:
++		if in_water:
++			_liquid_type = ChunkData.LiquidType.WATER
++			var water_current: Vector3 = _jump_water_current if _jump_water_active else world_manager.water_current_at(global_position)
++			current = water_current * float(mov_cfg.get("water_current_speed", 5.5))
++			if survival and survival.breaches > 0:
++				effective_speed *= float(mov_cfg.get("water_breach_speed_mult", 0.52))
++			else:
++				effective_speed *= float(mov_cfg.get("water_no_breach_speed_mult", 0.70))
++		elif l_lvl > 0.12 and l_type != ChunkData.LiquidType.WATER:
+ 			_liquid_type = l_type
+-			if l_type == ChunkData.LiquidType.WATER:
+-				current = world_manager.water_current_at(global_position) * float(mov_cfg.get("water_current_speed", 5.5))
+-				if survival and survival.breaches > 0:
+-					effective_speed *= float(mov_cfg.get("water_breach_speed_mult", 0.52))
+-				else:
+-					effective_speed *= float(mov_cfg.get("water_no_breach_speed_mult", 0.70))
+-			elif l_type == ChunkData.LiquidType.LAVA:
++			if l_type == ChunkData.LiquidType.LAVA:
+ 				effective_speed *= float(mov_cfg.get("lava_walk_speed_mult", 0.60))
+ 				_lava_damage_timer -= delta
+ 				if _lava_damage_timer <= 0.0:
+@@ -1263,6 +1254,8 @@ func _physics_process(delta: float) -> void:
+ 
+ 	_tick_echolocator(delta)
+ 	_tick_flashlight(delta)
++	if _model_rig != null:
++		_model_rig.sync_headlamp(_visuals.get_node_or_null("Flashlight") as SpotLight3D, _base_flash_energy)
+ 
+ 	_update_world_hover()
+ 	var target_point: Vector3 = _get_target_point()
+diff --git a/scripts/player/player_model_rig.gd b/scripts/player/player_model_rig.gd
+index 16f9276..f685799 100644
+--- a/scripts/player/player_model_rig.gd
++++ b/scripts/player/player_model_rig.gd
+@@ -105,11 +105,54 @@ var _mat_screen_cyan: StandardMaterial3D
+ var _mat_screen_green: StandardMaterial3D
+ var _mat_led_red: StandardMaterial3D
+ var _mat_flame_orange: StandardMaterial3D
++var _headlamp_material: StandardMaterial3D
++var _headlamp_lens: MeshInstance3D
+ 
+ 
+ func _ready() -> void:
+ 	_init_materials()
+ 	_build_rig()
++	_build_headlamp()
++
++
++func _build_headlamp() -> void:
++	var head_parent: Node3D = _headlamp_parent()
++	if head_parent == null:
++		return
++	var mount := Node3D.new()
++	mount.name = "Headlamp"
++	mount.transform = _headlamp_mount_transform()
++	head_parent.add_child(mount)
++	_headlamp_material = StandardMaterial3D.new()
++	_headlamp_material.albedo_color = Color(0.25, 0.23, 0.18)
++	_headlamp_material.emission = Color(1.0, 0.94, 0.82)
++	_headlamp_lens = _add_sphere(mount, 0.026, Vector3(1.0, 1.0, 0.22), Vector3.ZERO, _headlamp_material)
++	_headlamp_lens.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
++	set_headlamp_brightness(0.0)
++
++
++func _headlamp_parent() -> Node3D:
++	return _head
++
++
++func _headlamp_mount_transform() -> Transform3D:
++	return Transform3D(Basis.IDENTITY, Vector3(0.22, 0.20, -0.095))
++
++
++func sync_headlamp(flashlight: SpotLight3D, reference_energy: float) -> void:
++	var brightness: float = 0.0
++	if flashlight != null and flashlight.visible and reference_energy > 0.0:
++		brightness = flashlight.light_energy / reference_energy
++	set_headlamp_brightness(brightness)
++
++
++func set_headlamp_brightness(brightness: float) -> void:
++	if _headlamp_material == null:
++		return
++	var level: float = maxf(brightness, 0.0)
++	_headlamp_material.emission_enabled = level > 0.0
++	_headlamp_material.emission_energy_multiplier = 3.0 * level
++	_headlamp_material.albedo_color = Color(0.25, 0.23, 0.18).lerp(Color(1.0, 0.94, 0.82), clampf(level, 0.0, 1.0))
+ 
+ 
+ func _init_materials() -> void:
+@@ -256,7 +299,7 @@ func _build_rig() -> void:
+ 	_add_sphere(_head, 0.16, Vector3(0.92, 0.84, 0.50), Vector3(0.0, 0.15, -0.145), _mat_visor)
+ 	for sx in [-1.0, 1.0]:
+ 		_add_box(_head, Vector3(0.07, 0.09, 0.09), Vector3(sx * 0.22, 0.20, -0.03), _mat_metal)
+-		_add_cyl(_head, 0.03, 0.03, 0.02, Vector3(sx * 0.22, 0.20, -0.08), _mat_lamp, Vector3(90, 0, 0))
++		_add_cyl(_head, 0.03, 0.03, 0.02, Vector3(sx * 0.22, 0.20, -0.08), _mat_metal, Vector3(90, 0, 0))
+ 
+ 	# ══ РУКИ ══
+ 	_arm_l = _build_arm(false)
+diff --git a/scripts/player/player_model_rig_glb.gd b/scripts/player/player_model_rig_glb.gd
+index 6155f71..64f3dd0 100644
+--- a/scripts/player/player_model_rig_glb.gd
++++ b/scripts/player/player_model_rig_glb.gd
+@@ -54,6 +54,16 @@ var _grip_nodes: Dictionary = {}
+ var _hand_scene_grips: Dictionary = {} # трансформации Grip_* из редакторской сцены
+ 
+ 
++func _headlamp_parent() -> Node3D:
++	return _head_sock if is_glb else super._headlamp_parent()
++
++
++func _headlamp_mount_transform() -> Transform3D:
++	if not is_glb:
++		return super._headlamp_mount_transform()
++	return Transform3D(Basis(Vector3.UP, deg_to_rad(-45.0)), Vector3(0.20, 0.22, -0.055))
++
++
+ class PoseModifier extends SkeletonModifier3D:
+ 	var rig: PlayerModelRigGLB
+ 	func _process_modification_with_delta(_delta: float) -> void:
+diff --git a/scripts/player/suit_survival_component.gd b/scripts/player/suit_survival_component.gd
+index 0144be9..0d8385c 100644
+--- a/scripts/player/suit_survival_component.gd
++++ b/scripts/player/suit_survival_component.gd
+@@ -101,6 +101,24 @@ func _buff_cfg() -> Dictionary:
+ 	return db.get_rpg_section("buffs") if db != null else {}
+ 
+ 
++func get_effect_definition(effect_id: String) -> Dictionary:
++	var db: Variant = _db()
++	if db == null:
++		return {}
++	return db.get_rpg_section("status_effects").get(effect_id, {})
++
++
++func try_apply_effect(effect_id: String) -> bool:
++	var definition: Dictionary = get_effect_definition(effect_id)
++	var duration: float = float(definition.get("duration_sec", 0.0))
++	if duration <= 0.0 or is_dead:
++		return false
++	if definition.get("reapply", "refresh") == "extend":
++		duration += get_buff_time_remaining(effect_id)
++	apply_buff(effect_id, duration)
++	return true
++
++
+ func bind_inventory(inv: InventoryComponent) -> void:
+ 	inventory = inv
+ 
+@@ -280,7 +298,7 @@ func get_speed_multiplier(carry_weight_ratio: float) -> float:
+ 		mult *= float(scfg.get("hungry_speed_mult", 0.80))
+ 
+ 	if active_buffs.has("adrenaline"):
+-		mult *= (1.0 + float(bcfg.get("adrenaline_speed_bonus", ADRENALINE_SPEED_BONUS)))
++		mult *= (1.0 + float(get_effect_definition("adrenaline").get("speed_bonus", bcfg.get("adrenaline_speed_bonus", ADRENALINE_SPEED_BONUS))))
+ 
+ 	if player_stats:
+ 		mult *= float(_cached_enc.get("speed_mult", 1.0)) * player_stats.get_agility_speed_mult()
+@@ -294,7 +312,7 @@ func get_dig_multiplier() -> float:
+ 	var bcfg: Dictionary = _buff_cfg()
+ 	var mult: float = 1.0
+ 	if active_buffs.has("adrenaline"):
+-		mult *= (1.0 + float(bcfg.get("adrenaline_dig_bonus", ADRENALINE_DIG_BONUS)))
++		mult *= (1.0 + float(get_effect_definition("adrenaline").get("dig_bonus", bcfg.get("adrenaline_dig_bonus", ADRENALINE_DIG_BONUS))))
+ 	if player_stats:
+ 		mult *= player_stats.get_dig_speed_mult()
+ 	return mult
+@@ -305,10 +323,9 @@ func get_dig_multiplier() -> float:
+ func sync_stat_buffs() -> void:
+ 	if player_stats == null:
+ 		return
+-	var definitions: Dictionary = _buff_cfg().get("stat_buffs", {})
+ 	var bonuses: Dictionary = {}
+ 	for buff_id: String in active_buffs:
+-		var definition: Dictionary = definitions.get(buff_id, {})
++		var definition: Dictionary = get_effect_definition(buff_id)
+ 		var values: Dictionary = definition.get("stats", {})
+ 		for stat_id: String in values:
+ 			bonuses[stat_id] = int(bonuses.get(stat_id, 0)) + int(values[stat_id])
+@@ -318,13 +335,10 @@ func sync_stat_buffs() -> void:
+ 
+ 
+ func apply_configured_stat_buff(buff_id: String) -> bool:
+-	var definitions: Dictionary = _buff_cfg().get("stat_buffs", {})
+-	var definition: Dictionary = definitions.get(buff_id, {})
+-	var duration: float = float(definition.get("duration_sec", 0.0))
+-	if buff_id.is_empty() or duration <= 0.0:
++	var definition: Dictionary = get_effect_definition(buff_id)
++	if (definition.get("stats", {}) as Dictionary).is_empty():
+ 		return false
+-	apply_buff(buff_id, duration)
+-	return true
++	return try_apply_effect(buff_id)
+ 
+ 
+ func apply_buff(buff_id: String, duration: float) -> void:
+@@ -513,7 +527,6 @@ func _tick_buffs(delta: float) -> bool:
+ 			expired.append(buff_id)
+ 		else:
+ 			active_buffs[buff_id] = remaining
+-			changed = true
+ 
+ 	for expired_id: String in expired:
+ 		active_buffs.erase(expired_id)
+diff --git a/scripts/save/client_chest_inventory_recovery.gd b/scripts/save/client_chest_inventory_recovery.gd
+index e0cde92..43c808f 100644
+--- a/scripts/save/client_chest_inventory_recovery.gd
++++ b/scripts/save/client_chest_inventory_recovery.gd
+@@ -29,27 +29,33 @@ static func has_applied(checkpoint: Dictionary, operation_id: String) -> bool:
+ 	var applied: Array = checkpoint.get("applied_operations", [])
+ 	return operation_id in applied
+ 
+-static func save_inventory_snapshot(save_manager: SaveManager, inventory: InventoryComponent, world_id: String) -> bool:
++static func save_inventory_snapshot(save_manager: SaveManager, inventory: InventoryComponent, world_id: String, survival: SuitSurvivalComponent = null) -> bool:
+ 	if save_manager == null or inventory == null or world_id.is_empty():
+ 		return false
+ 	save_manager.capture_player_inventory(inventory)
++	if survival != null:
++		save_manager.capture_player_survival(survival)
+ 	var checkpoint := load_checkpoint(world_id)
+ 	var saved_inventory: Dictionary = save_manager.player_profile.get("player_inventory", {})
+-	if checkpoint.get("player_inventory") == saved_inventory:
++	var saved_survival: Dictionary = save_manager.player_profile.get("player_survival", {})
++	if checkpoint.get("player_inventory") == saved_inventory and (survival == null or checkpoint.get("player_survival") == saved_survival):
+ 		return true
+ 	return _write_checkpoint({
+ 		"schema": 1,
+ 		"world_id": world_id,
+ 		"player_inventory": saved_inventory.duplicate(true),
++		"player_survival": (saved_survival if survival != null else checkpoint.get("player_survival", {})).duplicate(true),
+ 		"applied_operations": checkpoint.get("applied_operations", []).duplicate(),
+ 		"withdrawal_remaining": checkpoint.get("withdrawal_remaining", {}).duplicate(),
+ 		"updated_unix": int(Time.get_unix_time_from_system())
+ 	})
+ 
+-static func commit_inventory(save_manager: SaveManager, inventory: InventoryComponent, operation_id: String, world_id: String, remaining: int = 0) -> bool:
++static func commit_inventory(save_manager: SaveManager, inventory: InventoryComponent, operation_id: String, world_id: String, remaining: int = 0, survival: SuitSurvivalComponent = null) -> bool:
+ 	if save_manager == null or inventory == null or operation_id.is_empty() or world_id.is_empty() or remaining < 0:
+ 		return false
+ 	save_manager.capture_player_inventory(inventory)
++	if survival != null:
++		save_manager.capture_player_survival(survival)
+ 	var checkpoint := load_checkpoint(world_id)
+ 	var applied: Array = checkpoint.get("applied_operations", []).duplicate()
+ 	var withdrawal_remaining: Dictionary = checkpoint.get("withdrawal_remaining", {}).duplicate()
+@@ -63,6 +69,7 @@ static func commit_inventory(save_manager: SaveManager, inventory: InventoryComp
+ 		"schema": 1,
+ 		"world_id": world_id,
+ 		"player_inventory": (save_manager.player_profile.get("player_inventory", {}) as Dictionary).duplicate(true),
++		"player_survival": (save_manager.player_profile.get("player_survival", {}) if survival != null else checkpoint.get("player_survival", {})).duplicate(true),
+ 		"applied_operations": applied,
+ 		"withdrawal_remaining": withdrawal_remaining,
+ 		"updated_unix": int(Time.get_unix_time_from_system())
+diff --git a/scripts/save/save_manager.gd b/scripts/save/save_manager.gd
+index a0d90bf..09af51d 100644
+--- a/scripts/save/save_manager.gd
++++ b/scripts/save/save_manager.gd
+@@ -533,7 +533,9 @@ func capture_player_survival(surv: SuitSurvivalComponent) -> void:
+ 		"food": snappedf(surv.food, 0.1),
+ 		"water": snappedf(surv.water, 0.1),
+ 		"stamina": snappedf(surv.stamina, 0.1),
++		"is_exhausted": surv.is_exhausted,
+ 		"active_buffs": buffs_copy,
++		"effects_schema": 1,
+ 		"suffocation_timer": surv.suffocation_timer,
+ 		"spore_contamination": snappedf(surv.spore_contamination, 0.01),
+ 	}
+@@ -564,8 +566,13 @@ func restore_player_survival(surv: SuitSurvivalComponent) -> void:
+ 				# Старый коагулянт защищал от утечек и спор.
+ 				if str(k) == "coagulant" and not saved.has("suffocation_timer"):
+ 					continue
++				var definition: Dictionary = surv.get_effect_definition(str(k))
++				if definition.is_empty() or typeof(raw_buffs[k]) not in [TYPE_INT, TYPE_FLOAT]:
++					continue
+ 				var rem: float = float(raw_buffs[k])
+-				if rem > 0.0:
++				if is_finite(rem) and rem > 0.0:
++					if definition.get("reapply", "refresh") == "refresh":
++						rem = minf(rem, float(definition.get("duration_sec", rem)))
+ 					surv.active_buffs[str(k)] = rem
+ 		surv.spore_contamination = clampf(float(saved.get("spore_contamination", 0.0)), 0.0, 1.0)
+ 
+@@ -580,7 +587,7 @@ func restore_player_survival(surv: SuitSurvivalComponent) -> void:
+ 		surv.battery = bf.x
+ 		surv.max_battery = maxf(bf.y, 1.0)
+ 	surv.is_sprinting = false
+-	surv.is_exhausted = false
++	surv.is_exhausted = bool(saved.get("is_exhausted", surv.stamina <= 0.0))
+ 	surv.sprint_intent = false
+ 	surv.is_dead = false
+ 	surv.restore_suffocation_timer(float(saved.get("suffocation_timer", 0.0)))
+diff --git a/scripts/ui/death_screen_ui.gd b/scripts/ui/death_screen_ui.gd
+index 6bdbdf6..48adca7 100644
+--- a/scripts/ui/death_screen_ui.gd
++++ b/scripts/ui/death_screen_ui.gd
+@@ -20,6 +20,7 @@ var _death_overlay: ColorRect
+ var _death_card: PanelContainer
+ var _death_note_lbl: Label
+ var _spectator_hint: Label
++var _spectator_exit_btn: Button
+ var _respawn_btn: Button
+ var _menu_btn: Button
+ var _death_shown: bool = false
+@@ -55,8 +56,8 @@ func _build_suffocation_banner() -> void:
+ 	_warn_panel.custom_minimum_size = Vector2(540, 0)
+ 	_warn_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+ 	_warn_style = UITheme.make_box(
+-		Color(0.11, 0.025, 0.035, 0.94),
+-		Color(0.92, 0.22, 0.20, 0.95),
++		Color(0.22, 0.075, 0.01, 0.96),
++		Color(1.0, 0.48, 0.05, 1.0),
+ 		2, 8, 22, 12
+ 	)
+ 	_warn_panel.add_theme_stylebox_override("panel", _warn_style)
+@@ -71,7 +72,7 @@ func _build_suffocation_banner() -> void:
+ 	_warn_title.text = "⚠  КИСЛОРОД ИСЧЕРПАН — УДУШЬЕ  ⚠"
+ 	_warn_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+ 	_warn_title.add_theme_font_size_override("font_size", 18)
+-	_warn_title.modulate = Color(1.0, 0.36, 0.30)
++	_warn_title.modulate = Color(1.0, 0.65, 0.16)
+ 	vb.add_child(_warn_title)
+ 
+ 	_warn_timer_lbl = Label.new()
+@@ -121,6 +122,17 @@ func _build_death_overlay() -> void:
+ 	_spectator_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+ 	add_child(_spectator_hint)
+ 
++	_spectator_exit_btn = Button.new()
++	_spectator_exit_btn.text = "Выйти в меню"
++	_spectator_exit_btn.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
++	_spectator_exit_btn.offset_left = -100.0
++	_spectator_exit_btn.offset_right = 100.0
++	_spectator_exit_btn.offset_top = -72.0
++	_spectator_exit_btn.offset_bottom = -24.0
++	_spectator_exit_btn.visible = false
++	_spectator_exit_btn.pressed.connect(func(): main_menu_requested.emit())
++	add_child(_spectator_exit_btn)
++
+ 	var center := CenterContainer.new()
+ 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+ 	_death_overlay.add_child(center)
+@@ -216,8 +228,8 @@ func _process(delta: float) -> void:
+ 	if _warn_active and _warn_wrap.visible:
+ 		_warn_pulse += delta * 6.5
+ 		var p: float = 0.5 + 0.5 * sin(_warn_pulse)
+-		_warn_style.border_color = Color(0.95, 0.18 + p * 0.24, 0.16 + p * 0.14, 0.75 + p * 0.25)
+-		_warn_title.modulate = Color(1.0, 0.28 + p * 0.30, 0.24 + p * 0.18)
++		_warn_style.border_color = Color(1.0, 0.42 + p * 0.18, 0.03, 0.85 + p * 0.15)
++		_warn_title.modulate = Color(1.0, 0.55 + p * 0.20, 0.12)
+ 
+ 
+ func update_suffocation(active: bool, time_left: float, total: float) -> void:
+@@ -236,6 +248,8 @@ func update_suffocation(active: bool, time_left: float, total: float) -> void:
+ 
+ func show_death(mine_level: int, spectator: bool = false) -> void:
+ 	_death_shown = true
++	_spectator_exit_btn.visible = spectator
++	_spectator_exit_btn.disabled = true
+ 	_warn_active = false
+ 	_warn_wrap.visible = false
+ 
+@@ -281,6 +295,7 @@ func hide_all() -> void:
+ 	_warn_active = false
+ 	_warn_wrap.visible = false
+ 	_spectator_hint.visible = false
++	_spectator_exit_btn.visible = false
+ 	_death_card.visible = true
+ 	_death_overlay.color = Color(0.015, 0.02, 0.028, 0.88)
+ 	_death_overlay.visible = false
+@@ -290,3 +305,8 @@ func hide_all() -> void:
+ 
+ func is_death_shown() -> bool:
+ 	return _death_shown
++
++
++func allow_spectator_exit() -> void:
++	if _death_shown and _spectator_exit_btn.visible:
++		_spectator_exit_btn.disabled = false
+diff --git a/scripts/ui/hotbar_ui.gd b/scripts/ui/hotbar_ui.gd
+index 97308f5..91a635e 100644
+--- a/scripts/ui/hotbar_ui.gd
++++ b/scripts/ui/hotbar_ui.gd
+@@ -579,7 +579,9 @@ func _ready() -> void:
+ 	panel_c.add_child(vb_c)
+ 
+ 	var header_c := Label.new()
+-	header_c.text = "КОНТЕЙНЕРЫ"
++	header_c.name = "ContainersHeader"
++	header_c.text = GameDB.t("HUD_CONTAINERS", "КОНТЕЙНЕРЫ")
++	GameDB.locale_changed.connect(func(_locale: String): header_c.text = GameDB.t("HUD_CONTAINERS", "КОНТЕЙНЕРЫ"))
+ 	header_c.add_theme_font_size_override("font_size", 12)
+ 	header_c.modulate = Color(0.75, 0.85, 0.95)
+ 	header_c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+@@ -696,13 +698,13 @@ func _on_drop_pressed() -> void:
+ const BEACON_ARROWS: PackedStringArray = ["↑", "↗", "→", "↘", "↓", "↙", "←", "↖"]
+ 
+ 
+-func update_beacon(target: Node3D, player: PlayerController) -> void:
++func update_beacon(target: Vector3, player: PlayerController) -> void:
+ 	if _beacon_label == null:
+ 		return
+-	if target == null or not is_instance_valid(target) or player == null:
++	if not target.is_finite() or player == null:
+ 		_beacon_label.visible = false
+ 		return
+-	var to: Vector3 = target.global_position - player.global_position
++	var to: Vector3 = target - player.global_position
+ 	var dist: float = Vector2(to.x, to.z).length()
+ 	var bearing: float = atan2(to.x, -to.z)
+ 	var rel: float = wrapf(bearing - player.get_camera_yaw(), -PI, PI)
+@@ -1096,13 +1098,13 @@ func _update_critical_alerts_and_vignette(o2_pct: float) -> void:
+ 	# Стек критических плашек под полосой баффов
+ 	var show_o2_alert: bool = (not in_safe) and (not survival.is_dead) and (survival.oxygen > 0.0) and (no_o2_tank or o2_pct <= 0.15)
+ 	if _alert_o2_pill and _alert_o2_lbl:
+-		_alert_o2_pill.visible = show_o2_alert
++		_alert_o2_pill.visible = false
+ 		if show_o2_alert:
+ 			_alert_o2_lbl.text = "⚠ НЕТ БАЛЛОНА КИСЛОРОДА" if no_o2_tank else "⚠ КРИТИЧЕСКИЙ O2: %d%% — ЗАМЕНИТЕ БАЛЛОН" % roundi(o2_pct * 100.0)
+ 
+ 	var show_suit_alert: bool = (not survival.is_dead) and (survival.breaches > 0 or int_pct <= 0.25)
+ 	if _alert_suit_pill and _alert_suit_lbl:
+-		_alert_suit_pill.visible = show_suit_alert
++		_alert_suit_pill.visible = false
+ 		if show_suit_alert:
+ 			if survival.breaches > 0:
+ 				_alert_suit_lbl.text = "⚠ РАЗГЕРМЕТИЗАЦИЯ: ПРОБОИНЫ ×%d (ЗАКЛЕЙТЕ ЗАПЛАТКОЙ)" % survival.breaches
+@@ -1111,7 +1113,7 @@ func _update_critical_alerts_and_vignette(o2_pct: float) -> void:
+ 
+ 	var show_bat_alert: bool = (not in_safe) and (not survival.is_dead) and (bat_pct <= 0.15)
+ 	if _alert_bat_pill and _alert_bat_lbl:
+-		_alert_bat_pill.visible = show_bat_alert
++		_alert_bat_pill.visible = false
+ 		if show_bat_alert:
+ 			_alert_bat_lbl.text = "⚠ НИЗКИЙ ЗАРЯД АККУМУЛЯТОРА: %d%%" % roundi(bat_pct * 100.0)
+ 
+diff --git a/scripts/ui/notification_feed_ui.gd b/scripts/ui/notification_feed_ui.gd
+index 93f8286..acc7864 100644
+--- a/scripts/ui/notification_feed_ui.gd
++++ b/scripts/ui/notification_feed_ui.gd
+@@ -50,7 +50,8 @@ func _build_ui() -> void:
+ 	add_child(_header_row)
+ 
+ 	_toggle_btn = Button.new()
+-	_toggle_btn.text = "ЛОГ [L]"
++	_toggle_btn.text = GameDB.t("HUD_LOG", "ЛОГ [L]")
++	GameDB.locale_changed.connect(_on_locale_changed)
+ 	_toggle_btn.focus_mode = Control.FOCUS_NONE
+ 	_toggle_btn.custom_minimum_size = Vector2(82, 22)
+ 	_toggle_btn.add_theme_font_size_override("font_size", 11)
+@@ -194,14 +195,18 @@ func _sync_collapsed_visibility() -> void:
+ 	_expanded_panel.visible = _expanded
+ 
+ 
++func _on_locale_changed(_locale: String) -> void:
++	_update_header_label()
++
++
+ func _update_header_label() -> void:
+ 	if _toggle_btn == null:
+ 		return
+ 	if _expanded:
+-		_toggle_btn.text = "СВЕРНУТЬ [L]"
++		_toggle_btn.text = GameDB.t("HUD_LOG_COLLAPSE", "СВЕРНУТЬ [L]")
+ 		_toggle_btn.modulate = Color(0.55, 0.88, 1.0, 0.95)
+ 	else:
+-		_toggle_btn.text = ("ЛОГ (%d) [L]" % _history.size()) if not _history.is_empty() else "ЛОГ [L]"
++		_toggle_btn.text = (GameDB.t("HUD_LOG_COUNT", "ЛОГ (%d) [L]") % _history.size()) if not _history.is_empty() else GameDB.t("HUD_LOG", "ЛОГ [L]")
+ 		_toggle_btn.modulate = Color(0.82, 0.88, 0.96, 0.78)
+ 
+ 
+diff --git a/scripts/ui/top_buff_bar_ui.gd b/scripts/ui/top_buff_bar_ui.gd
+index 6a2c62d..f0678ef 100644
+--- a/scripts/ui/top_buff_bar_ui.gd
++++ b/scripts/ui/top_buff_bar_ui.gd
+@@ -1,4 +1,4 @@
+-class_name TopBuffBarUI extends HBoxContainer
++class_name TopBuffBarUI extends VBoxContainer
+ # Верхняя строка баффов и дебаффов. Кеширует сигнатуру: плашки пересоздаются
+ # только при изменении содержимого, поэтому тултипы при наведении не сбрасываются.
+ 
+@@ -9,26 +9,80 @@ var _refresh_accum: float = 0.0
+ 
+ var _last_buff_count: int = 0
+ var _last_debuff_count: int = 0
+-var _last_signature: String = ""
++var _buff_row: HBoxContainer
++var _debuff_row: HBoxContainer
++var _divider: TextureRect
++var _oxygen_panel: PanelContainer
++var _oxygen_label: Label
++var _badges: Dictionary = {}
++var _buff_scroll: ScrollContainer
++var _debuff_scroll: ScrollContainer
++var _details: Label
++var _overflow_buttons: Dictionary = {}
+ 
+ 
+ func _init() -> void:
+ 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+-	alignment = BoxContainer.ALIGNMENT_CENTER
+-	add_theme_constant_override("separation", 8)
++	alignment = BoxContainer.ALIGNMENT_BEGIN
++	add_theme_constant_override("separation", 6)
+ 	anchor_left = 0.0
+ 	anchor_right = 1.0
+ 	anchor_top = 0.0
+ 	anchor_bottom = 0.0
+-	offset_top = 12.0
+-	offset_bottom = 44.0
++	offset_top = 24.0
++	offset_bottom = 24.0
++
++	_buff_row = HBoxContainer.new()
++	_debuff_row = HBoxContainer.new()
++	for row: HBoxContainer in [_buff_row, _debuff_row]:
++		row.alignment = BoxContainer.ALIGNMENT_CENTER
++		row.add_theme_constant_override("separation", 6)
++		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
++	_divider = TextureRect.new()
++	var gradient := Gradient.new()
++	gradient.offsets = PackedFloat32Array([0.0, 0.15, 0.85, 1.0])
++	gradient.colors = PackedColorArray([Color("72808600"), Color("728086"), Color("728086"), Color("72808600")])
++	var rail := GradientTexture1D.new()
++	rail.gradient = gradient
++	_divider.texture = rail
++	_divider.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
++	_divider.custom_minimum_size.y = 2
++	_divider.mouse_filter = Control.MOUSE_FILTER_IGNORE
++	_divider.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
++	_oxygen_panel = PanelContainer.new()
++	_oxygen_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
++	_oxygen_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
++	_oxygen_label = Label.new()
++	_oxygen_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
++	_oxygen_panel.add_child(_oxygen_label)
++	_buff_scroll = _make_scroll(_buff_row)
++	_debuff_scroll = _make_scroll(_debuff_row)
++	add_child(_buff_scroll)
++	add_child(_divider)
++	add_child(_debuff_scroll)
++	add_child(_oxygen_panel)
++	_details = Label.new()
++	_details.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
++	_details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
++	_details.mouse_filter = Control.MOUSE_FILTER_IGNORE
++	_details.visible = false
++	add_child(_details)
++
++
++func _make_scroll(row: HBoxContainer) -> ScrollContainer:
++	var scroll := ScrollContainer.new()
++	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
++	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
++	scroll.mouse_filter = Control.MOUSE_FILTER_PASS
++	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
++	scroll.add_child(row)
++	return scroll
+ 
+ 
+ func bind_sources(surv: SuitSurvivalComponent, inv: InventoryComponent, st: PlayerStatsComponent) -> void:
+ 	survival = surv
+ 	inventory = inv
+ 	stats = st
+-	_last_signature = ""
+ 	refresh()
+ 
+ 
+@@ -52,51 +106,47 @@ func refresh() -> void:
+ 	var debuffs: Array[Dictionary] = []
+ 
+ 	if survival:
++		var db: Node = get_node_or_null("/root/GameDB")
+ 		for bid in survival.active_buffs.keys():
+ 			var left: float = float(survival.active_buffs[bid])
+-			if left <= 0.0:
++			var definition: Dictionary = survival.get_effect_definition(str(bid))
++			if left <= 0.0 or definition.is_empty():
+ 				continue
+-			match str(bid):
+-				"well_fed":
+-					var db: Node = get_node_or_null("/root/GameDB")
+-					var title: String = db.call("t", "BUFF_WELL_FED_NAME", "СЫТОСТЬ") if db != null else "СЫТОСТЬ"
+-					var tip: String = db.call("t", "BUFF_WELL_FED_TIP", "+1 к силе и выносливости") if db != null else "+1 к силе и выносливости"
+-					buffs.append({"text": "● %s %dс" % [title, ceili(left)], "tip": tip, "col": Color(0.28, 0.88, 0.62)})
+-				"adrenaline":
+-					buffs.append({"text": "⚡ АДРЕНАЛИН %dс" % ceili(left), "tip": "+30% скорость, +35% бурение", "col": Color(0.28, 0.88, 0.62)})
+-				"coagulant":
+-					buffs.append({"text": "🛡 КОАГУЛЯНТ %dс" % ceili(left), "tip": "Отсчёт до смерти приостановлен", "col": Color(0.25, 0.82, 0.96)})
+-				_:
+-					buffs.append({"text": "✦ %s %dс" % [str(bid).to_upper(), ceili(left)], "tip": "Активный бафф", "col": Color(0.35, 0.90, 0.55)})
++			var title: String = db.call("t", str(definition.get("name_key", "")), str(bid)) if db != null else str(bid)
++			var tip: String = db.call("t", str(definition.get("description_key", "")), title) if db != null else title
++			tip = tip.format({
++				"speed": roundi(float(definition.get("speed_bonus", 0.0)) * 100.0),
++				"dig": roundi(float(definition.get("dig_bonus", 0.0)) * 100.0),
++				"strength": int(definition.get("stats", {}).get("strength", 0)),
++				"endurance": int(definition.get("stats", {}).get("endurance", 0))
++			})
++			var seconds: int = ceili(left)
++			buffs.append({"id": str(bid), "text": "+ %s %02d:%02d" % [title, seconds / 60, seconds % 60], "tip": tip, "col": Color(0.35, 0.9, 0.55)})
+ 
+ 		if not survival.safe_zone:
+-			var o2_pct: float = survival.oxygen / maxf(survival.max_oxygen, 1.0)
+-			if inventory != null and inventory.o2_tank_slot.get("item") == null:
+-				debuffs.append({"text": "⚠ НЕТ БАЛЛОНА O2", "tip": "Установите баллон O2 в слот костюма!", "col": Color(1.0, 0.22, 0.20)})
+-			elif o2_pct <= 0.15:
+-				debuffs.append({"text": "⚠ O2 КРИТИЧНО %d%%" % roundi(o2_pct * 100.0), "tip": "Запас кислорода почти на нуле! Срочно замените баллон.", "col": Color(1.0, 0.22, 0.20)})
+-			elif o2_pct <= 0.30:
+-				debuffs.append({"text": "💨 O2 НИЗКИЙ %d%%" % roundi(o2_pct * 100.0), "tip": "Запас кислорода ниже 30%. Подготовьте запасной баллон.", "col": Color(1.0, 0.72, 0.18)})
+-
+ 			var bat_pct: float = survival.battery / maxf(survival.max_battery, 1.0)
+ 			if inventory != null and inventory.battery_slot.get("item") == null:
+-				debuffs.append({"text": "🔋 НЕТ БАТАРЕИ", "tip": "Нет аккумулятора: бур и фонарик не работают.", "col": Color(0.95, 0.52, 0.18)})
++				debuffs.append({"id": "battery", "text": _tr("HUD_NO_BATTERY", "🔋 НЕТ БАТАРЕИ"), "tip": _tr("HUD_NO_BATTERY_TIP", "Нет аккумулятора: бур и фонарик не работают."), "col": Color(0.95, 0.52, 0.18)})
+ 			elif bat_pct <= 0.15:
+-				debuffs.append({"text": "🔋 ЗАРЯД %d%%" % roundi(bat_pct * 100.0), "tip": "Низкий заряд аккумулятора.", "col": Color(1.0, 0.74, 0.20)})
++				debuffs.append({"id": "battery", "text": _tr("HUD_BATTERY", "🔋 ЗАРЯД %d%%") % roundi(bat_pct * 100.0), "tip": _tr("HUD_BATTERY_TIP", "Низкий заряд аккумулятора."), "col": Color(1.0, 0.74, 0.20)})
+ 
+ 		if survival.breaches > 0:
+-			debuffs.append({"text": "⚠ ПРОБОИНЫ ×%d" % survival.breaches, "tip": "Утечка O2 и шум! Заклейте заплаткой.", "col": Color(0.98, 0.26, 0.22)})
+-		if survival.food < 20.0:
+-			debuffs.append({"text": "🍖 ГОЛОД", "tip": "Низкая сытость: штраф к скорости и расходу O2.", "col": Color(0.95, 0.58, 0.18)})
+-		if survival.water < 20.0:
+-			debuffs.append({"text": "💧 ЖАЖДА", "tip": "Обезвоживание: штраф к скорости и расходу O2.", "col": Color(0.95, 0.48, 0.20)})
++			debuffs.append({"id": "suit", "text": _tr("HUD_BREACHES", "⚠ ПРОБОИНЫ ×%d") % survival.breaches, "tip": _tr("HUD_BREACHES_TIP", "Утечка O2 и шум! Заклейте заплаткой."), "col": Color(0.98, 0.26, 0.22)})
++		elif survival.integrity / maxf(survival.max_integrity, 1.0) <= 0.25:
++			debuffs.append({"id": "suit", "text": _tr("HUD_SUIT", "⚠ КОСТЮМ ПОВРЕЖДЁН"), "tip": _tr("HUD_SUIT_TIP", "Критическая целостность костюма."), "col": Color(0.98, 0.26, 0.22)})
++		var hunger_threshold: float = float(survival._surv_cfg().get("food_water_penalty_threshold", SuitSurvivalComponent.FOOD_WATER_PENALTY_THRESHOLD))
++		if survival.food < hunger_threshold:
++			debuffs.append({"id": "hunger", "text": _tr("HUD_HUNGER", "🍖 ГОЛОД"), "tip": _tr("HUD_HUNGER_TIP", "Низкая сытость: штраф к скорости и расходу O2."), "col": Color(0.95, 0.58, 0.18)})
++		if survival.water < hunger_threshold:
++			debuffs.append({"id": "thirst", "text": _tr("HUD_THIRST", "💧 ЖАЖДА"), "tip": _tr("HUD_THIRST_TIP", "Обезвоживание: штраф к скорости и расходу O2."), "col": Color(0.95, 0.48, 0.20)})
+ 		if survival.is_exhausted:
+-			debuffs.append({"text": "😮‍💨 ИСТОЩЕНИЕ", "tip": "Стамина на нуле — бег недоступен до восстановления 20%.", "col": Color(0.92, 0.38, 0.25)})
++			debuffs.append({"id": "exhaustion", "text": _tr("HUD_EXHAUSTED", "😮‍💨 ИСТОЩЕНИЕ"), "tip": _tr("HUD_EXHAUSTED_TIP", "Стамина на нуле — бег недоступен до восстановления 20%."), "col": Color(0.92, 0.38, 0.25)})
+ 
+ 	if inventory and stats:
+ 		var enc: Dictionary = stats.get_encumbrance_info(inventory.get_total_weight())
+ 		if int(enc.get("tier", 0)) >= 2:
+ 			debuffs.append({
++				"id": "encumbrance",
+ 				"text": "⚖ %s" % str(enc["name"]).to_upper(),
+ 				"tip": str(enc["tooltip"]),
+ 				"col": enc["color"] as Color,
+@@ -105,42 +155,164 @@ func refresh() -> void:
+ 	_last_buff_count = buffs.size()
+ 	_last_debuff_count = debuffs.size()
+ 
+-	var sig_parts: PackedStringArray = []
+-	for b in buffs:
+-		sig_parts.append("B:" + str(b["text"]))
+-	for d in debuffs:
+-		sig_parts.append("D:" + str(d["text"]))
+-	var sig: String = "|".join(sig_parts)
+-	if sig == _last_signature:
+-		return
+-	_last_signature = sig
+ 
+-	for ch in get_children():
+-		ch.queue_free()
++	_sync_row(_buff_row, buffs, true)
++	_sync_row(_debuff_row, debuffs, false)
++	_buff_scroll.visible = not buffs.is_empty()
++	_debuff_scroll.visible = not debuffs.is_empty()
++	_divider.visible = not buffs.is_empty() or not debuffs.is_empty()
++	_divider.custom_minimum_size.x = maxf(0.0, minf(get_viewport_rect().size.x - 48.0, 800.0))
++	_update_oxygen()
+ 
+-	for b in buffs:
+-		add_child(_make_badge(b["text"], b["tip"], b["col"], true))
+ 
+-	if not buffs.is_empty() and not debuffs.is_empty():
+-		var sep := VSeparator.new()
+-		sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+-		add_child(sep)
++func _sync_row(row: HBoxContainer, entries: Array[Dictionary], is_buff: bool) -> void:
++	var active: Dictionary = {}
++	for entry: Dictionary in entries:
++		var id: String = str(entry["id"])
++		active[id] = true
++		var badge: PanelContainer = _badges.get(id)
++		if not is_instance_valid(badge):
++			badge = _make_badge(str(entry["text"]), str(entry["tip"]), entry["col"], is_buff)
++			_badges[id] = badge
++			row.add_child(badge)
++		var content: HBoxContainer = badge.get_child(0)
++		var words: PackedStringArray = str(entry["text"]).split(" ", false)
++		var marker: Label = content.get_child(0)
++		var title: Label = content.get_child(1)
++		var value: Label = content.get_child(2)
++		marker.text = "+" if is_buff else "!"
++		words.remove_at(0)
++		var last: String = words[-1] if not words.is_empty() else ""
++		value.visible = last.contains(":") or last.begins_with("×") or last.ends_with("%")
++		if value.visible:
++			value.text = last
++			words.remove_at(words.size() - 1)
++		title.text = " ".join(words).capitalize()
++		badge.tooltip_text = str(entry["tip"])
++	for child: Node in row.get_children():
++		var old_id: String = str(child.get_meta("effect_id", ""))
++		if not active.has(old_id) and not old_id.is_empty():
++			_badges.erase(old_id)
++			row.remove_child(child)
++			child.queue_free()
++	for index: int in entries.size():
++		var badge: PanelContainer = _badges[str(entries[index]["id"])]
++		badge.set_meta("effect_id", str(entries[index]["id"]))
++		row.move_child(badge, index)
++	_update_overflow(row, entries)
+ 
+-	for d in debuffs:
+-		add_child(_make_badge(d["text"], d["tip"], d["col"], false))
+ 
++func _update_overflow(row: HBoxContainer, entries: Array[Dictionary]) -> void:
++	var button: Button = _overflow_buttons.get(row)
++	if not is_instance_valid(button):
++		button = Button.new()
++		button.focus_mode = Control.FOCUS_ALL
++		button.mouse_filter = Control.MOUSE_FILTER_PASS
++		button.focus_entered.connect(func() -> void:
++			_details.text = button.tooltip_text
++			_details.visible = true
++		)
++		button.mouse_entered.connect(func() -> void:
++			_details.text = button.tooltip_text
++			_details.visible = true
++		)
++		button.focus_exited.connect(func() -> void: _details.visible = false)
++		button.mouse_exited.connect(func() -> void:
++			if not button.has_focus():
++				_details.visible = false
++		)
++		row.add_child(button)
++		_overflow_buttons[row] = button
++	row.move_child(button, row.get_child_count() - 1)
++	var width: float = minf(get_viewport_rect().size.x - 48.0, 800.0)
++	var total: float = 0.0
++	for entry: Dictionary in entries:
++		var badge: Control = _badges[str(entry["id"])]
++		badge.visible = true
++		total += badge.get_combined_minimum_size().x + 6.0
++	var used: float = 0.0
++	var hidden: PackedStringArray = []
++	for entry: Dictionary in entries:
++		var badge: Control = _badges[str(entry["id"])]
++		var badge_width: float = badge.get_combined_minimum_size().x + 6.0
++		var fits: bool = total <= width or (hidden.is_empty() and used + badge_width + 56.0 <= width)
++		badge.visible = fits
++		if fits:
++			used += badge_width
++		else:
++			hidden.append("%s — %s" % [entry["text"], entry["tip"]])
++	button.visible = not hidden.is_empty()
++	button.text = "+%d" % hidden.size()
++	button.tooltip_text = "\n".join(hidden)
+ 
+-func _make_badge(label_text: String, tip: String, accent: Color, is_buff: bool) -> PanelContainer:
++
++func _update_oxygen() -> void:
++	_oxygen_panel.visible = false
++	if survival == null or survival.safe_zone or survival.is_dead:
++		return
++	var fraction: float = survival.oxygen / maxf(survival.max_oxygen, 1.0)
++	var no_tank: bool = inventory != null and inventory.o2_tank_slot.get("item") == null
++	var color: Color = Color(1.0, 0.48, 0.05)
++	var message: String = ""
++	if survival.oxygen <= 0.0:
++		var grace: float = float(survival._surv_cfg().get("suffocation_grace_sec", SuitSurvivalComponent.SUFFOCATION_GRACE))
++		var remaining: float = maxf(grace - survival.suffocation_timer, 0.0)
++		var action: String = _tr("HUD_INSTALL_TANK", "Установите баллон") if no_tank else _tr("HUD_RESTORE_OXYGEN", "Восстановите подачу кислорода")
++		if survival.has_buff("coagulant"):
++			action = _tr("HUD_PAUSED", "Отсчёт приостановлен")
++		message = _tr("HUD_SUFFOCATION", "УДУШЬЕ · %.1f с   %s") % [remaining, action]
++	elif no_tank:
++		message = _tr("HUD_NO_TANK", "НЕТ БАЛЛОНА · Установите баллон")
++	elif fraction <= 0.15:
++		color = Color(1.0, 0.3, 0.25)
++		message = _tr("HUD_OXYGEN_CRITICAL", "O₂ %d%% · Замените баллон") % roundi(fraction * 100.0)
++	elif fraction <= 0.30:
++		message = _tr("HUD_OXYGEN_LOW", "O₂ %d%% · Подготовьте запасной баллон") % roundi(fraction * 100.0)
++	if message.is_empty():
++		return
++	_oxygen_label.text = message
++	_oxygen_label.modulate = color.lightened(0.25)
++	_oxygen_panel.add_theme_stylebox_override("panel", UITheme.make_box(Color(0.18, 0.075, 0.025, 0.96), color, 2, 4, 14, 7))
++	_oxygen_panel.visible = true
++
++
++func _make_badge(_label_text: String, tip: String, _accent: Color, is_buff: bool) -> PanelContainer:
+ 	var p := PanelContainer.new()
+ 	p.tooltip_text = tip
+ 	p.mouse_filter = Control.MOUSE_FILTER_PASS
+-	var bg: Color = Color(0.05, 0.14, 0.12, 0.88) if is_buff else Color(0.18, 0.06, 0.06, 0.88)
+-	p.add_theme_stylebox_override("panel", UITheme.make_box(bg, accent, 1, 5, 10, 4))
+-
+-	var lbl := Label.new()
+-	lbl.text = label_text
+-	lbl.modulate = accent.lightened(0.22)
+-	lbl.add_theme_font_size_override("font_size", 12)
+-	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+-	p.add_child(lbl)
++	p.focus_mode = Control.FOCUS_ALL
++	p.focus_entered.connect(func() -> void:
++		_details.text = p.tooltip_text
++		_details.visible = true
++	)
++	p.focus_exited.connect(func() -> void: _details.visible = false)
++	var ink := Color("82e5ad") if is_buff else Color("ff9c8f")
++	var style := UITheme.make_box(Color("14251f") if is_buff else Color("2b1d21"), Color("3a6050") if is_buff else Color("604146"), 1, 4, 10, 6)
++	style.content_margin_left = 13
++	p.add_theme_stylebox_override("panel", style)
++	var content := HBoxContainer.new()
++	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
++	content.add_theme_constant_override("separation", 9)
++	p.add_child(content)
++	for i: int in 3:
++		var label := Label.new()
++		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
++		label.add_theme_font_size_override("font_size", 15)
++		label.add_theme_color_override("font_color", Color("eaf0f5") if i == 1 else ink)
++		content.add_child(label)
++	p.draw.connect(func() -> void: p.draw_rect(Rect2(0, 2, 3, p.size.y - 4), ink))
+ 	return p
++
++
++func _unhandled_key_input(event: InputEvent) -> void:
++	if event.is_action_pressed("ui_cancel") and _details.visible:
++		_details.visible = false
++		var focused: Control = get_viewport().gui_get_focus_owner()
++		if focused != null and is_ancestor_of(focused):
++			focused.release_focus()
++		get_viewport().set_input_as_handled()
++
++
++func _tr(key: String, fallback: String) -> String:
++	var db: Node = get_node_or_null("/root/GameDB")
++	return db.call("t", key, fallback) if db != null else fallback
+diff --git a/scripts/world/world_manager.gd b/scripts/world/world_manager.gd
+index 9693766..9891d8c 100644
+--- a/scripts/world/world_manager.gd
++++ b/scripts/world/world_manager.gd
+@@ -777,6 +777,32 @@ func _world_to_chunk(pos: Vector3) -> Vector2i:
+ 	)
+ 
+ 
++## Ищет место на уже загруженном полу. Отсутствующие чанки не создаются.
++func has_active_floor_at(pos: Vector3) -> bool:
++	return active_chunks.has(_world_to_chunk(pos))
++
++
++func find_active_ground_spawn(origin: Vector3, clearance: float) -> Variant:
++	if not has_active_floor_at(origin):
++		return null
++	for radius in range(4):
++		for dz in range(-radius, radius + 1):
++			for dx in range(-radius, radius + 1):
++				if maxi(absi(dx), absi(dz)) != radius:
++					continue
++				var candidate := origin + Vector3(float(dx), 0.0, float(dz))
++				var clear: bool = true
++				for offset in [Vector2.ZERO, Vector2(clearance, 0), Vector2(-clearance, 0), Vector2(0, clearance), Vector2(0, -clearance)]:
++					var probe := candidate + Vector3(offset.x, 0.0, offset.y)
++					if not active_chunks.has(_world_to_chunk(probe)) or not is_cell_walkable_cached(roundi(probe.x), roundi(probe.z)):
++						clear = false
++						break
++				if clear:
++					candidate.y = get_floor_height_at(candidate)
++					return candidate
++	return null
++
++
+ func _generate_chunk_data(coord: Vector2i) -> ChunkData:
+ 	var data := ChunkData.new(coord)
+ 	var ox: int = coord.x * ChunkData.CHUNK_SIZE
+@@ -2094,6 +2120,7 @@ func spawn_pickup(item, count: int, spawn_pos: Vector3, throw_velocity: Vector3,
+ 	pickup.item_data = item
+ 	pickup.count = count
+ 	pickup.meta_data = meta_data
++	pickup.ground_world = self
+ 	pickup.position = spawn_pos
+ 	pickup.linear_velocity = throw_velocity
+ 	pickup.angular_velocity = Vector3(randf_range(-6, 6), randf_range(-6, 6), randf_range(-6, 6))
+@@ -2401,6 +2428,8 @@ func spawn_enemy_at(pos: Vector3, key: String = "", enemy_id: String = "cave_mit
+ 	if not key.is_empty():
+ 		_active_spawn_keys[key] = e
+ 	add_child(e)
++	if e is PlayerZombie and not position_is_final:
++		(e as PlayerZombie).prepare_ground_spawn()
+ 	if e.net_id > 0:
+ 		_network_enemies_by_id[e.net_id] = e
+ 	return e
+@@ -2409,6 +2438,8 @@ func spawn_enemy_at(pos: Vector3, key: String = "", enemy_id: String = "cave_mit
+ func _publish_enemy_spawn(enemy: EnemyBase) -> void:
+ 	if not NetUtil.is_authority() or NetUtil.is_offline() or enemy == null or not is_instance_valid(enemy):
+ 		return
++	if enemy is PlayerZombie and (enemy as PlayerZombie).is_waiting_for_ground():
++		return
+ 	if enemy.net_id <= 0:
+ 		enemy.net_id = Net.allocate_enemy_net_id()
+ 	if enemy.net_id <= 0:

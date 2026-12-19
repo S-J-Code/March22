@@ -1,0 +1,537 @@
+{
+	"guest_profiles": {},
+	"player_profile": {
+		"name": "Player",
+		"player_inventory": {
+			"backpack": [
+				{},
+				{},
+				{},
+				{},
+				{
+					"count": 1,
+					"item": {
+						"can_drop": true,
+						"detailed_description": "Питает фонарь, дезинтегратор и перезаряжает лазерный пистолет. Заряжается Люмитом на базе.",
+						"display_name": "Аккумулятор",
+						"icon_color": [
+							1.0,
+							0.850980401039124,
+							0.200000002980232,
+							1.0
+						],
+						"id": "battery",
+						"item_type": 3,
+						"max_capacity": 100.0,
+						"max_charge": 100.0,
+						"max_stack": 1,
+						"short_description": "Многоразовая энергоячейка костюма.",
+						"short_label": "BAT",
+						"usage_hint": "Установите в слот питания или нажмите R с лазером в руках.",
+						"weight": 1.0
+					},
+					"meta": {
+						"charge": 100.0,
+						"durability": 100.0,
+						"max_charge": 100.0,
+						"max_durability": 100.0
+					}
+				}
+			],
+			"backpack_equip": {
+				"count": 1,
+				"item": {
+					"can_drop": true,
+					"detailed_description": "Стандартный шахтёрский рюкзак на 5 ячеек. Расширяется на верстаке базы.",
+					"display_name": "Рюкзак диггера",
+					"icon_color": [
+						0.541176497936249,
+						0.415686279535294,
+						0.227450981736183,
+						1.0
+					],
+					"id": "backpack_basic",
+					"item_type": 17,
+					"max_capacity": 5.0,
+					"max_charge": 5.0,
+					"max_stack": 1,
+					"short_description": "Стартовый рюкзак на 5 ячеек.",
+					"short_label": "BAG",
+					"usage_hint": "Экипируется в слот рюкзака; расширяется на верстаке.",
+					"weight": 0.8
+				},
+				"meta": {
+					"bonus_slots": 0.0,
+					"durability": 100.0,
+					"max_durability": 100.0,
+					"slots": [
+						{},
+						{},
+						{},
+						{},
+						{
+							"count": 1,
+							"item": {
+								"can_drop": true,
+								"detailed_description": "Питает фонарь, дезинтегратор и перезаряжает лазерный пистолет. Заряжается Люмитом на базе.",
+								"display_name": "Аккумулятор",
+								"icon_color": [
+									1.0,
+									0.850980401039124,
+									0.200000002980232,
+									1.0
+								],
+								"id": "battery",
+								"item_type": 3,
+								"max_capacity": 100.0,
+								"max_charge": 100.0,
+								"max_stack": 1,
+								"short_description": "Многоразовая энергоячейка костюма.",
+								"short_label": "BAT",
+								"usage_hint": "Установите в слот питания или нажмите R с лазером в руках.",
+								"weight": 1.0
+							},
+							"meta": {
+								"charge": 100.0,
+								"durability": 100.0,
+								"max_charge": 100.0,
+								"max_durability": 100.0
+							}
+						}
+					]
+				}
+			},
+			"battery": {
+				"count": 1,
+				"item": {
+					"can_drop": true,
+					"detailed_description": "Питает фонарь, дезинтегратор и перезаряжает лазерный пистолет. Заряжается Люмитом на базе.",
+					"display_name": "Аккумулятор",
+					"icon_color": [
+						1.0,
+						0.850980401039124,
+						0.200000002980232,
+						1.0
+					],
+					"id": "battery",
+					"item_type": 3,
+					"max_capacity": 100.0,
+					"max_charge": 100.0,
+					"max_stack": 1,
+					"short_description": "Многоразовая энергоячейка костюма.",
+					"short_label": "BAT",
+					"usage_hint": "Установите в слот питания или нажмите R с лазером в руках.",
+					"weight": 1.0
+				},
+				"meta": {
+					"charge": 91.9044084914379,
+					"durability": 99.5954249999866,
+					"max_charge": 100.0,
+					"max_durability": 100.0
+				}
+			},
+			"belt": [
+				{
+					"count": 6,
+					"item": {
+						"can_drop": true,
+						"detailed_description": "Ярко освещает тоннель в течение 2–3 минут, отпугивает клещей и остаётся маркером пути.",
+						"display_name": "Файер",
+						"icon_color": [
+							1.0,
+							0.600000023841858,
+							0.10196078568697,
+							1.0
+						],
+						"id": "flare",
+						"item_type": 1,
+						"max_capacity": 100.0,
+						"max_charge": 100.0,
+						"max_stack": 16,
+						"short_description": "Химическая сигнальная шашка.",
+						"short_label": "FLR",
+						"usage_hint": "Выберите в хотбаре и нажмите ЛКМ для броска.",
+						"weight": 0.06
+					},
+					"meta": {}
+				},
+				{
+					"count": 5,
+					"item": {
+						"can_drop": true,
+						"detailed_description": "Заделывает одну пробоину скафандра, останавливая утечку кислорода и шипение.",
+						"display_name": "Заплатка костюма",
+						"icon_color": [
+							0.301960796117783,
+							0.800000011920929,
+							0.301960796117783,
+							1.0
+						],
+						"id": "patch_kit",
+						"item_type": 2,
+						"max_capacity": 100.0,
+						"max_charge": 100.0,
+						"max_stack": 8,
+						"short_description": "Полевой герметизирующий пластырь.",
+						"short_label": "PAT",
+						"usage_hint": "Выберите в хотбаре (ЛКМ, 1.5 сек) или нажмите «Использовать» через ПКМ.",
+						"weight": 0.08
+					},
+					"meta": {}
+				},
+				{
+					"count": 1,
+					"item": {
+						"can_drop": true,
+						"detailed_description": "Отбивает мелких тварей без расхода батареи и медленно скалывает обычный камень и шлак. Улучшения на верстаке снижают вес и слегка повышают урон.",
+						"display_name": "Кирка-топорик",
+						"icon_color": [
+							0.721568644046783,
+							0.760784327983856,
+							0.800000011920929,
+							1.0
+						],
+						"id": "pickaxe_hatchet",
+						"item_type": 18,
+						"max_capacity": 0.0,
+						"max_charge": 0.0,
+						"max_stack": 1,
+						"short_description": "Компактная кирка-топорик для ближнего боя и расчистки мягкой породы.",
+						"short_label": "AXE",
+						"usage_hint": "ЛКМ — удар по врагам или медленное копание мягкой породы. Улучшается на Верстаке.",
+						"weight": 1.6
+					},
+					"meta": {
+						"durability": 100.0,
+						"max_durability": 100.0
+					}
+				},
+				{}
+			],
+			"chest": [
+				{},
+				{}
+			],
+			"hand_left": {
+				"count": 1,
+				"item": {
+					"can_drop": true,
+					"detailed_description": "Стреляет энергоимпульсами, отбрасывая и уничтожая подземных тварей. Питается от встроенного аккумулятора.",
+					"display_name": "Лазерный пистолет",
+					"icon_color": [
+						0.301960796117783,
+						0.600000023841858,
+						1.0,
+						1.0
+					],
+					"id": "laser_pistol",
+					"item_type": 13,
+					"max_capacity": 100.0,
+					"max_charge": 100.0,
+					"max_stack": 1,
+					"short_description": "Компактный импульсный лазер.",
+					"short_label": "LAS",
+					"usage_hint": "Перетащите на хотбар. ЛКМ — огонь, R — перезарядка из аккумулятора в рюкзаке.",
+					"weight": 1.2
+				},
+				"meta": {
+					"charge": 100.0,
+					"durability": 100.0,
+					"has_battery": true,
+					"max_charge": 100.0,
+					"max_durability": 100.0
+				}
+			},
+			"hand_right": {
+				"count": 1,
+				"item": {
+					"can_drop": true,
+					"detailed_description": "Разрушает породу и распределяет её по бакам шлака и руды. Работает от аккумулятора костюма.",
+					"display_name": "Дезинтегратор",
+					"icon_color": [
+						0.850980401039124,
+						0.650980412960052,
+						0.149019613862038,
+						1.0
+					],
+					"id": "tool_drill",
+					"item_type": 0,
+					"max_capacity": 100.0,
+					"max_charge": 100.0,
+					"max_stack": 1,
+					"short_description": "Шахтёрский пылесос-дезинтегратор.",
+					"short_label": "BUR",
+					"usage_hint": "Удерживайте ЛКМ для бурения, V / СКМ — для сброса шлака.",
+					"weight": 2.5
+				},
+				"meta": {
+					"durability": 99.9954166666667,
+					"max_durability": 100.0
+				}
+			},
+			"hotbar_links": [
+				{
+					"container": "hand_right",
+					"index": 0
+				},
+				{
+					"container": "hand_left",
+					"index": 0
+				},
+				{
+					"container": "belt",
+					"index": 0
+				},
+				{
+					"container": "belt",
+					"index": 1
+				},
+				{
+					"container": "backpack",
+					"index": 4
+				},
+				{
+					"container": "",
+					"index": -1
+				},
+				{
+					"container": "",
+					"index": -1
+				},
+				{
+					"container": "",
+					"index": -1
+				},
+				{
+					"container": "",
+					"index": -1
+				}
+			],
+			"o2_tank": {
+				"count": 1,
+				"item": {
+					"can_drop": true,
+					"detailed_description": "Обеспечивает дыхание в шахте. При разрядке не исчезает — можно заправить на базе.",
+					"display_name": "Баллон O2",
+					"icon_color": [
+						0.301960796117783,
+						0.850980401039124,
+						1.0,
+						1.0
+					],
+					"id": "o2_tank",
+					"item_type": 8,
+					"max_capacity": 100.0,
+					"max_charge": 100.0,
+					"max_stack": 1,
+					"short_description": "Многоразовый баллон сжатого кислорода.",
+					"short_label": "O2",
+					"usage_hint": "Перетащите в слот костюма или нажмите ЛКМ из хотбара для быстрой замены.",
+					"weight": 1.2
+				},
+				"meta": {
+					"charge": 94.6304028688155,
+					"durability": 99.5704322295054,
+					"max_charge": 100.0,
+					"max_durability": 100.0
+				}
+			},
+			"ore_canister": {
+				"count": 1,
+				"item": {
+					"can_drop": true,
+					"detailed_description": "Устанавливается в слот экипировки. Полная канистра утяжеляет костюм на +5 кг.",
+					"display_name": "Канистра руды",
+					"icon_color": [
+						0.200000002980232,
+						0.600000023841858,
+						0.901960790157318,
+						1.0
+					],
+					"id": "ore_canister",
+					"item_type": 5,
+					"max_capacity": 100.0,
+					"max_charge": 100.0,
+					"max_stack": 1,
+					"short_description": "Съёмный контейнер для сбора ценной руды.",
+					"short_label": "ORE",
+					"usage_hint": "При заполнении сдайте в сортировщик на базе или замените запасной.",
+					"weight": 2.5
+				},
+				"meta": {
+					"capacity": 100.0,
+					"durability": 100.0,
+					"max_durability": 100.0,
+					"ores": {},
+					"total": 0.0
+				}
+			},
+			"slag_canister": {
+				"count": 1,
+				"item": {
+					"can_drop": true,
+					"detailed_description": "Наполняется при бурении камня. Содержимое используется для возведения баррикад и плотин.",
+					"display_name": "Бак шлака",
+					"icon_color": [
+						0.901960790157318,
+						0.450980395078659,
+						0.149019613862038,
+						1.0
+					],
+					"id": "slag_canister",
+					"item_type": 6,
+					"max_capacity": 100.0,
+					"max_charge": 100.0,
+					"max_stack": 1,
+					"short_description": "Ёмкость для спрессованной пустой породы.",
+					"short_label": "SLG",
+					"usage_hint": "Зажмите V / СКМ, чтобы выплевывать раскалённый шлак.",
+					"weight": 2.0
+				},
+				"meta": {
+					"capacity": 100.0,
+					"durability": 100.0,
+					"max_durability": 100.0,
+					"slag": 0.0
+				}
+			}
+		},
+		"player_stats": {
+			"agility": 1,
+			"endurance": 1,
+			"engineering": 1,
+			"strength": 1,
+			"total_xp_earned": 0,
+			"xp": 0
+		},
+		"player_survival": {
+			"active_buffs": {},
+			"breaches": 0,
+			"effects_schema": 1,
+			"food": 98.0,
+			"integrity": 100.0,
+			"is_exhausted": false,
+			"spore_contamination": 0.0,
+			"stamina": 100.0,
+			"suffocation_timer": 0.0,
+			"water": 98.0
+		},
+		"uuid": "3156fd35-8baf-9aab-a593-56f3a08def74"
+	},
+	"save_version": 1,
+	"world_save": {
+		"base_corpses": [],
+		"base_stations": {
+			"base_chest": {
+				"slots": [
+					{},
+					{},
+					{},
+					{},
+					{},
+					{},
+					{},
+					{},
+					{},
+					{},
+					{},
+					{},
+					{},
+					{},
+					{},
+					{},
+					{},
+					{},
+					{},
+					{},
+					{},
+					{},
+					{},
+					{}
+				]
+			},
+			"built_entries": [],
+			"ore_sorter": {
+				"accum": {},
+				"is_running": false,
+				"saved_at_unix": 1797534137.036,
+				"slots": [
+					{},
+					{},
+					{},
+					{},
+					{},
+					{},
+					{},
+					{},
+					{},
+					{}
+				]
+			},
+			"workbenches": [
+				{
+					"boost_bat_left": 0.0,
+					"boost_o2_left": 0.0,
+					"dew_progress": 0.0,
+					"dew_queue": 0,
+					"saved_at_unix": 1797534137.036,
+					"slots": [
+						{},
+						{},
+						{},
+						{},
+						{},
+						{},
+						{},
+						{},
+						{},
+						{},
+						{}
+					]
+				}
+			]
+		},
+		"created_at": "2026-12-17T22:00:25",
+		"current_level": 1,
+		"current_location": "mine",
+		"doppelganger": {},
+		"entity_resonance": 0,
+		"generator_version": 2,
+		"level_entities": {
+			"1": {
+				"corpses": [],
+				"dead_spawns": [],
+				"pickups": []
+			}
+		},
+		"level_flares": {
+			"1": []
+		},
+		"level_seeds": {
+			"1": 292143597,
+			"2": 1306047820,
+			"3": 172468395,
+			"4": 1186372618,
+			"5": 52793193
+		},
+		"master_seed": 1010942790,
+		"max_unlocked_level": 1,
+		"progression": {
+			"armor_tier": 1,
+			"boots_tier": 1,
+			"drill_tier": 1,
+			"flashlight_tier": 1,
+			"lift_beacon_tier": 1,
+			"max_unlocked_level": 1,
+			"sorter_tier": 1,
+			"suit_tier": 1
+		},
+		"selected_level": 1,
+		"slot": "slot_1",
+		"surface_beacons": [],
+		"surface_corpses": [],
+		"surface_explored": {},
+		"world_deltas": {},
+		"world_id": "c71433ce-13f0-464f-82c8-0000e31239c4"
+	}
+}

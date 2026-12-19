@@ -8,6 +8,7 @@ const RADIUS: int = 6   # чанков вокруг нуля в каждую с�
 # поэтому выборка должна заходить в дальнее кольцо — иначе кольца 1/2 не попадают в тест.
 var _far_chunks: int = RADIUS
 
+var _world_script: Script
 var _fails: int = 0
 var _checks: int = 0
 
@@ -34,6 +35,7 @@ var _stage: int = 0
 func _process(_delta: float) -> bool:
 	if _stage == 0:
 		_stage = 1
+		_world_script = load("res://scripts/world/world_manager.gd")
 		for lvl in range(1, 6):
 			_run_level(lvl)
 		_run_level1_ore_check()
@@ -66,12 +68,12 @@ func _run_level1_ore_check() -> void:
 	var ore_l2: int = _count_ore_picks(2)
 	print("    руда по сетке 3 м: -1 = %d, -2 = %d" % [ore_l1, ore_l2])
 	_check(ore_l1 < ore_l2, "на первом уровне руды меньше, чем на втором (%d < %d)" % [ore_l1, ore_l2])
-	_check(WorldManager.ORE_THRESHOLD_L1_BONUS > 0.0, "первый уровень сдвигает порог руды вверх (+%.2f)" % WorldManager.ORE_THRESHOLD_L1_BONUS)
+	_check(_world_script.ORE_THRESHOLD_L1_BONUS > 0.0, "первый уровень сдвигает порог руды вверх (+%.2f)" % _world_script.ORE_THRESHOLD_L1_BONUS)
 
 
 # Сколько точек из регулярной сетки (шаг 3 м) оказались рудой на данном уровне.
 func _count_ore_picks(lvl: int) -> int:
-	var wm := WorldManager.new()
+	var wm: Node = _world_script.new()
 	root.add_child(wm)
 	wm.set_level_and_seed(lvl, 424242)
 	var ore: int = 0
@@ -89,7 +91,7 @@ func _count_ore_picks(lvl: int) -> int:
 
 func _run_level(lvl: int) -> void:
 	print("── Уровень -%d ─────────────────────────────" % lvl)
-	var wm := WorldManager.new()
+	var wm: Node = _world_script.new()
 	root.add_child(wm)
 	wm.set_level_and_seed(lvl, 424242)
 
@@ -225,7 +227,7 @@ func _run_level(lvl: int) -> void:
 
 func _run_mesher() -> void:
 	print("── Мешер и цветные кристаллы ───────────────")
-	var wm := WorldManager.new()
+	var wm: Node = _world_script.new()
 	root.add_child(wm)
 	wm.set_level_and_seed(3, 777)
 
@@ -236,7 +238,7 @@ func _run_mesher() -> void:
 	for cz in range(1, 4):
 		for cx in range(1, 4):
 			var data: ChunkData = wm._get_or_create_data(Vector2i(cx, cz))
-			var res: Dictionary = ChunkMesher.build_chunk(data, wm._cave_noise, wm.biome)
+			var res: Dictionary = ChunkMesher.build_chunk(data, null, wm.biome)
 			if not res.has("ore_colors"):
 				missing_colors += 1
 			var xf: Array = res.get("ore_transforms", [])
@@ -264,7 +266,7 @@ func _run_mesher() -> void:
 	wm.free()
 
 
-var _flare_wm: WorldManager = null
+var _flare_wm: Node = null
 var _flare_early: Array = []
 var _flare_extra = null
 var _flare_limit: int = 0
@@ -272,7 +274,7 @@ var _flare_limit: int = 0
 
 func _flare_spawn_phase() -> void:
 	print("── Файеры: бюджет света и маркеры ──────────")
-	_flare_wm = WorldManager.new()
+	_flare_wm = _world_script.new()
 	root.add_child(_flare_wm)
 	# Лимит активных файеров задаётся в data/weapons_tools.json (flare.max_active_flares).
 	_flare_limit = _flare_wm._max_active_flares()
@@ -306,12 +308,12 @@ func _flare_final_phase() -> void:
 		"%d погасших гильз перешло в пул маркеров (%d)" % [_flare_limit + 1, _flare_wm._spent_flares.size()])
 
 	var spent = _flare_wm._spent_flares[0]
-	var light: OmniLight3D = spent.get_node_or_null("FlareLight") as OmniLight3D
+	var light: OmniLight3D = spent.get_node_or_null("FlareVisualRoot/FlareLight") as OmniLight3D
 	_check(is_instance_valid(spent), "погасший файер остался в мире (не queue_free)")
 	_check(light != null and light.light_energy == 0.0 and not light.visible, "OmniLight3D погашен (энергия 0, выключен)")
 	_check(spent.is_in_group("flares"), "погасшая гильза остаётся в группе flares")
-	_check(spent.get_node_or_null("MarkerRing") != null, "у гильзы есть кольцо-маркер")
-	var body: MeshInstance3D = spent.get_node_or_null("Mesh") as MeshInstance3D
+	_check(spent.get_node_or_null("FlareVisualRoot/MarkerRing") != null, "у гильзы есть кольцо-маркер")
+	var body: MeshInstance3D = spent.get_node_or_null("FlareVisualRoot/BodyMesh") as MeshInstance3D
 	var bm: StandardMaterial3D = body.material_override as StandardMaterial3D
 	_check(bm != null and not bm.emission_enabled, "корпус стал обгоревшим (свечение выключено)")
 

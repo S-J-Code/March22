@@ -1,0 +1,20 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+Rooms near the lift: 10 of 361, fixture (-3, -8)
+PASS rare rooms with varied equipment
+PASS same seed and chunk yield the same room
+PASS room starts sealed and dry
+PASS chunk loads one miner
+PASS the rock blocks sight from the cave
+PASS digging opens the passage to the miner
+PASS miner death is recorded
+PASS partially filled canister contains the current tier ore
+PASS oxygen tank is partially filled
+PASS reloading the chunk preserves the corpse without another miner
+PASS terrain delta reopens the room after a reload
+PASS save round-trip preserves death
+PASS save round-trip preserves emptied equipment and remaining belt supplies
+PASS crawler corpse supplies the resonator
+PASS resonator has a 3D icon model
+PASS workbench requires the crawler trophy
+PASS workbench consumes the trophy and crafts the injector

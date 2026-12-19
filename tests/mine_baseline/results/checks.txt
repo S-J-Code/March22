@@ -1,0 +1,9 @@
+cave_wall_profile exit=0
+world_gen_check exit=1
+ore_sync_check timeout
+pickaxe_ore_check timeout
+terrain_save_check exit=0
+water_wells_check exit=0
+wall_press_check timeout
+spawn_guard_check exit=0
+trapped_miner_check exit=0

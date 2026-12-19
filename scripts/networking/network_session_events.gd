@@ -40,7 +40,9 @@ func status_changed(main, status: String) -> void:
 		return
 	if status == "handshake_timeout":
 		if main.save_menu != null:
-			main.save_menu.show_network_status("ТАЙМАУТ HANDSHAKE · хост не ответил за 5 секунд")
+			main.save_menu.show_network_status(
+				GameDB.t("NET_HANDSHAKE_TIMEOUT", "Хост не ответил за %d с. Попробуйте подключиться снова.")
+				% (Net.HANDSHAKE_TIMEOUT_MS / 1000.0))
 		return
 	if status == "server_disconnected" and Net.mode == Net.MODE_CLIENT:
 		if main.save_menu != null:
@@ -51,9 +53,9 @@ func status_changed(main, status: String) -> void:
 		return
 	match status:
 		"connected":
-			main.save_menu.show_network_status("Связь установлена · проверяем версию протокола...")
+			main.save_menu.show_network_status(GameDB.t("NET_VERIFYING", "Проверяем совместимость игры, ждём ответа хоста…"))
 		"handshake_ok":
-			main.save_menu.show_network_status("СОЕДИНЕНИЕ УСТАНОВЛЕНО · протокол совместим")
+			main.save_menu.show_network_status(GameDB.t("NET_WAITING_FOR_HOST_START", "Подключено. Ждём, пока хост запустит экспедицию…"))
 		"connection_failed":
 			main.save_menu.show_network_status("ОШИБКА ПОДКЛЮЧЕНИЯ · проверьте IP и брандмауэр")
 		"server_disconnected":
@@ -102,10 +104,12 @@ func session_started(main, mode: int) -> void:
 func join_requested(main, address: String) -> void:
 	var result: Error = Net.join_session(address)
 	if result == OK:
-		main.save_menu.show_network_status("Подключаемся к %s:%d..." % [address, Net.DEFAULT_PORT])
+		main.save_menu.show_network_status(
+			GameDB.t("NET_CONNECTING_WAIT", "Ждём подключения к %s:%d (до %d с)…")
+			% [address, Net.DEFAULT_PORT, Net.HANDSHAKE_TIMEOUT_MS / 1000.0])
 	else:
 		main.save_menu.show_network_status("Не удалось подключиться (код %d)" % result)
 
-func player_pose_received(main, peer_id: int, stamp: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool, pistol_battery_present: bool, has_ore_canister: bool, ore_fill_ratio: float, has_slag_canister: bool, slag_fill_ratio: float, has_backpack: bool, suit_powered: bool) -> void:
+func player_pose_received(main, peer_id: int, stamp: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool, pistol_battery_present: bool, has_ore_canister: bool, ore_fill_ratio: float, has_slag_canister: bool, slag_fill_ratio: float, has_backpack: bool, suit_powered: bool, patch_progress: float = -1.0, suit_leaking: bool = false) -> void:
 	if main.network_player_spawner != null and peer_id != main.get_tree().get_multiplayer().get_unique_id():
-		main.network_player_spawner.call("update_remote_pose", peer_id, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, stamp, suit_powered)
+		main.network_player_spawner.call("update_remote_pose", peer_id, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, stamp, suit_powered, patch_progress, suit_leaking)

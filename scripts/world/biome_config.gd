@@ -216,7 +216,10 @@ static func get_ring_index(world_x: float, world_z: float) -> int:
 		var g: Dictionary = db.get_world_global()
 		near_r = float(g.get("ring_near_radius", near_r))
 		mid_r = float(g.get("ring_mid_radius", mid_r))
-	var dist: float = Vector2(world_x, world_z).length()
+	return classify_ring(Vector2(world_x, world_z).length(), near_r, mid_r)
+
+
+static func classify_ring(dist: float, near_r: float, mid_r: float) -> int:
 	if dist < near_r:
 		return 0
 	if dist < mid_r:

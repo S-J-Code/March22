@@ -1,0 +1,7 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+HANDSHAKE host
+MINE host
+TARGET (-2, -2) (-31.0, 0.0, -32.0)
+HOST_BRUSH {"blocked_ore":false,"blocked_rock":false,"chunk_versions":{"-2,-2":1,"-2,-3":1,"-3,-2":1,"-3,-3":1},"hit_hard_rock":false,"hit_material":1,"op_seed":123,"ore_collected":{},"rock_removed":3}
+FINAL_CHECKSUM {"checksum":"4d819ef71ffc8ca69fd85ac6d0e90970ca90003d2acb62289bb579ea69870d4f","chunk_version":1,"coord":"(-2, -2)"}
