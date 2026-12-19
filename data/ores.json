@@ -18,7 +18,7 @@
 			"color": "#db6b29",
 			"description": "Медно-бронзовый металл уровня -1. База для контейнеров, ремонта и пробития на -2.",
 			"display_name": "Корит",
-			"emission_alpha": 0.18,
+			"emission_alpha": 0.32,
 			"hardness": 5.2,
 			"material_id": 9.0,
 			"short_label": "KOR",
