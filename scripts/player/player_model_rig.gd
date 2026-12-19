@@ -5,7 +5,7 @@ class_name PlayerModelRig extends Node3D
 # Ориентация корня: лицо/прицел смотрит в -Z. Точка опоры (0, 0, 0) — под подошвами.
 
 enum EquippedTool { NONE, DRILL, PISTOL, FLAMETHROWER, PICKAXE, ITEM }
-enum ActionAnim { NONE, PATCH_SUIT, FIST_BUMP, DRINK_EAT, INJECT }
+enum ActionAnim { NONE, PATCH_SUIT, FIST_BUMP, DRINK_EAT, INJECT, O2_SWAP, O2_REMOVE }
 
 var _action_anim: ActionAnim = ActionAnim.NONE
 var _action_anim_t: float = 0.0
@@ -1399,6 +1399,9 @@ func _animate_action_hands(_delta: float, blend: float) -> void:
 		ActionAnim.PATCH_SUIT:
 			_animate_patch(_action_progress, blend)
 
+		ActionAnim.O2_SWAP, ActionAnim.O2_REMOVE:
+			_animate_o2_service(_action_progress, blend)
+
 		ActionAnim.FIST_BUMP:
 			# Весёлый стук кулак об кулак (левая держит, правая бодро постукивает сверху)
 			var knock: float = sin(t * 16.0)
@@ -1426,6 +1429,27 @@ func _animate_action_hands(_delta: float, blend: float) -> void:
 
 		ActionAnim.INJECT:
 			_animate_injection(_action_progress, blend)
+
+
+func _animate_o2_service(p: float, blend: float) -> void:
+	# Reach to the harness, pull the cylinder forward, then seat the replacement.
+	var phase: float = p * 2.0 if _action_anim == ActionAnim.O2_SWAP else p
+	var installing: bool = phase >= 1.0
+	var q: float = phase - 1.0 if installing else phase
+	var reach: float = smoothstep(0.0, 0.30, q)
+	var pull: float = smoothstep(0.30, 0.72, q)
+	var release: float = smoothstep(0.78, 1.0, q)
+	var side_pose := Vector3(-0.48, 0.12, -0.48)
+	var front_pose := Vector3(1.12, 0.0, -0.28)
+	var arm := side_pose.lerp(front_pose, pull)
+	if installing:
+		arm = front_pose.lerp(side_pose, pull)
+	var weight: float = reach * (1.0 - release)
+	_arm_r.rotation = _arm_r.rotation.lerp(arm * weight, blend)
+	_forearm_r.rotation = _forearm_r.rotation.lerp(Vector3(1.18, 0.15, 0.0) * weight, blend)
+	_arm_l.rotation = _arm_l.rotation.lerp(Vector3(0.82, 0.0, 0.30) * weight, blend)
+	_forearm_l.rotation = _forearm_l.rotation.lerp(Vector3(1.30, -0.35, 0.0) * weight, blend)
+	_head.rotation.x = lerpf(_head.rotation.x, -0.22 * weight, blend)
 
 
 func _animate_injection(p: float, blend: float) -> void:
