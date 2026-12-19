@@ -18,6 +18,7 @@ func _ready() -> void:
 	check(player._model_rig is PlayerModelRigGLB and player._model_rig.is_glb, "player scene loads real GLB")
 	check(player.collision_layer == 4, "player physics layer is unchanged")
 	check(player._model_rig._backpack_node != null and player._model_rig._ore_canister_node != null and player._model_rig._slag_canister_node != null, "backpack and canisters are built")
+	await _check_posture(player._model_rig as PlayerModelRigGLB)
 	await _check_motion(player._model_rig as PlayerModelRigGLB)
 	player.queue_free()
 	await get_tree().process_frame
@@ -34,6 +35,40 @@ func _tick(rig: PlayerModelRigGLB, velocity: Vector3, on_floor: bool = true,
 
 func _pelvis_height(rig: PlayerModelRigGLB) -> float:
 	return (rig._skel_to_gait * rig._posed[rig._pelvis].origin).y
+
+
+func _check_posture(rig: PlayerModelRigGLB) -> void:
+	var anim := rig._anim
+	var original_mode := anim.callback_mode_process
+	anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+	var forward := -rig.global_transform.basis.z
+	var spine: int = rig._bones["spine"]
+	var chest_rest := rig._skel.get_bone_global_rest(spine)
+	const SAMPLES := 24
+	for speed: float in [3.5, 5.4, 0.0]:
+		var sprint := speed > 4.0
+		for frame in 20:
+			rig.update_animation_v2(STEP, forward * speed, forward, sprint, true, 0.0)
+			anim.advance(STEP)
+		var clearance: float = INF
+		var lean: float = 0.0
+		for frame in SAMPLES:
+			anim.seek(anim.current_animation_length * frame / SAMPLES, true)
+			await get_tree().process_frame
+			var chest := rig._posed[spine]
+			var to_chest := rig._skel_to_gait.basis * chest_rest.basis * chest.basis.inverse()
+			var left := to_chest * (rig._posed[rig._bones["forearm_l"]].origin - chest.origin)
+			var right := to_chest * (rig._posed[rig._bones["forearm_r"]].origin - chest.origin)
+			clearance = minf(clearance, minf(-left.x, right.x))
+			var shoulders := rig._posed[rig._bones["arm_l"]].origin.lerp(rig._posed[rig._bones["arm_r"]].origin, 0.5)
+			var torso := rig._skel_to_gait.basis * (shoulders - rig._posed[rig._pelvis].origin)
+			lean += rad_to_deg(atan2(-torso.z, torso.y)) / SAMPLES
+		check(clearance > 0.30, "%s elbow distance from chest axis %.3f m" % [anim.current_animation, clearance])
+		if sprint:
+			check(lean > 15.0 and lean < 25.0, "sprint leans forward %.1f degrees" % lean)
+		else:
+			check(absf(lean) < 6.0, "%s stays upright" % anim.current_animation)
+	anim.callback_mode_process = original_mode
 
 
 func _toe(rig: PlayerModelRigGLB, side: int) -> Vector3:

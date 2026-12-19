@@ -17,6 +17,8 @@ const BATTERY_MODEL_PATH := "res://assets/models/equipment/battery.glb"
 const MODEL_YAW: float = PI            # glTF смотрит в +Z, проект — в -Z
 const WALK_REF_SPEED: float = 2.5      # подобрать, чтобы ноги не скользили
 const RUN_REF_SPEED: float = 5.0
+const SPRINT_LEAN: float = deg_to_rad(14.0)
+const ELBOW_CLEARANCE: float = 0.315 # от оси груди до центра налокотника, м
 const VISOR_MASK_PATH := "res://assets/models/player/player_visor_mask.png"
 const VISOR_GLOW := Color(0.25, 0.78, 1.0)
 const VISOR_ENERGY: float = 1.65
@@ -61,6 +63,10 @@ var _legs: Array[LegChain] = []
 var _skel_to_gait: Transform3D
 var _gait_to_skel: Transform3D
 var _hands_busy: bool = false
+var _lower_spine: int = -1
+var _neck: int = -1
+var _run_tilt := Vector3.ZERO
+var _elbow_weight: float = 0.0
 
 
 class LegChain:
@@ -182,6 +188,10 @@ func _load_model() -> bool:
 		model.free()
 		return false
 	_bones["spine"] = up
+	if model_path == "res://assets/models/player/player.glb":
+		_lower_spine = _skel.find_bone("mixamorig_Spine")
+		_neck = _skel.find_bone("mixamorig_Neck")
+		_elbow_weight = 1.0 if _lower_spine >= 0 else 0.0
 	_model = model
 	_model.rotation.y = MODEL_YAW
 	add_child(_model)
@@ -657,6 +667,12 @@ func _apply_pose(skel: Skeleton3D) -> void:
 		var procedural: float = _motion.weight if _motion != null else 0.0
 		if procedural > 0.0:
 			_apply_procedural_legs(skel, procedural)
+		var tilt: float = _run_tilt.length() * (1.0 - procedural)
+		if tilt > 0.0001 and _lower_spine >= 0:
+			var axis: Vector3 = (to_skel * _run_tilt).normalized()
+			_rotate_bone(skel, _lower_spine, Basis(axis, tilt))
+			if _neck >= 0:
+				_rotate_bone(skel, _neck, Basis(axis, -tilt * 0.75))
 		_rotate_bone(skel, _bones["spine"], Basis(up, _torso.rotation.y))
 		var torso_rotation: Vector3 = _torso.rotation
 		if procedural > 0.0:
@@ -699,6 +715,13 @@ func _apply_pose(skel: Skeleton3D) -> void:
 					to_skel * (upper * fore.basis * Vector3.DOWN), w)
 			var nod := Basis.from_euler(Vector3(_head.rotation.x, 0.0, _head.rotation.z))
 			_rotate_bone(skel, _bones["head"], to_skel * nod * to_skel.inverse())
+		var clearance_weight: float = _elbow_weight * (1.0 - procedural)
+		if clearance_weight > 0.001:
+			var chest := skel.get_bone_global_pose(_bones["spine"])
+			var chest_rest := skel.get_bone_global_rest(_bones["spine"])
+			var chest_axes := (chest.basis * chest_rest.basis.inverse() * _gait_to_skel.basis).orthonormalized()
+			_clear_elbow(skel, "l", chest.origin, -chest_axes.x, -chest_axes.z, clearance_weight)
+			_clear_elbow(skel, "r", chest.origin, chest_axes.x, -chest_axes.z, clearance_weight)
 	# Расчленение: родитель «прячет» прокси, мы схлопываем кость.
 	for pair in [[_arm_l, "arm_l"], [_arm_r, "arm_r"], [_head, "head"]]:
 		if not (pair[0] as Node3D).visible and not _cut.has(pair[1]):
@@ -706,6 +729,33 @@ func _apply_pose(skel: Skeleton3D) -> void:
 	_posed.resize(skel.get_bone_count())
 	for i in skel.get_bone_count():
 		_posed[i] = skel.get_bone_global_pose(i)
+
+
+# Отводим плечо только там, где налокотник проходит рядом с бронёй.
+# У свободной руки кисть остаётся ближе к бедру, у занятой сохраняем угол инструмента.
+func _clear_elbow(skel: Skeleton3D, side: String, center: Vector3, outward: Vector3,
+		forward: Vector3, weight: float) -> void:
+	var arm: int = _bones["arm_" + side]
+	var fore: int = _bones["forearm_" + side]
+	var elbow := skel.get_bone_global_pose(fore)
+	var offset := elbow.origin - center
+	var clearance: float = ELBOW_CLEARANCE * (1.0 - smoothstep(0.11, 0.23, offset.dot(forward)))
+	if offset.dot(outward) >= clearance:
+		return
+	var shoulder := skel.get_bone_global_pose(arm).origin
+	var upper := elbow.origin - shoulder
+	var lateral: float = clearance - (shoulder - center).dot(outward)
+	var distance: float = sqrt(maxf(0.0, upper.length_squared() - lateral * lateral))
+	var target := outward * lateral + upper.slide(outward).normalized() * distance
+	_aim_bone(skel, arm, fore, target, weight * lerpf(0.8, 1.0, _arm_weight))
+	var adjusted := skel.get_bone_global_pose(fore)
+	adjusted.basis = elbow.basis
+	if _arm_weight < 0.999:
+		var hand: int = _bones["hand_" + side]
+		var lower: Vector3 = elbow.basis * skel.get_bone_pose_position(hand)
+		var wrist_dir := lower - (adjusted.origin - elbow.origin) * 0.6 * (1.0 - _arm_weight)
+		adjusted.basis = Basis(Quaternion(lower.normalized(), wrist_dir.normalized())) * elbow.basis
+	skel.set_bone_global_pose(fore, adjusted)
 
 
 func _apply_procedural_legs(skel: Skeleton3D, weight: float) -> void:
@@ -837,12 +887,19 @@ func update_animation_v2(
 		is_drilling, is_firing_flamer, is_sneaking, is_exhausted)
 	if not is_glb or _is_dead_pose:
 		return
-	_hands_busy = _equipped_tool != EquippedTool.NONE or _action_anim != ActionAnim.NONE \
-		or _throw_swing_t > 0.0 or _melee_swing_t > 0.0
+	var acting: bool = _action_anim != ActionAnim.NONE or _throw_swing_t > 0.0 or _melee_swing_t > 0.0
+	_hands_busy = _equipped_tool != EquippedTool.NONE or acting
 	_arm_weight = lerpf(_arm_weight, float(_hands_busy), clampf(12.0 * delta, 0.0, 1.0))
 	var local_velocity: Vector3 = global_transform.basis.orthonormalized().inverse() * Vector3(move_vel.x, 0.0, move_vel.z)
 	local_velocity.y = 0.0
 	_drive_motion(delta, local_velocity, is_sprinting, is_sneaking, _walk_phase < phase, on_floor, vel_y, oxygen_starved)
+	if _lower_spine >= 0:
+		var target_tilt := Vector3.ZERO
+		if on_floor and is_sprinting and not is_sneaking and _clip == clips.get("run", ""):
+			var speed_weight: float = smoothstep(0.25, RUN_REF_SPEED, local_velocity.length())
+			target_tilt = Vector3.UP.cross(local_velocity.normalized()) * SPRINT_LEAN * speed_weight
+		_run_tilt = _run_tilt.move_toward(target_tilt, SPRINT_LEAN * delta / 0.15)
+		_elbow_weight = move_toward(_elbow_weight, 0.0 if acting else 1.0, delta / 0.10)
 
 
 func update_zombie_animation(delta: float, horiz_speed: float, is_sprinting: bool,
@@ -851,6 +908,7 @@ func update_zombie_animation(delta: float, horiz_speed: float, is_sprinting: boo
 	if not is_glb:
 		return
 	_hands_busy = true
+	_elbow_weight = 0.0
 	_arm_weight = 1.0
 	_drive_motion(delta, Vector3.FORWARD * horiz_speed, is_sprinting, false, false, true, 0.0)
 
@@ -879,6 +937,8 @@ func reset_death_pose() -> void:
 	super.reset_death_pose()
 	if is_glb:
 		_reset_motion()
+		_run_tilt = Vector3.ZERO
+		_elbow_weight = 1.0 if _lower_spine >= 0 else 0.0
 		_hands_busy = false
 		_arm_weight = 0.0
 		_clip = ""
