@@ -20,6 +20,8 @@ uniform vec3 color_pebble : source_color = vec3(0.26, 0.24, 0.27);
 uniform float noise_scale = 0.9;
 uniform float pebble_scale = 4.2;
 uniform float bump_strength = 0.16;
+uniform float micro_relief : hint_range(0.0, 1.0) = 0.35;
+uniform float dampness_strength : hint_range(0.0, 1.0) = 0.55;
 // Общая сила дефектов: 0 — выключить трещины/ямки/прожилки, 1 — по умолчанию, 1.5 — много
 uniform float defects_amount = 1.0;
 
@@ -249,6 +251,16 @@ void fragment() {
 	float fog_vis = fog_visibility(world_pos.xz, fog_start, fog_end);
 	float spec_fade = smoothstep(0.0, 0.25, fog_vis);
 
+	// Damp patches are visual only; keep the gameplay ground mask unchanged.
+	float damp_patch = smoothstep(0.55, 0.78, patch_n + n0.x * 0.15);
+	float damp = (biome_level <= 2 || biome_level == 4) ? damp_patch * dampness_strength : 0.0;
+	damp = max(damp * (1.0 - dust_mask * 0.85), slime_mask * 0.75);
+	col *= mix(vec3(1.0), vec3(0.68, 0.75, 0.80), damp);
+	float footprint = max(length(dFdx(wp)), length(dFdy(wp)));
+	float micro_fade = 1.0 - smoothstep(0.025, 0.09, footprint);
+	vec3 micro = gnoised(wp * 19.0 + vec2(2.8, 13.1));
+	dH += micro.yz * micro_relief * micro_fade * (1.0 - damp * 0.65) * 0.45;
+
 	// ── Нормаль из аналитической производной ──
 	float b_amp = bump_strength * 2.0 * (1.0 - slime_mask * 0.8) * (1.0 - dust_mask * 0.35) * fog_vis;
 	if (b_amp > 0.004) {
@@ -271,7 +283,10 @@ void fragment() {
 	float rough = clamp(0.90 - wet + peb * 0.03 - worn * 0.10 + dust_mask * 0.05 - slime_mask * 0.30
 		+ crack * 0.06 - vein * 0.25 - fleck * 0.35
 		+ (grain_b - 0.5) * 0.06, 0.18, 0.96);
+	rough = mix(rough, min(rough, 0.27), damp);
 	ROUGHNESS = mix(1.0, rough, spec_fade);
-	METALLIC = (biome_level == 4) ? 0.12 : 0.03;
+	CLEARCOAT = damp * spec_fade * 0.48;
+	CLEARCOAT_ROUGHNESS = 0.28;
+	METALLIC = ((biome_level == 4) ? 0.12 : 0.03) * spec_fade;
 	SPECULAR = spec_fade * 0.7;
 }
