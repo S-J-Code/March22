@@ -17,6 +17,8 @@ uniform float base_ao_strength : hint_range(0.0, 1.0) = 0.66;
 uniform float strata_strength : hint_range(0.0, 1.5, 0.05) = 1.0;
 uniform vec2 strata_slope = vec2(0.13, -0.08);
 uniform float rock_roughness_offset = 0.0;
+uniform float micro_relief : hint_range(0.0, 1.0) = 0.32;
+uniform float natural_dampness : hint_range(0.0, 1.0) = 0.28;
 // Сила процедурного 3D-рельефа боковых стен (нормали, не цвет).
 uniform float wall_bump_strength : hint_range(0.0, 1.5) = 0.75;
 uniform float fracture_strength : hint_range(0.0, 1.0) = 1.0;
@@ -181,8 +183,11 @@ void fragment() {
 		float foot = 1.0 - smoothstep(0.02, 0.55 + chips * 0.25, height_above_floor);
 		float reach = 1.0 - smoothstep(0.38, 1.85 + chips * 0.6, height_above_floor);
 		wetness = water * max(foot * (0.56 + trail * 0.34), trail * reach);
-		col *= mix(vec3(1.0), vec3(0.55, 0.66, 0.73), wetness);
 	}
+	// Sparse damp rock independent of standing water, continuous across chunks.
+	float damp_patch = smoothstep(0.57, 0.78, _wnoise3(world_pos * vec3(0.65, 0.22, 0.65)));
+	wetness = max(wetness, damp_patch * natural_dampness * (1.0 - is_cap) * (1.0 - lava));
+	col *= mix(vec3(1.0), vec3(0.55, 0.66, 0.73), wetness);
 	col = mix(col, vec3(0.85, 0.28, 0.06) * ao * fog_vis * detail, lava * 0.42);
 
 	// 5. Верхняя шапка породы И зона полного тумана — строго чистый чёрный.
@@ -210,6 +215,17 @@ void fragment() {
 		float hairline = seam - 0.034 - grain * 0.022;
 		float lip = 1.0 - smoothstep(0.002, 0.010 + aa, abs(hairline));
 		slope -= fracture_axis * (0.29 * coverage * lip * clamp(hairline / aa, -1.0, 1.0));
+		// Derivative-filtered micro height: no extra texture or tangent mesh required.
+		float footprint = max(length(dFdx(world_pos)), length(dFdy(world_pos)));
+		float micro_fade = 1.0 - smoothstep(0.025, 0.10, footprint);
+		float mh = _wnoise3(world_pos * 13.0) * 0.012 + grain * 0.018;
+		vec3 dx = dFdx(world_pos);
+		vec3 dy = dFdy(world_pos);
+		vec3 rx = cross(dy, n_w);
+		vec3 ry = cross(n_w, dx);
+		float det = dot(dx, rx);
+		vec3 grad = (rx * dFdx(mh) + ry * dFdy(mh)) * sign(det) / max(abs(det), 0.000001);
+		slope -= clamp(grad, vec3(-0.65), vec3(0.65)) * micro_relief * micro_fade * (1.0 - wetness * 0.55);
 		vec3 tangent_slope = slope - n_w * dot(n_w, slope);
 		vec3 n_bumped = normalize(n_w + tangent_slope * wall_bump_strength * fog_vis);
 		NORMAL = safe_norm3((VIEW_MATRIX * vec4(n_bumped, 0.0)).xyz, NORMAL);
@@ -246,5 +262,7 @@ void fragment() {
 
 	ROUGHNESS = mix(mix(wall_rough, 0.98, is_cap), 1.0, blackout);
 	METALLIC = mix(wall_metal, 0.0, is_cap) * fog_vis * (1.0 - blackout);
-	SPECULAR = mix(0.65, 0.15, is_cap) * ao * fog_vis * (1.0 - blackout);
+	SPECULAR = mix(mix(0.48, 0.65, wetness), 0.15, is_cap) * ao * fog_vis * (1.0 - blackout);
+	CLEARCOAT = wetness * fog_vis * (1.0 - blackout) * 0.55;
+	CLEARCOAT_ROUGHNESS = 0.24;
 }
