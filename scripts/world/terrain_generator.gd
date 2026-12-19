@@ -321,11 +321,11 @@ func _apply_liquid_generation(data: ChunkData, gx: int, gz: int, wx: float, wz: 
 			data.set_liquid(gx, gz, ChunkData.LiquidType.NONE, 0)
 			return
 
-	if current_level >= 3 and biome.lava_threshold < 1.0:
-		var lava_thr: float = biome.lava_threshold - ring_bonus
+	if current_level == 1 or (current_level >= 3 and biome.lava_threshold < 1.0):
+		var lava_thr: float = (0.35 if current_level == 1 else biome.lava_threshold) - ring_bonus
 		var n_lava: float = _lava_noise.get_noise_2d(wx, wz)
 		if n_lava > lava_thr:
-			var is_pocket: bool = n_lava > (lava_thr + 0.07)
+			var is_pocket: bool = current_level != 1 and n_lava > (lava_thr + 0.07)
 			if dens < ChunkData.ISO_LEVEL or (is_pocket and cur_mat != ChunkData.MaterialType.BEDROCK):
 				if dens >= ChunkData.ISO_LEVEL:
 					data.set_density(gx, gz, 0)
