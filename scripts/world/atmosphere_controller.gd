@@ -38,7 +38,7 @@ func _configure_base_postprocess() -> void:
 	# Реальные контактные тени в углах тоннелей, под камнями и ногами (SSAO).
 	_env.ssao_enabled = true
 	_env.ssao_radius = 1.15
-	_env.ssao_intensity = 1.85
+	_env.ssao_intensity = 1.55
 	_env.ssao_power = 1.5
 	_env.ssao_detail = 0.65
 	_env.ssao_horizon = 0.08
@@ -48,28 +48,28 @@ func _configure_base_postprocess() -> void:
 	_env.ssil_enabled = true
 	_env.ssil_radius = 3.2
 	_env.ssil_intensity = 0.85
-	_env.ssil_sharpness = 0.92
+	_env.ssil_sharpness = 0.96
 
 	# Отражения в воде, слизи, лужах жижи и на мокром камне (SSR).
 	_env.ssr_enabled = true
-	_env.ssr_max_steps = 48
+	_env.ssr_max_steps = 64
 	_env.ssr_fade_in = 0.15
 	_env.ssr_fade_out = 1.8
-	_env.ssr_depth_tolerance = 0.25
+	_env.ssr_depth_tolerance = 0.18
 
 	# Аккуратный HDR-блум (работает только на свечении > 1.0).
 	_env.glow_enabled = true
 	_env.glow_normalized = false
 	_env.glow_intensity = 0.55
 	_env.glow_strength = 0.82
-	_env.glow_bloom = 0.12
+	_env.glow_bloom = 0.06
 	_env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 	_env.glow_hdr_threshold = 1.05
 
 	# Лёгкая коррекция контраста.
 	_env.adjustment_enabled = true
 	_env.adjustment_contrast = 1.06
-	_env.adjustment_saturation = 1.04
+	_env.adjustment_saturation = 0.98
 
 
 func apply_level(level_num: int) -> void:
@@ -245,17 +245,25 @@ func _apply_flashlight_projector(player_node: Node3D) -> void:
 	var amb_fill := player_node.get_node_or_null("Visuals/AmbientFill") as OmniLight3D
 
 	if main_light != null:
-		main_light.light_volumetric_fog_energy = 1.9
+		main_light.light_volumetric_fog_energy = 1.65
+		main_light.shadow_enabled = true
+		main_light.light_size = 0.06
+		main_light.shadow_blur = 1.8
+		main_light.shadow_normal_bias = 0.35
 		main_light.light_projector = _build_lens_projector_texture()
 	if spill_light != null:
-		spill_light.light_volumetric_fog_energy = 0.45
+		spill_light.light_volumetric_fog_energy = 0.32
+		spill_light.shadow_enabled = true
+		spill_light.light_size = 0.10
+		spill_light.shadow_blur = 2.0
+		spill_light.shadow_normal_bias = 0.35
 	if amb_fill != null:
 		amb_fill.light_volumetric_fog_energy = 0.08
 
 
 static func _build_lens_projector_texture() -> ImageTexture:
 	# Процедурная линза фонарика: яркое ядро, мягкие концентрические кольца и лёгкая фактура стекла.
-	const SZ: int = 128
+	const SZ: int = 512
 	var img := Image.create(SZ, SZ, false, Image.FORMAT_RGB8)
 	var half: float = float(SZ) * 0.5
 	for y in range(SZ):
@@ -266,14 +274,15 @@ static func _build_lens_projector_texture() -> ImageTexture:
 			if r >= 1.0:
 				img.set_pixel(x, y, Color(0.0, 0.0, 0.0))
 				continue
-			var core: float = 1.0 - smoothstep(0.0, 0.92, r)
-			var ring1: float = 0.08 * exp(-pow((r - 0.52) / 0.07, 2.0))
-			var ring2: float = 0.05 * exp(-pow((r - 0.78) / 0.05, 2.0))
-			var smudge: float = 0.94 + 0.06 * sin(nx * 11.0 + ny * 7.0) * cos(nx * 5.0 - ny * 13.0)
+			var core: float = 1.0 - smoothstep(0.12, 0.96, r)
+			var ring1: float = 0.035 * exp(-pow((r - 0.52) / 0.07, 2.0))
+			var ring2: float = 0.018 * exp(-pow((r - 0.78) / 0.05, 2.0))
+			var smudge: float = 0.98 + 0.02 * sin(nx * 11.0 + ny * 7.0) * cos(nx * 5.0 - ny * 13.0)
 			var v: float = clampf((core * 0.96 + ring1 + ring2) * smudge, 0.0, 1.0)
 			# Лёгкий тёплый центр и чуть более холодная кромка линзы
 			var c := Color(v, v * lerpf(0.99, 0.95, r), v * lerpf(0.95, 1.0, r))
 			img.set_pixel(x, y, c)
+	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
 
 
