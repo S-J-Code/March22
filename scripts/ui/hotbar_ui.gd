@@ -347,20 +347,24 @@ func _ready() -> void:
 	_sta_label = Label.new()
 	_sta_label.text = "Выносливость 100/100"
 	_sta_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_sta_label.add_theme_font_size_override("font_size", 11)
-	_sta_label.modulate = Color(0.75, 0.95, 0.3, 0.85)
+	_sta_label.add_theme_font_size_override("font_size", 13)
+	_sta_label.add_theme_color_override("font_color", Color.WHITE)
+	_sta_label.add_theme_color_override("font_outline_color", Color("10151c"))
+	_sta_label.add_theme_constant_override("outline_size", 3)
+	_sta_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_sta_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	sta_row.add_child(_sta_label)
 
 	_sta_bar = ProgressBar.new()
-	_sta_bar.custom_minimum_size = Vector2(HOTBAR_BAR_WIDTH, 10)
+	_sta_bar.custom_minimum_size = Vector2(HOTBAR_BAR_WIDTH, 22)
 	_sta_bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_sta_bar.max_value = 100.0
 	_sta_bar.value = 100.0
 	_sta_bar.show_percentage = false
-	_sta_bar.modulate = Color(0.75, 0.95, 0.3)
+	_sta_bar.self_modulate = Color(0.75, 0.95, 0.3)
 	_sta_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	sta_row.add_child(_sta_bar)
+	_sta_bar.add_child(_sta_label)
+	_sta_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	# Бейдж скрытности: виден, пока игрок крадётся на Ctrl («(ТЬМА)» — с погашенным фонарём).
 	_sneak_badge = Label.new()
@@ -620,6 +624,9 @@ func _make_suit_gauge(parent: VBoxContainer, key: String, fallback: String, acce
 	bar.value = 100.0
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bar.add_theme_font_size_override("font_size", 14)
+	bar.add_theme_color_override("font_color", Color.WHITE)
+	bar.add_theme_color_override("font_outline_color", Color("10151c"))
+	bar.add_theme_constant_override("outline_size", 3)
 	bar.add_theme_stylebox_override("background", UITheme.make_box(Color("15212b"), Color("40515c"), 1, 3, 0, 0))
 	bar.add_theme_stylebox_override("fill", UITheme.make_box(Color("b9c5cc"), Color("e3edf2"), 1, 3, 0, 0))
 	bar.modulate = accent
@@ -1027,14 +1034,13 @@ func _do_refresh_survival_hud() -> void:
 		_sta_bar.value = survival.stamina
 		if survival.is_exhausted:
 			var pulse: float = 0.55 + 0.45 * sin(Time.get_ticks_msec() * 0.008)
-			_sta_bar.modulate = Color(1.0, 0.35, 0.2, pulse)
+			_sta_bar.self_modulate = Color(1.0, 0.35, 0.2, pulse)
 		elif survival.stamina >= survival.max_stamina - 0.01:
-			_sta_bar.modulate = Color(0.75, 0.95, 0.3, 0.55)
+			_sta_bar.self_modulate = Color(0.75, 0.95, 0.3, 0.55)
 		else:
-			_sta_bar.modulate = Color(0.75, 0.95, 0.3)
+			_sta_bar.self_modulate = Color(0.75, 0.95, 0.3)
 	if _sta_label:
 		_sta_label.text = "Выносливость %d/%d" % [roundi(survival.stamina), roundi(survival.max_stamina)]
-		_sta_label.modulate = Color(1.0, 0.45, 0.30, 0.9) if survival.is_exhausted else Color(0.75, 0.95, 0.3, 0.85)
 	if _enc_label:
 		if stats:
 			var total_w: float = inventory.get_total_weight() if inventory else 0.0
