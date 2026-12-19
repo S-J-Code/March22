@@ -2,6 +2,10 @@ class_name AtmosphereController extends Node3D
 # ПК-атмосфера (Forward+): тонмаппинг AgX, SSAO, SSIL, объёмный туман по биомам,
 # процедурная линза-проектор для фонарика и биомная взвесь в воздухе вокруг игрока.
 
+static var _lens_cache: ImageTexture
+static var _dust_cache: ImageTexture
+static var _mist_cache: NoiseTexture3D
+
 var _env: Environment = null
 var _player: Node3D = null
 var _air_particles: GPUParticles3D = null
@@ -15,6 +19,7 @@ var _grade_current := Vector4(1.05, 1.06, 0.98, 0.55)
 
 
 func setup(world_env: WorldEnvironment, player_node: Node3D) -> void:
+	var started := Time.get_ticks_msec()
 	_player = player_node
 	# Сцена может дать общий ресурс Environment — работаем на копии, чтобы не портить .tscn.
 	if world_env != null and world_env.environment != null:
@@ -26,10 +31,19 @@ func setup(world_env: WorldEnvironment, player_node: Node3D) -> void:
 		world_env.environment = _env
 		_configure_base_postprocess()
 	if DisplayServer.get_name() != "headless":
+		var phase := Time.get_ticks_msec()
 		_apply_flashlight_projector(_player)
-		_build_air_particles()
-		_build_local_mist()
+		print("[Atmosphere] projector: %d ms" % (Time.get_ticks_msec() - phase))
+		phase = Time.get_ticks_msec()
+		if not is_instance_valid(_air_particles):
+			_build_air_particles()
+		print("[Atmosphere] particles: %d ms" % (Time.get_ticks_msec() - phase))
+		phase = Time.get_ticks_msec()
+		if not is_instance_valid(_local_mist):
+			_build_local_mist()
+		print("[Atmosphere] fog setup (excluding async generation): %d ms" % (Time.get_ticks_msec() - phase))
 	apply_level(0)
+	print("[Atmosphere] setup total: %d ms" % (Time.get_ticks_msec() - started))
 
 
 func _configure_base_postprocess() -> void:
@@ -284,7 +298,7 @@ func _apply_flashlight_projector(player_node: Node3D) -> void:
 	var amb_fill := player_node.get_node_or_null("Visuals/AmbientFill") as OmniLight3D
 
 	if main_light != null:
-		main_light.light_volumetric_fog_energy = 1.65
+		main_light.light_volumetric_fog_energy = 2.15
 		main_light.shadow_enabled = true
 		main_light.light_size = 0.06
 		main_light.shadow_blur = 1.8
@@ -301,6 +315,8 @@ func _apply_flashlight_projector(player_node: Node3D) -> void:
 
 
 static func _build_lens_projector_texture() -> ImageTexture:
+	if _lens_cache != null:
+		return _lens_cache
 	# Процедурная линза фонарика: яркое ядро, мягкие концентрические кольца и лёгкая фактура стекла.
 	const SZ: int = 512
 	var img := Image.create(SZ, SZ, false, Image.FORMAT_RGB8)
@@ -313,7 +329,7 @@ static func _build_lens_projector_texture() -> ImageTexture:
 			if r >= 1.0:
 				img.set_pixel(x, y, Color(0.0, 0.0, 0.0))
 				continue
-			var core: float = 1.0 - smoothstep(0.12, 0.96, r)
+			var core: float = 1.0 - smoothstep(0.24, 0.98, r)
 			var ring1: float = 0.035 * exp(-pow((r - 0.52) / 0.07, 2.0))
 			var ring2: float = 0.018 * exp(-pow((r - 0.78) / 0.05, 2.0))
 			var smudge: float = 0.98 + 0.02 * sin(nx * 11.0 + ny * 7.0) * cos(nx * 5.0 - ny * 13.0)
@@ -322,7 +338,8 @@ static func _build_lens_projector_texture() -> ImageTexture:
 			var c := Color(v, v * lerpf(0.99, 0.95, r), v * lerpf(0.95, 1.0, r))
 			img.set_pixel(x, y, c)
 	img.generate_mipmaps()
-	return ImageTexture.create_from_image(img)
+	_lens_cache = ImageTexture.create_from_image(img)
+	return _lens_cache
 
 
 func _build_air_particles() -> void:
@@ -385,6 +402,8 @@ func _update_air_particles_for_level(level_num: int) -> void:
 
 
 static func _build_dust_texture() -> ImageTexture:
+	if _dust_cache != null:
+		return _dust_cache
 	var img := Image.create(32, 32, false, Image.FORMAT_RGBA8)
 	for y in range(32):
 		for x in range(32):
@@ -392,24 +411,26 @@ static func _build_dust_texture() -> ImageTexture:
 			var a: float = pow(1.0 - smoothstep(0.05, 1.0, p.length()), 2.0)
 			img.set_pixel(x, y, Color(1.0, 1.0, 1.0, a))
 	img.generate_mipmaps()
-	return ImageTexture.create_from_image(img)
+	_dust_cache = ImageTexture.create_from_image(img)
+	return _dust_cache
 
 
 func _build_local_mist() -> void:
 	# Native volumetric density: actual lights and shadow maps illuminate the mist.
-	var noise := FastNoiseLite.new()
-	noise.seed = 2203
-	noise.frequency = 0.055
-	noise.fractal_octaves = 3
-	var density_tex := NoiseTexture3D.new()
-	density_tex.width = 64
-	density_tex.height = 32
-	density_tex.depth = 64
-	density_tex.seamless = true
-	density_tex.noise = noise
+	if _mist_cache == null:
+		var noise := FastNoiseLite.new()
+		noise.seed = 2203
+		noise.frequency = 0.055
+		noise.fractal_octaves = 3
+		_mist_cache = NoiseTexture3D.new()
+		_mist_cache.width = 64
+		_mist_cache.height = 32
+		_mist_cache.depth = 64
+		_mist_cache.seamless = true
+		_mist_cache.noise = noise
 	_mist_material = FogMaterial.new()
 	_mist_material.density = 0.025
-	_mist_material.density_texture = density_tex
+	_mist_material.density_texture = _mist_cache
 	_mist_material.edge_fade = 0.35
 	_mist_material.height_falloff = 0.8
 	_local_mist = FogVolume.new()
