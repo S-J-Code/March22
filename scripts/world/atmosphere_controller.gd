@@ -8,6 +8,8 @@ var _air_particles: GPUParticles3D = null
 var _air_proc: ParticleProcessMaterial = null
 var _air_mat: StandardMaterial3D = null
 var _current_level: int = -1
+var _local_mist: FogVolume
+var _mist_material: FogMaterial
 
 
 func setup(world_env: WorldEnvironment, player_node: Node3D) -> void:
@@ -24,6 +26,7 @@ func setup(world_env: WorldEnvironment, player_node: Node3D) -> void:
 	if DisplayServer.get_name() != "headless":
 		_apply_flashlight_projector(_player)
 		_build_air_particles()
+		_build_local_mist()
 	apply_level(0)
 
 
@@ -101,6 +104,7 @@ func apply_level(level_num: int) -> void:
 			_env.volumetric_fog_detail_spread = 1.6
 
 	_update_air_particles_for_level(level_num)
+	_update_local_mist(level_num)
 
 
 func apply_surface(resonance: int = 0) -> void:
@@ -117,6 +121,7 @@ func apply_surface(resonance: int = 0) -> void:
 		_env.volumetric_fog_anisotropy = 0.42
 		_env.volumetric_fog_length = 65.0
 	_update_air_particles_for_level(0)
+	_update_local_mist(0)
 
 
 # Фаза 5: единая точка погоды Покрова. WeatherManager зовёт её каждый кадр —
@@ -130,6 +135,7 @@ func apply_weather_state(fog_density: float, sun_energy: float, resonance: int, 
 	var kind_t: float = clampf(float(kind) / 4.0, 0.0, 1.0)
 	if _env != null:
 		_current_level = -3
+		_update_local_mist(0)
 		var d: float = clampf(fog_density, 0.002, 0.12)
 		_env.volumetric_fog_enabled = true
 		_env.volumetric_fog_density = d
@@ -289,7 +295,7 @@ static func _build_lens_projector_texture() -> ImageTexture:
 func _build_air_particles() -> void:
 	_air_particles = GPUParticles3D.new()
 	_air_particles.name = "BiomeAirParticles"
-	_air_particles.amount = 110
+	_air_particles.amount = 260
 	_air_particles.lifetime = 4.5
 	_air_particles.preprocess = 2.0
 	_air_particles.local_coords = false
@@ -304,15 +310,18 @@ func _build_air_particles() -> void:
 	_air_proc.initial_velocity_min = 0.08
 	_air_proc.initial_velocity_max = 0.25
 	_air_proc.gravity = Vector3(0.0, -0.05, 0.0)
-	_air_proc.scale_min = 0.5
-	_air_proc.scale_max = 1.35
+	_air_proc.scale_min = 0.25
+	_air_proc.scale_max = 1.5
 	_air_particles.process_material = _air_proc
 
-	var bm := BoxMesh.new()
-	bm.size = Vector3(0.032, 0.032, 0.032)
+	var bm := QuadMesh.new()
+	bm.size = Vector2(0.045, 0.045)
 	_air_mat = StandardMaterial3D.new()
 	_air_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_air_mat.roughness = 0.8
+	_air_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	_air_mat.albedo_texture = _build_dust_texture()
+	_air_mat.vertex_color_use_as_albedo = true
 	_air_mat.albedo_color = Color(0.75, 0.72, 0.66, 0.55)
 	bm.material = _air_mat
 	_air_particles.draw_pass_1 = bm
@@ -342,6 +351,59 @@ func _update_air_particles_for_level(level_num: int) -> void:
 	_air_particles.emitting = true
 
 
+static func _build_dust_texture() -> ImageTexture:
+	var img := Image.create(32, 32, false, Image.FORMAT_RGBA8)
+	for y in range(32):
+		for x in range(32):
+			var p := (Vector2(x, y) + Vector2(0.5, 0.5) - Vector2(16, 16)) / 16.0
+			var a: float = pow(1.0 - smoothstep(0.05, 1.0, p.length()), 2.0)
+			img.set_pixel(x, y, Color(1.0, 1.0, 1.0, a))
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
+
+
+func _build_local_mist() -> void:
+	# Native volumetric density: actual lights and shadow maps illuminate the mist.
+	var noise := FastNoiseLite.new()
+	noise.seed = 2203
+	noise.frequency = 0.055
+	noise.fractal_octaves = 3
+	var density_tex := NoiseTexture3D.new()
+	density_tex.width = 64
+	density_tex.height = 32
+	density_tex.depth = 64
+	density_tex.seamless = true
+	density_tex.noise = noise
+	_mist_material = FogMaterial.new()
+	_mist_material.density = 0.025
+	_mist_material.density_texture = density_tex
+	_mist_material.edge_fade = 0.35
+	_mist_material.height_falloff = 0.8
+	_local_mist = FogVolume.new()
+	_local_mist.name = "LocalBiomeMist"
+	_local_mist.shape = RenderingServer.FOG_VOLUME_SHAPE_BOX
+	_local_mist.size = Vector3(36.0, 4.0, 36.0)
+	_local_mist.material = _mist_material
+	_local_mist.visible = false
+	add_child(_local_mist)
+
+
+func _update_local_mist(level_num: int) -> void:
+	if not is_instance_valid(_local_mist):
+		return
+	_local_mist.visible = level_num > 0
+	if level_num <= 0:
+		return
+	var preset: Dictionary = _mine_preset(level_num)
+	_mist_material.albedo = preset["fog_albedo"] as Color
+	_mist_material.density = float(preset["fog_density"]) * 0.65
+
+
 func _process(_delta: float) -> void:
+	if is_instance_valid(_local_mist) and _local_mist.visible and is_instance_valid(_player):
+		# Snap the field to world-space cells rather than moving it every frame.
+		var p: Vector3 = _player.global_position
+		_local_mist.global_position = Vector3(snappedf(p.x, 8.0), p.y + 0.8, snappedf(p.z, 8.0))
+
 	if _air_particles != null and _air_particles.visible and _player != null and is_instance_valid(_player):
 		_air_particles.global_position = Vector3(_player.global_position.x, 1.45, _player.global_position.z)
