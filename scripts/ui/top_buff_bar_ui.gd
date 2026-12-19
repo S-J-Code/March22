@@ -16,6 +16,7 @@ var _oxygen_panel: PanelContainer
 var _oxygen_label: Label
 var _oxygen_critical: bool = false
 var _oxygen_phase: float = 0.0
+var _debuff_phase: float = 0.0
 var _badges: Dictionary = {}
 var _buff_scroll: ScrollContainer
 var _debuff_scroll: ScrollContainer
@@ -38,7 +39,7 @@ func _init() -> void:
 	_debuff_row = HBoxContainer.new()
 	for row: HBoxContainer in [_buff_row, _debuff_row]:
 		row.alignment = BoxContainer.ALIGNMENT_CENTER
-		row.add_theme_constant_override("separation", 6)
+		row.add_theme_constant_override("separation", 12)
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_divider = TextureRect.new()
 	var gradient := Gradient.new()
@@ -98,11 +99,16 @@ func get_debuff_count() -> int:
 
 
 func _process(delta: float) -> void:
+	_debuff_phase += delta
+	for child: Node in _debuff_row.get_children():
+		if child is PanelContainer and child.visible:
+			child.pivot_offset = child.size * 0.5
+			child.scale = Vector2.ONE * (1.0 + 0.05 * (0.5 + 0.5 * sin(_debuff_phase * TAU * 0.7)))
 	if _oxygen_critical and _oxygen_panel.visible:
 		_oxygen_phase += delta
 		var pulse: float = 0.5 + 0.5 * sin(_oxygen_phase * TAU * 1.5)
 		_oxygen_label.pivot_offset = _oxygen_label.size * 0.5
-		_oxygen_label.scale = Vector2.ONE * (1.0 + 0.07 * pulse)
+		_oxygen_label.scale = Vector2.ONE * (1.0 + 0.035 * pulse)
 		_oxygen_label.modulate = Color("ffb4a0").lerp(Color("fff0df"), pulse)
 	_refresh_accum += delta
 	if _refresh_accum >= 0.25:
@@ -283,11 +289,12 @@ func _update_oxygen() -> void:
 	if message.is_empty():
 		return
 	_oxygen_label.text = message
-	_oxygen_label.add_theme_font_size_override("font_size", 26 if survival.oxygen <= 0.0 else 16)
-	_oxygen_label.scale = Vector2.ONE
+	_oxygen_label.add_theme_font_size_override("font_size", 22 if survival.oxygen <= 0.0 else 16)
 	if not _oxygen_critical:
+		_oxygen_label.scale = Vector2.ONE
 		_oxygen_phase = 0.0
-	_oxygen_label.modulate = color.lightened(0.25)
+	if not _oxygen_critical:
+		_oxygen_label.modulate = color.lightened(0.25)
 	_oxygen_panel.add_theme_stylebox_override("panel", UITheme.make_box(Color(0.18, 0.075, 0.025, 0.96), color, 3 if _oxygen_critical else 2, 6, 24 if _oxygen_critical else 14, 12 if _oxygen_critical else 7))
 	_oxygen_panel.visible = true
 
