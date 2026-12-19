@@ -8,7 +8,15 @@ uniform float lava_fog_start = 18.0;
 uniform float lava_fog_end = 26.0;
 
 uniform float micro_wave_strength : hint_range(0.0, 1.0) = 0.45;
+uniform sampler2D scene_color : hint_screen_texture, repeat_disable, filter_linear_mipmap;
+uniform sampler2D scene_depth : hint_depth_texture, repeat_disable, filter_nearest;
+uniform float refraction_strength : hint_range(0.0, 0.03) = 0.009;
 varying vec3 world_pos;
+
+float view_depth_at(vec2 uv, float depth, mat4 inv_proj) {
+	vec4 p = inv_proj * vec4(uv * 2.0 - 1.0, depth, 1.0);
+	return -p.z / p.w;
+}
 
 float hash21(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
@@ -69,6 +77,7 @@ void fragment() {
 	vec3 final_albedo;
 	vec3 final_emission = vec3(0.0);
 	float final_alpha;
+	vec3 transmitted = vec3(0.0);
 	float surface_roughness = 0.65;
 	if (!lava) {
 		// Two travelling waves give analytic slopes for the surface normal.
@@ -89,7 +98,8 @@ void fragment() {
 		// Уровень приходит из меша в 0..1: реки/озёра дают максимум ~0.57,
 		// вода под давлением в колодце — до 1.0. Поэтому «глубина» и «напор»
 		// считаются по своим порогам, а не по общему level.
-		float deep_t = smoothstep(0.18, 0.85, eff_level);
+		float water_depth = max(view_depth_at(SCREEN_UV, texture(scene_depth, SCREEN_UV).r, INV_PROJECTION_MATRIX) + VERTEX.z, 0.0);
+		float deep_t = max(smoothstep(0.18, 0.85, eff_level) * 0.5, 1.0 - exp(-water_depth * 0.7));
 		float pressure_t = smoothstep(0.62, 0.96, eff_level);
 		vec3 water_shallow = vec3(0.07, 0.24, 0.34);
 		vec3 water_deep = vec3(0.015, 0.08, 0.14);
@@ -103,10 +113,19 @@ void fragment() {
 		// Френель по углу взгляда: гладь ловит холодный глянцевый отблеск фонарика
 		// и файеров, поэтому чётко отделяется от плит пола.
 		float fres = pow(1.0 - clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0), 3.0);
-		water_col += vec3(0.05, 0.09, 0.12) * fres;
+		// Screen-space transmission: reject offsets that cross foreground geometry.
+		vec2 offset = NORMAL.xy * refraction_strength * edge_mask * smoothstep(0.02, 0.35, water_depth);
+		vec2 refr_uv = clamp(SCREEN_UV + offset, vec2(0.001), vec2(0.999));
+		float refr_depth = view_depth_at(refr_uv, texture(scene_depth, refr_uv).r, INV_PROJECTION_MATRIX);
+		if (refr_depth < -VERTEX.z + 0.015) {
+			refr_uv = SCREEN_UV;
+		}
+		vec3 absorption = exp(-vec3(1.8, 0.85, 0.45) * min(water_depth, 8.0));
+		transmitted = textureLod(scene_color, refr_uv, deep_t * 1.2).rgb * absorption * (1.0 - fres) * (1.0 - foam * 0.5) * 0.72;
+		water_col += vec3(0.025, 0.045, 0.06) * fres;
 		surface_roughness = mix(0.10, 0.24, foam) + (1.0 - fine) * 0.07;
 		final_albedo = water_col;
-		final_alpha = clamp((0.68 + deep_t * 0.24 + fres * 0.12) * edge_mask, 0.0, 0.94);
+		final_alpha = clamp(edge_mask, 0.0, 1.0);
 	} else {
 		// ── Лава (тёмная корка + светящиеся трещины магмы) ──
 		vec2 warp = vec2(
@@ -140,7 +159,7 @@ void fragment() {
 	}
 
 	ALBEDO = final_albedo * fog_vis;
-	EMISSION = final_emission;
+	EMISSION = final_emission + transmitted * fog_vis * fog_vis;
 	ALPHA = final_alpha * smoothstep(0.0, 0.25, fog_vis);
 	ROUGHNESS = mix(1.0, surface_roughness, fog_vis);
 	METALLIC = 0.0;
