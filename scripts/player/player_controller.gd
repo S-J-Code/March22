@@ -1142,6 +1142,10 @@ func _physics_process(delta: float) -> void:
 	var sprint_intent: bool = not is_inventory_open and Input.is_action_pressed("move_sprint") \
 		and input_dir.length_squared() > 0.01 and _action_timer <= 0.0 and not in_water
 
+	var oxygen_starved: bool = survival != null and survival.can_use_coagulant()
+	if oxygen_starved:
+		sprint_intent = false
+
 	# Скрытность на Ctrl: спринт выводит из приседа, в воздухе присед не активен.
 	var sneak_pressed: bool = not is_inventory_open and not build_mode_active \
 		and Input.is_action_pressed("move_sneak")
@@ -1165,6 +1169,8 @@ func _physics_process(delta: float) -> void:
 		effective_speed *= survival.get_speed_multiplier(weight_ratio)
 	elif sprint_intent:
 		effective_speed *= sprint_multiplier
+	if oxygen_starved:
+		effective_speed *= 0.70
 	if _action_timer > 0.0:
 		effective_speed *= float(mov_cfg.get("patch_walk_speed_mult", 0.78))
 	if is_sneaking:
@@ -1437,7 +1443,7 @@ func _physics_process(delta: float) -> void:
 			is_digging,
 			_flame_particles != null and _flame_particles.emitting,
 			is_sneaking,
-			survival.is_exhausted if survival else false
+			(survival.is_exhausted or oxygen_starved) if survival else false
 		)
 
 	if _disintegrator_vfx:
