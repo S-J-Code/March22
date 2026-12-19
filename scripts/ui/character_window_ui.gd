@@ -10,6 +10,8 @@ signal slot_context_requested(context: Dictionary, screen_pos: Vector2)
 var _preview_viewport: SubViewport
 var _preview_root: Node3D
 var _preview_model: PlayerModelRig
+var oxygen_service_pose: Callable
+var _preview_oxygen_recovery: float = 0.0
 
 
 var inventory: InventoryComponent = null
@@ -313,6 +315,24 @@ func _ensure_preview_model() -> void:
 	_preview_model = PlayerModelRigGLB.new()
 	_preview_root.add_child(_preview_model)
 	_preview_model.set_equipped_tool(PlayerModelRig.EquippedTool.NONE)
+
+
+func _process(delta: float) -> void:
+	if not is_visible_in_tree() or _preview_model == null or get_tree().paused:
+		return
+	var state: Dictionary = oxygen_service_pose.call() if oxygen_service_pose.is_valid() else {}
+	var starved: bool = is_instance_valid(survival) and survival.can_use_coagulant()
+	if not state.is_empty() or starved:
+		_preview_oxygen_recovery = 0.25
+	elif _preview_oxygen_recovery <= 0.0:
+		return
+	else:
+		_preview_oxygen_recovery = maxf(0.0, _preview_oxygen_recovery - delta)
+	var action: PlayerModelRig.ActionAnim = int(state.get("animation", PlayerModelRig.ActionAnim.NONE)) as PlayerModelRig.ActionAnim
+	_preview_model.set_action_anim(action, float(state.get("progress", 0.0)))
+	if _preview_model is PlayerModelRigGLB:
+		(_preview_model as PlayerModelRigGLB).oxygen_starved = starved
+	_preview_model.update_animation_v2(delta, Vector3.ZERO, Vector3.FORWARD, false, true, 0.0)
 
 
 func _on_preview_input(event: InputEvent) -> void:

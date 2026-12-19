@@ -57,6 +57,11 @@ const TRAPPED_MINER_EVENT := preload("res://scripts/world/trapped_miner_event.gd
 @export var active_radius: int = 2
 @export var wall_material: ShaderMaterial
 @export var liquid_material: ShaderMaterial
+const WATER_IMPACT_LIMIT: int = 8
+var _water_impacts := PackedVector4Array()
+var _water_impact_index: int = 0
+var _water_splashes: Array[MeshInstance3D] = []
+var _water_splash_mesh: QuadMesh
 
 var biome: BiomeConfig = null
 
@@ -238,6 +243,13 @@ func _ensure_audio_layer() -> void:
 
 func set_level_and_seed(lvl: int, seed_val: int) -> void:
 	_world_epoch += 1
+	if not _water_impacts.is_empty():
+		_water_impacts.fill(Vector4.ZERO)
+		for splash in _water_splashes:
+			if splash != null:
+				splash.hide()
+		if liquid_material != null:
+			liquid_material.set_shader_parameter("water_impacts", _water_impacts)
 	_stream_spawn_queue.clear()
 	_staged_chunk_enemies.clear()
 	_staged_network_enemies.clear()
@@ -293,6 +305,17 @@ func warmup_enemy_visuals(camera: Camera3D, report_progress: Callable) -> void:
 		if started >= 0:
 			MineTrace.span(&"npc_warmup", started, {"species": enemy_id})
 		report_progress.call()
+
+
+func emit_step_dust(at: Vector3, amount: int) -> void:
+	if is_instance_valid(_wall_dust):
+		at.y = get_floor_height_at(at) + 0.10
+		_wall_dust.emit_step(at, amount)
+
+
+func emit_rock_impact_dust(at: Vector3, amount: int) -> void:
+	if is_instance_valid(_wall_dust):
+		_wall_dust.emit_impact(at, amount)
 
 
 func warmup_wall_dust(camera: Camera3D) -> void:
@@ -361,6 +384,7 @@ func _physics_process(_delta: float) -> void:
 
 
 func _process(delta: float) -> void:
+	_update_water_impacts(delta)
 	_flux_age += delta
 	if not _water_flux.is_empty() and _flux_age > LIQUID_TICK_INTERVAL * 2.0:
 		_water_flux.clear()
@@ -1354,6 +1378,83 @@ func get_material_at(world_pos: Vector3) -> int:
 	return data.get_material(lx, lz)
 
 
+func emit_water_impact(at: Vector3, strength: float) -> void:
+	if DisplayServer.get_name() == "headless" or liquid_material == null or strength <= 0.0:
+		return
+	var gx: int = floori(at.x)
+	var gz: int = floori(at.z)
+	var coord := Vector2i(floori(at.x / ChunkData.CHUNK_SIZE), floori(at.z / ChunkData.CHUNK_SIZE))
+	var data := chunk_data_map.get(coord) as ChunkData
+	if data == null or not active_chunks.has(coord):
+		return
+	var local_cell := Vector2i(gx, gz) - coord * ChunkData.CHUNK_SIZE
+	var fraction := Vector2(at.x - gx, at.z - gz)
+	# Match the triangle split used by the liquid mesh.
+	var upper: bool = fraction.x >= fraction.y
+	var corner := Vector2i(1, 0) if upper else Vector2i(0, 1)
+	var weights := Vector3(1.0 - maxf(fraction.x, fraction.y), absf(fraction.x - fraction.y),
+		minf(fraction.x, fraction.y))
+	var surface_height: float = 0.0
+	var level: float = 0.0
+	var full_depth: float = float(_world_cfg().get("water_full_depth", 1.25))
+	var corners: Array[Vector2i] = [local_cell, local_cell + corner, local_cell + Vector2i.ONE]
+	for i in range(3):
+		var cell: Vector2i = corners[i]
+		var depth: int = data.get_liquid_level(cell.x, cell.y) \
+			if data.get_liquid_type(cell.x, cell.y) == ChunkData.LiquidType.WATER else 0
+		level += float(depth) * weights[i]
+		surface_height += (data.get_floor_height(cell.x, cell.y)
+			+ ChunkMesher.liquid_surface_offset(depth, full_depth)) * weights[i]
+	if level < 24.0 or at.y > surface_height + 0.45:
+		return
+	if _water_impacts.is_empty():
+		_water_impacts.resize(WATER_IMPACT_LIMIT)
+		_water_splashes.resize(WATER_IMPACT_LIMIT)
+	var slot: int = _water_impact_index
+	_water_impact_index = (slot + 1) % WATER_IMPACT_LIMIT
+	_water_impacts[slot] = Vector4(at.x, at.z, 0.0, clampf(strength, 0.0, 1.0))
+	liquid_material.set_shader_parameter("water_impacts", _water_impacts)
+	if _water_splash_mesh == null:
+		_water_splash_mesh = QuadMesh.new()
+		var material := ShaderMaterial.new()
+		material.shader = preload("res://shaders/ceiling_drip.gdshader")
+		material.render_priority = 1
+		_water_splash_mesh.material = material
+	var splash: MeshInstance3D = _water_splashes[slot]
+	if splash == null:
+		splash = MeshInstance3D.new()
+		splash.mesh = _water_splash_mesh
+		splash.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(splash)
+		splash.set_instance_shader_parameter("effect_kind", 3)
+		_water_splashes[slot] = splash
+	splash.global_position = Vector3(at.x, surface_height + 0.016, at.z)
+	splash.set_instance_shader_parameter("splash_age", 0.0)
+	splash.set_instance_shader_parameter("splash_strength", lerpf(0.45, 1.0, strength))
+	splash.show()
+
+
+func _update_water_impacts(delta: float) -> void:
+	var changed: bool = false
+	for i in range(_water_impacts.size()):
+		var impact: Vector4 = _water_impacts[i]
+		if impact.w <= 0.0:
+			continue
+		changed = true
+		impact.z += delta
+		if impact.z >= 0.85:
+			impact.w = 0.0
+		_water_impacts[i] = impact
+		var splash: MeshInstance3D = _water_splashes[i]
+		if splash.visible:
+			if impact.z >= 0.26:
+				splash.hide()
+			else:
+				splash.set_instance_shader_parameter("splash_age", impact.z)
+	if changed:
+		liquid_material.set_shader_parameter("water_impacts", _water_impacts)
+
+
 func peek_liquid_at(world_pos: Vector3) -> Dictionary:
 	var gx: int = roundi(world_pos.x)
 	var gz: int = roundi(world_pos.z)
@@ -1718,7 +1819,7 @@ func apply_brush(
 					continue
 
 				new_density = clampi(current_density - step, 0, 255)
-				if not dust_emitted and is_solid and new_density < ChunkData.ISO_LEVEL:
+				if not dust_emitted and is_solid and new_density < current_density:
 					var hit_chunk := active_chunks.get(coord) as ChunkNode
 					if hit_chunk != null:
 						if is_instance_valid(_wall_dust):

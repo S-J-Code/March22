@@ -101,7 +101,13 @@ var _network_dynamite_index: int = -1
 var world_manager: WorldManager
 # true — смерть вне шахты (Покров) идёт через общий экран смерти и труп, а не молчаливым респавном.
 var report_death_without_world: bool = false
-var inventory
+var inventory: InventoryComponent:
+	set(value):
+		if is_instance_valid(inventory) and inventory.oxygen_slot_action == _request_oxygen_slot_action:
+			inventory.oxygen_slot_action = Callable()
+		inventory = value
+		if inventory != null:
+			inventory.oxygen_slot_action = _request_oxygen_slot_action
 var _pending_network_drops: Dictionary = {}
 var survival: SuitSurvivalComponent
 var stats: PlayerStatsComponent
@@ -153,7 +159,7 @@ var _action_duration: float = 0.0
 var _action_label: String = ""
 var _action_anim: PlayerModelRig.ActionAnim = PlayerModelRig.ActionAnim.NONE
 var _action_data: Dictionary = {}   # {kind, container, index, item_id, from_hotbar}
-var _step_timer: float = 0.0
+var _step_progress: float = 0.5
 var _last_battery_state: float = 100.0
 var _knockback: Vector3 = Vector3.ZERO
 var _loco_vel: Vector3 = Vector3.ZERO
@@ -177,7 +183,9 @@ var _sneak_aggro_mult: float = 0.65
 var _sneak_close_sense_mult: float = 0.40
 var _sneak_dark_aggro_mult: float = 0.75
 var _sneak_footstep_db: float = -8.0
-var _sneak_step_cadence_mult: float = 1.45
+var _walk_step_distance: float = 1.2
+var _sprint_step_distance: float = 1.25
+var _sneak_step_distance: float = 0.9
 
 signal inventory_toggled(is_open: bool)
 signal status_message(text: String, duration: float)
@@ -461,8 +469,6 @@ func _ready() -> void:
 	stats.name = "PlayerStatsComponent"
 	add_child(stats)
 	survival.bind_stats(stats)
-	if inventory != null:
-		inventory.oxygen_slot_action = _request_oxygen_slot_action
 
 	_leak_particles = preload("res://scripts/player/suit_leak_vfx.gd").create()
 	_leak_particles.emitting = survival.breaches > 0
@@ -496,6 +502,7 @@ func _ready() -> void:
 	# слое 2, чтобы контактная тень под ногами (cull_mask = 1) не затемняла ботинки.
 	_setup_player_shadow_layers(_model_rig)
 	if DisplayServer.get_name() != "headless":
+		(_model_rig as PlayerModelRigGLB).setup_local_suit_fill()
 		_create_contact_shadow()
 
 	_disintegrator_vfx = DisintegratorVFX.new()
@@ -515,6 +522,9 @@ func _apply_db_config() -> void:
 	jump_velocity = float(mov.get("jump_velocity", jump_velocity))
 	gravity_force = float(mov.get("gravity_force", gravity_force))
 	interact_distance = float(mov.get("interact_distance", interact_distance))
+	_walk_step_distance = maxf(0.1, float(mov.get("walk_step_distance", _walk_step_distance)))
+	_sprint_step_distance = maxf(0.1, float(mov.get("sprint_step_distance", _sprint_step_distance)))
+	_sneak_step_distance = maxf(0.1, float(mov.get("sneak_step_distance", _sneak_step_distance)))
 
 	var sd: Dictionary = db.get_rpg_section("sprint_and_dodge")
 	sprint_multiplier = 1.0 + float(sd.get("sprint_speed_bonus", 0.55))
@@ -524,7 +534,6 @@ func _apply_db_config() -> void:
 	_sneak_close_sense_mult = float(sneak.get("close_sense_mult", _sneak_close_sense_mult))
 	_sneak_dark_aggro_mult = float(sneak.get("flashlight_off_aggro_mult", _sneak_dark_aggro_mult))
 	_sneak_footstep_db = float(sneak.get("footstep_db_offset", _sneak_footstep_db))
-	_sneak_step_cadence_mult = float(sneak.get("step_cadence_mult", _sneak_step_cadence_mult))
 
 	var tb: Dictionary = db.get_rpg_section("throw_ballistics")
 	min_throw_distance = float(tb.get("min_throw_distance", min_throw_distance))
@@ -728,21 +737,37 @@ func get_network_patch_progress() -> float:
 	return clampf(1.0 - _action_timer / _action_duration, 0.0, 1.0)
 
 
-func _request_oxygen_slot_action(from_c: String, from_i: int, to_c: String, to_i: int) -> bool:
+func get_oxygen_service_pose() -> Dictionary:
+	if _action_anim not in [PlayerModelRig.ActionAnim.O2_SWAP, PlayerModelRig.ActionAnim.O2_REMOVE,
+			PlayerModelRig.ActionAnim.O2_INSTALL] or _action_timer <= 0.0:
+		return {}
+	return {"animation": _action_anim, "progress": 1.0 - _action_timer / _action_duration}
+
+
+func _request_oxygen_slot_action(from_c: String, from_i: int, to_c: String, to_i: int, from_hotbar: bool = false) -> bool:
 	if _action_timer > 0.0 or survival == null or survival.is_dead:
 		return false
-	var src: ItemData = inventory.get_slot(from_c, from_i).get("item") as ItemData
-	var dst: ItemData = inventory.get_slot(to_c, to_i).get("item") as ItemData
+	if from_c == to_c and from_i == to_i:
+		return false
+	var source_slot: Dictionary = inventory.get_slot(from_c, from_i)
+	var target_slot: Dictionary = inventory.get_slot(to_c, to_i)
+	var src: ItemData = source_slot.get("item") as ItemData
+	var dst: ItemData = target_slot.get("item") as ItemData
 	if src == null:
 		return false
 	var removing: bool = from_c == "o2_tank" and dst == null
 	var replacing: bool = dst != null
 	var duration: float = 3.0 if replacing else 1.5
-	var anim := PlayerModelRig.ActionAnim.O2_REMOVE if removing else PlayerModelRig.ActionAnim.O2_SWAP
-	_start_timed_action("o2_slot_move", duration, "Обслуживание баллона O2...", anim, from_c, from_i, src.id)
+	var anim := PlayerModelRig.ActionAnim.O2_SWAP
+	var label: String = "Замена баллона O2..."
+	if not replacing:
+		anim = PlayerModelRig.ActionAnim.O2_REMOVE if removing else PlayerModelRig.ActionAnim.O2_INSTALL
+		label = "Снятие баллона O2..." if removing else "Установка баллона O2..."
+	_start_timed_action("o2_slot_move", duration, label, anim, from_c, from_i, src.id, from_hotbar)
 	_action_data["to_container"] = to_c
 	_action_data["to_index"] = to_i
-	_action_data["to_item_id"] = dst.id if dst != null else ""
+	_action_data["source_slot"] = source_slot
+	_action_data["target_slot"] = target_slot
 	return true
 
 
@@ -865,17 +890,17 @@ func _complete_timed_action(data: Dictionary) -> void:
 			var target_c: String = str(data["to_container"])
 			var target_i: int = int(data["to_index"])
 			var target: ItemData = inventory.get_slot(target_c, target_i).get("item") as ItemData
-			if (target.id if target != null else "") != str(data["to_item_id"]):
+			if not is_same(sd, data["source_slot"]) or not is_same(inventory.get_slot(target_c, target_i), data["target_slot"]):
 				status_message.emit("Слот изменён — действие отменено", 1.2)
 				return
 			if inventory.swap_slots(c_id, c_idx, target_c, target_i, true):
 				_play_battery_click()
-		"o2_swap":
-			if inventory.swap_slots(c_id, c_idx, "o2_tank", 0, true):
-				_play_battery_click()
-				status_message.emit("Баллон O2 заменён!", 1.5)
+				var result: String = "Баллон O2 снят"
+				if target_c == "o2_tank" or target != null:
+					result = "Баллон O2 заменён" if target != null else "Баллон O2 установлен"
+				status_message.emit(result, 1.5)
 			else:
-				status_message.emit("Не удалось заменить баллон O2", 1.5)
+				status_message.emit("Не удалось переместить баллон O2", 1.5)
 		"battery_swap":
 			if inventory.quick_swap_equipment_from(c_id, c_idx):
 				_play_battery_click()
@@ -959,7 +984,7 @@ func use_slot_item(container_id: String, idx: int, from_hotbar: bool = false) ->
 			var dur: float = float(db.get_rpg_section("survival").get("patch_duration_sec", 1.5)) if db != null else 1.5
 			_start_timed_action("patch", dur, "Заклеивание пробоины...", PlayerModelRig.ActionAnim.PATCH_SUIT, c_id, c_idx, item.id, from_hotbar)
 		ItemData.ItemType.O2_TANK:
-			_start_timed_action("o2_swap", 3.0, "Замена баллона O2...", PlayerModelRig.ActionAnim.O2_SWAP, c_id, c_idx, item.id, from_hotbar)
+			_request_oxygen_slot_action(c_id, c_idx, "o2_tank", 0, from_hotbar)
 		ItemData.ItemType.BATTERY:
 			_start_timed_action("battery_swap", 1.3, "Замена аккумулятора...", PlayerModelRig.ActionAnim.FIST_BUMP, c_id, c_idx, item.id, from_hotbar)
 		ItemData.ItemType.ORE_CANISTER, ItemData.ItemType.SLAG_CANISTER, ItemData.ItemType.BACKPACK:
@@ -1157,6 +1182,7 @@ func add_camera_shake(intensity: float, duration: float = 0.45) -> void:
 
 func _physics_process(delta: float) -> void:
 	if is_dead:
+		_step_progress = 0.5
 		velocity.x = 0.0
 		velocity.z = 0.0
 		if not is_on_floor():
@@ -1278,7 +1304,7 @@ func _physics_process(delta: float) -> void:
 	_knockback = _knockback.move_toward(Vector3.ZERO, 14.0 * delta)
 	var anim_vel: Vector3 = get_real_velocity()
 
-	_update_footsteps(delta)
+	_update_footsteps(delta, not input_dir.is_zero_approx(), is_sprinting)
 
 	var key_rot: float = Input.get_axis("cam_rotate_left", "cam_rotate_right")
 	if abs(key_rot) > 0.01:
@@ -1515,6 +1541,14 @@ func _physics_process(delta: float) -> void:
 	if _model_rig:
 		var has_power: bool = inventory != null and inventory.get_battery_fill().x > 0.0
 		_model_rig.set_suit_powered(has_power)
+		var glb_rig := _model_rig as PlayerModelRigGLB
+		if glb_rig != null:
+			glb_rig.set_local_suit_fill_enabled(world_manager != null and has_power and not is_dead)
+			var suit_damage: float = 0.0
+			if survival != null:
+				suit_damage = maxf(1.0 - survival.integrity / maxf(survival.max_integrity, 1.0),
+					minf(0.51, float(survival.breaches) * 0.17))
+			glb_rig.update_local_suit_wear(delta, world_manager != null, ground_water and is_on_floor(), suit_damage)
 
 	_update_contact_shadow()
 
@@ -1590,37 +1624,46 @@ func _play_battery_click() -> void:
 		SoundManager.instance.play_2d("battery_click_sequence", -3.0, 0.04, 150)
 
 
-func _update_footsteps(delta: float) -> void:
-	if SoundManager.instance == null:
+func _update_footsteps(delta: float, has_move_input: bool, sprinting: bool) -> void:
+	var motion: Vector3 = get_position_delta()
+	var distance: float = Vector2(motion.x, motion.z).length()
+	if not is_on_floor() or not has_move_input or distance < 0.15 * delta:
+		_step_progress = 0.5
 		return
-	var horiz: float = Vector2(velocity.x, velocity.z).length()
-	if not is_on_floor() or horiz < 0.4:
-		_step_timer = 0.0
+	var sneaking: bool = is_sneaking and not sprinting
+	var step_distance: float = _sprint_step_distance if sprinting else _walk_step_distance
+	if sneaking:
+		step_distance = _sneak_step_distance
+	_step_progress += distance / step_distance
+	if _step_progress < 1.0:
 		return
-	_step_timer -= delta
-	if _step_timer > 0.0:
-		return
-	var sprinting: bool = survival.is_sprinting if survival else false
-	var cadence: float = _sneak_step_cadence_mult if is_sneaking and not sprinting else 1.0
-	_step_timer = (0.23 if sprinting else 0.34) * cadence
+	_step_progress = fposmod(_step_progress, 1.0)
 	var surf: GroundSurface.SurfaceType = GroundSurface.detect_surface(global_position, world_manager)
+	if world_manager != null and surf == GroundSurface.SurfaceType.WATER:
+		world_manager.emit_water_impact(global_position, 0.40 if is_sneaking else 0.65)
+	if world_manager != null and surf == GroundSurface.SurfaceType.DIRT_DUST and (sprinting or not is_sneaking):
+		world_manager.emit_step_dust(global_position, 6 if sprinting else 3)
+		var glb_rig := _model_rig as PlayerModelRigGLB
+		if glb_rig != null:
+			glb_rig.add_suit_step_dirt(sprinting)
 	# Крадучись — шаг приглушён и в 3 раза тише по шине слуха.
 	var step_db: float = STEP_VOLUME_DB
-	if is_sneaking and not sprinting:
+	if sneaking:
 		step_db += _sneak_footstep_db
 	var step_sound_id: String = GroundSurface.get_step_sound_id(surf)
-	SoundManager.instance.play_3d(
-		step_sound_id, global_position, step_db, 0.08, 120, world_manager != null)
+	if SoundManager.instance != null:
+		SoundManager.instance.play_3d(
+			step_sound_id, global_position, step_db, 0.08, 120, world_manager != null)
 	if NetUtil.is_client():
-		Net.request_sound_event(global_position, step_sound_id, is_sneaking and not sprinting)
+		Net.request_sound_event(global_position, step_sound_id, sneaking)
 	elif NetUtil.is_authority() and not NetUtil.is_offline():
-		Net.broadcast_sound_event(global_position, step_sound_id, 0, is_sneaking and not sprinting)
-	# Тот же событый шаг — в шину шума: бег на воде слышно с 12+ м, шаг по пыли — с 2 м.
+		Net.broadcast_sound_event(global_position, step_sound_id, 0, sneaking)
+	# Радиус слуха врагов зависит от покрытия и режима движения.
 	if world_manager != null:
 		var noise_id: String = "step_walk"
 		if sprinting:
 			noise_id = "step_sprint"
-		elif is_sneaking:
+		elif sneaking:
 			noise_id = "step_sneak"
 		NoiseBus.emit_surface_noise(
 			global_position,

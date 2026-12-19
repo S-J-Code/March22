@@ -22,6 +22,9 @@ const ELBOW_CLEARANCE: float = 0.315 # от оси груди до центра 
 const VISOR_MASK_PATH := "res://assets/models/player/player_visor_mask.png"
 const VISOR_GLOW := Color(0.25, 0.78, 1.0)
 const VISOR_ENERGY: float = 1.65
+const VISOR_CLEARCOAT: float = 0.72
+const VISOR_COAT_ROUGHNESS: float = 0.18
+const LOCAL_SUIT_FILL_MASK: int = 1 << 18
 const BONES: Dictionary = {
 	"head": ["Head"],
 	"arm_l": ["LeftArm"], "forearm_l": ["LeftForeArm"], "hand_l": ["LeftHand"],
@@ -41,6 +44,12 @@ var clips: Dictionary = {}             # можно задать вручную:
 var is_glb: bool = false
 var _model: Node3D
 var _visor_materials: Array[StandardMaterial3D] = []
+var _local_suit_fill: OmniLight3D
+var _local_wear_material: ShaderMaterial
+var _suit_dirt: float = 0.0
+var _suit_wetness: float = 0.0
+var _shown_suit_wear := Vector3.ZERO
+static var _equipment_finishes: Dictionary = {}
 var _skel: Skeleton3D
 var _anim: AnimationPlayer
 var _bones: Dictionary = {}
@@ -195,7 +204,7 @@ func _load_model() -> bool:
 	_model = model
 	_model.rotation.y = MODEL_YAW
 	add_child(_model)
-	_setup_visor_mask()
+	_setup_suit_materials()
 	_anim = anims[0] as AnimationPlayer
 	# Анимации могут быть общими ресурсами всех экземпляров GLB.
 	# Локальная копия не меняет анимации других игроков или исходный импорт.
@@ -207,18 +216,17 @@ func _load_model() -> bool:
 	_detect_clips()
 	_install_custom_walk()
 	_lock_locomotion_hips()
+	_install_unsteady_idle()
 	return true
 
 
 # The GLB shares one textured material across the suit. Duplicate it per instance
 # so powering one character never changes another character's visor.
-func _setup_visor_mask() -> void:
+func _setup_suit_materials() -> void:
 	_visor_materials.clear()
-	if model_path != "res://assets/models/player/player.glb" or not ResourceLoader.exists(VISOR_MASK_PATH):
+	if model_path != "res://assets/models/player/player.glb":
 		return
-	var mask := load(VISOR_MASK_PATH) as Texture2D
-	if mask == null:
-		return
+	var mask: Texture2D = load(VISOR_MASK_PATH) as Texture2D if ResourceLoader.exists(VISOR_MASK_PATH) else null
 	for node in _model.find_children("*", "MeshInstance3D", true, false):
 		var mesh_instance := node as MeshInstance3D
 		if mesh_instance.mesh == null:
@@ -228,19 +236,104 @@ func _setup_visor_mask() -> void:
 			if source == null:
 				continue
 			var material := source.duplicate() as StandardMaterial3D
-			material.emission_texture = mask
-			material.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
-			material.emission = VISOR_GLOW
-			material.emission_energy_multiplier = VISOR_ENERGY
-			material.emission_enabled = _suit_powered
+			# Let the imported roughness and metallic maps separate fabric from hardware.
+			material.metallic_specular = 0.28
+			material.roughness = minf(material.roughness, 0.94)
+			if mask != null:
+				# Keep the visor opaque and use the existing UV mask for a dielectric coat.
+				# Battery state controls the emission only.
+				material.clearcoat_enabled = true
+				material.clearcoat_texture = mask
+				material.clearcoat = VISOR_CLEARCOAT
+				material.clearcoat_roughness = VISOR_COAT_ROUGHNESS
+				material.emission_texture = mask
+				material.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+				material.emission = VISOR_GLOW
+				material.emission_energy_multiplier = VISOR_ENERGY
+				material.emission_enabled = _suit_powered
+				_visor_materials.append(material)
 			mesh_instance.set_surface_override_material(surface, material)
-			_visor_materials.append(material)
+
+
+func setup_local_suit_fill() -> void:
+	if not is_glb or not is_instance_valid(_model) or is_instance_valid(_local_suit_fill) \
+			or DisplayServer.get_name() == "headless":
+		return
+	# Keep the existing shadow layer and receive this light on the local body only.
+	for node in _model.find_children("*", "MeshInstance3D", true, false):
+		var mesh_instance := node as MeshInstance3D
+		mesh_instance.layers |= LOCAL_SUIT_FILL_MASK
+		if model_path == "res://assets/models/player/player.glb" and mesh_instance.mesh != null:
+			for surface in mesh_instance.mesh.get_surface_count():
+				var source := mesh_instance.get_active_material(surface) as StandardMaterial3D
+				if source != null and _visor_materials.has(source):
+					_apply_local_suit_wear(mesh_instance, surface, source)
+	_local_suit_fill = OmniLight3D.new()
+	_local_suit_fill.name = "LocalSuitFill"
+	_local_suit_fill.position = Vector3(-0.85, 1.72, 0.85)
+	_local_suit_fill.light_color = Color(0.67, 0.76, 1.0)
+	_local_suit_fill.light_energy = 0.25
+	_local_suit_fill.omni_range = 3.0
+	_local_suit_fill.light_cull_mask = LOCAL_SUIT_FILL_MASK
+	_local_suit_fill.shadow_enabled = false
+	_local_suit_fill.light_volumetric_fog_energy = 0.0
+	_local_suit_fill.visible = false
+	add_child(_local_suit_fill)
+
+
+func _apply_local_suit_wear(mesh_instance: MeshInstance3D, surface: int, source: StandardMaterial3D) -> void:
+	if source.albedo_texture == null or source.normal_texture == null or source.metallic_texture == null \
+			or source.emission_texture == null:
+		return
+	if _local_wear_material == null:
+		_local_wear_material = ShaderMaterial.new()
+		_local_wear_material.shader = preload("res://shaders/player_suit_wear.gdshader")
+		_local_wear_material.set_shader_parameter("suit_albedo", source.albedo_texture)
+		_local_wear_material.set_shader_parameter("suit_normal", source.normal_texture)
+		_local_wear_material.set_shader_parameter("suit_orm", source.metallic_texture)
+		_local_wear_material.set_shader_parameter("visor_mask", source.emission_texture)
+		_local_wear_material.set_shader_parameter("visor_glow", VISOR_GLOW)
+		_local_wear_material.set_shader_parameter("visor_energy", VISOR_ENERGY)
+		_local_wear_material.set_shader_parameter("visor_clearcoat", VISOR_CLEARCOAT)
+		_local_wear_material.set_shader_parameter("visor_roughness", VISOR_COAT_ROUGHNESS)
+		_local_wear_material.set_shader_parameter("material_roughness", source.roughness)
+		_local_wear_material.set_shader_parameter("material_metallic", source.metallic)
+		_local_wear_material.set_shader_parameter("material_specular", source.metallic_specular)
+		_local_wear_material.set_shader_parameter("visor_powered", _suit_powered)
+	mesh_instance.set_surface_override_material(surface, _local_wear_material)
+
+
+func add_suit_step_dirt(sprinting: bool) -> void:
+	if _local_wear_material != null:
+		_suit_dirt = minf(1.0, _suit_dirt + (0.13 if sprinting else 0.08))
+
+
+func update_local_suit_wear(delta: float, in_mine: bool, feet_in_water: bool, damage: float) -> void:
+	if _local_wear_material == null:
+		return
+	if feet_in_water or not in_mine:
+		_suit_dirt = move_toward(_suit_dirt, 0.0, delta * (0.10 if in_mine else 0.25))
+	_suit_wetness = move_toward(_suit_wetness, 1.0 if feet_in_water else 0.0,
+		delta * (1.20 if feet_in_water else (0.10 if in_mine else 0.32)))
+	var wear := Vector3(_suit_dirt, _suit_wetness, clampf(damage, 0.0, 1.0)).snapped(Vector3.ONE / 64.0)
+	if wear != _shown_suit_wear:
+		_shown_suit_wear = wear
+		_local_wear_material.set_shader_parameter("wear", wear)
+
+
+func set_local_suit_fill_enabled(enabled: bool) -> void:
+	if is_instance_valid(_local_suit_fill):
+		_local_suit_fill.visible = enabled
 
 
 func set_suit_powered(powered: bool) -> void:
+	if not powered:
+		set_local_suit_fill_enabled(false)
 	if _suit_powered == powered:
 		return
 	super.set_suit_powered(powered)
+	if _local_wear_material != null:
+		_local_wear_material.set_shader_parameter("visor_powered", powered)
 	for material in _visor_materials:
 		material.emission_enabled = powered
 
@@ -308,6 +401,37 @@ func _lock_locomotion_hips() -> void:
 				v.x = first.x
 				v.z = first.z
 				anim.track_set_key_value(t, k, v)
+
+
+func _install_unsteady_idle() -> void:
+	var source_name: String = clips.get("unsteady_walk", "")
+	if source_name.is_empty() or clips.has("unsteady_idle"):
+		return
+	var source: Animation = _anim.get_animation(source_name)
+	var library := _anim.get_animation_library("")
+	if source == null or library == null:
+		return
+	var pose := Animation.new()
+	pose.length = 1.0
+	pose.loop_mode = Animation.LOOP_LINEAR
+	var stance_time: float = source.length * 0.10
+	for track in range(source.get_track_count()):
+		if not source.track_is_enabled(track) or source.track_get_key_count(track) == 0:
+			continue
+		var kind: Animation.TrackType = source.track_get_type(track)
+		if kind not in [Animation.TYPE_POSITION_3D, Animation.TYPE_ROTATION_3D, Animation.TYPE_SCALE_3D]:
+			continue
+		var index: int = pose.add_track(kind)
+		pose.track_set_path(index, source.track_get_path(track))
+		match kind:
+			Animation.TYPE_POSITION_3D:
+				pose.position_track_insert_key(index, 0.0, source.position_track_interpolate(track, stance_time))
+			Animation.TYPE_ROTATION_3D:
+				pose.rotation_track_insert_key(index, 0.0, source.rotation_track_interpolate(track, stance_time))
+			Animation.TYPE_SCALE_3D:
+				pose.scale_track_insert_key(index, 0.0, source.scale_track_interpolate(track, stance_time))
+	if pose.get_track_count() > 0 and library.add_animation("unsteady_idle_pose", pose) == OK:
+		clips["unsteady_idle"] = "unsteady_idle_pose"
 
 
 # Если idle отсутствует, возвращаем исходную неподвижную позу модели.
@@ -419,7 +543,42 @@ func _equipment_model(path: String) -> Node3D:
 	var resource := load(path) as PackedScene
 	if resource == null:
 		return null
-	return resource.instantiate() as Node3D
+	var model := resource.instantiate() as Node3D
+	if model != null:
+		_apply_equipment_finish(model, path)
+	return model
+
+
+static func _apply_equipment_finish(model: Node3D, path: String) -> void:
+	var max_roughness: float = 0.86
+	match path:
+		BACKPACK_MODEL_PATH:
+			max_roughness = 0.94
+		DRILL_MODEL_PATH:
+			max_roughness = 0.80
+		BATTERY_MODEL_PATH:
+			max_roughness = 0.88
+		_:
+			return
+	var finishes: Dictionary = _equipment_finishes.get_or_add(path, {})
+	var meshes: Array[Node] = model.find_children("*", "MeshInstance3D", true, false)
+	if model is MeshInstance3D:
+		meshes.append(model)
+	for node in meshes:
+		var mesh_instance := node as MeshInstance3D
+		if mesh_instance.mesh == null:
+			continue
+		for surface in mesh_instance.mesh.get_surface_count():
+			var source := mesh_instance.get_active_material(surface) as StandardMaterial3D
+			if source == null or source.metallic_texture == null:
+				continue
+			var finish: StandardMaterial3D = finishes.get(source) as StandardMaterial3D
+			if finish == null:
+				finish = source.duplicate() as StandardMaterial3D
+				finish.roughness = minf(source.roughness, max_roughness)
+				finish.metallic_specular = 0.40
+				finishes[source] = finish
+			mesh_instance.set_surface_override_material(surface, finish)
 
 
 func _attach_equipment_models() -> void:
@@ -833,6 +992,8 @@ func _drive_legs(speed: float, sprinting: bool, sneaking: bool, backward: bool, 
 	_model.rotation.y = MODEL_YAW + _hips.rotation.y
 	var sign_: float = -1.0 if backward else 1.0
 	if speed <= 0.25:
+		if oxygen_starved and _play("unsteady_idle", 1.0):
+			return
 		if not (sneaking and _play("sneak_idle", 1.0)) and not _play("idle", 1.0):
 			_rest_pose()
 	elif oxygen_starved and _play("unsteady_walk", sign_ * speed / WALK_REF_SPEED):
@@ -853,7 +1014,7 @@ func _drive_motion(delta: float, velocity: Vector3, sprinting: bool, sneaking: b
 		return
 	_model.rotation.y = MODEL_YAW + _hips.rotation.y
 	var moving: bool = speed > 0.25
-	var key: String = "idle"
+	var key: String = "unsteady_idle" if starved and clips.has("unsteady_idle") else "idle"
 	var reference_speed: float = WALK_REF_SPEED
 	if moving:
 		key = "walk"

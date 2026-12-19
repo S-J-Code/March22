@@ -20,6 +20,7 @@ uniform vec3 color_pebble : source_color = vec3(0.26, 0.24, 0.27);
 uniform float noise_scale = 0.9;
 uniform float pebble_scale = 4.2;
 uniform float bump_strength = 0.16;
+uniform float floor_parallax_depth : hint_range(0.0, 0.06) = 0.035;
 uniform float micro_relief : hint_range(0.0, 1.0) = 0.35;
 uniform float dampness_strength : hint_range(0.0, 1.0) = 0.55;
 // Общая сила дефектов: 0 — выключить трещины/ямки/прожилки, 1 — по умолчанию, 1.5 — много
@@ -98,13 +99,36 @@ void vertex() {
 }
 
 void fragment() {
-	vec2 wp = world_pos.xz;
+	vec2 ground_pos = world_pos.xz;
+	vec2 wp = ground_pos;
 	float cam_dist = length(VERTEX);
 	float detail = 1.0 - smoothstep(10.0, 26.0, cam_dist);
 	float fine = 1.0 - smoothstep(6.0, 18.0, cam_dist);
 	float far_k = 1.0 - smoothstep(16.0, 32.0, cam_dist);
 	// Вокруг лифта чисто, дальше дефекты набирают силу
-	float away = smoothstep(5.0, 9.5, length(wp)) * defects_amount;
+	float away = smoothstep(5.0, 9.5, length(ground_pos)) * defects_amount;
+
+	float fog_vis = fog_visibility(ground_pos, fog_start, fog_end);
+	// ── Покрытие под ногами (маска общая со звуком шагов) ──
+	vec2 ground_uv = (ground_pos + ground_mask_offset) / max(ground_mask_tile, 1.0);
+	float ground_n = texture(ground_mask_tex, ground_uv).r;
+	float band = 0.05;
+	float dust_mask = 1.0 - smoothstep(ground_dust_threshold - band, ground_dust_threshold + band, ground_n);
+	float slime_mask = step(0.5, ground_slime_on) * smoothstep(ground_slime_threshold - band, ground_slime_threshold + band, ground_n);
+	float defect_k = away * (1.0 - slime_mask * 0.8);
+
+	float depth = floor_parallax_depth * (1.0 - smoothstep(6.0, 15.0, cam_dist));
+	depth *= clamp(away, 0.0, 1.0) * fog_vis * (1.0 - dust_mask * 0.78) * (1.0 - slime_mask);
+	if (depth > 0.001) {
+		vec3 to_view = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
+		vec2 travel = -to_view.xz / max(to_view.y, 0.55) * depth;
+		travel *= smoothstep(0.08, 0.35, to_view.y);
+		// Two height samples refine the offset without a per-pixel ray march.
+		float first_depth = 1.0 - clamp(gnoise(ground_pos * 4.2 + vec2(5.7, 2.3)), 0.0, 1.0);
+		vec2 probe = ground_pos + travel * first_depth;
+		float second_depth = 1.0 - clamp(gnoise(probe * 4.2 + vec2(5.7, 2.3)), 0.0, 1.0);
+		wp += travel * mix(first_depth, second_depth, 0.5);
+	}
 
 	// ── Базовый рельеф: 4 октавы + аналитическая производная ──
 	vec3 n0 = gnoised(wp * 0.55);
@@ -120,18 +144,10 @@ void fragment() {
 		+ n3.yz * a3 * 9.5;
 	float hgt = n0.x * 0.5 + n1.x * a1 + n2.x * a2 + n3.x * a3;
 
-	// ── Покрытие под ногами (маска общая со звуком шагов) ──
-	vec2 ground_uv = (wp + ground_mask_offset) / max(ground_mask_tile, 1.0);
-	float ground_n = texture(ground_mask_tex, ground_uv).r;
-	float band = 0.05;
-	float dust_mask = 1.0 - smoothstep(ground_dust_threshold - band, ground_dust_threshold + band, ground_n);
-	float slime_mask = step(0.5, ground_slime_on) * smoothstep(ground_slime_threshold - band, ground_slime_threshold + band, ground_n);
-	float defect_k = away * (1.0 - slime_mask * 0.8);
-
 	// ── Крупные пятна ──
-	float macro = fbm2(wp * 0.12 * noise_scale);
-	float patch_n = gnoise(wp * 0.30 * noise_scale + vec2(11.7, -4.3));
-	float worn = smoothstep(0.42, 0.68, gnoise(wp * 0.07 + vec2(-5.0, 9.0)));
+	float macro = fbm2(ground_pos * 0.12 * noise_scale);
+	float patch_n = gnoise(ground_pos * 0.30 * noise_scale + vec2(11.7, -4.3));
+	float worn = smoothstep(0.42, 0.68, gnoise(ground_pos * 0.07 + vec2(-5.0, 9.0)));
 
 	vec3 stone_base = mix(color_dark, color_base, macro);
 	vec3 biome_stone = mix(color_primary, color_secondary, macro);
@@ -140,7 +156,7 @@ void fragment() {
 	float dust_zone = smoothstep(0.45, 0.72, patch_n);
 	col = mix(col, color_dust, dust_zone * 0.38);
 	col = mix(col, col * 0.80, worn * 0.40);
-	float accent_mask = smoothstep(0.55, 0.85, fbm2(wp * 0.09 + vec2(17.3, -9.1)));
+	float accent_mask = smoothstep(0.55, 0.85, fbm2(ground_pos * 0.09 + vec2(17.3, -9.1)));
 	col = mix(col, color_accent, accent_mask * 0.45);
 
 	col *= 1.0 + hgt * 0.55 * detail;
@@ -248,7 +264,6 @@ void fragment() {
 	emit += color_ground_slime * slime_mask * 0.10;
 
 	// ── Туман войны ──
-	float fog_vis = fog_visibility(world_pos.xz, fog_start, fog_end);
 	float spec_fade = smoothstep(0.0, 0.25, fog_vis);
 
 	// Damp patches are visual only; keep the gameplay ground mask unchanged.
@@ -256,7 +271,7 @@ void fragment() {
 	float damp = (biome_level <= 2 || biome_level == 4) ? damp_patch * dampness_strength : 0.0;
 	damp = max(damp * (1.0 - dust_mask * 0.85), slime_mask * 0.75);
 	col *= mix(vec3(1.0), vec3(0.68, 0.75, 0.80), damp);
-	float footprint = max(length(dFdx(wp)), length(dFdy(wp)));
+	float footprint = max(length(dFdx(ground_pos)), length(dFdy(ground_pos)));
 	float micro_fade = 1.0 - smoothstep(0.025, 0.09, footprint);
 	vec3 micro = gnoised(wp * 19.0 + vec2(2.8, 13.1));
 	dH += micro.yz * micro_relief * micro_fade * (1.0 - damp * 0.65) * 0.45;

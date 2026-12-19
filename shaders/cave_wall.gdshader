@@ -3,6 +3,10 @@ render_mode diffuse_burley, specular_schlick_ggx;
 
 #include "res://shaders/fog.gdshaderinc"
 
+global uniform vec4 wall_lamp_position_range;
+global uniform vec4 wall_lamp_direction_cone;
+uniform float fracture_self_shadow : hint_range(0.0, 1.0) = 0.38;
+
 global uniform vec4 blast_0;
 global uniform vec4 blast_1;
 
@@ -199,12 +203,46 @@ void fragment() {
 		}
 	}
 	col *= 1.0 - 0.38 * coverage * cavity;
+	// Trace toward the lamp across the same one-dimensional recess as the view ray.
+	// Keep the standard lighting model; this only dims the illuminated rock material.
+	float lamp_shadow = 0.0;
+	if (is_cap < 0.5 && fracture_self_shadow * relief_lod > 0.01
+			&& coverage * cavity > 0.20 && fracture_depth > 0.001 && wall_lamp_position_range.w > 0.0) {
+		vec3 to_lamp = wall_lamp_position_range.xyz - world_pos;
+		float lamp_dist = length(to_lamp);
+		vec3 light_ray = to_lamp / max(lamp_dist, 0.001);
+		float cone_edge = wall_lamp_direction_cone.w;
+		float cone = smoothstep(cone_edge, min(cone_edge + 0.07, 1.0),
+			dot(-light_ray, wall_lamp_direction_cone.xyz));
+		vec3 nw = normalize(world_normal);
+		float incidence = dot(nw, light_ray);
+		float grazing = smoothstep(0.025, 0.16, incidence) * (1.0 - smoothstep(0.40, 0.78, incidence));
+		float range_fade = 1.0 - smoothstep(wall_lamp_position_range.w * 0.72, wall_lamp_position_range.w, lamp_dist);
+		float influence = cone * grazing * range_fade * relief_lod;
+		if (influence > 0.01) {
+			float surface_depth = coverage * (1.0 - smoothstep(0.004, 0.024 + aa, abs(relief_seam)));
+			vec3 tangent = light_ray - nw * incidence;
+			float travel = clamp(dot(tangent, fracture_axis) * 0.69 * fracture_depth * surface_depth
+				/ max(incidence, 0.10), -0.12, 0.12);
+			float blocker = 0.0;
+			for (int i = 1; i <= 3; i++) {
+				float along = float(i) * 0.25;
+				float phase = fract(relief_seam + travel * along + 0.5) - 0.5;
+				float recess = coverage * (1.0 - smoothstep(0.004, 0.024 + aa, abs(phase)));
+				float remaining_depth = surface_depth * (1.0 - along);
+				blocker = max(blocker, smoothstep(0.035, 0.20, remaining_depth - recess));
+			}
+			lamp_shadow = blocker * influence * fracture_self_shadow;
+		}
+	}
+	col *= 1.0 - lamp_shadow;
 
 	// Красный канал — вода, зелёный — лава. У подошвы след шире, выше остаются узкие потёки.
 	vec2 liquid = texture(wall_liquid, UV).rg;
 	float lava = smoothstep(0.04, 0.32, liquid.g);
 	float water = smoothstep(0.025, 0.30, liquid.r) * (1.0 - lava);
 	float wetness = 0.0;
+	float runoff = 0.0;
 	if (water > 0.0 && is_cap < 0.5) {
 		vec2 flow = world_pos.xz + vec2(chips * 0.035, grain * 0.012);
 		float streak = _wnoise3(vec3(flow * 6.5, world_pos.y * 0.52));
@@ -212,11 +250,14 @@ void fragment() {
 		float foot = 1.0 - smoothstep(0.02, 0.55 + chips * 0.25, height_above_floor);
 		float reach = 1.0 - smoothstep(0.38, 1.85 + chips * 0.6, height_above_floor);
 		wetness = water * max(foot * (0.56 + trail * 0.34), trail * reach);
+		float pulse = smoothstep(0.62, 0.98, sin(height_above_floor * 13.0 + TIME * 3.5 + streak * 9.0));
+		runoff = water * smoothstep(0.68, 0.85, streak) * reach * pulse;
 	}
 	// Sparse damp rock independent of standing water, continuous across chunks.
 	float damp_patch = smoothstep(0.57, 0.78, _wnoise3(world_pos * vec3(0.65, 0.22, 0.65)));
 	wetness = max(wetness, damp_patch * natural_dampness * (1.0 - is_cap) * (1.0 - lava));
 	col *= mix(vec3(1.0), vec3(0.55, 0.66, 0.73), wetness);
+	col *= 1.0 - runoff * 0.12;
 	col = mix(col, vec3(0.85, 0.28, 0.06) * ao * fog_vis * detail, lava * 0.42);
 
 	// 5. Верхняя шапка породы И зона полного тумана — строго чистый чёрный.
@@ -293,7 +334,7 @@ void fragment() {
 
 	ROUGHNESS = mix(mix(wall_rough, 0.98, is_cap), 1.0, blackout);
 	METALLIC = mix(wall_metal, 0.0, is_cap) * fog_vis * (1.0 - blackout);
-	SPECULAR = mix(mix(0.48, 0.65, wetness), 0.15, is_cap) * ao * fog_vis * (1.0 - blackout);
-	CLEARCOAT = wetness * fog_vis * (1.0 - blackout) * 0.55;
+	SPECULAR = mix(mix(0.48, 0.65, wetness), 0.15, is_cap) * ao * fog_vis * (1.0 - blackout) * (1.0 - lamp_shadow);
+	CLEARCOAT = clamp(wetness * 0.55 + runoff * 0.32, 0.0, 1.0) * fog_vis * (1.0 - blackout) * (1.0 - lamp_shadow);
 	CLEARCOAT_ROUGHNESS = 0.24;
 }

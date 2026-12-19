@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Генератор стартового пакета SFX для подземного выживача (без внешних зависимостей)."""
+import argparse
 import math
 import os
 import random
@@ -53,6 +54,49 @@ def env_ad(i: int, n: int, atk: float = 0.01) -> float:
     if t < atk:
         return t / max(atk, 1e-4)
     return max(0.0, 1.0 - (t - atk) / max(dur - atk, 1e-4))
+
+
+def gen_footsteps() -> None:
+    """Два варианта на покрытие: удар подошвы и отдельный звук материала."""
+    rng = random.Random(2203)
+    folder = "footsteps"
+    os.makedirs(os.path.join(OUT_DIR, folder), exist_ok=True)
+    for material, duration, boot_gain, cutoff, texture_gain, attack, decay, level_db in (
+        ("rock", 0.13, 0.85, 2400, 0.40, 0.006, 0.025, -30.0),
+        ("dirt", 0.17, 0.8, 1750, 0.52, 0.019, 0.046, -29.0),
+        ("water", 0.23, 0.35, 5200, 0.85, 0.006, 0.036, -23.0),
+    ):
+        for variant in (1, 2):
+            n = round(duration * SR)
+            noise = [rng.uniform(-1.0, 1.0) for _ in range(n)]
+            boot = lowpass(noise, 330)
+            texture = highpass(lowpass(noise, cutoff), 420 if material == "dirt" else 850)
+            boot_decay = rng.uniform(0.014, 0.024)
+            samples = [boot_gain * value * math.exp(-i / (SR * boot_decay)) for i, value in enumerate(boot)]
+
+            # Приглушённый контакт с камнем, шорох грунта или короткий всплеск.
+            for i, value in enumerate(texture):
+                t = i / SR
+                samples[i] += texture_gain * value * min(1.0, t / attack) * math.exp(-t / decay)
+
+            if material == "water":
+                for _ in range(9):
+                    start = round(SR * rng.uniform(0.014, 0.155))
+                    freq = rng.uniform(420.0, 1900.0)
+                    gain = rng.uniform(0.035, 0.12)
+                    for i in range(min(n - start, round(SR * 0.042))):
+                        t = i / SR
+                        phase = math.tau * freq * t * (1.0 + 8.0 * t)
+                        envelope = min(1.0, t / 0.002) * math.exp(-t / 0.007) * (1.0 - t / 0.042)
+                        samples[start + i] += gain * math.sin(phase) * envelope
+
+            fade = round(SR * 0.005)
+            samples = [value * min(1.0, i / fade, (n - 1 - i) / fade) for i, value in enumerate(samples)]
+            rms = math.sqrt(sum(value * value for value in samples) / n)
+            peak = max(abs(value) for value in samples)
+            gain = min(10 ** (level_db / 20.0) / rms, 0.45 / peak)
+            write_wav(os.path.join(folder, f"step_{material}_{variant:02d}"), [value * gain for value in samples])
+    print(f"Generated 6 footsteps in {os.path.join(OUT_DIR, folder)}")
 
 
 def gen_all() -> None:
@@ -339,4 +383,9 @@ def gen_all() -> None:
 
 
 if __name__ == "__main__":
-    gen_all()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--footsteps", action="store_true", help="Создать только варианты шагов")
+    if parser.parse_args().footsteps:
+        gen_footsteps()
+    else:
+        gen_all()

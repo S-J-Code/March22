@@ -1,4 +1,5 @@
 extends Node3D
+const GraphicsSettings = preload("res://scripts/ui/graphics_settings.gd")
 
 const MineTrace = preload("res://scripts/world/mine_s0_trace.gd")
 
@@ -134,6 +135,7 @@ var talents := preload("res://scripts/player/talent_session.gd").new()
 
 
 func _ready() -> void:
+	GraphicsSettings.apply_viewport(get_viewport())
 	if player == null:
 		return
 
@@ -306,6 +308,7 @@ func _ready() -> void:
 	character_window.name = "CharacterWindowUI"
 	ui_layer.add_child(character_window)
 	character_window.bind_inventory(inv)
+	character_window.oxygen_service_pose = player.get_oxygen_service_pose
 	if player.survival:
 		character_window.bind_survival(player.survival)
 	if player.stats:
@@ -693,6 +696,8 @@ func _on_escape_pressed() -> void:
 	if _is_transitioning or player == null:
 		return
 	if save_menu != null and save_menu.visible:
+		if pause_menu != null and pause_menu.graphics_open():
+			pause_menu.close_graphics()
 		return
 	if _is_player_dead or (death_screen != null and death_screen.is_death_shown()):
 		return
@@ -709,6 +714,9 @@ func _on_escape_pressed() -> void:
 			tooltip_ui.hide_tooltip()
 		return
 	if pause_menu != null and pause_menu.visible:
+		if pause_menu.graphics_open():
+			pause_menu.close_graphics()
+			return
 		_close_pause_menu()
 	else:
 		_open_pause_menu()
@@ -765,8 +773,7 @@ func _reset_to_main_menu(save_current_session: bool) -> void:
 
 
 func _on_main_menu_settings_requested() -> void:
-	# Окно настроек подключается отдельным шагом; сигнал не должен менять игровой поток.
-	return
+	pause_menu.open_standalone_graphics()
 
 
 func _on_main_menu_multiplayer_requested() -> void:

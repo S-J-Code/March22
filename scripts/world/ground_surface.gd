@@ -174,7 +174,12 @@ static func get_drop_sound_id(surface: SurfaceType) -> String:
 # Общий помощник: предмет/гильза/динамит впервые коснулся поверхности.
 # Файер при приземлении звенит громче идёт в шум как flare_land, остальное — item_drop.
 static func announce_landing(node: Node3D, world_manager: Node) -> void:
-	if node == null or not is_instance_valid(node) or SoundManager.instance == null:
+	if node == null or not is_instance_valid(node):
+		return
+	var mine := world_manager as WorldManager
+	if mine != null:
+		mine.emit_water_impact(node.global_position, 1.0)
+	if SoundManager.instance == null:
 		return
 	var surf: SurfaceType = detect_surface(node.global_position, world_manager)
 	var drop_sound_id: String = get_drop_sound_id(surf)

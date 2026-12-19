@@ -11,7 +11,10 @@ func check(c: bool, label: String) -> void:
 func _ready() -> void:
 	var scene := load("res://scenes/player.tscn") as PackedScene
 	var player := scene.instantiate() as PlayerController
+	var inventory := InventoryComponent.new()
+	add_child(inventory)
 	add_child(player)
+	player.inventory = inventory
 	player.set_physics_process(false)
 	await get_tree().process_frame
 	await get_tree().process_frame
@@ -20,10 +23,97 @@ func _ready() -> void:
 	check(player._model_rig._backpack_node != null and player._model_rig._ore_canister_node != null and player._model_rig._slag_canister_node != null, "backpack and canisters are built")
 	await _check_posture(player._model_rig as PlayerModelRigGLB)
 	await _check_motion(player._model_rig as PlayerModelRigGLB)
+	_check_oxygen_service(player)
 	player.queue_free()
 	await get_tree().process_frame
 	print("FAILURES: ", failures)
 	get_tree().quit(failures)
+
+
+func _check_oxygen_service(player: PlayerController) -> void:
+	var inventory: InventoryComponent = player.inventory
+	var tank: ItemData = GameDB.make_item_data("o2_tank")
+	var empty := {"item": null, "count": 0, "meta": {}}
+	inventory.set_slot_direct("chest", 0, {"item": tank, "count": 1, "meta": {"charge": 78.0}})
+	inventory.set_slot_direct("o2_tank", 0, {"item": tank, "count": 1, "meta": {"charge": 12.0}})
+
+	var preview := CharacterWindowUI.new()
+	add_child(preview)
+	preview.oxygen_service_pose = player.get_oxygen_service_pose
+	preview._preview_model = PlayerModelRigGLB.new()
+	preview._preview_root.add_child(preview._preview_model)
+	preview.show()
+	var tank_slot := InventorySlotUI.new()
+	tank_slot.setup("o2_tank", 0, inventory)
+	add_child(tank_slot)
+	tank_slot._drop_data(Vector2.ZERO, {"from_container": "chest", "from_index": 0, "item": tank})
+	check(player._action_anim == PlayerModelRig.ActionAnim.O2_SWAP and inventory.get_o2_fill().x == 12.0,
+		"drag replacement starts animation without swapping early")
+	player._tick_timed_action(0.5)
+	preview._process(STEP)
+	check(preview._preview_model._action_anim == PlayerModelRig.ActionAnim.O2_SWAP
+		and preview._preview_model._action_progress > 0.0, "inventory preview plays the same service animation")
+	player._tick_timed_action(3.0)
+	check(inventory.get_o2_fill().x == 78.0, "drag replacement commits the same tank after the timer")
+
+	inventory.set_slot_direct("chest", 0, empty.duplicate(true))
+	var chest_slot := InventorySlotUI.new()
+	chest_slot.setup("chest", 0, inventory)
+	add_child(chest_slot)
+	chest_slot._drop_data(Vector2.ZERO, {"from_container": "o2_tank", "from_index": 0, "item": tank})
+	check(player._action_anim == PlayerModelRig.ActionAnim.O2_REMOVE, "drag out starts removal")
+	player._tick_timed_action(2.0)
+	check(inventory.o2_tank_slot.get("item") == null, "tank removed after animation")
+	inventory.set_hotbar_link_ref(0, "chest", 0)
+	tank_slot._drop_data(Vector2.ZERO, {"from_container": "hotbar", "from_index": 0, "item": tank})
+	check(player._action_anim == PlayerModelRig.ActionAnim.O2_INSTALL, "drag from hotbar resolves the actual tank")
+	player._tick_timed_action(2.0)
+	check(inventory.get_o2_fill().x == 78.0, "install from hotbar moves the cylinder after animation")
+
+	inventory.set_slot_direct("chest", 0, {"item": tank, "count": 1, "meta": {"charge": 92.0}})
+	inventory.set_hotbar_link_ref(0, "chest", 0)
+	player.use_slot_item("hotbar", 0)
+	check(player._action_anim == PlayerModelRig.ActionAnim.O2_SWAP, "using a hotbar tank still starts replacement")
+	player._tick_timed_action(3.1)
+	check(inventory.get_o2_fill().x == 92.0, "hotbar replacement commits after animation")
+
+	var shift_click := InputEventMouseButton.new()
+	shift_click.button_index = MOUSE_BUTTON_LEFT
+	shift_click.pressed = true
+	shift_click.shift_pressed = true
+	tank_slot._gui_input(shift_click)
+	player._tick_timed_action(1.0)
+	check(player._action_anim == PlayerModelRig.ActionAnim.O2_REMOVE and inventory.get_o2_fill().x == 92.0,
+		"shift-click keeps the equipped tank during removal")
+	player._tick_timed_action(0.6)
+	check(inventory.o2_tank_slot.get("item") == null, "shift-click removes the equipped tank after the timer")
+
+	chest_slot._gui_input(shift_click)
+	player._tick_timed_action(1.0)
+	check(player._action_anim == PlayerModelRig.ActionAnim.O2_INSTALL and inventory.o2_tank_slot.get("item") == null,
+		"shift-click keeps the equipment slot empty during installation")
+	player._tick_timed_action(0.6)
+	check(inventory.get_o2_fill().x == 78.0, "shift-click installs the selected tank after the timer")
+
+	inventory.set_slot_direct("chest", 0, {"item": tank, "count": 1, "meta": {"charge": 45.0}})
+	chest_slot._gui_input(shift_click)
+	inventory.set_slot_direct("chest", 0, {"item": tank, "count": 1, "meta": {"charge": 61.0}})
+	player._tick_timed_action(3.1)
+	check(inventory.get_o2_fill().x == 78.0 and inventory.get_slot("chest", 0)["meta"]["charge"] == 61.0,
+		"replacing the source with another tank of the same type cancels the pending swap")
+
+	var rig := player._model_rig as PlayerModelRigGLB
+	rig.oxygen_starved = true
+	# Let the running-jump check's procedural landing pose fade before testing the idle.
+	for frame in 45:
+		rig.update_animation_v2(STEP, Vector3.ZERO, Vector3.FORWARD, false, true, 0.0)
+	check(not str(rig.clips.get("unsteady_idle", "")).is_empty()
+		and rig._clip == rig.clips.get("unsteady_idle"), "oxygen-starved idle selects the pose from the unsteady walk (%s)" % rig._clip)
+	rig.update_animation_v2(STEP, Vector3.FORWARD, Vector3.FORWARD, false, true, 0.0)
+	check(rig._clip == rig.clips.get("unsteady_walk"), "oxygen-starved movement resumes the unsteady walk")
+	tank_slot.free()
+	chest_slot.free()
+	preview.queue_free()
 
 
 func _tick(rig: PlayerModelRigGLB, velocity: Vector3, on_floor: bool = true,

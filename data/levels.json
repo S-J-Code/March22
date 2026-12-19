@@ -59,6 +59,9 @@
 	},
 	"levels": {
 		"1": {
+			"air_particle_cluster_strength": 0.5,
+			"air_particle_scale": 0.8,
+			"air_particle_wake_strength": 0.75,
 			"allow_singulit": false,
 			"bedrock_color": "#14141a",
 			"biome_name": "Сырые катакомбы",
@@ -68,7 +71,7 @@
 			"floor_secondary": "#212426",
 			"hard_rock_bias": -0.07,
 			"hard_rock_color": "#4a4f5c",
-			"lava_threshold": 0.01,
+			"lava_threshold": 2.0,
 			"main_ores": [
 				"ore_korit",
 				"ore_vyaznik"
@@ -114,6 +117,10 @@
 			"water_threshold": 0.42
 		},
 		"2": {
+			"air_particle_cluster_strength": 0.85,
+			"air_particle_scale": 1.35,
+			"air_particle_style": "spores",
+			"air_particle_wake_strength": 0.9,
 			"allow_singulit": false,
 			"bedrock_color": "#14141a",
 			"biome_name": "Грибной разлом",
@@ -149,6 +156,10 @@
 			"water_threshold": 0.34
 		},
 		"3": {
+			"air_particle_cluster_strength": 0.6,
+			"air_particle_scale": 0.65,
+			"air_particle_style": "ash_and_sparks",
+			"air_particle_wake_strength": 0.7,
 			"allow_singulit": false,
 			"bedrock_color": "#14141a",
 			"biome_name": "Магматическая кора",
@@ -184,6 +195,10 @@
 			"water_threshold": 0.35
 		},
 		"4": {
+			"air_particle_cluster_strength": 0.55,
+			"air_particle_scale": 1.05,
+			"air_particle_style": "ice",
+			"air_particle_wake_strength": 0.45,
 			"allow_singulit": true,
 			"bedrock_color": "#14141a",
 			"biome_name": "Кристальная бездна",
@@ -218,6 +233,10 @@
 			"water_threshold": 0.4
 		},
 		"5": {
+			"air_particle_cluster_strength": 0.8,
+			"air_particle_scale": 1.15,
+			"air_particle_style": "bioluminescent",
+			"air_particle_wake_strength": 0.65,
 			"allow_singulit": true,
 			"bedrock_color": "#14141a",
 			"biome_name": "Ядро Сущности",
@@ -255,6 +274,7 @@
 	"wall_profiles": {
 		"basalt": {
 			"fracture_strength": 0.95,
+			"ledge_strength": 0.72,
 			"roughness_offset": -0.1,
 			"scree_chance": 0.15,
 			"slope_x": 0.04,
@@ -263,6 +283,7 @@
 		},
 		"granite": {
 			"fracture_strength": 1.0,
+			"ledge_strength": 0.9,
 			"roughness_offset": 0.08,
 			"scree_chance": 0.32,
 			"slope_x": -0.32,
@@ -271,6 +292,7 @@
 		},
 		"shale": {
 			"fracture_strength": 0.8,
+			"ledge_strength": 0.8,
 			"roughness_offset": 0.0,
 			"scree_chance": 0.23,
 			"slope_x": 0.13,

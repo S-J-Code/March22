@@ -1,16 +1,27 @@
 class_name AtmosphereController extends Node3D
+const GraphicsSettings = preload("res://scripts/ui/graphics_settings.gd")
 # ПК-атмосфера (Forward+): тонмаппинг AgX, SSAO, SSIL, объёмный туман по биомам,
 # процедурная линза-проектор для фонарика и биомная взвесь в воздухе вокруг игрока.
 
 static var _lens_cache: ImageTexture
 static var _dust_cache: ImageTexture
 static var _mist_cache: NoiseTexture3D
+const AIR_PARTICLE_STYLES: Dictionary = {
+	"dust": 0,
+	"spores": 1,
+	"ash_and_sparks": 2,
+	"ice": 3,
+	"bioluminescent": 4,
+}
 
 var _env: Environment = null
 var _player: Node3D = null
+var _wall_lamp: SpotLight3D
+var _wall_lamp_active: bool = false
 var _air_particles: GPUParticles3D = null
 var _air_proc: ParticleProcessMaterial = null
-var _air_mat: StandardMaterial3D = null
+var _air_mat: ShaderMaterial = null
+var _air_wake_velocity := Vector2.ZERO
 var _current_level: int = -1
 var _local_mist: FogVolume
 var _mist_material: ShaderMaterial
@@ -141,6 +152,19 @@ func apply_level(level_num: int) -> void:
 
 	_update_air_particles_for_level(level_num)
 	_update_local_mist(level_num)
+	GraphicsSettings.apply_environment(_env)
+	GraphicsSettings.apply_fog_budget(_env)
+
+
+func refresh_graphics() -> void:
+	GraphicsSettings.apply_environment(_env)
+	if _current_level >= 0:
+		apply_level(_current_level)
+	elif _current_level == -2:
+		_env.volumetric_fog_length = 65.0
+		GraphicsSettings.apply_fog_budget(_env)
+	else:
+		GraphicsSettings.apply_fog_budget(_env)
 
 
 func apply_surface(resonance: int = 0) -> void:
@@ -184,6 +208,7 @@ func apply_weather_state(fog_density: float, sun_energy: float, resonance: int, 
 		_env.volumetric_fog_emission_energy = 0.18 * r_t
 		_env.volumetric_fog_anisotropy = 0.42
 		_env.volumetric_fog_length = clampf(65.0 - d * 900.0, 25.0, 65.0)
+		GraphicsSettings.apply_fog_budget(_env)
 		# Окружающий свет темнеет вместе с солнцем и багровеет с Резонансом.
 		_env.ambient_light_color = Color(0.11, 0.13, 0.17).lerp(Color(0.22, 0.09, 0.12), r_t)
 		_env.ambient_light_energy = 0.58 * clampf(sun_energy / 1.25, 0.35, 1.1)
@@ -313,6 +338,7 @@ func _apply_flashlight_projector(player_node: Node3D) -> void:
 	if player_node == null or not is_instance_valid(player_node):
 		return
 	var main_light := player_node.get_node_or_null("Visuals/Flashlight") as SpotLight3D
+	_wall_lamp = main_light
 	var spill_light := player_node.get_node_or_null("Visuals/FlashlightSpill") as SpotLight3D
 	var amb_fill := player_node.get_node_or_null("Visuals/AmbientFill") as OmniLight3D
 
@@ -373,7 +399,7 @@ func _build_air_particles() -> void:
 
 	_air_proc = ParticleProcessMaterial.new()
 	_air_proc.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	_air_proc.emission_box_extents = Vector3(8.5, 1.8, 8.5)
+	_air_proc.emission_box_extents = Vector3(6.5, 1.8, 6.5)
 	_air_proc.direction = Vector3(0.0, 1.0, 0.0)
 	_air_proc.spread = 180.0
 	_air_proc.initial_velocity_min = 0.08
@@ -385,13 +411,9 @@ func _build_air_particles() -> void:
 
 	var bm := QuadMesh.new()
 	bm.size = Vector2(0.045, 0.045)
-	_air_mat = StandardMaterial3D.new()
-	_air_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_air_mat.roughness = 0.8
-	_air_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	_air_mat.albedo_texture = _build_dust_texture()
-	_air_mat.vertex_color_use_as_albedo = true
-	_air_mat.albedo_color = Color(0.75, 0.72, 0.66, 0.55)
+	_air_mat = ShaderMaterial.new()
+	_air_mat.shader = preload("res://shaders/cave_air_particles.gdshader")
+	_air_mat.set_shader_parameter("dust_texture", _build_dust_texture())
 	bm.material = _air_mat
 	_air_particles.draw_pass_1 = bm
 
@@ -401,17 +423,25 @@ func _build_air_particles() -> void:
 func _update_air_particles_for_level(level_num: int) -> void:
 	if _air_particles == null or _air_proc == null or _air_mat == null:
 		return
+	_air_wake_velocity = Vector2.ZERO
+	_air_mat.set_shader_parameter("wake_velocity", _air_wake_velocity)
 	if level_num <= 0:
 		_air_particles.emitting = false
 		_air_particles.visible = false
 		return
 	var p: Dictionary = _mine_preset(level_num)
-	_air_mat.albedo_color = p["part_color"] as Color
-	var em_e: float = float(p["part_emit_e"])
-	_air_mat.emission_enabled = em_e > 0.01
-	if _air_mat.emission_enabled:
-		_air_mat.emission = p["part_emit"] as Color
-		_air_mat.emission_energy_multiplier = em_e
+	var db: Variant = BiomeConfig._db()
+	var level_def: Dictionary = db.get_level_def(level_num) if db != null else {}
+	var size: float = clampf(float(level_def.get("air_particle_scale", 1.0)), 0.25, 2.0)
+	_air_proc.scale_min = 0.25 * size
+	_air_proc.scale_max = 1.5 * size
+	_air_mat.set_shader_parameter("dust_color", p["part_color"] as Color)
+	_air_mat.set_shader_parameter("glow_color", p["part_emit"] as Color)
+	_air_mat.set_shader_parameter("glow_energy", float(p["part_emit_e"]) * 0.20)
+	var particle_style: String = str(level_def.get("air_particle_style", "dust"))
+	_air_mat.set_shader_parameter("particle_style", int(AIR_PARTICLE_STYLES.get(particle_style, 0)))
+	_air_mat.set_shader_parameter("cluster_strength", clampf(float(level_def.get("air_particle_cluster_strength", 0.5)), 0.0, 1.0))
+	_air_mat.set_shader_parameter("wake_strength", clampf(float(level_def.get("air_particle_wake_strength", 0.65)), 0.0, 1.0))
 	_air_proc.gravity = p["part_grav"] as Vector3
 	var v: Vector2 = p["part_vel"] as Vector2
 	_air_proc.initial_velocity_min = v.x
@@ -472,12 +502,39 @@ func _update_local_mist(level_num: int) -> void:
 	_mist_material.set_shader_parameter("mist_density", float(preset["fog_density"]) * 0.65)
 
 
+func _update_wall_lamp() -> void:
+	if _current_level <= 0 or not is_instance_valid(_wall_lamp) \
+			or not _wall_lamp.is_visible_in_tree() or _wall_lamp.light_energy <= 0.01:
+		if _wall_lamp_active:
+			RenderingServer.global_shader_parameter_set("wall_lamp_position_range", Vector4.ZERO)
+			_wall_lamp_active = false
+		return
+	var pos := _wall_lamp.global_position
+	var direction := -_wall_lamp.global_basis.z.normalized()
+	RenderingServer.global_shader_parameter_set("wall_lamp_position_range",
+		Vector4(pos.x, pos.y, pos.z, _wall_lamp.spot_range))
+	RenderingServer.global_shader_parameter_set("wall_lamp_direction_cone",
+		Vector4(direction.x, direction.y, direction.z, cos(deg_to_rad(_wall_lamp.spot_angle))))
+	_wall_lamp_active = true
+
+
 func _process(delta: float) -> void:
 	_update_grade(delta)
+	_update_wall_lamp()
 	if is_instance_valid(_local_mist) and _local_mist.visible and is_instance_valid(_player):
 		# Snap the field to world-space cells rather than moving it every frame.
 		var p: Vector3 = _player.global_position
 		_local_mist.global_position = Vector3(snappedf(p.x, 8.0), p.y + 0.8, snappedf(p.z, 8.0))
 
-	if _air_particles != null and _air_particles.visible and _player != null and is_instance_valid(_player):
-		_air_particles.global_position = Vector3(_player.global_position.x, 1.45, _player.global_position.z)
+	if is_instance_valid(_air_particles) and _air_particles.visible and is_instance_valid(_player):
+		var p := _player.global_position
+		_air_particles.global_position = Vector3(p.x, 1.45, p.z)
+		var body := _player as CharacterBody3D
+		var actual_velocity := body.get_real_velocity() if body != null else Vector3.ZERO
+		var target := Vector2(actual_velocity.x, actual_velocity.z).limit_length(8.0)
+		var wake := _air_wake_velocity.lerp(target, 1.0 - exp(-delta * 8.0))
+		if wake.length_squared() < 0.0025:
+			wake = Vector2.ZERO
+		if not wake.is_equal_approx(_air_wake_velocity):
+			_air_wake_velocity = wake
+			_air_mat.set_shader_parameter("wake_velocity", wake)

@@ -11,6 +11,9 @@ uniform float micro_wave_strength : hint_range(0.0, 1.0) = 0.45;
 uniform sampler2D scene_color : hint_screen_texture, repeat_disable, filter_linear_mipmap;
 uniform sampler2D scene_depth : hint_depth_texture, repeat_disable, filter_nearest;
 uniform float refraction_strength : hint_range(0.0, 0.03) = 0.009;
+uniform vec4 water_impacts[8];
+uniform vec4 water_shallow : source_color = vec4(0.17, 0.22, 0.19, 1.0);
+uniform vec4 water_deep : source_color = vec4(0.055, 0.075, 0.066, 1.0);
 varying vec3 world_pos;
 
 float view_depth_at(vec2 uv, float depth, mat4 inv_proj) {
@@ -69,7 +72,7 @@ void fragment() {
 	float shore_noise = (fbm(uv * 1.15 + vec2(3.7, -2.1)) - 0.5) * shore_amp;
 	float eff_level = clamp(level + shore_noise, 0.0, 1.0);
 	float edge_mask = mix(smoothstep(0.025, 0.17, eff_level) * smoothstep(0.015, 0.08, level),
-		smoothstep(0.10, 0.34, eff_level), is_lava);
+		smoothstep(0.14, 0.36, eff_level) * smoothstep(0.06, 0.15, level), is_lava);
 	if (edge_mask < 0.01) {
 		discard;
 	}
@@ -80,12 +83,33 @@ void fragment() {
 	vec3 transmitted = vec3(0.0);
 	float surface_roughness = 0.65;
 	if (!lava) {
+		vec2 flow = COLOR.ba * 2.0 - 1.0;
+		vec2 drift_uv = uv - flow * mod(TIME, 4.0) * 0.4;
+		vec2 drift_next = drift_uv + flow * 1.6;
+		float flow_phase = smoothstep(2.0, 4.0, mod(TIME, 4.0));
 		// Two travelling waves give analytic slopes for the surface normal.
 		float wave_x = dot(uv, vec2(2.2, 1.1)) + TIME * 0.48;
 		float wave_z = dot(uv, vec2(-0.8, 3.1)) - TIME * 0.37;
 		float ripple = 0.5 + 0.19 * sin(wave_x) + 0.15 * sin(wave_z);
 		float rip_amp = mix(0.045, 0.07, smoothstep(0.60, 0.95, level));
 		vec2 slope = 0.19 * cos(wave_x) * vec2(2.2, 1.1) + 0.15 * cos(wave_z) * vec2(-0.8, 3.1);
+		float current_wave = mix(cos(dot(drift_uv, vec2(8.0, 5.0))),
+			cos(dot(drift_next, vec2(8.0, 5.0))), flow_phase);
+		slope += flow * current_wave * 0.75;
+		float impact_foam = 0.0;
+		for (int i = 0; i < 8; i++) {
+			vec4 impact = water_impacts[i]; // XZ, age in seconds, strength
+			if (impact.w <= 0.0) {
+				continue;
+			}
+			vec2 radial = uv - impact.xy;
+			float radius = length(radial);
+			float front = radius - impact.z * 1.35;
+			float ring = (1.0 - smoothstep(0.015, 0.25, abs(front))) * impact.w
+				* (1.0 - smoothstep(0.12, 0.85, impact.z));
+			slope += radial / max(radius, 0.015) * sin(front * 28.0) * ring * 3.8;
+			impact_foam += ring * (1.0 - smoothstep(0.04, 0.28, impact.z));
+		}
 		float footprint = max(length(dFdx(uv)), length(dFdy(uv)));
 		float fine = 1.0 - smoothstep(0.025, 0.12, footprint);
 		vec2 k1 = vec2(11.0, 7.0);
@@ -101,15 +125,13 @@ void fragment() {
 		float water_depth = max(view_depth_at(SCREEN_UV, texture(scene_depth, SCREEN_UV).r, INV_PROJECTION_MATRIX) + VERTEX.z, 0.0);
 		float deep_t = max(smoothstep(0.18, 0.85, eff_level) * 0.5, 1.0 - exp(-water_depth * 0.7));
 		float pressure_t = smoothstep(0.62, 0.96, eff_level);
-		vec3 water_shallow = vec3(0.07, 0.24, 0.34);
-		vec3 water_deep = vec3(0.015, 0.08, 0.14);
-		vec3 water_col = mix(water_shallow, water_deep, deep_t);
+		vec3 water_col = mix(water_shallow.rgb, water_deep.rgb, deep_t);
 		// Тонкая тихая кромка у берега вместо бурной пены (в стоячей воде её почти нет)
 		// + слабые буруны только на воде под давлением в колодце.
 		float shore_foam = (1.0 - smoothstep(0.10, 0.30, eff_level)) * smoothstep(0.42, 0.72, ripple);
 		float well_foam = pressure_t * smoothstep(0.60, 0.82, ripple) * 0.30;
-		float foam = clamp(shore_foam + well_foam, 0.0, 1.0);
-		water_col = mix(water_col, vec3(0.52, 0.68, 0.76), foam * 0.26);
+		float foam = clamp(shore_foam * 0.45 + well_foam + impact_foam, 0.0, 1.0);
+		water_col = mix(water_col, vec3(0.23, 0.26, 0.22), foam * 0.23);
 		// Френель по углу взгляда: гладь ловит холодный глянцевый отблеск фонарика
 		// и файеров, поэтому чётко отделяется от плит пола.
 		float fres = pow(1.0 - clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0), 3.0);
@@ -120,9 +142,45 @@ void fragment() {
 		if (refr_depth < -VERTEX.z + 0.015) {
 			refr_uv = SCREEN_UV;
 		}
-		vec3 absorption = exp(-vec3(1.8, 0.85, 0.45) * min(water_depth, 8.0));
+		vec3 absorption = exp(-vec3(1.9, 1.55, 1.8) * min(water_depth, 8.0));
 		transmitted = textureLod(scene_color, refr_uv, deep_t * 1.2).rgb * absorption * (1.0 - fres) * (1.0 - foam * 0.5) * 0.72;
-		water_col += vec3(0.025, 0.045, 0.06) * fres;
+		// Modulate the lit bottom sampled through the water. Darkness stays dark.
+		float bottom_raw = texture(scene_depth, refr_uv).r;
+		vec4 bottom_view = INV_PROJECTION_MATRIX * vec4(refr_uv * 2.0 - 1.0, bottom_raw, 1.0);
+		vec3 bottom = (INV_VIEW_MATRIX * vec4(bottom_view.xyz / max(bottom_view.w, 0.00001), 1.0)).xyz;
+		vec2 cp = bottom.xz * 8.0;
+		float caustic = 1.0 - abs(sin(cp.x + sin(cp.y + TIME * 0.7))
+			+ sin(cp.y * 1.2 - sin(cp.x - TIME * 0.52)));
+		float shallow = smoothstep(0.02, 0.11, world_pos.y - bottom.y)
+			* (1.0 - smoothstep(0.22, 0.65, world_pos.y - bottom.y));
+		transmitted *= 1.0 + smoothstep(0.83, 1.0, caustic) * shallow * fine * 0.38;
+		// Short screen-space reflection ray against the opaque depth buffer.
+		if (fres > 0.035 && edge_mask > 0.2) {
+			vec3 ray = reflect(-normalize(VIEW), NORMAL);
+			for (int i = 0; i < 9; i++) {
+				float travel = 0.12 + float(i * (i + 1)) * 0.065;
+				vec3 probe = VERTEX + ray * travel;
+				if (probe.z >= -0.05) {
+					break;
+				}
+				vec4 clip = PROJECTION_MATRIX * vec4(probe, 1.0);
+				vec2 reflected_uv = clip.xy / clip.w * 0.5 + 0.5;
+				if (any(lessThan(reflected_uv, vec2(0.0))) || any(greaterThan(reflected_uv, vec2(1.0)))) {
+					break;
+				}
+				float reflected_depth = view_depth_at(reflected_uv, texture(scene_depth, reflected_uv).r, INV_PROJECTION_MATRIX);
+				float behind = -probe.z - reflected_depth;
+				if (behind > 0.0 && behind < 0.09 + travel * 0.09) {
+					vec3 reflected_world = (INV_VIEW_MATRIX * vec4(probe, 1.0)).xyz;
+					vec2 border = min(reflected_uv, 1.0 - reflected_uv);
+					float weight = smoothstep(0.0, 0.10, min(border.x, border.y))
+						* (1.0 - smoothstep(2.0, 5.0, travel));
+					weight *= fog_visibility(reflected_world.xz, fog_start, fog_end);
+					transmitted += textureLod(scene_color, reflected_uv, 1.2 + foam).rgb * fres * weight * 0.42;
+					break;
+				}
+			}
+		}
 		surface_roughness = mix(0.10, 0.24, foam) + (1.0 - fine) * 0.07;
 		final_albedo = water_col;
 		final_alpha = clamp(edge_mask, 0.0, 1.0);
@@ -133,12 +191,12 @@ void fragment() {
 			fbm(uv * 0.9 + vec2(-TIME * 0.07, TIME * 0.09) + vec2(5.2, 1.3))
 		);
 		float ridge = 1.0 - abs(fbm(uv * 1.35 + warp * 1.4) * 2.0 - 1.0);
-		float crack = smoothstep(0.58, 0.92, ridge);
-		float hot_core = smoothstep(0.80, 0.98, ridge);
+		float crack = smoothstep(0.83, 0.98, ridge);
+		float hot_core = smoothstep(0.95, 1.0, ridge);
 
 		vec3 crust_col = vec3(0.11, 0.05, 0.04);
-		vec3 magma_col = vec3(0.95, 0.26, 0.02);
-		vec3 core_col = vec3(1.0, 0.78, 0.20);
+		vec3 magma_col = vec3(0.88, 0.16, 0.015);
+		vec3 core_col = vec3(1.0, 0.37, 0.045);
 
 		vec3 lava_col = mix(crust_col, magma_col, crack);
 		lava_col = mix(lava_col, core_col, hot_core);
@@ -154,8 +212,8 @@ void fragment() {
 		NORMAL = normalize(n - clamp(grad, vec3(-0.35), vec3(0.35)));
 		surface_roughness = mix(0.86, 0.32, crack);
 		final_albedo = lava_col;
-		final_emission = lava_col * (crack * 1.35 + hot_core * 1.1) * (fog_vis * fog_vis);
-		final_alpha = clamp(edge_mask * 1.15, 0.0, 1.0);
+		final_emission = (vec3(0.045, 0.009, 0.002) + magma_col * crack * 0.52 + core_col * hot_core * 0.27) * fog_vis * fog_vis;
+		final_alpha = edge_mask;
 	}
 
 	ALBEDO = final_albedo * fog_vis;

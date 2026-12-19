@@ -5,7 +5,7 @@ var _emitters: Array[GPUParticles3D] = []
 var _free: Array[GPUParticles3D] = []
 var _busy_chunks: Dictionary = {}
 var _motion: ParticleProcessMaterial
-var _puff: SphereMesh
+var _puff: QuadMesh
 
 
 func warmup(camera: Camera3D) -> void:
@@ -33,6 +33,27 @@ func emit_at(coord: Vector2i, at: Vector3) -> void:
 	var emitter: GPUParticles3D = _free.pop_back()
 	_busy_chunks[coord] = emitter
 	emitter.set_meta("dust_chunk", coord)
+	emitter.amount = 9
+	emitter.global_position = at
+	emitter.restart()
+
+
+func emit_step(at: Vector3, amount: int) -> void:
+	# Leave capacity for a mining impact when footsteps overlap.
+	if _free.size() <= 1:
+		return
+	_emit_untracked(at, clampi(amount, 2, 6))
+
+
+func emit_impact(at: Vector3, amount: int) -> void:
+	if _free.is_empty():
+		return
+	_emit_untracked(at, clampi(amount, 3, 20))
+
+
+func _emit_untracked(at: Vector3, amount: int) -> void:
+	var emitter: GPUParticles3D = _free.pop_back()
+	emitter.amount = amount
 	emitter.global_position = at
 	emitter.restart()
 
@@ -70,13 +91,12 @@ func _create_resources() -> void:
 	fade.curve.add_point(Vector2(1.0, 0.0))
 	motion.scale_curve = fade
 	_motion = motion
-	var puff := SphereMesh.new()
-	puff.radius = 0.09
-	puff.height = 0.13
-	puff.radial_segments = 5
-	puff.rings = 2
+	var puff := QuadMesh.new()
+	puff.size = Vector2(0.25, 0.25)
 	var mat := ShaderMaterial.new()
-	mat.shader = preload("res://shaders/cave_wall_fx.gdshader")
-	mat.set_shader_parameter("tint", Color(0.52, 0.48, 0.44, 0.36))
+	mat.shader = preload("res://shaders/cave_air_particles.gdshader")
+	mat.set_shader_parameter("dust_texture", AtmosphereController._build_dust_texture())
+	mat.set_shader_parameter("dust_color", Color(0.65, 0.56, 0.47, 0.46))
+	mat.set_shader_parameter("cluster_strength", 0.0)
 	puff.material = mat
 	_puff = puff

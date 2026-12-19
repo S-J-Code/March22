@@ -5,7 +5,7 @@ class_name PlayerModelRig extends Node3D
 # Ориентация корня: лицо/прицел смотрит в -Z. Точка опоры (0, 0, 0) — под подошвами.
 
 enum EquippedTool { NONE, DRILL, PISTOL, FLAMETHROWER, PICKAXE, ITEM }
-enum ActionAnim { NONE, PATCH_SUIT, FIST_BUMP, DRINK_EAT, INJECT, O2_SWAP, O2_REMOVE }
+enum ActionAnim { NONE, PATCH_SUIT, FIST_BUMP, DRINK_EAT, INJECT, O2_SWAP, O2_REMOVE, O2_INSTALL }
 
 var _action_anim: ActionAnim = ActionAnim.NONE
 var _action_anim_t: float = 0.0
@@ -1399,21 +1399,11 @@ func _animate_action_hands(_delta: float, blend: float) -> void:
 		ActionAnim.PATCH_SUIT:
 			_animate_patch(_action_progress, blend)
 
-		ActionAnim.O2_SWAP, ActionAnim.O2_REMOVE:
+		ActionAnim.O2_SWAP, ActionAnim.O2_REMOVE, ActionAnim.O2_INSTALL:
 			_animate_o2_service(_action_progress, blend)
 
 		ActionAnim.FIST_BUMP:
-			# Весёлый стук кулак об кулак (левая держит, правая бодро постукивает сверху)
-			var knock: float = sin(t * 16.0)
-			var hit_up: float = maxf(0.0, knock)
-			_arm_l.rotation.x = lerpf(_arm_l.rotation.x, 1.05 - hit_up * 0.08, blend)
-			_arm_l.rotation.z = lerpf(_arm_l.rotation.z, 0.34, blend)
-			_forearm_l.rotation.x = lerpf(_forearm_l.rotation.x, 0.95, blend)
-
-			_arm_r.rotation.x = lerpf(_arm_r.rotation.x, 1.25 + hit_up * 0.38, blend)
-			_arm_r.rotation.z = lerpf(_arm_r.rotation.z, -0.34, blend)
-			_forearm_r.rotation.x = lerpf(_forearm_r.rotation.x, 0.75 + hit_up * 0.30, blend)
-			_head.rotation.x = lerpf(_head.rotation.x, -0.16, blend)
+			_animate_fist_bump(t, blend)
 
 		ActionAnim.DRINK_EAT:
 			# Правая рука подносит еду/воду к шлему, левая на поясе
@@ -1431,11 +1421,28 @@ func _animate_action_hands(_delta: float, blend: float) -> void:
 			_animate_injection(_action_progress, blend)
 
 
+func _animate_fist_bump(t: float, blend: float) -> void:
+		# Весёлый стук кулак об кулак (левая держит, правая бодро постукивает сверху)
+		var knock: float = sin(t * 16.0)
+		var hit_up: float = maxf(0.0, knock)
+		_arm_l.rotation.x = lerpf(_arm_l.rotation.x, 1.05 - hit_up * 0.08, blend)
+		_arm_l.rotation.z = lerpf(_arm_l.rotation.z, 0.34, blend)
+		_forearm_l.rotation.x = lerpf(_forearm_l.rotation.x, 0.95, blend)
+
+		_arm_r.rotation.x = lerpf(_arm_r.rotation.x, 1.25 + hit_up * 0.38, blend)
+		_arm_r.rotation.z = lerpf(_arm_r.rotation.z, -0.34, blend)
+		_forearm_r.rotation.x = lerpf(_forearm_r.rotation.x, 0.75 + hit_up * 0.30, blend)
+		_head.rotation.x = lerpf(_head.rotation.x, -0.16, blend)
+
+
 func _animate_o2_service(p: float, blend: float) -> void:
 	# Reach to the harness, pull the cylinder forward, then seat the replacement.
 	var phase: float = p * 2.0 if _action_anim == ActionAnim.O2_SWAP else p
-	var installing: bool = phase >= 1.0
-	var q: float = phase - 1.0 if installing else phase
+	var installing: bool = _action_anim == ActionAnim.O2_INSTALL or (_action_anim == ActionAnim.O2_SWAP and phase >= 1.0)
+	if installing:
+		_animate_fist_bump(_action_anim_t, blend)
+		return
+	var q: float = phase - 1.0 if _action_anim == ActionAnim.O2_SWAP and installing else phase
 	var reach: float = smoothstep(0.0, 0.30, q)
 	var pull: float = smoothstep(0.30, 0.72, q)
 	var release: float = smoothstep(0.78, 1.0, q)

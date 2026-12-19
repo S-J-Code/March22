@@ -44,6 +44,7 @@ func _run() -> void:
 		lava_counts.append(count)
 	_expect(lava_counts[0] > 0, "level 1 contains lava")
 	_expect(lava_counts[1] == 0, "level 2 has no generated lava")
+	_check_liquid_boundary()
 	ChunkNode._ensure_steam_resources()
 	var material := ChunkNode._steam_mesh.material as StandardMaterial3D
 	_expect(material != null, "steam material exists")
@@ -52,3 +53,30 @@ func _run() -> void:
 		_expect(material.emission_enabled, "steam has warm emission")
 	print("visual_lava_check: lava cells=", lava_counts, " failures=", failures)
 	get_tree().quit(1 if failures > 0 else 0)
+
+
+func _check_liquid_boundary() -> void:
+	var chunk := ChunkData.new(Vector2i.ZERO)
+	var lava_node := Vector3(8, 0, 8)
+	var water_node := Vector3(9, 0, 8)
+	chunk.set_liquid(8, 8, ChunkData.LiquidType.LAVA, 128)
+	chunk.set_liquid(9, 8, ChunkData.LiquidType.WATER, 255)
+	var arrays: Array = ChunkMesher.calculate_liquid_mesh(chunk, 1.25)
+	_expect(not arrays.is_empty(), "water and lava produce mesh geometry")
+	if arrays.is_empty():
+		return
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+	var lava_vertices: int = 0
+	var water_vertices: int = 0
+	for i in range(vertices.size()):
+		var xz := Vector3(vertices[i].x, 0, vertices[i].z)
+		if colors[i].r > 0.5:
+			lava_vertices += 1
+			if xz == water_node:
+				_expect(is_zero_approx(colors[i].g), "water depth does not extend the lava surface")
+		else:
+			water_vertices += 1
+			if xz == lava_node:
+				_expect(is_zero_approx(colors[i].g), "lava depth does not extend the water surface")
+	_expect(lava_vertices > 0 and water_vertices > 0, "both materials survive at the boundary")

@@ -104,6 +104,9 @@
 		"lava_walk_speed_mult": 0.6,
 		"move_speed": 3.5,
 		"patch_walk_speed_mult": 0.5,
+		"sneak_step_distance": 0.9,
+		"sprint_step_distance": 1.25,
+		"walk_step_distance": 1.2,
 		"water_breach_speed_mult": 0.52,
 		"water_current_response": 24.0,
 		"water_current_speed": 5.5,
@@ -138,8 +141,7 @@
 		"close_sense_mult": 0.4,
 		"flashlight_off_aggro_mult": 0.75,
 		"footstep_db_offset": -8.0,
-		"speed_mult": 0.52,
-		"step_cadence_mult": 1.45
+		"speed_mult": 0.52
 	},
 	"sprint_and_dodge": {
 		"exhaust_recover_ratio": 0.2,

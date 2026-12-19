@@ -21,6 +21,9 @@ func _ready() -> void:
 	check(sm.has_sound("amb_tunnel_air") and sm.has_sound("drip") and sm.has_sound("rock_creak"), "ambient streams")
 	check(sm.has_sound("rock_tick") and sm.has_sound("rock_dust_fall"), "rock streams")
 	check(sm.has_sound("bat_echo_click") and sm.has_sound("crawler_finger_twitch") and sm.has_sound("horror_stinger_soft"), "alternate streams")
+	for id: String in ["step_rock", "step_dirt", "step_water"]:
+		var steps := sm.get_stream(id) as AudioStreamRandomizer
+		check(steps != null and steps.streams_count == 2, "%s has two step samples" % id)
 	varscape_check(sm)
 	sm.play_3d_ex("pickup", Vector3.ZERO, {"max_distance": 44.0, "unit_size": 12.0})
 	sm.stop_all_3d()

@@ -293,9 +293,18 @@ func _gui_input(event: InputEvent) -> void:
 	if sd.get("item") == null:
 		return
 
-	if event.shift_pressed and _quick_transfer():
-		accept_event()
-		return
+	if event.shift_pressed:
+		var item: ItemData = sd["item"] as ItemData
+		if item.item_type == ItemData.ItemType.O2_TANK and container_id != "loot" and inventory != null:
+			if container_id == "o2_tank":
+				inventory.unequip_to_backpack(container_id)
+			else:
+				inventory.quick_swap_equipment_from(container_id, slot_index)
+			accept_event()
+			return
+		if _quick_transfer():
+			accept_event()
+			return
 
 	if event.double_click:
 		if not _double_click_action():

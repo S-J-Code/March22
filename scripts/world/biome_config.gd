@@ -31,6 +31,7 @@ var cave_openness: float = 0.0
 var strata_slope := Vector2(0.13, -0.08)
 var strata_strength := 1.0
 var fracture_strength := 1.0
+var wall_ledge_strength := 0.7
 var roughness_offset := 0.0
 const DEFAULT_SCREE_CHANCE := 0.23
 var scree_chance := DEFAULT_SCREE_CHANCE
@@ -186,6 +187,7 @@ static func for_level(lvl: int) -> BiomeConfig:
 			cfg.strata_slope = Vector2(profile.get("slope_x", cfg.strata_slope.x), profile.get("slope_z", cfg.strata_slope.y))
 			cfg.strata_strength = clampf(profile.get("strata_strength", cfg.strata_strength), 0.0, 1.5)
 			cfg.fracture_strength = clampf(profile.get("fracture_strength", cfg.fracture_strength), 0.0, 1.0)
+			cfg.wall_ledge_strength = clampf(profile.get("ledge_strength", cfg.wall_ledge_strength), 0.0, 1.0)
 			cfg.roughness_offset = clampf(profile.get("roughness_offset", cfg.roughness_offset), -1.0, 1.0)
 			cfg.scree_chance = clampf(profile.get("scree_chance", cfg.scree_chance), 0.0, 1.0)
 			if d.has("rock_color"): cfg.rock_color = Color(str(d["rock_color"]))

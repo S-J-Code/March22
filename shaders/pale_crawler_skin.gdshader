@@ -13,6 +13,8 @@ uniform float pulse_speed = 1.8;
 uniform float noise_scale = 6.5;
 uniform float vein_scale = 11.0;
 uniform float pulse_strength : hint_range(0.0, 1.0) = 0.35;
+uniform float scar_strength : hint_range(0.0, 1.0) = 0.65;
+uniform float bioluminescence : hint_range(0.0, 1.0) = 0.18;
 
 varying vec3 local_pos;
 
@@ -59,24 +61,38 @@ void fragment() {
 	vec3 base = mix(albedo_pale.rgb, albedo_bruise.rgb, smoothstep(0.42, 0.72, n));
 
 	// Тонкие тёмные вены: изолинии шума, чуть загустевшие кровью.
-	float veins = fbm2(local_pos * vein_scale + vec3(0.0, TIME * 0.02, 0.0));
+	float veins = fbm2(local_pos * vein_scale);
 	float vein_line = 1.0 - smoothstep(0.0, 0.055, abs(veins - 0.5));
 	float pulse = 0.5 + 0.5 * sin(TIME * pulse_speed + n * 6.2831);
 	base = mix(base, blood_tint.rgb, vein_line * 0.45 * (0.55 + 0.45 * pulse));
 
+	// Неровные светлые рубцы и влажные углубления по их краям.
+	float scar_field = fbm2(p * vec3(1.4, 3.8, 0.8) + vec3(2.0, 8.0, 4.0));
+	float scar = (1.0 - smoothstep(0.008, 0.035, abs(scar_field - 0.53))) * scar_strength;
+	float scar_edge = (1.0 - smoothstep(0.025, 0.065, abs(scar_field - 0.53))) * scar_strength;
+	base = mix(base, albedo_bruise.rgb * 0.8, scar_edge * 0.35);
+	base = mix(base, albedo_pale.rgb * vec3(1.12, 1.02, 0.95), scar * 0.75);
+
 	// 2. Влажный блеск в луче фонаря: шероховатость гуляет пятнами по коже.
 	ALBEDO = base;
-	ROUGHNESS = mix(0.68, 0.22, clamp(wetness * (0.45 + 0.55 * n_edge), 0.0, 1.0));
+	float wet_patch = clamp(wetness * (0.35 + 0.65 * n_edge) + scar_edge * 0.16, 0.0, 1.0);
+	ROUGHNESS = mix(0.72, 0.17, wet_patch);
 	SPECULAR = 0.42;
 	METALLIC = 0.0;
+	// Слабое рассеивание света в ткани кожи.
+	SSS_STRENGTH = 0.12;
+	BACKLIGHT = vec3(0.12, 0.045, 0.035);
 
 	// Мелкий рельеф кожи (без карт нормалей — из градиента шума).
 	float e = 0.04;
 	float hx = fbm2(p + vec3(e, 0.0, 0.0)) - fbm2(p - vec3(e, 0.0, 0.0));
 	float hz = fbm2(p + vec3(0.0, 0.0, e)) - fbm2(p - vec3(0.0, 0.0, e));
 	NORMAL_MAP = normalize(vec3(hx * 0.9, hz * 0.9, 1.0)) * 0.5 + 0.5;
+	NORMAL_MAP_DEPTH = 0.7;
 
 	// 3. Мягкий тёплый ободок по френелю: подсвечивает силуэт только светом.
 	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
-	EMISSION = vec3(0.45, 0.28, 0.24) * 0.12 * fres * (0.85 + 0.15 * pulse_strength * pulse);
+	float luminous_vein = vein_line * smoothstep(0.56, 0.75, n_edge);
+	EMISSION = vec3(0.45, 0.28, 0.24) * 0.08 * fres
+		+ vec3(0.12, 0.55, 0.42) * luminous_vein * bioluminescence * (1.0 - pulse_strength + pulse_strength * pulse);
 }

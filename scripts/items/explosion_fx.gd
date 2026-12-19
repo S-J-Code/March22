@@ -206,6 +206,12 @@ func _start(
 
 	var is_high: bool = (fx_tier == "high")
 	var is_med_plus: bool = (fx_tier != "low")
+	var mine: Node = null
+	if is_instance_valid(world_manager) and world_manager.has_method("emit_rock_impact_dust"):
+		mine = world_manager
+		var dust_pos := blast_pos
+		dust_pos.y = maxf(dust_pos.y, float(mine.call("get_floor_height_at", dust_pos)) + 0.16)
+		mine.call("emit_rock_impact_dust", dust_pos, 20 if is_high else (14 if is_med_plus else 8))
 
 	# Проверяем, был ли Люмит в зоне взрыва — даёт голубоватый оттенок вспышки
 	var eff_tint: Color = tint_color
@@ -224,7 +230,7 @@ func _start(
 
 	if is_high:
 		_spawn_shockwave_refraction(blast_radius, eff_tint)
-		_spawn_physical_debris(parent, blast_pos, rock_color, 6)
+		_spawn_physical_debris(parent, blast_pos, rock_color, 6, mine)
 		_spawn_world_reactions(blast_pos, world_manager, ore_collected)
 		_trigger_hitstop(blast_pos)
 
@@ -468,7 +474,7 @@ func _spawn_smoke_and_embers(is_high: bool) -> void:
 	emb.emitting = true
 
 
-func _spawn_physical_debris(parent: Node, blast_pos: Vector3, rock_color: Color, count: int) -> void:
+func _spawn_physical_debris(parent: Node, blast_pos: Vector3, rock_color: Color, count: int, mine: Node) -> void:
 	for i in range(count):
 		while _active_debris.size() >= MAX_DEBRIS:
 			var old: RigidBody3D = _active_debris.pop_front()
@@ -481,6 +487,10 @@ func _spawn_physical_debris(parent: Node, blast_pos: Vector3, rock_color: Color,
 		rb.mass = 0.45
 		rb.linear_damp = 0.6
 		rb.angular_damp = 0.9
+		if is_instance_valid(mine):
+			rb.contact_monitor = true
+			rb.max_contacts_reported = 2
+			rb.body_entered.connect(_on_debris_contact.bind(rb, mine))
 		# Даём камням уснуть, как только они остановились: спящее тело не
 		# пересчитывает контакты с только что перезапечёнными ConcavePolygonShape3D.
 		rb.can_sleep = true
@@ -518,6 +528,18 @@ func _spawn_physical_debris(parent: Node, blast_pos: Vector3, rock_color: Color,
 				_active_debris.erase(rb)
 				rb.queue_free()
 		)
+
+
+static func _on_debris_contact(body: Node, stone: RigidBody3D, mine: Node) -> void:
+	if not body is StaticBody3D or not is_instance_valid(mine) or stone.has_meta("dust_landed"):
+		return
+	var at := stone.global_position
+	var floor_y := float(mine.call("get_floor_height_at", at))
+	if absf(at.y - floor_y) > 0.25:
+		return
+	stone.set_meta("dust_landed", true)
+	stone.set_deferred("contact_monitor", false)
+	mine.call_deferred("emit_rock_impact_dust", Vector3(at.x, floor_y + 0.12, at.z), 5)
 
 
 func _spawn_scorch_mark(parent: Node, blast_pos: Vector3, blast_radius: float) -> void:

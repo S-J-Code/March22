@@ -17,6 +17,13 @@ var _subtitle_label: Label
 var _back_btn: Button
 var _mode: String = "main"
 var _notice: Label
+const MAIN_BUTTON_KEYS: Dictionary = {
+	"НОВАЯ ИГРА": ["UI_NEW_GAME", "UI_NEW_HINT"],
+	"ЗАГРУЗИТЬ ИГРУ": ["UI_LOAD_GAME", "UI_LOAD_HINT"],
+	"ИГРАТЬ С ДРУГОМ": ["UI_MULTIPLAYER", "UI_MULTI_HINT"],
+	"НАСТРОЙКИ": ["UI_SETTINGS", "UI_SETTINGS_HINT"],
+	"ВЫХОД": ["UI_EXIT", "UI_EXIT_HINT"],
+}
 signal settings_requested()
 signal multiplayer_requested()
 signal network_host_requested()
@@ -131,7 +138,7 @@ func _init() -> void:
 	_add_main_button("НОВАЯ ИГРА", "Начать новую экспедицию", func(): show_slots("new"))
 	_add_main_button("ЗАГРУЗИТЬ ИГРУ", "Продолжить с одного из сохранений", func(): show_slots("load"))
 	_add_main_button("ИГРАТЬ С ДРУГОМ", "Совместная экспедиция", show_network_menu)
-	_add_main_button("НАСТРОЙКИ", "Звук и параметры игры", func(): settings_requested.emit(); _show_notice("НАСТРОЙКИ БУДУТ ДОБАВЛЕНЫ ОТДЕЛЬНЫМ МОДУЛЕМ"))
+	_add_main_button("НАСТРОЙКИ", "Качество графики и пресеты", func(): settings_requested.emit())
 	_add_main_button("ВЫХОД", "Завершить игру", func(): get_tree().quit(), false)
 
 	_slot_shell = PanelContainer.new()
@@ -241,6 +248,7 @@ func _add_main_button(caption: String, hint: String, callback: Callable, accent:
 	button.focus_mode = Control.FOCUS_NONE
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.text = caption + "     ·     " + hint
+	button.set_meta("locale_keys", MAIN_BUTTON_KEYS[caption])
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	var normal := StyleBoxFlat.new()
 	normal.bg_color = Color(0.075, 0.098, 0.12, 0.9)
@@ -260,13 +268,26 @@ func _add_main_button(caption: String, hint: String, callback: Callable, accent:
 	_main_actions.add_child(button)
 
 
+func _ready() -> void:
+	GameDB.locale_changed.connect(_refresh_language)
+	_refresh_language(GameDB.current_locale)
+
+
+func _refresh_language(_locale: String) -> void:
+	for button in _main_actions.get_children():
+		var keys: Array = button.get_meta("locale_keys")
+		button.text = GameDB.t(str(keys[0])) + "     ·     " + GameDB.t(str(keys[1]))
+	if _mode == "main":
+		_subtitle_label.text = GameDB.t("UI_MENU_SUBTITLE")
+
+
 func show_main() -> void:
 	_mode = "main"
 	_main_actions.visible = true
 	_slot_shell.visible = false
 	_network_shell.visible = false
 	_title_label.text = "MARCH 22"
-	_subtitle_label.text = "ЭКСПЕДИЦИЯ НАЧИНАЕТСЯ С ТИШИНЫ"
+	_subtitle_label.text = GameDB.t("UI_MENU_SUBTITLE")
 	_notice.text = ""
 
 

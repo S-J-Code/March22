@@ -34,6 +34,7 @@ const GAIT_GRIP: float = 0.42
 var _skin_mat: ShaderMaterial
 var _bone_mat: StandardMaterial3D
 var _mouth_mat: StandardMaterial3D
+var _mucus_mat: StandardMaterial3D
 var _cloth_mat: StandardMaterial3D
 var _metal_mat: StandardMaterial3D
 var _reflect_mat: StandardMaterial3D
@@ -63,6 +64,9 @@ var _last_step_sfx: float = 0.0
 var _twitch_timer: float = 2.0
 var _sniff_t: float = 0.0
 var _leap_pose_tween: Tween
+var _windup_pose: float = 0.0
+var _landing_pose: float = 0.0
+var _hit_pose: float = 0.0
 
 # ─── Реакция на свет ──────────────────────────────────────────
 var _flinch_left: float = 0.0
@@ -126,6 +130,10 @@ func _make_materials() -> void:
 	_mouth_mat.emission_enabled = true
 	_mouth_mat.emission = Color(0.55, 0.06, 0.07)
 	_mouth_mat.emission_energy_multiplier = 0.15
+	_mucus_mat = _std_mat(Color(0.34, 0.19, 0.16), 0.12, 0.0)
+	_mucus_mat.clearcoat_enabled = true
+	_mucus_mat.clearcoat = 0.65
+	_mucus_mat.clearcoat_roughness = 0.12
 	_cloth_mat = _std_mat(Color(0.49, 0.31, 0.18), 0.90, 0.0)
 	_metal_mat = _std_mat(Color(0.24, 0.26, 0.28), 0.45, 0.72)
 	_reflect_mat = _std_mat(Color(0.78, 0.86, 0.94), 0.35, 0.1)
@@ -251,7 +259,7 @@ func _build_head() -> void:
 
 	# Две глянцевые нити слюны между пастью и челюстью.
 	for i in range(2):
-		var drool := _mesh(_head_pivot, _cyl_mesh(0.0035, 0.0022, 0.06, 5), _mouth_mat,
+		var drool := _mesh(_head_pivot, _cyl_mesh(0.0035, 0.0022, 0.06, 5), _mucus_mat,
 			Vector3(-0.03 + float(i) * 0.06, -0.05, 0.185), Vector3.ZERO, Vector3(0.9, 1.0, 0.9))
 		_drool_strings.append(drool)
 
@@ -669,11 +677,23 @@ func _player_flashlight() -> SpotLight3D:
 #  Анимация (в DEAD не вызывается — труп уже в позе смерти)
 # ═══════════════════════════════════════════════════════════════
 func _animate(delta: float) -> void:
-	if _legs.is_empty() or _torso_pivot == null:
+	if state == State.DEAD or _legs.is_empty() or _torso_pivot == null:
 		return
 	_anim_t += delta
 	_breath_phase += delta * (6.2 if _flinch_left > 0.0 else 2.0)
 	var moving: bool = _is_crawling()
+	var pose_blend: float = 1.0 - exp(-9.0 * delta)
+	var leap := attack as LeapAttackComponent
+	var airborne: bool = leap != null and leap.is_leaping
+	var leap_controls_torso: bool = airborne \
+		or (_leap_pose_tween != null and _leap_pose_tween.is_running())
+	var winding: bool = attack != null and attack.is_winding_up
+	_windup_pose = move_toward(_windup_pose, 1.0 if winding else 0.0,
+		delta / maxf(attack.windup_time if winding else 0.10, 0.01))
+	_landing_pose = move_toward(_landing_pose, 0.0, delta / 0.20)
+	_hit_pose = move_toward(_hit_pose, 0.0, delta / 0.22)
+	var recoil: float = sin(_hit_pose * PI)
+	var torso_drop: float = 0.028 * _windup_pose
 
 	if moving:
 		# Рваный ритм: 0.42 с гребка, 0.14 с замирания.
@@ -685,25 +705,48 @@ func _animate(delta: float) -> void:
 		for i in range(_legs.size()):
 			var diag: float = 1.0 if (i == 0 or i == 3) else -1.0
 			var sw: float = sin(_gait_phase + (0.0 if diag > 0.0 else PI)) * amp
-			_legs[i].rotation.x = 0.18 + sw * 0.55
-			_legs[i].rotation.z = _leg_rest[i] * 0.92 + sw * diag * 0.10
+			_legs[i].rotation.x = lerpf(_legs[i].rotation.x, 0.18 + sw * 0.55, pose_blend)
+			_legs[i].rotation.z = lerpf(_legs[i].rotation.z, _leg_rest[i] * 0.92 + sw * diag * 0.10, pose_blend)
 			if i < _hands.size():
-				_hands[i].rotation.x = sw * 0.35
-		_torso_pivot.position.y = -0.05 + absf(sin(_gait_phase)) * 0.02
-		_torso_pivot.rotation.z = sin(_gait_phase * 0.5) * 0.055
-		_torso_pivot.rotation.x = 0.10
+				_hands[i].rotation.x = lerpf(_hands[i].rotation.x, sw * 0.35, pose_blend)
+		if not leap_controls_torso:
+			var torso_y: float = -0.05 + absf(sin(_gait_phase)) * 0.02 - torso_drop
+			_torso_pivot.position.y = lerpf(_torso_pivot.position.y, torso_y, pose_blend)
+		_torso_pivot.rotation.z = lerpf(_torso_pivot.rotation.z, sin(_gait_phase * 0.5) * 0.055, pose_blend)
+		_torso_pivot.rotation.x = lerpf(_torso_pivot.rotation.x, 0.10 - 0.18 * recoil, pose_blend)
 		if active:
 			_tick_step_sound(delta)
 	else:
 		# Покой: лежит распластанным как труп, только редкие судороги пальцев.
 		_gait_burst = 0.0
-		_torso_pivot.position.y = lerpf(_torso_pivot.position.y, -0.05, minf(delta * 3.0, 1.0))
-		_torso_pivot.rotation.x = lerpf(_torso_pivot.rotation.x, 0.16, minf(delta * 3.0, 1.0))
+		if not leap_controls_torso:
+			_torso_pivot.position.y = lerpf(_torso_pivot.position.y, -0.05 - torso_drop, pose_blend)
+		_torso_pivot.rotation.x = lerpf(_torso_pivot.rotation.x, 0.16 - 0.18 * recoil, pose_blend)
 		_torso_pivot.rotation.z = lerpf(_torso_pivot.rotation.z, 0.0, minf(delta * 3.0, 1.0))
 		for i in range(_legs.size()):
 			_legs[i].rotation.x = lerpf(_legs[i].rotation.x, 0.45, minf(delta * 4.0, 1.0))
 			_legs[i].rotation.z = lerpf(_legs[i].rotation.z, _leg_rest[i] * 1.25, minf(delta * 4.0, 1.0))
+		for hand in _hands:
+			hand.rotation.x = lerpf(hand.rotation.x, 0.0, pose_blend)
 		_tick_twitches(delta)
+
+	var chest_breath: float = sin(_breath_phase) * (0.003 if moving else 0.007)
+	if not leap_controls_torso:
+		var chest_height: float = (0.18 if moving else 0.15) + chest_breath
+		var chest_pose := Vector3(0.30, chest_height, 0.52)
+		chest_pose += Vector3(0.025, -0.035, -0.06) * _windup_pose
+		_torso_mesh.scale = _torso_mesh.scale.lerp(chest_pose, pose_blend)
+
+	# Передние лапы подбираются в замахе и выставляются перед приземлением.
+	var brace: float = maxf(_windup_pose, _landing_pose)
+	if airborne:
+		brace = 1.0
+	for i in range(2):
+		var reach: float = -0.38 if airborne else 0.72
+		_legs[i].rotation.x = lerpf(_legs[i].rotation.x, reach, brace * pose_blend)
+	for rib in _ribs:
+		var side: float = signf(rib.position.x)
+		rib.rotation.z = lerpf(rib.rotation.z, side * (1.25 + chest_breath * 6.0), pose_blend)
 
 	# Асинхронное «дыхание» второй пасти.
 	if _second_mouth != null and is_instance_valid(_second_mouth):
@@ -723,16 +766,23 @@ func _animate(delta: float) -> void:
 		elif _sniff_t > 0.0:
 			head_yaw = sin(_anim_t * 7.5) * 0.55
 			head_pitch = -0.10 + sin(_anim_t * 3.1) * 0.08
+		elif not moving:
+			head_yaw = sin(_anim_t * 1.1) * sin(_anim_t * 0.67) * 0.06
+			head_pitch = sin(_breath_phase - 0.6) * 0.025
 		_head_pivot.rotation.y = lerp_angle(_head_pivot.rotation.y, PI + head_yaw, minf(delta * 9.0, 1.0))
-		_head_pivot.rotation.x = lerpf(_head_pivot.rotation.x, -0.15 + head_pitch, minf(delta * 9.0, 1.0))
+		head_pitch += 0.28 * _windup_pose - 0.22 * float(airborne) + 0.20 * _landing_pose - 0.32 * recoil
+		_head_pivot.rotation.x = lerpf(_head_pivot.rotation.x, -0.15 + head_pitch, pose_blend)
 
 	# Челюсть: приоткрыта в покое, распахивается при замахе и стане.
 	if _jaw != null and is_instance_valid(_jaw):
 		var jaw_open: float = 0.35
 		if _flinch_left > 0.0:
 			jaw_open = 0.95
-		elif attack != null and attack.is_winding_up:
-			jaw_open = 0.90
+		elif airborne:
+			jaw_open = 1.12
+		else:
+			jaw_open += 0.55 * _windup_pose
+			jaw_open = lerpf(jaw_open, 0.12, maxf(_landing_pose, recoil))
 		_jaw.rotation.x = lerpf(_jaw.rotation.x, jaw_open, minf(delta * 8.0, 1.0))
 
 	# Свет в лицо: передние конечности вскидываются к голове.
@@ -773,7 +823,7 @@ func _tick_twitches(delta: float) -> void:
 	var a: int = randi_range(0, _fingers.size() - 1)
 	var b: int = (a + 6) % _fingers.size()
 	_pulse_finger(_fingers[a], 0.0)
-	_pulse_finger(_fingers[b], 0.16)
+	_pulse_finger(_fingers[b], 0.09 + 0.08 * (0.5 + 0.5 * sin(_anim_t)))
 
 
 func _pulse_finger(finger: Node3D, delay: float) -> void:
@@ -782,8 +832,8 @@ func _pulse_finger(finger: Node3D, delay: float) -> void:
 	var tw := create_tween()
 	if delay > 0.0:
 		tw.tween_interval(delay)
-	tw.tween_property(finger, "rotation:x", 1.95, 0.07)
-	tw.tween_property(finger, "rotation:x", 1.35, 0.14)
+	tw.tween_property(finger, "rotation:x", 1.95, 0.07).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(finger, "rotation:x", 1.35, 0.20).set_trans(Tween.TRANS_SINE)
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -854,15 +904,24 @@ func _on_leap_started(_from_pos: Vector3, to_pos: Vector3) -> void:
 	_leap_pose_tween.tween_property(_torso_pivot, "position:y", 0.06, 0.10)
 
 
-func _on_leap_landed(_hit: bool) -> void:
+func _on_leap_landed(hit: bool) -> void:
 	if _torso_mesh == null or not is_instance_valid(_torso_mesh):
 		return
 	if _leap_pose_tween != null and _leap_pose_tween.is_valid():
 		_leap_pose_tween.kill()
-	_leap_pose_tween = create_tween().set_parallel(true)
-	_leap_pose_tween.tween_property(_torso_mesh, "scale", Vector3(0.30, 0.18, 0.52), 0.16)
-	_leap_pose_tween.tween_property(_torso_pivot, "position:y", -0.04, 0.16)
+	_landing_pose = 0.7 if hit else 1.0
+	_leap_pose_tween = create_tween().set_trans(Tween.TRANS_SINE)
+	_leap_pose_tween.tween_property(_torso_mesh, "scale", Vector3(0.34, 0.11, 0.49), 0.07)
+	_leap_pose_tween.parallel().tween_property(_torso_pivot, "position:y", -0.075, 0.07)
+	_leap_pose_tween.tween_property(_torso_mesh, "scale", Vector3(0.30, 0.15, 0.52), 0.15)
+	_leap_pose_tween.parallel().tween_property(_torso_pivot, "position:y", -0.05, 0.15)
 	_spawn_land_dust()
+
+
+func _play_hit_fx() -> void:
+	# Вызывается как для локального урона, так и для сетевого события попадания.
+	if state != State.DEAD:
+		_hit_pose = 1.0
 
 
 func _spawn_land_dust() -> void:
@@ -1065,12 +1124,15 @@ func apply_dismembered_corpse_visuals() -> void:
 
 
 func _on_died() -> void:
+	if _leap_pose_tween != null and _leap_pose_tween.is_valid():
+		_leap_pose_tween.kill()
 	_stop_all_vfx()
 	super._on_died()
 	# Тушка — тёмная лежащая масса: гасим шейдерный отклик кожи.
 	if _skin_mat != null:
 		_skin_mat.set_shader_parameter("wetness", 0.10)
 		_skin_mat.set_shader_parameter("pulse_strength", 0.05)
+		_skin_mat.set_shader_parameter("bioluminescence", 0.0)
 	if _second_mouth != null and is_instance_valid(_second_mouth):
 		var fx := _second_mouth.get_node_or_null("MouthSteam") as GPUParticles3D
 		if fx != null:

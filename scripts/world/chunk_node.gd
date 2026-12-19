@@ -56,6 +56,14 @@ void fragment() {
 }
 """
 var _well_drips: Array[GPUParticles3D] = []
+var _ceiling_drip: Array[MeshInstance3D] = []
+static var _ceiling_drip_mesh: QuadMesh
+var _drip_stalactite: MeshInstance3D
+static var _drip_stalactite_mesh: CylinderMesh
+const DRIP_STALACTITE_HEIGHT: float = 0.52
+const MAX_DRY_FORMATION_SITES: int = 2
+var _dry_formations: Array[MeshInstance3D] = []
+static var _formation_meshes: Array[CylinderMesh] = []
 
 const ARCH_CRYSTALS: int = 0
 const ARCH_METALS: int = 1
@@ -554,7 +562,7 @@ func rebuild_liquid(data: ChunkData, liquid_mat: ShaderMaterial, terrain_changed
 	var s0_started: int = MineTrace.start()
 	var h: int = _liquid_signature(data)
 	if h == _last_liquid_hash:
-		if terrain_changed and data.liquid_type.has(ChunkData.LiquidType.WATER):
+		if terrain_changed:
 			_queue_liquid_ambient_fx(data)
 		if liquid_mat != null and liquid_mesh_instance.material_override != liquid_mat:
 			liquid_mesh_instance.material_override = liquid_mat
@@ -596,6 +604,8 @@ func _liquid_fx_signature(data: ChunkData) -> int:
 		if t == ChunkData.LiquidType.NONE:
 			continue
 		var band: int = 2 if int(levels[i]) >= 190 else (1 if int(levels[i]) >= 80 else 0)
+		if t == ChunkData.LiquidType.WATER:
+			band = (band << 4) | (int(levels[i]) >> 4)
 		acc = (acc ^ (i * 97 + t * 31 + band)) * 16777619
 		acc &= 0x7FFFFFFF
 	return acc
@@ -618,6 +628,8 @@ func _refresh_liquid_ambient_fx() -> void:
 	_liquid_fx_next_ms = Time.get_ticks_msec() + LIQUID_FX_REFRESH_MS
 	_build_lava_steam(data)
 	_build_well_drips(data)
+	_update_ceiling_drip(data)
+	_update_dry_formations(data)
 	set_process(not _ore_lights.is_empty())
 	if started >= 0:
 		MineTrace.span(&"liquid_fx", started, MineTrace.chunk_fields(data.chunk_coord, data.chunk_version))
@@ -870,6 +882,165 @@ func _place_well_drip(index: int, pos: Vector3) -> void:
 	ambient_fx_root.add_child(fx)
 	fx.emitting = true
 	_well_drips.append(fx)
+
+
+func _update_ceiling_drip(data: ChunkData) -> void:
+	# A fully wet patch keeps the impact away from the interpolated shoreline.
+	for z in range(1, ChunkData.CHUNK_SIZE - 1, 2):
+		for x in range(1, ChunkData.CHUNK_SIZE - 1, 2):
+			if not (_can_receive_drip(data, x, z) and _can_receive_drip(data, x + 1, z)
+					and _can_receive_drip(data, x - 1, z) and _can_receive_drip(data, x, z + 1)
+					and _can_receive_drip(data, x, z - 1)):
+				continue
+			var db: Variant = BiomeConfig._db()
+			var depth: float = float(db.get_world_global().get("water_full_depth", 1.25)) if db != null else 1.25
+			var floor_y: float = data.get_floor_height(x, z)
+			var surface: float = floor_y + ChunkMesher.liquid_surface_offset(data.get_liquid_level(x, z), depth)
+			var roof: float = ChunkMesher._wall_top(floor_y)
+			var origin: Vector2i = data.chunk_coord * ChunkData.CHUNK_SIZE
+			var variation: float = ChunkMesher._decor_hash(origin.x + x, origin.y + z, 541)
+			var drip_scale: float = lerpf(0.75, 1.3, variation)
+			var source_y: float = roof - DRIP_STALACTITE_HEIGHT * drip_scale
+			var impact := Vector3(x, surface + 0.025, z)
+			if source_y - impact.y < 0.35:
+				continue
+			_place_ceiling_drip(impact, source_y - impact.y)
+			_place_drip_stalactite(Vector3(x, roof, z), drip_scale)
+			return
+	for effect: MeshInstance3D in _ceiling_drip:
+		effect.hide()
+	if is_instance_valid(_drip_stalactite):
+		_drip_stalactite.hide()
+
+
+static func _can_receive_drip(data: ChunkData, x: int, z: int) -> bool:
+	return data.get_liquid_type(x, z) == ChunkData.LiquidType.WATER \
+		and data.get_liquid_level(x, z) >= 64 and data.get_density(x, z) < ChunkData.ISO_LEVEL
+
+
+func _place_ceiling_drip(pos: Vector3, fall: float) -> void:
+	if _ceiling_drip_mesh == null:
+		_ceiling_drip_mesh = QuadMesh.new()
+		var mat := ShaderMaterial.new()
+		mat.shader = preload("res://shaders/ceiling_drip.gdshader")
+		mat.render_priority = 1
+		_ceiling_drip_mesh.material = mat
+	if _ceiling_drip.is_empty():
+		for kind in range(3):
+			var effect := MeshInstance3D.new()
+			effect.name = "CeilingDrip"
+			effect.mesh = _ceiling_drip_mesh
+			effect.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			effect.visibility_range_end = 20.0
+			effect.extra_cull_margin = ChunkMesher.CAP_Y
+			effect.add_to_group("ambient_fx")
+			ambient_fx_root.add_child(effect)
+			effect.set_instance_shader_parameter("effect_kind", kind)
+			_ceiling_drip.append(effect)
+	for effect: MeshInstance3D in _ceiling_drip:
+		effect.position = pos
+		effect.set_instance_shader_parameter("fall_height", fall)
+		effect.show()
+
+
+func _place_drip_stalactite(roof_position: Vector3, height_scale: float) -> void:
+	if _drip_stalactite_mesh == null:
+		_drip_stalactite_mesh = CylinderMesh.new()
+		_drip_stalactite_mesh.top_radius = 0.19
+		_drip_stalactite_mesh.bottom_radius = 0.018
+		_drip_stalactite_mesh.height = DRIP_STALACTITE_HEIGHT
+		_drip_stalactite_mesh.radial_segments = 7
+		_drip_stalactite_mesh.rings = 1
+		var material := ShaderMaterial.new()
+		material.shader = preload("res://shaders/cave_wall_fx.gdshader")
+		material.set_shader_parameter("tint", Color(0.28, 0.26, 0.24, 1.0))
+		_drip_stalactite_mesh.material = material
+	if not is_instance_valid(_drip_stalactite):
+		_drip_stalactite = MeshInstance3D.new()
+		_drip_stalactite.name = "DripStalactite"
+		_drip_stalactite.mesh = _drip_stalactite_mesh
+		_drip_stalactite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_drip_stalactite.visibility_range_end = 20.0
+		_drip_stalactite.add_to_group("ambient_fx")
+		ambient_fx_root.add_child(_drip_stalactite)
+	_drip_stalactite.scale = Vector3(lerpf(1.2, 0.8, (height_scale - 0.75) / 0.55), height_scale, 1.0)
+	_drip_stalactite.position = roof_position - Vector3.UP * DRIP_STALACTITE_HEIGHT * height_scale * 0.5
+	_drip_stalactite.show()
+
+
+func _update_dry_formations(data: ChunkData) -> void:
+	var placed: int = 0
+	var origin: Vector2i = data.chunk_coord * ChunkData.CHUNK_SIZE
+	for z in range(1, ChunkData.CHUNK_SIZE - 2):
+		if placed >= MAX_DRY_FORMATION_SITES * 2:
+			break
+		for x in range(1, ChunkData.CHUNK_SIZE - 2):
+			var wx: int = origin.x + x
+			var wz: int = origin.y + z
+			if Vector2(wx, wz).length_squared() < 100.0 or ChunkMesher._decor_hash(wx, wz, 501) > 0.045:
+				continue
+			if not _is_dry_formation_site(data, x, z):
+				continue
+			var point := Vector2(x + 0.5, z + 0.5)
+			var floor_y: float = ChunkMesher._floor_y_at(data, point.x, point.y)
+			var variant: int = mini(2, int(ChunkMesher._decor_hash(wx, wz, 503) * 3.0))
+			var yaw: float = ChunkMesher._decor_hash(wx, wz, 509) * TAU
+			var ceiling_height: float = lerpf(0.32, 0.84, ChunkMesher._decor_hash(wx, wz, 521))
+			var floor_height: float = lerpf(0.22, 0.48, ChunkMesher._decor_hash(wx, wz, 523))
+			var roof: float = ChunkMesher._wall_top(floor_y)
+			_place_dry_formation(placed, variant, Vector3(point.x, roof - ceiling_height * 0.5, point.y),
+				Vector3(0.85, ceiling_height, 0.85), yaw, false)
+			_place_dry_formation(placed + 1, (variant + 1) % 3, Vector3(point.x, floor_y + floor_height * 0.5 - 0.04, point.y),
+				Vector3(0.9, floor_height, 0.9), yaw + PI * 0.4, true)
+			placed += 2
+			if placed >= MAX_DRY_FORMATION_SITES * 2:
+				break
+	for index in range(placed, _dry_formations.size()):
+		_dry_formations[index].hide()
+
+
+static func _is_dry_formation_site(data: ChunkData, x: int, z: int) -> bool:
+	for dz in range(2):
+		for dx in range(2):
+			if data.get_density(x + dx, z + dz) >= ChunkData.ISO_LEVEL \
+					or data.get_liquid_type(x + dx, z + dz) != ChunkData.LiquidType.NONE:
+				return false
+	# Keep ornaments close to the wall and out of the middle of tunnels.
+	return data.get_density(x - 1, z) >= ChunkData.ISO_LEVEL \
+		or data.get_density(x + 2, z + 1) >= ChunkData.ISO_LEVEL \
+		or data.get_density(x, z - 1) >= ChunkData.ISO_LEVEL \
+		or data.get_density(x + 1, z + 2) >= ChunkData.ISO_LEVEL
+
+
+func _place_dry_formation(index: int, variant: int, center: Vector3, axes: Vector3, yaw: float, floor_piece: bool) -> void:
+	if _formation_meshes.is_empty():
+		var material := ShaderMaterial.new()
+		material.shader = preload("res://shaders/cave_wall_fx.gdshader")
+		material.set_shader_parameter("tint", Color(0.34, 0.30, 0.27, 1.0))
+		for i in range(3):
+			var shape := CylinderMesh.new()
+			shape.height = 1.0
+			shape.top_radius = [0.13, 0.20, 0.28][i]
+			shape.bottom_radius = [0.012, 0.05, 0.09][i]
+			shape.radial_segments = 5 + i
+			shape.rings = 1
+			shape.material = material
+			_formation_meshes.append(shape)
+	if index >= _dry_formations.size():
+		var piece := MeshInstance3D.new()
+		piece.name = "CaveFormation"
+		piece.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		piece.visibility_range_end = 20.0
+		piece.add_to_group("ambient_fx")
+		ambient_fx_root.add_child(piece)
+		_dry_formations.append(piece)
+	var piece: MeshInstance3D = _dry_formations[index]
+	var basis := Basis(Vector3.UP, yaw)
+	if floor_piece:
+		basis *= Basis(Vector3.RIGHT, PI)
+	piece.mesh = _formation_meshes[variant]
+	piece.transform = Transform3D(basis.scaled_local(axes), center)
+	piece.show()
 
 
 func get_total_ore_instances() -> int:

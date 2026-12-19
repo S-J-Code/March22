@@ -231,7 +231,8 @@ func _scan_sfx_tree() -> void:
 	var ids_by_group: Dictionary = _collect_series(SFX_DIR)
 	for sid in ids_by_group.keys():
 		var paths: Array = ids_by_group[sid]
-		if _streams.has(sid):
+		# Новые серии шагов имеют приоритет, одиночные звуки служат запасными.
+		if _streams.has(sid) and not (str(sid).begins_with("step_") and paths.size() > 1):
 			continue
 		if paths.size() == 1:
 			# Один вариант: обычный одиночный стрим под ключом <id> (amb_tunnel_air, noise_dampener_on...).
@@ -239,27 +240,20 @@ func _scan_sfx_tree() -> void:
 			if solo_stream != null:
 				_streams[sid] = solo_stream
 			continue
-		# Путь последнего варианта (после импорта это может быть папка <id>_NN.wav/).
-		var last_path: String = str(paths[paths.size() - 1])
 		var rnd := AudioStreamRandomizer.new()
 		rnd.random_pitch = RANDOMIZER_PITCH
 		rnd.random_volume_offset_db = RANDOMIZER_VOLUME_DB
 		for entry in paths:
-			rnd.add_stream(-1, load(str(entry)) as AudioStream)
-		if rnd.streams_count == 0:
-			# Каталог без .import и без импортированных семплов (свежий клон проекта):
-			# тихо берём первый реально загрузившийся вариант, чтобы новые звуки не пропали.
-			for entry in paths:
-				var solo := load(str(entry)) as AudioStream
-				if solo != null:
-					_streams[sid] = solo
-					break
-			if not _streams.has(sid):
-				push_warning("SoundManager: серия '%s' не загрузилась (нет импортированных семплов?)" % sid)
-		else:
+			var path: String = str(entry)
+			if not ResourceLoader.exists(path):
+				continue
+			var stream := load(path) as AudioStream
+			if stream != null:
+				rnd.add_stream(-1, stream)
+		if rnd.streams_count > 0:
 			_streams[sid] = rnd
-		if last_path.is_empty():
-			continue
+		elif not _streams.has(sid):
+			push_warning("SoundManager: серия '%s' не загрузилась (нет импортированных семплов?)" % sid)
 
 
 # Рекурсивный обход res://assets/sfx. Возвращает id -> Array[String] путей вариантов

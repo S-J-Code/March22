@@ -1153,6 +1153,12 @@ func swap_slots(from_container: String, from_idx: int, to_container: String, to_
 
 	# 3. Снятие с хотбара
 	if from_container == "hotbar":
+		if to_container == "o2_tank":
+			var linked: Dictionary = get_hotbar_target(from_idx)
+			var linked_container: String = str(linked.get("container", ""))
+			if linked_container.is_empty():
+				return false
+			return swap_slots(linked_container, int(linked["index"]), to_container, to_idx, oxygen_service_complete)
 		clear_hotbar_link(from_idx)
 		return true
 
@@ -1511,12 +1517,15 @@ func extract_slot_for_drop(container_id: String, idx: int) -> Dictionary:
 
 func unequip_to_backpack(container_id: String) -> bool:
 	var slot: Dictionary = get_slot(container_id, 0)
-	if slot.get("item") == null:
+	var item: ItemData = slot.get("item") as ItemData
+	if item == null:
 		return false
 	if container_id == "backpack_equip" and is_equipped_backpack_non_empty():
 		return false
 	for c_id in ["backpack", "belt", "chest"]:
 		if container_id == "backpack_equip" and c_id == "backpack":
+			continue
+		if not can_accept_in_container(c_id, item, slot.get("meta", {})):
 			continue
 		var arr: Array[Dictionary] = _get_array_for_container(c_id)
 		for i in range(arr.size()):
