@@ -37,8 +37,8 @@ func _init() -> void:
 	grow_vertical = Control.GROW_DIRECTION_BEGIN
 	offset_left = -220.0
 	offset_right = 220.0
-	offset_top = -390.0
-	offset_bottom = -170.0
+	offset_top = -325.0
+	offset_bottom = -105.0
 
 	_build_ui()
 
