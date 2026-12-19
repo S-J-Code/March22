@@ -84,12 +84,14 @@ func _check_motion(rig: PlayerModelRigGLB) -> void:
 	var before_jump: float = _pelvis_height(rig)
 	var contacts_before_jump: int = contact_count[0]
 	var apex: float = 0.0
+	var peak_arm_lift: float = 0.0
 	for i in 42:
 		var vy: float = 5.6 - 16.0 * STEP * i
 		await _tick(rig, Vector3.ZERO, false, vy)
 		if absf(vy) < 0.3:
 			apex = maxf(apex, _toe(rig, 0).y - motion.rest_toe[0].y)
-	check(apex > 0.24 and motion.in_air and motion.arm_lift >= 0.0, "apex tucks feet %.3f m" % apex)
+		peak_arm_lift = maxf(peak_arm_lift, motion.arm_lift)
+	check(apex > 0.24 and motion.in_air and peak_arm_lift > 0.8, "apex tucks feet %.3f m and raises free arms" % apex)
 	var landing: float = before_jump
 	for i in 25:
 		await _tick(rig, Vector3.ZERO)
@@ -107,3 +109,22 @@ func _check_motion(rig: PlayerModelRigGLB) -> void:
 	for i in 16:
 		await _tick(rig, Vector3.ZERO, false, -0.3 - i * 0.24)
 	check(motion.in_air and _toe(rig, 0).y > motion.rest_toe[0].y + 0.02, "fall without a jump tucks feet")
+	await _check_running_jump(rig)
+
+
+func _check_running_jump(rig: PlayerModelRigGLB) -> void:
+	var velocity: Vector3 = -rig.global_transform.basis.z * 5.0
+	rig.set_equipped_tool(PlayerModelRig.EquippedTool.DRILL)
+	for i in 60:
+		await _tick(rig, velocity, true, 0.0, false, true)
+	check(rig._anim.current_animation == "Running" and rig._motion.weight == 0.0, "running clip takes over after landing")
+	var hand_socket: Node3D = rig._hand_sockets[int(rig._left_hand)]
+	var muzzle_local: Vector3 = hand_socket.to_local(rig.get_drill_nozzle_world_pos())
+	for i in 21:
+		await _tick(rig, velocity, false, 5.6 - 16.0 * STEP * i, false, true)
+	var muzzle: Vector3 = rig.to_local(rig.get_drill_nozzle_world_pos())
+	check(rig._motion.in_air and rig._hands_busy and rig._drill_node.visible and muzzle.z < -0.25
+		and hand_socket.to_local(rig.get_drill_nozzle_world_pos()).is_equal_approx(muzzle_local),
+		"running jump holds drill: air=%s, busy=%s, visible=%s, muzzle=%s, socket difference=%.5f m"
+		% [rig._motion.in_air, rig._hands_busy, rig._drill_node.visible, muzzle,
+			hand_socket.to_local(rig.get_drill_nozzle_world_pos()).distance_to(muzzle_local)])

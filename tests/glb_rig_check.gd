@@ -1,4 +1,5 @@
 extends SceneTree
+const FIXTURE_PATH: String = "user://glb_rig_check_fixture.tscn"
 var fails := 0
 func ok(c: bool, m: String) -> void:
 	print(("OK   " if c else "FAIL ") + m)
@@ -39,7 +40,7 @@ func fake_model() -> void:
 		lib.add_animation(n, a)
 	ap.add_animation_library("", lib)
 	var p := PackedScene.new(); p.pack(root_)
-	ResourceSaver.save(p, "res://tests/fake.tscn"); root_.free()
+	ResourceSaver.save(p, FIXTURE_PATH); root_.free()
 
 func frames(r: PlayerModelRig, n: int, vel := Vector3.ZERO) -> void:
 	for i in n:
@@ -48,10 +49,11 @@ func frames(r: PlayerModelRig, n: int, vel := Vector3.ZERO) -> void:
 
 func _initialize() -> void:
 	fake_model()
-	PlayerModelRigGLB.model_path = "res://tests/fake.tscn"
+	PlayerModelRigGLB.model_path = FIXTURE_PATH
 	var r := PlayerModelRigGLB.new(); root.add_child(r)
 	await process_frame
 	ok(r.is_glb, "GLB-режим включён")
+	ok(r._motion == null, "без костей ног риг использует клипы")
 	ok(r.clips.get("walk") == "Walking" and r.clips.get("death") == "Dead", "клипы найдены: %s" % r.clips)
 	for t in [[PlayerModelRig.EquippedTool.PISTOL, "get_pistol_muzzle_world_pos"], [PlayerModelRig.EquippedTool.DRILL, "get_drill_nozzle_world_pos"], [PlayerModelRig.EquippedTool.FLAMETHROWER, "get_flamer_muzzle_world_pos"]]:
 		r.set_equipped_tool(t[0]); await frames(r, 40)
@@ -89,7 +91,7 @@ func _initialize() -> void:
 	ok(after + part == before and part == 36 * 3, "треугольники: было %d, тело %d, кусок %d" % [before, after, part])
 	var c: Vector3 = gib.get_meta("world_xform").origin
 	ok(c.x > 0.1 and c.y > 0.4 and c.y < 1.6, "кусок там, где правая рука: %s" % c)
-	var fresh := (load("res://tests/fake.tscn") as PackedScene).instantiate()
+	var fresh := (load(FIXTURE_PATH) as PackedScene).instantiate()
 	ok(fresh.get_node("Skeleton3D/Body").mesh == shared and body.mesh != shared, "общий ресурс не тронут")
 	fresh.free()
 	ok(z.cut_limb(z._arm_r) == null, "повторно не режется")

@@ -25,6 +25,7 @@ var rest_toe: Array[Vector3] = []
 var half_stride: float = 0.0
 var _phase: float
 var _time: float
+var _stride: float
 var _sneak: float
 var _moving: float
 var _air_time: float
@@ -34,6 +35,8 @@ var _fall_speed: float
 var _lead: int
 var _impact: float
 var _dip_velocity: float
+var _landing_weight: float
+var _landing_anchor: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
 var _direction: Vector3 = Vector3.FORWARD
 
 
@@ -48,6 +51,7 @@ func reset(procedural: bool) -> void:
 	dip = 0.0
 	_phase = 0.0
 	_time = 0.0
+	_stride = 0.0
 	_sneak = 0.0
 	_moving = 0.0
 	_air_time = 0.0
@@ -57,10 +61,12 @@ func reset(procedural: bool) -> void:
 	_lead = 0
 	_impact = 0.0
 	_dip_velocity = 0.0
+	_landing_weight = 0.0
 	_direction = Vector3.FORWARD
 	for side in 2:
 		ankle[side] = rest_ankle[side]
 		roll[side] = 0.0
+		_landing_anchor[side] = rest_ankle[side]
 
 
 # use_clip описывает доступный базовый клип для текущей скорости.
@@ -78,11 +84,11 @@ func update(delta: float, velocity: Vector3, sneaking: bool, on_floor: bool, vel
 
 	var stance: float = lerpf(0.58, 0.64, _sneak)
 	var step_time: float = lerpf(0.36, 0.46, _sneak)
-	var stride: float = minf(speed * stance * 2.0 * step_time, half_stride * 2.0)
 	var phase_step: float = 0.0
-	if moving and on_floor and stride > 0.001:
+	if moving and on_floor:
+		_stride = minf(speed * stance * 2.0 * step_time, half_stride * 2.0)
 		# Производная хода стопы на опоре: -stride / stance * freq = -speed.
-		phase_step = speed * stance / stride * delta
+		phase_step = speed * stance / maxf(_stride, 0.001) * delta
 		_direction = velocity / speed
 	var previous_phase: float = _phase
 	_phase = fposmod(_phase + phase_step, 1.0)
@@ -108,14 +114,18 @@ func update(delta: float, velocity: Vector3, sneaking: bool, on_floor: bool, vel
 		var pitch: float
 		if t < stance:
 			var u: float = t / stance
-			along = stride * (0.5 - u)
+			along = _stride * (0.5 - u)
 			pitch = 0.20 * (1.0 - smoothstep(0.0, 0.30, u)) + 0.45 * smoothstep(0.70, 1.0, u)
 		else:
 			var swing: float = (t - stance) / (1.0 - stance)
-			along = stride * (smoothstep(0.0, 1.0, swing) - 0.5)
+			along = _stride * (smoothstep(0.0, 1.0, swing) - 0.5)
 			ground.y += lerpf(0.08, 0.045, _sneak) * sin(PI * pow(swing, 0.85)) * _moving
 			pitch = 0.45 * (1.0 - smoothstep(0.0, 0.35, swing)) + 0.20 * smoothstep(0.60, 1.0, swing)
 		ground += _direction * along * _moving
+		if _landing_weight > 0.0:
+			_landing_anchor[side] -= velocity * delta
+			ground = ground.lerp(_landing_anchor[side], _landing_weight)
+			pitch *= 1.0 - _landing_weight
 
 		var lead: bool = side == _lead
 		var air := rest_ankle[side]
@@ -125,17 +135,18 @@ func update(delta: float, velocity: Vector3, sneaking: bool, on_floor: bool, vel
 		roll[side] = lerpf(pitch * _moving, 0.70 * launch + 0.35 * tuck - 0.18 * extension, _air_weight)
 		var toe: Vector3 = rest_toe[side] - rest_ankle[side]
 		ankle[side] = ground.lerp(air, _air_weight) + toe - Basis(Vector3.RIGHT, -roll[side]) * toe
-		if planted and procedural and weight >= 0.999 and _air_weight < 0.01 and _moving > 0.5:
+		if planted and weight >= 0.999 and _air_weight < 0.01 and _landing_weight == 0.0 and _moving > 0.5:
 			foot_planted.emit(side)
 
+	_landing_weight = move_toward(_landing_weight, 0.0, delta / 0.10)
 	var bob: float = 0.005 * _sneak * _moving * (1.0 + cos(4.0 * PI * _phase))
 	var sway: float = -0.022 * _sneak * _moving * cos(TAU * (_phase - stance * 0.5))
 	var breath: float = 0.003 * (1.0 + sin(_time * 2.4)) * (1.0 - _moving)
 	hips_offset = Vector3(sway, -STAND_DROP - SNEAK_DROP * _sneak - bob - breath - dip, 0.0)
 	lean = lerpf(0.03 * _moving, 0.12, _sneak) + dip * 1.8 + (0.05 * tuck + 0.10 * extension) * _air_weight
 	head_yaw = 0.30 * sin(_time * 0.8) * _sneak * (1.0 - _moving)
-	arm_lift = tuck * _air_weight
-	arm_spread = (0.5 * tuck + 0.7 * extension) * _air_weight
+	arm_lift = move_toward(arm_lift, tuck * _air_weight, delta / 0.10)
+	arm_spread = move_toward(arm_spread, (0.5 * tuck + 0.7 * extension) * _air_weight, delta / 0.10)
 
 
 func _update_air(delta: float, on_floor: bool, vel_y: float) -> void:
@@ -145,6 +156,10 @@ func _update_air(delta: float, on_floor: bool, vel_y: float) -> void:
 			_dip_velocity = 0.7 + 3.5 * _impact
 			# При касании цели стоп переходят на плоскость опоры.
 			_air_weight = 0.0
+			_landing_weight = 1.0
+			for side in 2:
+				_landing_anchor[side] = ankle[side]
+				_landing_anchor[side].y = rest_ankle[side].y
 		in_air = false
 		_air_time = 0.0
 		_rise_speed = 0.0
@@ -156,7 +171,7 @@ func _update_air(delta: float, on_floor: bool, vel_y: float) -> void:
 	_fall_speed = maxf(_fall_speed, -vel_y)
 	if not in_air and (_air_time > AIR_GRACE or vel_y > 1.0):
 		in_air = true
-		_lead = 1 if _phase < 0.5 else 0
+		_lead = 0 if _phase < 0.25 or _phase >= 0.75 else 1
 	_air_weight = move_toward(_air_weight, float(in_air), delta / 0.08)
 
 

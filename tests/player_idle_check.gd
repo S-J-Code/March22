@@ -21,13 +21,15 @@ func _ready() -> void:
 	check(rig._anim.current_animation == "Walking", "walking starts")
 	rig.update_animation_v2(0.1, Vector3.ZERO, Vector3.FORWARD, false, true, 0.0)
 	rig._anim.advance(0.4)
-	var legs_rest := true
+	rig._anim.advance(0.4)
+	var legs_idle := true
 	for name in names:
 		var index := skel.find_bone(name)
-		var expected := skel.get_bone_rest(index).basis.get_rotation_quaternion()
+		var track := clip.find_track(NodePath("Armature/Skeleton3D:" + name), Animation.TYPE_ROTATION_3D)
+		var expected := clip.rotation_track_interpolate(track, rig._anim.current_animation_position)
 		if absf(skel.get_bone_pose_rotation(index).dot(expected)) < 0.9999:
-			legs_rest = false
-	check(rig._anim.current_animation == "Idle_Relaxed" and legs_rest, "walking returns to standing legs")
+			legs_idle = false
+	check(rig._anim.current_animation == "Idle_Relaxed" and legs_idle, "walking returns to the authored idle pose")
 	rig.set_equipped_tool(PlayerModelRig.EquippedTool.DRILL)
 	for i in 40:
 		rig.update_animation_v2(1.0 / 60.0, Vector3.ZERO, Vector3.FORWARD, false, true, 0.0)
@@ -45,11 +47,25 @@ func _ready() -> void:
 	await get_tree().process_frame
 	var zombie_rig := zombie._rig as PlayerModelRigGLB
 	check(zombie_rig != null and not zombie_rig.use_custom_idle and not zombie_rig.clips.has("idle"), "zombie retains previous idle")
+	for i in 10:
+		zombie_rig.update_zombie_animation(0.05, 2.0, false, false, 0.0)
+		await get_tree().process_frame
+	check(zombie_rig._anim.current_animation == "Walking", "zombie uses its walk clip")
+	for i in 25:
+		zombie_rig.update_zombie_animation(0.05, 0.0, false, false, 0.0)
+		await get_tree().process_frame
+	check(not zombie_rig._anim.is_playing() and zombie_rig._motion.weight == 1.0, "zombie switches from walk to procedural idle")
 	PlayerModelRigGLB.idle_animation_path = "res://missing_idle_test.tres"
 	var fallback := PlayerModelRigGLB.new()
 	add_child(fallback)
 	await get_tree().process_frame
-	check(fallback.is_glb and not fallback.clips.has("idle") and fallback._clip == "@rest", "missing idle uses rest pose")
+	check(fallback.is_glb and not fallback.clips.has("idle") and fallback._motion.weight == 1.0, "missing idle uses procedural pose")
+	var ankle: int = fallback._legs[0].foot
+	var start: Vector3 = fallback._posed[ankle].origin
+	for i in 30:
+		fallback.update_animation_v2(0.05, Vector3.ZERO, Vector3.FORWARD, false, true, 0.0)
+		await get_tree().process_frame
+	check(fallback._posed[ankle].origin.distance_to(start) < 0.003, "modifier pose does not accumulate across frames")
 	PlayerModelRigGLB.idle_animation_path = "res://animations/player_idle.tres"
 	print("FAILURES: ", failures)
 	get_tree().quit(failures)
