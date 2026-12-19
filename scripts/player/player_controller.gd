@@ -145,6 +145,8 @@ var _base_flash_energy: float = 5.5
 var _base_spill_energy: float = 1.5
 var _base_flash_range: float = 19.0
 var _base_spill_range: float = 12.5
+var _base_flash_angle: float = 34.0
+var _base_spill_angle: float = 62.0
 var _base_flashlight_configured: bool = false
 var _action_timer: float = 0.0
 var _action_duration: float = 0.0
@@ -546,12 +548,14 @@ func _apply_db_config() -> void:
 		if flash_node:
 			flash_node.light_energy = _base_flash_energy
 			flash_node.spot_range = _base_flash_range * _flashlight_range_mult()
-			flash_node.spot_angle = float(fl.get("spot_angle_deg", flash_node.spot_angle))
+			_base_flash_angle = float(fl.get("spot_angle_deg", flash_node.spot_angle))
+			flash_node.spot_angle = _base_flash_angle
 		var spill_node := _visuals.get_node_or_null("FlashlightSpill") as SpotLight3D
 		if spill_node:
 			spill_node.light_energy = _base_spill_energy
 			spill_node.spot_range = _base_spill_range * _flashlight_range_mult()
-			spill_node.spot_angle = float(fl.get("spill_angle_deg", spill_node.spot_angle))
+			_base_spill_angle = float(fl.get("spill_angle_deg", spill_node.spot_angle))
+			spill_node.spot_angle = _base_spill_angle
 
 	# Дезинтегратор
 	var dg: Dictionary = db.get_weapon("disintegrator")
@@ -2577,6 +2581,8 @@ func _tick_flashlight(delta: float) -> void:
 		_base_spill_energy = spill.light_energy
 		_base_flash_range = flash.spot_range
 		_base_spill_range = spill.spot_range
+		_base_flash_angle = flash.spot_angle
+		_base_spill_angle = spill.spot_angle
 		_base_flashlight_configured = true
 
 	if not is_flashlight_on:
@@ -2587,6 +2593,9 @@ func _tick_flashlight(delta: float) -> void:
 
 	flash.spot_range = _base_flash_range * _flashlight_range_mult()
 	spill.spot_range = _base_spill_range * _flashlight_range_mult()
+	var width_mult: float = progression.get_flashlight_width_mult() if progression != null else 1.0
+	flash.spot_angle = clampf(_base_flash_angle * width_mult, 1.0, 80.0)
+	spill.spot_angle = clampf(_base_spill_angle * width_mult, 1.0, 85.0)
 
 	if not survival:
 		return
