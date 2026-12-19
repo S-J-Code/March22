@@ -459,6 +459,8 @@ func _ready() -> void:
 	stats.name = "PlayerStatsComponent"
 	add_child(stats)
 	survival.bind_stats(stats)
+	if inventory != null:
+		inventory.oxygen_slot_action = _request_oxygen_slot_action
 
 	_leak_particles = preload("res://scripts/player/suit_leak_vfx.gd").create()
 	_leak_particles.emitting = survival.breaches > 0
@@ -722,6 +724,24 @@ func get_network_patch_progress() -> float:
 	return clampf(1.0 - _action_timer / _action_duration, 0.0, 1.0)
 
 
+func _request_oxygen_slot_action(from_c: String, from_i: int, to_c: String, to_i: int) -> bool:
+	if _action_timer > 0.0 or survival == null or survival.is_dead:
+		return false
+	var src: ItemData = inventory.get_slot(from_c, from_i).get("item") as ItemData
+	var dst: ItemData = inventory.get_slot(to_c, to_i).get("item") as ItemData
+	if src == null:
+		return false
+	var removing: bool = from_c == "o2_tank" and dst == null
+	var replacing: bool = dst != null
+	var duration: float = 3.0 if replacing else 1.5
+	var anim := PlayerModelRig.ActionAnim.O2_REMOVE if removing else PlayerModelRig.ActionAnim.O2_SWAP
+	_start_timed_action("o2_slot_move", duration, "Обслуживание баллона O2...", anim, from_c, from_i, src.id)
+	_action_data["to_container"] = to_c
+	_action_data["to_index"] = to_i
+	_action_data["to_item_id"] = dst.id if dst != null else ""
+	return true
+
+
 func _start_timed_action(
 	kind: String,
 	duration: float,
@@ -837,8 +857,17 @@ func _complete_timed_action(data: Dictionary) -> void:
 					status_message.emit("Коагулянт: отсчёт удушья приостановлен", 2.0)
 		"o2_drop":
 			drop_specific_slot(c_id, c_idx, true)
+		"o2_slot_move":
+			var target_c: String = str(data["to_container"])
+			var target_i: int = int(data["to_index"])
+			var target: ItemData = inventory.get_slot(target_c, target_i).get("item") as ItemData
+			if (target.id if target != null else "") != str(data["to_item_id"]):
+				status_message.emit("Слот изменён — действие отменено", 1.2)
+				return
+			if inventory.swap_slots(c_id, c_idx, target_c, target_i, true):
+				_play_battery_click()
 		"o2_swap":
-			if inventory.quick_swap_equipment_from(c_id, c_idx):
+			if inventory.swap_slots(c_id, c_idx, "o2_tank", 0, true):
 				_play_battery_click()
 				status_message.emit("Баллон O2 заменён!", 1.5)
 			else:
