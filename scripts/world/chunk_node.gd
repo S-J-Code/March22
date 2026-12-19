@@ -32,6 +32,8 @@ var _pending_liquid_fx: ChunkData
 var _lava_steam: Array[GPUParticles3D] = []
 var _lava_heat: Array[MeshInstance3D] = []
 static var _heat_mesh: QuadMesh
+static var _steam_mesh: QuadMesh
+static var _steam_process: ParticleProcessMaterial
 const HEAT_SHADER_CODE: String = """
 shader_type spatial;
 render_mode unshaded, blend_mix, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled;
@@ -665,36 +667,66 @@ func _build_lava_steam(data: ChunkData) -> void:
 		fx.preprocess = 1.2
 		fx.visibility_range_end = 26.0
 		fx.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var pm := ParticleProcessMaterial.new()
-		pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
-		pm.emission_sphere_radius = 0.45
-		pm.direction = Vector3(0.0, 1.0, 0.0)
-		pm.spread = 22.0
-		pm.initial_velocity_min = 0.25
-		pm.initial_velocity_max = 0.6
-		pm.gravity = Vector3(0.0, 0.65, 0.0)
-		pm.scale_min = 0.8
-		pm.scale_max = 1.5
-		pm.turbulence_enabled = true
-		pm.turbulence_noise_strength = 0.4
-		pm.turbulence_noise_scale = 2.5
-		fx.process_material = pm
-		var quad := QuadMesh.new()
-		quad.size = Vector2(0.42, 0.42)
-		var mat := StandardMaterial3D.new()
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-		mat.vertex_color_use_as_albedo = true
-		mat.albedo_color = Color(0.55, 0.34, 0.24, 0.22)
-		quad.material = mat
-		fx.draw_pass_1 = quad
+		_ensure_steam_resources()
+		fx.process_material = _steam_process
+		fx.draw_pass_1 = _steam_mesh
+		fx.visibility_aabb = AABB(Vector3(-2, -1, -2), Vector3(4, 5, 4))
 		fx.add_to_group("ambient_fx")
 		ambient_fx_root.add_child(fx)
 		fx.emitting = true
 		_lava_steam.append(fx)
 	for index in range(pts.size(), _lava_steam.size()):
 		_lava_steam[index].emitting = false
+
+
+static func _ensure_steam_resources() -> void:
+	if _steam_mesh != null:
+		return
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	pm.emission_sphere_radius = 0.45
+	pm.direction = Vector3(0.0, 1.0, 0.0)
+	pm.spread = 22.0
+	pm.initial_velocity_min = 0.25
+	pm.initial_velocity_max = 0.6
+	pm.gravity = Vector3(0.0, 0.22, 0.0)
+	pm.scale_min = 0.8
+	pm.scale_max = 1.5
+	pm.turbulence_enabled = true
+	pm.turbulence_noise_strength = 0.4
+	pm.turbulence_noise_scale = 2.5
+	var growth := Curve.new()
+	growth.add_point(Vector2(0.0, 0.35))
+	growth.add_point(Vector2(0.4, 0.75))
+	growth.add_point(Vector2(1.0, 1.0))
+	var growth_texture := CurveTexture.new()
+	growth_texture.curve = growth
+	pm.scale_curve = growth_texture
+	var fade := Gradient.new()
+	fade.offsets = PackedFloat32Array([0.0, 0.18, 0.55, 1.0])
+	fade.colors = PackedColorArray([Color(1, 1, 1, 0), Color.WHITE, Color(1, 1, 1, 0.65), Color(1, 1, 1, 0)])
+	var fade_texture := GradientTexture1D.new()
+	fade_texture.gradient = fade
+	pm.color_ramp = fade_texture
+	_steam_process = pm
+	var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	for y in range(64):
+		for x in range(64):
+			var uv := Vector2(float(x), float(y)) / 63.0 * 2.0 - Vector2.ONE
+			var detail := 0.83 + 0.10 * sin(uv.x * 12.0 + uv.y * 7.0) + 0.07 * cos(uv.y * 17.0 - uv.x * 9.0)
+			var alpha := pow(1.0 - smoothstep(0.05, 1.0, uv.length()), 1.6) * detail
+			img.set_pixel(x, y, Color(1.0, 1.0, 1.0, alpha))
+	img.generate_mipmaps()
+	var mat := StandardMaterial3D.new()
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	mat.vertex_color_use_as_albedo = true
+	mat.albedo_color = Color(0.55, 0.34, 0.24, 0.22)
+	mat.albedo_texture = ImageTexture.create_from_image(img)
+	_steam_mesh = QuadMesh.new()
+	_steam_mesh.size = Vector2(0.85, 0.85)
+	_steam_mesh.material = mat
 
 
 func _update_lava_heat(pts: Array[Vector3]) -> void:
