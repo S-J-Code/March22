@@ -220,19 +220,19 @@ func _ready() -> void:
 	_build_critical_alerts()
 
 	# ═══════════════════════════════════════════
-	#  ЗОНА А — Левый нижний угол (выживание)
+	#  ЗОНА А — Левый верхний угол (выживание)
 	# ═══════════════════════════════════════════
 	var zone_a := MarginContainer.new()
-	zone_a.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	zone_a.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 	zone_a.grow_horizontal = Control.GROW_DIRECTION_END
-	zone_a.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	zone_a.grow_vertical = Control.GROW_DIRECTION_END
 	zone_a.add_theme_constant_override("margin_left", 16)
-	zone_a.add_theme_constant_override("margin_bottom", 16)
+	zone_a.add_theme_constant_override("margin_top", 16)
 	zone_a.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(zone_a)
 
 	var panel_a := PanelContainer.new()
-	panel_a.custom_minimum_size = Vector2(240, 0)
+	panel_a.custom_minimum_size = Vector2(300, 0)
 	panel_a.add_theme_stylebox_override("panel", _make_panel_style(Color(0.08, 0.09, 0.12, 0.82)))
 	panel_a.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	zone_a.add_child(panel_a)
@@ -256,107 +256,44 @@ func _ready() -> void:
 	_breach_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vb_a.add_child(_breach_label)
 
-	# O2
-	var h_o2 := HBoxContainer.new()
-	h_o2.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var l_o2 := Label.new()
-	l_o2.text = "O2"
-	l_o2.custom_minimum_size = Vector2(30, 0)
-	l_o2.modulate = Color(0.3, 0.85, 1.0)
-	l_o2.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	h_o2.add_child(l_o2)
-	_o2_bar = ProgressBar.new()
-	_o2_bar.custom_minimum_size = Vector2(130, 16)
-	_o2_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_o2_bar.max_value = 100.0
-	_o2_bar.value = 100.0
-	_o2_bar.modulate = Color(0.3, 0.85, 1.0)
-	_o2_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	h_o2.add_child(_o2_bar)
+	var status_row := HBoxContainer.new()
+	status_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	status_row.add_theme_constant_override("separation", 10)
+	vb_a.add_child(status_row)
+	var portrait := Control.new()
+	portrait.custom_minimum_size = Vector2(66, 100)
+	portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	status_row.add_child(portrait)
+	portrait.draw.connect(func() -> void:
+		var frame := Rect2(Vector2.ZERO, portrait.size)
+		portrait.draw_rect(frame, Color("101c25"))
+		portrait.draw_rect(frame.grow(-1), Color("526e80"), false, 2.0)
+		var center := Vector2(portrait.size.x * 0.5, portrait.size.y * 0.40)
+		portrait.draw_circle(center, 23, Color("627784"))
+		portrait.draw_circle(center, 20, Color("293e4b"))
+		portrait.draw_rect(Rect2(center - Vector2(17, 9), Vector2(34, 18)), Color("0b1821"))
+		portrait.draw_line(center + Vector2(-13, -5), center + Vector2(12, -5), Color("72c8df"), 2.0, true)
+		portrait.draw_colored_polygon(PackedVector2Array([center + Vector2(-13, 22), center + Vector2(13, 22), center + Vector2(28, 38), center + Vector2(-28, 38)]), Color("526775"))
+	)
+	var gauges := VBoxContainer.new()
+	gauges.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gauges.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	status_row.add_child(gauges)
+	_o2_bar = _make_suit_gauge(gauges, "HUD_SUIT_OXYGEN", "O₂  Кислород", Color("54d7ff"))
 	_o2_no_tank = Label.new()
-	_o2_no_tank.text = "НЕТ"
-	_o2_no_tank.modulate = Color(1.0, 0.3, 0.3)
+	_o2_no_tank.text = GameDB.t("HUD_NO_TANK", "Нет баллона")
+	_o2_no_tank.modulate = Color("ff786e")
 	_o2_no_tank.visible = false
 	_o2_no_tank.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	h_o2.add_child(_o2_no_tank)
-	vb_a.add_child(h_o2)
-
-	# INT
-	var h_int := HBoxContainer.new()
-	h_int.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var l_int := Label.new()
-	l_int.text = "INT"
-	l_int.custom_minimum_size = Vector2(30, 0)
-	l_int.modulate = Color(0.3, 0.9, 0.3)
-	l_int.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	h_int.add_child(l_int)
-	_integrity_bar = ProgressBar.new()
-	_integrity_bar.custom_minimum_size = Vector2(130, 16)
-	_integrity_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_integrity_bar.max_value = 100.0
-	_integrity_bar.value = 100.0
-	_integrity_bar.modulate = Color(0.3, 0.9, 0.3)
-	_integrity_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	h_int.add_child(_integrity_bar)
-	vb_a.add_child(h_int)
-
-	# BAT
-	var h_bat := HBoxContainer.new()
-	h_bat.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var l_bat := Label.new()
-	l_bat.text = "BAT"
-	l_bat.custom_minimum_size = Vector2(30, 0)
-	l_bat.modulate = Color(1.0, 0.85, 0.2)
-	l_bat.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	h_bat.add_child(l_bat)
-	_battery_bar = ProgressBar.new()
-	_battery_bar.custom_minimum_size = Vector2(130, 16)
-	_battery_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_battery_bar.max_value = 100.0
-	_battery_bar.value = 100.0
-	_battery_bar.modulate = Color(1.0, 0.85, 0.2)
-	_battery_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	h_bat.add_child(_battery_bar)
+	gauges.add_child(_o2_no_tank)
+	_integrity_bar = _make_suit_gauge(gauges, "HUD_SUIT_INTEGRITY", "◇  Целостность костюма", Color("7be6a0"))
+	_battery_bar = _make_suit_gauge(gauges, "HUD_SUIT_BATTERY", "ϟ  Заряд аккумулятора", Color("ffcf65"))
 	_battery_no_tank = Label.new()
-	_battery_no_tank.text = "НЕТ"
-	_battery_no_tank.modulate = Color(1.0, 0.3, 0.3)
+	_battery_no_tank.text = GameDB.t("HUD_NO_BATTERY", "Нет аккумулятора")
+	_battery_no_tank.modulate = Color("ff786e")
 	_battery_no_tank.visible = false
 	_battery_no_tank.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	h_bat.add_child(_battery_no_tank)
-	vb_a.add_child(h_bat)
-
-	# FOOD & WATER
-	var h_foodw := HBoxContainer.new()
-	h_foodw.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var l_food := Label.new()
-	l_food.text = "FD"
-	l_food.modulate = Color(0.85, 0.6, 0.25)
-	l_food.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	h_foodw.add_child(l_food)
-	_food_bar = ProgressBar.new()
-	_food_bar.custom_minimum_size = Vector2(65, 14)
-	_food_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_food_bar.show_percentage = false
-	_food_bar.max_value = 100.0
-	_food_bar.value = 100.0
-	_food_bar.modulate = Color(0.85, 0.6, 0.25)
-	_food_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	h_foodw.add_child(_food_bar)
-	var l_h2o := Label.new()
-	l_h2o.text = "H2O"
-	l_h2o.modulate = Color(0.3, 0.65, 0.95)
-	l_h2o.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	h_foodw.add_child(l_h2o)
-	_water_bar = ProgressBar.new()
-	_water_bar.custom_minimum_size = Vector2(65, 14)
-	_water_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_water_bar.show_percentage = false
-	_water_bar.max_value = 100.0
-	_water_bar.value = 100.0
-	_water_bar.modulate = Color(0.3, 0.65, 0.95)
-	_water_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	h_foodw.add_child(_water_bar)
-	vb_a.add_child(h_foodw)
+	gauges.add_child(_battery_no_tank)
 
 	_beacon_label = Label.new()
 	_beacon_label.add_theme_font_size_override("font_size", 13)
@@ -412,7 +349,7 @@ func _ready() -> void:
 	vb_b.add_child(sta_row)
 
 	_sta_label = Label.new()
-	_sta_label.text = "STA 100/100"
+	_sta_label.text = "Выносливость 100/100"
 	_sta_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_sta_label.add_theme_font_size_override("font_size", 11)
 	_sta_label.modulate = Color(0.75, 0.95, 0.3, 0.85)
@@ -593,6 +530,28 @@ func _ready() -> void:
 	var slag_row: Array = _make_canister_row(vb_c, "slag_canister", Color("f5a04c"))
 	_slag_bar = slag_row[0] as ProgressBar
 	_slag_label = slag_row[1] as Label
+
+
+func _make_suit_gauge(parent: VBoxContainer, key: String, fallback: String, accent: Color) -> ProgressBar:
+	var title := Label.new()
+	title.text = GameDB.t(key, fallback)
+	title.add_theme_font_size_override("font_size", 14)
+	title.modulate = accent
+	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(title)
+	GameDB.locale_changed.connect(func(_locale: String): title.text = GameDB.t(key, fallback))
+	var bar := ProgressBar.new()
+	bar.custom_minimum_size = Vector2(180, 20)
+	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.max_value = 100.0
+	bar.value = 100.0
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.add_theme_font_size_override("font_size", 14)
+	bar.add_theme_stylebox_override("background", UITheme.make_box(Color("15212b"), Color("40515c"), 1, 3, 0, 0))
+	bar.add_theme_stylebox_override("fill", UITheme.make_box(Color("b9c5cc"), Color("e3edf2"), 1, 3, 0, 0))
+	bar.modulate = accent
+	parent.add_child(bar)
+	return bar
 
 
 func _make_canister_row(parent: VBoxContainer, item_id: String, accent: Color) -> Array:
@@ -987,6 +946,7 @@ func _do_refresh_survival_hud() -> void:
 	if _battery_bar:
 		_battery_bar.max_value = maxf(survival.max_battery, 1.0)
 		_battery_bar.value = survival.battery
+		_battery_bar.modulate = Color("ff786e") if survival.battery / maxf(survival.max_battery, 1.0) <= 0.15 else Color("ffcf65")
 	if _battery_no_tank:
 		_battery_no_tank.visible = (inventory != null and inventory.battery_slot.get("item") == null)
 	if _sta_bar:
@@ -1000,7 +960,7 @@ func _do_refresh_survival_hud() -> void:
 		else:
 			_sta_bar.modulate = Color(0.75, 0.95, 0.3)
 	if _sta_label:
-		_sta_label.text = "STA %d/%d" % [roundi(survival.stamina), roundi(survival.max_stamina)]
+		_sta_label.text = "Выносливость %d/%d" % [roundi(survival.stamina), roundi(survival.max_stamina)]
 		_sta_label.modulate = Color(1.0, 0.45, 0.30, 0.9) if survival.is_exhausted else Color(0.75, 0.95, 0.3, 0.85)
 	if _enc_label:
 		if stats:
