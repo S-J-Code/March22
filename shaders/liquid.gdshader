@@ -7,6 +7,7 @@ uniform float fog_end = 20.0;
 uniform float lava_fog_start = 18.0;
 uniform float lava_fog_end = 26.0;
 
+uniform float micro_wave_strength : hint_range(0.0, 1.0) = 0.45;
 varying vec3 world_pos;
 
 float hash21(vec2 p) {
@@ -68,6 +69,7 @@ void fragment() {
 	vec3 final_albedo;
 	vec3 final_emission = vec3(0.0);
 	float final_alpha;
+	float surface_roughness = 0.65;
 	if (!lava) {
 		// Two travelling waves give analytic slopes for the surface normal.
 		float wave_x = dot(uv, vec2(2.2, 1.1)) + TIME * 0.48;
@@ -75,6 +77,11 @@ void fragment() {
 		float ripple = 0.5 + 0.19 * sin(wave_x) + 0.15 * sin(wave_z);
 		float rip_amp = mix(0.045, 0.07, smoothstep(0.60, 0.95, level));
 		vec2 slope = 0.19 * cos(wave_x) * vec2(2.2, 1.1) + 0.15 * cos(wave_z) * vec2(-0.8, 3.1);
+		float footprint = max(length(dFdx(uv)), length(dFdy(uv)));
+		float fine = 1.0 - smoothstep(0.025, 0.12, footprint);
+		vec2 k1 = vec2(11.0, 7.0);
+		vec2 k2 = vec2(-8.0, 15.0);
+		slope += (cos(dot(uv, k1) + TIME * 1.4) * k1 + cos(dot(uv, k2) - TIME * 1.1) * k2) * 0.025 * fine * micro_wave_strength;
 		vec3 n_base = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 		vec3 n_rip = normalize(n_base + vec3(-slope.x * rip_amp, 0.0, -slope.y * rip_amp));
 		NORMAL = normalize((VIEW_MATRIX * vec4(n_rip, 0.0)).xyz);
@@ -97,6 +104,7 @@ void fragment() {
 		// и файеров, поэтому чётко отделяется от плит пола.
 		float fres = pow(1.0 - clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0), 3.0);
 		water_col += vec3(0.05, 0.09, 0.12) * fres;
+		surface_roughness = mix(0.10, 0.24, foam) + (1.0 - fine) * 0.07;
 		final_albedo = water_col;
 		final_alpha = clamp((0.68 + deep_t * 0.24 + fres * 0.12) * edge_mask, 0.0, 0.94);
 	} else {
@@ -116,6 +124,16 @@ void fragment() {
 		vec3 lava_col = mix(crust_col, magma_col, crack);
 		lava_col = mix(lava_col, core_col, hot_core);
 		// Квадратичное затухание Emission, чтобы лава полностью гасла в тумане
+		float crust_height = (1.0 - crack) * 0.035;
+		vec3 dx = dFdx(VERTEX);
+		vec3 dy = dFdy(VERTEX);
+		vec3 n = normalize(NORMAL);
+		vec3 rx = cross(dy, n);
+		vec3 ry = cross(n, dx);
+		float det = dot(dx, rx);
+		vec3 grad = (rx * dFdx(crust_height) + ry * dFdy(crust_height)) * sign(det) / max(abs(det), 0.000001);
+		NORMAL = normalize(n - clamp(grad, vec3(-0.35), vec3(0.35)));
+		surface_roughness = mix(0.86, 0.32, crack);
 		final_albedo = lava_col;
 		final_emission = lava_col * (crack * 1.35 + hot_core * 1.1) * (fog_vis * fog_vis);
 		final_alpha = clamp(edge_mask * 1.15, 0.0, 1.0);
@@ -124,7 +142,7 @@ void fragment() {
 	ALBEDO = final_albedo * fog_vis;
 	EMISSION = final_emission;
 	ALPHA = final_alpha * smoothstep(0.0, 0.25, fog_vis);
-	ROUGHNESS = mix(0.06, 0.65, is_lava);
-	METALLIC = mix(0.12, 0.02, is_lava);
-	SPECULAR = mix(0.92, 0.25, is_lava);
+	ROUGHNESS = mix(1.0, surface_roughness, fog_vis);
+	METALLIC = 0.0;
+	SPECULAR = mix(0.5, 0.32, is_lava) * fog_vis;
 }
