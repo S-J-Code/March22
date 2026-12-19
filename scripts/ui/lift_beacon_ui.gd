@@ -6,13 +6,8 @@ var _suit: SuitSurvivalComponent
 var _button: Button
 var _reading: Label
 var _load_label: Label
-var _radar: Control
-var _radar_bearing: float = 0.0
-var _radar_range: float = 0.0
-var _radar_contact: bool = false
-var _radar_active: bool = false
-var _radar_color: Color = Color("70c8ba")
-var _sweep: float = 0.0
+var _signal: ProgressBar
+var _distance: Label
 var _cfg: Dictionary
 var _rng := RandomNumberGenerator.new()
 var _enabled: bool = false
@@ -53,11 +48,18 @@ func _ready() -> void:
 	_button.focus_mode = Control.FOCUS_NONE
 	_button.pressed.connect(_toggle)
 	header.add_child(_button)
-	_radar = Control.new()
-	_radar.custom_minimum_size = Vector2(0, 124)
-	_radar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_radar.draw.connect(_draw_radar)
-	rows.add_child(_radar)
+	_distance = Label.new()
+	_distance.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_distance.add_theme_font_size_override("font_size", 34)
+	_distance.text = "—"
+	rows.add_child(_distance)
+	_signal = ProgressBar.new()
+	_signal.custom_minimum_size.y = 12
+	_signal.max_value = 1.0
+	_signal.show_percentage = false
+	_signal.add_theme_stylebox_override("background", UITheme.make_box(Color("17232c"), Color("35434c"), 1, 3, 0, 0))
+	_signal.add_theme_stylebox_override("fill", UITheme.make_box(Color("70e5c5"), Color("70e5c5"), 1, 3, 0, 0))
+	rows.add_child(_signal)
 	_reading = Label.new()
 	_reading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_reading.add_theme_font_size_override("font_size", 17)
@@ -68,7 +70,7 @@ func _ready() -> void:
 
 
 func update_receiver(delta: float, actor: Node3D, pad: Node3D,
-		suit: SuitSurvivalComponent, camera: Camera3D, tier: int, suit_multiplier: float) -> void:
+		suit: SuitSurvivalComponent, _camera: Camera3D, tier: int, suit_multiplier: float) -> void:
 	if not is_instance_valid(pad) or not is_instance_valid(actor) or not is_instance_valid(suit):
 		_enabled = false
 		_pad = null
@@ -107,8 +109,6 @@ func update_receiver(delta: float, actor: Node3D, pad: Node3D,
 		_show_idle(false)
 		return
 
-	_radar_active = true
-	_sweep = fposmod(_sweep + delta * 2.2, TAU)
 	_button.text = GameDB.t("LIFT_BEACON_OFF_ACTION")
 	_button.disabled = false
 	_load_label.text = GameDB.t("LIFT_BEACON_LOAD") % (effective_drain * 6000.0 / maxf(fill.y, 1.0))
@@ -132,26 +132,15 @@ func update_receiver(delta: float, actor: Node3D, pad: Node3D,
 		_show_reading("LIFT_BEACON_SEARCHING", Color("#ffc572"))
 		return
 
-	var arrows: Array[String] = ["↑", "↗", "→", "↘", "↓", "↙", "←", "↖"]
-	var bearing: float = 0.0
-	if is_instance_valid(camera) and distance > 0.5:
-		var basis: Basis = camera.global_transform.basis
-		var right: Vector3 = basis.x
-		var forward: Vector3 = -basis.z
-		bearing = atan2(direction_3d.dot(Vector3(right.x, 0.0, right.z).normalized()),
-			direction_3d.dot(Vector3(forward.x, 0.0, forward.z).normalized()))
-	bearing += _heading_error * interference * deg_to_rad(float(_cfg.get("max_bearing_error_deg", 85.0)))
-	var arrow: String = arrows[posmod(roundi(bearing / (TAU / 8.0)), arrows.size())] if distance > 0.5 else "●"
 	var displayed_distance: float = distance * (1.0 + _heading_error * interference
 		* float(_cfg.get("max_distance_error_fraction", 0.30)))
-	var reading_key: String = "LIFT_BEACON_WEAK" if interference > 0.0 else "LIFT_BEACON_READING"
-	_radar_contact = true
-	_radar_bearing = bearing
-	_radar_range = clampf(displayed_distance / limit, 0.0, 1.0)
-	_radar_color = Color("ffc572") if interference > 0.0 else Color("70e5c5")
-	_radar.queue_redraw()
-	_reading.text = GameDB.t(reading_key) % [arrow, roundi(displayed_distance)]
-	_reading.modulate = Color("#ffc572") if interference > 0.0 else Color("#a9e8db")
+	_distance.text = GameDB.t("HUD_LIFT_DISTANCE", "~%d м") % roundi(displayed_distance)
+	_signal.value = clampf(1.0 - displayed_distance / limit, 0.0, 1.0)
+	var tint := Color("ffc572") if interference > 0.0 else Color("70e5c5")
+	_distance.modulate = tint
+	_signal.modulate = tint
+	_reading.text = GameDB.t("HUD_LIFT_WEAK", "Слабый сигнал") if interference > 0.0 else GameDB.t("HUD_LIFT_STABLE", "Стабильный сигнал")
+	_reading.modulate = tint
 
 
 func _battery_fill() -> Vector2:
@@ -170,7 +159,6 @@ func _toggle() -> void:
 
 func _show_idle(powered: bool) -> void:
 	_enabled = false
-	_radar_active = false
 	_button.text = GameDB.t("LIFT_BEACON_ON_ACTION")
 	_button.disabled = not powered
 	_show_reading("LIFT_BEACON_IDLE" if powered else "LIFT_BEACON_NO_POWER", Color("#c4cdd5"))
@@ -178,37 +166,9 @@ func _show_idle(powered: bool) -> void:
 
 
 func _show_reading(key: String, color: Color) -> void:
-	_radar_contact = false
-	_radar_color = color
-	_radar.queue_redraw()
+	_distance.text = "—"
+	_distance.modulate = color
+	_signal.value = 0.0
 	_reading.text = GameDB.t(key)
 	_reading.modulate = color
 
-
-# Прибор показывает только уже рассчитанные показания приёмника, не истинную
-# позицию лифта при потере сигнала или помехах.
-func _draw_radar() -> void:
-	var center: Vector2 = _radar.size * 0.5
-	var radius: float = minf(center.x, center.y) - 8.0
-	if radius <= 0.0:
-		return
-	var grid := Color("36545c")
-	_radar.draw_circle(center, radius, Color("0b171e"))
-	for i: int in range(1, 4):
-		_radar.draw_arc(center, radius * float(i) / 3.0, 0.0, TAU, 64, grid, 1.0, true)
-	for i: int in range(8):
-		var axis := Vector2.UP.rotated(float(i) * TAU / 8.0)
-		_radar.draw_line(center + axis * (radius - 5.0), center + axis * radius, grid.lightened(0.3), 2.0, true)
-	_radar.draw_line(center - Vector2(radius, 0), center + Vector2(radius, 0), grid, 1.0)
-	_radar.draw_line(center - Vector2(0, radius), center + Vector2(0, radius), grid, 1.0)
-	_radar.draw_colored_polygon(PackedVector2Array([center + Vector2(0, -5), center + Vector2(-4, 4), center + Vector2(4, 4)]), Color("b8d9df"))
-	if _radar_active:
-		for i: int in range(18):
-			var angle: float = _sweep - float(i) * 0.045
-			var tint := Color(0.25, 0.85, 0.68, 0.28 * (1.0 - float(i) / 18.0))
-			_radar.draw_line(center, center + Vector2.UP.rotated(angle) * radius, tint, 2.0, true)
-	if _radar_contact:
-		var target: Vector2 = center + Vector2.UP.rotated(_radar_bearing) * radius * _radar_range
-		_radar.draw_line(center, target, _radar_color.darkened(0.35), 1.5, true)
-		_radar.draw_arc(target, 8.0, 0.0, TAU, 24, _radar_color, 1.5, true)
-		_radar.draw_circle(target, 3.5, _radar_color)
