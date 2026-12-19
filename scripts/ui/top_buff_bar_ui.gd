@@ -14,6 +14,8 @@ var _debuff_row: HBoxContainer
 var _divider: TextureRect
 var _oxygen_panel: PanelContainer
 var _oxygen_label: Label
+var _oxygen_critical: bool = false
+var _oxygen_phase: float = 0.0
 var _badges: Dictionary = {}
 var _buff_scroll: ScrollContainer
 var _debuff_scroll: ScrollContainer
@@ -54,6 +56,7 @@ func _init() -> void:
 	_oxygen_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_oxygen_label = Label.new()
 	_oxygen_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_oxygen_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_oxygen_panel.add_child(_oxygen_label)
 	_buff_scroll = _make_scroll(_buff_row)
 	_debuff_scroll = _make_scroll(_debuff_row)
@@ -95,6 +98,12 @@ func get_debuff_count() -> int:
 
 
 func _process(delta: float) -> void:
+	if _oxygen_critical and _oxygen_panel.visible:
+		_oxygen_phase += delta
+		var pulse: float = 0.5 + 0.5 * sin(_oxygen_phase * TAU * 1.5)
+		_oxygen_label.pivot_offset = _oxygen_label.size * 0.5
+		_oxygen_label.scale = Vector2.ONE * (1.0 + 0.07 * pulse)
+		_oxygen_label.modulate = Color("ffb4a0").lerp(Color("fff0df"), pulse)
 	_refresh_accum += delta
 	if _refresh_accum >= 0.25:
 		_refresh_accum = 0.0
@@ -248,6 +257,7 @@ func _update_overflow(row: HBoxContainer, entries: Array[Dictionary]) -> void:
 
 func _update_oxygen() -> void:
 	_oxygen_panel.visible = false
+	_oxygen_critical = false
 	if survival == null or survival.safe_zone or survival.is_dead:
 		return
 	var fraction: float = survival.oxygen / maxf(survival.max_oxygen, 1.0)
@@ -260,6 +270,8 @@ func _update_oxygen() -> void:
 		var action: String = _tr("HUD_INSTALL_TANK", "Установите баллон") if no_tank else _tr("HUD_RESTORE_OXYGEN", "Восстановите подачу кислорода")
 		if survival.has_buff("coagulant"):
 			action = _tr("HUD_PAUSED", "Отсчёт приостановлен")
+		_oxygen_critical = not survival.has_buff("coagulant")
+		color = Color("ff5145") if _oxygen_critical else Color("ffc572")
 		message = _tr("HUD_SUFFOCATION", "УДУШЬЕ · %.1f с   %s") % [remaining, action]
 	elif no_tank:
 		message = _tr("HUD_NO_TANK", "НЕТ БАЛЛОНА · Установите баллон")
@@ -271,8 +283,12 @@ func _update_oxygen() -> void:
 	if message.is_empty():
 		return
 	_oxygen_label.text = message
+	_oxygen_label.add_theme_font_size_override("font_size", 26 if survival.oxygen <= 0.0 else 16)
+	_oxygen_label.scale = Vector2.ONE
+	if not _oxygen_critical:
+		_oxygen_phase = 0.0
 	_oxygen_label.modulate = color.lightened(0.25)
-	_oxygen_panel.add_theme_stylebox_override("panel", UITheme.make_box(Color(0.18, 0.075, 0.025, 0.96), color, 2, 4, 14, 7))
+	_oxygen_panel.add_theme_stylebox_override("panel", UITheme.make_box(Color(0.18, 0.075, 0.025, 0.96), color, 3 if _oxygen_critical else 2, 6, 24 if _oxygen_critical else 14, 12 if _oxygen_critical else 7))
 	_oxygen_panel.visible = true
 
 
