@@ -234,6 +234,11 @@ func get_flashlight_range_mult() -> float:
 	return 1.0 + float(flashlight_tier - 1) * per_t
 
 
+func get_flashlight_width_mult() -> float:
+	var per_t: float = float(_tier_cfg().get("flashlight_width_per_tier", 0.06))
+	return 1.0 + float(flashlight_tier - 1) * per_t
+
+
 func get_flashlight_energy_mult() -> float:
 	var per_t: float = float(_tier_cfg().get("flashlight_energy_per_tier", 0.15))
 	return 1.0 + float(flashlight_tier - 1) * per_t
