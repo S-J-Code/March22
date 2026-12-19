@@ -30,6 +30,29 @@ const LIQUID_FX_REFRESH_MS: int = 500
 var _liquid_fx_next_ms: int
 var _pending_liquid_fx: ChunkData
 var _lava_steam: Array[GPUParticles3D] = []
+var _lava_heat: Array[MeshInstance3D] = []
+static var _heat_mesh: QuadMesh
+const HEAT_SHADER_CODE: String = """
+shader_type spatial;
+render_mode unshaded, blend_mix, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled;
+#include "res://shaders/fog.gdshaderinc"
+uniform sampler2D scene_color : hint_screen_texture, repeat_disable, filter_linear;
+varying vec3 heat_origin;
+void vertex() {
+	heat_origin = MODEL_MATRIX[3].xyz;
+	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0], INV_VIEW_MATRIX[1], INV_VIEW_MATRIX[2], MODEL_MATRIX[3]);
+}
+void fragment() {
+	float vis = fog_visibility(heat_origin.xz, 13.0, 20.0);
+	float fade = 1.0 - smoothstep(12.0, 24.0, distance(CAMERA_POSITION_WORLD, heat_origin));
+	float mask = smoothstep(0.0, 0.25, UV.x) * (1.0 - smoothstep(0.75, 1.0, UV.x));
+	mask *= smoothstep(0.0, 0.15, UV.y) * (1.0 - smoothstep(0.55, 1.0, UV.y));
+	vec2 wave = vec2(sin(UV.y * 24.0 + TIME * 3.2 + sin(UV.x * 12.0)), cos(UV.x * 18.0 - TIME * 2.1 + UV.y * 9.0));
+	vec2 offset = wave * vec2(0.003, 0.0015) * mask * fade * vis;
+	ALBEDO = texture(scene_color, clamp(SCREEN_UV + offset, vec2(0.001), vec2(0.999))).rgb;
+	ALPHA = mask * fade * vis * 0.65;
+}
+"""
 var _well_drips: Array[GPUParticles3D] = []
 
 const ARCH_CRYSTALS: int = 0
@@ -628,6 +651,7 @@ func _build_lava_steam(data: ChunkData) -> void:
 				break
 		if pts.size() >= 2:
 			break
+	_update_lava_heat(pts)
 	for index in range(pts.size()):
 		var p: Vector3 = pts[index]
 		if index < _lava_steam.size():
@@ -671,6 +695,35 @@ func _build_lava_steam(data: ChunkData) -> void:
 		_lava_steam.append(fx)
 	for index in range(pts.size(), _lava_steam.size()):
 		_lava_steam[index].emitting = false
+
+
+func _update_lava_heat(pts: Array[Vector3]) -> void:
+	if pts.is_empty() and _lava_heat.is_empty():
+		return
+	if _heat_mesh == null:
+		var shader := Shader.new()
+		shader.code = HEAT_SHADER_CODE
+		var mat := ShaderMaterial.new()
+		mat.shader = shader
+		mat.render_priority = -2
+		_heat_mesh = QuadMesh.new()
+		_heat_mesh.size = Vector2(2.4, 1.6)
+		_heat_mesh.material = mat
+	for index in range(pts.size()):
+		if index >= _lava_heat.size():
+			var heat := MeshInstance3D.new()
+			heat.name = "LavaHeat"
+			heat.mesh = _heat_mesh
+			heat.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			heat.visibility_range_end = 25.0
+			heat.extra_cull_margin = 2.0
+			heat.add_to_group("ambient_fx")
+			ambient_fx_root.add_child(heat)
+			_lava_heat.append(heat)
+		_lava_heat[index].position = pts[index] + Vector3(0.0, 0.8, 0.0)
+		_lava_heat[index].visible = true
+	for index in range(pts.size(), _lava_heat.size()):
+		_lava_heat[index].visible = false
 
 
 func _build_well_drips(data: ChunkData) -> void:
