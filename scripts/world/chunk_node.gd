@@ -654,6 +654,19 @@ func _build_lava_steam(data: ChunkData) -> void:
 		if pts.size() >= 2:
 			break
 	_update_lava_heat(pts)
+	# Prefer water/lava contact and hot shore cells within the existing emitter budget.
+	var contact := _find_hot_shore(data, true)
+	var shore := _find_hot_shore(data, false)
+	if contact != Vector3.INF:
+		if pts.is_empty():
+			pts.append(contact)
+		else:
+			pts[0] = contact
+	if shore != Vector3.INF and (pts.is_empty() or pts[0].distance_to(shore) >= 3.0):
+		if pts.size() < 2:
+			pts.append(shore)
+		else:
+			pts[1] = shore
 	for index in range(pts.size()):
 		var p: Vector3 = pts[index]
 		if index < _lava_steam.size():
@@ -677,6 +690,28 @@ func _build_lava_steam(data: ChunkData) -> void:
 		_lava_steam.append(fx)
 	for index in range(pts.size(), _lava_steam.size()):
 		_lava_steam[index].emitting = false
+
+
+func _find_hot_shore(data: ChunkData, wet: bool) -> Vector3:
+	const DIRS: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
+	for z in range(1, ChunkData.CHUNK_SIZE - 1):
+		for x in range(1, ChunkData.CHUNK_SIZE - 1):
+			if data.get_liquid_type(x, z) != ChunkData.LiquidType.LAVA or data.get_liquid_level(x, z) < 80:
+				continue
+			for d in DIRS:
+				var nx: int = x + d.x
+				var nz: int = z + d.y
+				var kind: int = data.get_liquid_type(nx, nz)
+				if wet:
+					if kind != ChunkData.LiquidType.WATER or data.get_liquid_level(nx, nz) < 20:
+						continue
+				else:
+					if kind != ChunkData.LiquidType.NONE or data.get_density(nx, nz) >= ChunkData.ISO_LEVEL:
+						continue
+				var px: float = float(x) + float(d.x) * 0.5
+				var pz: float = float(z) + float(d.y) * 0.5
+				return Vector3(px, ChunkMesher._floor_y_at(data, px, pz) + 0.25, pz)
+	return Vector3.INF
 
 
 static func _ensure_steam_resources() -> void:
