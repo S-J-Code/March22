@@ -10,6 +10,8 @@ var _air_mat: StandardMaterial3D = null
 var _current_level: int = -1
 var _local_mist: FogVolume
 var _mist_material: FogMaterial
+var _grade_target := Vector4(1.05, 1.06, 0.98, 0.55)
+var _grade_current := Vector4(1.05, 1.06, 0.98, 0.55)
 
 
 func setup(world_env: WorldEnvironment, player_node: Node3D) -> void:
@@ -77,6 +79,7 @@ func _configure_base_postprocess() -> void:
 
 func apply_level(level_num: int) -> void:
 	_current_level = level_num
+	_grade_target = _biome_grade(level_num)
 	if _env != null:
 		if level_num <= 0:
 			# База на поверхности: чистый холодный воздух без плотного тумана.
@@ -109,6 +112,7 @@ func apply_level(level_num: int) -> void:
 
 func apply_surface(resonance: int = 0) -> void:
 	_current_level = -2
+	_grade_target = _surface_grade(resonance, 0)
 	if _env != null:
 		var r_t: float = clampf(float(resonance) / 5.0, 0.0, 1.0)
 		_env.ambient_light_color = Color(0.11, 0.13, 0.17).lerp(Color(0.22, 0.09, 0.12), r_t)
@@ -135,6 +139,7 @@ func apply_weather_state(fog_density: float, sun_energy: float, resonance: int, 
 	var kind_t: float = clampf(float(kind) / 4.0, 0.0, 1.0)
 	if _env != null:
 		_current_level = -3
+		_grade_target = _surface_grade(resonance, kind)
 		_update_local_mist(0)
 		var d: float = clampf(fog_density, 0.002, 0.12)
 		_env.volumetric_fog_enabled = true
@@ -152,6 +157,34 @@ func apply_weather_state(fog_density: float, sun_energy: float, resonance: int, 
 	if sun != null and is_instance_valid(sun):
 		sun.light_energy = clampf(sun_energy, 0.0, 4.0)
 		sun.light_color = Color(0.62, 0.72, 0.88).lerp(Color(0.86, 0.30, 0.38), r_t * 0.85)
+
+
+# Exposure, contrast, saturation, glow intensity. No adaptive exposure:
+# darkness must not become brighter simply because the flashlight is switched off.
+static func _biome_grade(level_num: int) -> Vector4:
+	match level_num:
+		0: return Vector4(1.05, 1.04, 0.98, 0.48)
+		1: return Vector4(1.00, 1.08, 0.90, 0.48)
+		2: return Vector4(0.99, 1.07, 0.96, 0.54)
+		3: return Vector4(0.94, 1.06, 0.94, 0.62)
+		4: return Vector4(1.00, 1.05, 0.88, 0.52)
+		_: return Vector4(0.98, 1.08, 0.96, 0.58)
+
+
+static func _surface_grade(resonance: int, kind: int) -> Vector4:
+	var r: float = clampf(float(resonance) / 5.0, 0.0, 1.0)
+	var k: float = clampf(float(kind) / 4.0, 0.0, 1.0)
+	return Vector4(1.03 - 0.06 * r, 1.05 + 0.03 * r, 0.93 - 0.05 * k, 0.48 + 0.08 * r)
+
+
+func _update_grade(delta: float) -> void:
+	if _env == null:
+		return
+	_grade_current = _grade_current.lerp(_grade_target, 1.0 - exp(-delta * 3.0))
+	_env.tonemap_exposure = _grade_current.x
+	_env.adjustment_contrast = _grade_current.y
+	_env.adjustment_saturation = _grade_current.z
+	_env.glow_intensity = _grade_current.w
 
 
 func _mine_preset(lvl: int) -> Dictionary:
@@ -399,7 +432,8 @@ func _update_local_mist(level_num: int) -> void:
 	_mist_material.density = float(preset["fog_density"]) * 0.65
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	_update_grade(delta)
 	if is_instance_valid(_local_mist) and _local_mist.visible and is_instance_valid(_player):
 		# Snap the field to world-space cells rather than moving it every frame.
 		var p: Vector3 = _player.global_position
