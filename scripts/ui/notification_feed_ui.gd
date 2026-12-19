@@ -1,10 +1,10 @@
 class_name NotificationFeedUI extends VBoxContainer
-# Лог-терминал событий в правом нижнем углу над панелью «Контейнеры».
-# Свёрнутый: 6 последних строк (яркость 8.5 с, затем приглушение до 30%), клики проходят в мир.
+# Лог-терминал событий по центру над выносливостью.
+# Свёрнутый: 3 последних строк (яркость 8.5 с, затем приглушение до 30%), клики проходят в мир.
 # По кнопке или клавише [L] разворачивается история до 40 строк со скроллом.
 
 const MAX_HISTORY: int = 40
-const MAX_VISIBLE_COLLAPSED: int = 6
+const MAX_VISIBLE_COLLAPSED: int = 3
 const DEFAULT_HOLD_TIME: float = 8.5
 const FADE_TIME: float = 1.6
 const IDLE_ALPHA: float = 0.30
@@ -28,17 +28,17 @@ func _init() -> void:
 	# Мобы (например, слепыш-ползун) находят лог через группу, без знания о Main.
 	add_to_group("notification_feed")
 
-	# Правый нижний угол, зазор над панелью «Контейнеры»
-	anchor_left = 1.0
-	anchor_right = 1.0
+	# Центр над хотбаром и выносливостью
+	anchor_left = 0.5
+	anchor_right = 0.5
 	anchor_top = 1.0
 	anchor_bottom = 1.0
-	grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	grow_horizontal = Control.GROW_DIRECTION_BOTH
 	grow_vertical = Control.GROW_DIRECTION_BEGIN
-	offset_left = -368.0
-	offset_right = -16.0
-	offset_top = -360.0
-	offset_bottom = -132.0
+	offset_left = -220.0
+	offset_right = 220.0
+	offset_top = -390.0
+	offset_bottom = -170.0
 
 	_build_ui()
 
