@@ -374,7 +374,7 @@ func _ready() -> void:
 
 	elevator_panel = ElevatorPanelUI.new()
 	elevator_panel.name = "ElevatorPanelUI"
-	elevator_panel.position = Vector2(24, 150)
+	elevator_panel.position = Vector2(320, 340)
 	elevator_panel.step_requested.connect(_on_elevator_step_requested)
 	elevator_panel.descend_requested.connect(_on_elevator_descend_requested)
 	elevator_panel.return_base_requested.connect(_on_return_to_base_requested)
