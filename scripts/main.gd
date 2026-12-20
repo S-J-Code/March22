@@ -422,6 +422,7 @@ func _ready() -> void:
 			codex_window.open_codex()
 	)
 	pause_menu.save_and_menu_requested.connect(_on_save_and_menu_requested)
+	pause_menu.discard_and_menu_requested.connect(_on_discard_and_menu_requested)
 	ui_layer.add_child(pause_menu)
 
 	pause_input = PauseInputRouter.new()
@@ -724,7 +725,7 @@ func _on_escape_pressed() -> void:
 
 func _open_pause_menu() -> void:
 	get_tree().paused = true
-	pause_menu.open_pause(current_location != Location.BASE, current_level, current_location == Location.SURFACE)
+	pause_menu.open_pause(current_location != Location.BASE, current_level, current_location == Location.SURFACE, Net.mode == Net.MODE_OFFLINE)
 
 
 func _close_pause_menu() -> void:
@@ -821,6 +822,16 @@ func _on_network_join_requested(address: String) -> void:
 
 func _on_save_and_menu_requested() -> void:
 	_reset_to_main_menu(true)
+
+
+func _on_discard_and_menu_requested() -> void:
+	if not _session_active or _is_transitioning or current_location != Location.MINE or Net.mode != Net.MODE_OFFLINE:
+		return
+	# Block slot writes throughout synchronous teardown, including indirect callbacks.
+	var previous_write_enabled: bool = save_manager.write_enabled
+	save_manager.write_enabled = false
+	_reset_to_main_menu(false)
+	save_manager.write_enabled = previous_write_enabled
 
 
 func _notification(what: int) -> void:
