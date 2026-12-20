@@ -141,7 +141,7 @@ func _headlamp_parent() -> Node3D:
 
 
 func _headlamp_mount_transform() -> Transform3D:
-	return Transform3D(Basis.IDENTITY, Vector3(0.22, 0.20, -0.095))
+	return Transform3D(Basis.IDENTITY, Vector3(-0.22, 0.20, -0.095))
 
 
 func sync_headlamp(flashlight: SpotLight3D, reference_energy: float) -> void:

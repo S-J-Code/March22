@@ -95,7 +95,9 @@ func _headlamp_parent() -> Node3D:
 func _headlamp_mount_transform() -> Transform3D:
 	if not is_glb:
 		return super._headlamp_mount_transform()
-	return Transform3D(Basis(Vector3.UP, deg_to_rad(-45.0)), Vector3(0.20, 0.22, -0.055))
+	# The imported helmet's built-in lamp is over the character's left ear.
+	# Keep the emissive lens on that side, facing outward and slightly forward.
+	return Transform3D(Basis(Vector3.UP, deg_to_rad(45.0)), Vector3(-0.20, 0.22, -0.055))
 
 
 class PoseModifier extends SkeletonModifier3D:
