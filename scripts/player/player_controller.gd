@@ -1072,10 +1072,18 @@ func _unhandled_input(event: InputEvent) -> void:
 				use_slot_item("hotbar", inventory.selected_index, true)
 				get_viewport().set_input_as_handled()
 				return
-		elif event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			_target_zoom = clampf(_target_zoom - zoom_step, zoom_min, zoom_max + _build_zoom_extra)
-		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			_target_zoom = clampf(_target_zoom + zoom_step, zoom_min, zoom_max + _build_zoom_extra)
+		elif event.button_index == MOUSE_BUTTON_WHEEL_UP or event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			if is_inventory_open or get_viewport().gui_get_hovered_control() != null:
+				return
+			var step: int = -1 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1
+			if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+				_target_zoom = clampf(_target_zoom + step * zoom_step, zoom_min, zoom_max + _build_zoom_extra)
+			elif inventory != null:
+				inventory.cycle_slot(step)
+				if _action_timer > 0.0 and bool(_action_data.get("from_hotbar", false)):
+					_cancel_timed_action("Действие прервано!")
+			get_viewport().set_input_as_handled()
+			return
 
 	if event is InputEventKey and event.is_pressed() and not event.echo:
 		if event.is_action_pressed("talent_ability") and not is_inventory_open and stats:
@@ -1109,11 +1117,6 @@ func _unhandled_input(event: InputEvent) -> void:
 					survival.take_suit_hit(18.0, true)
 					status_message.emit("ТЕСТ: Пробоина костюма! Утечка O2!", 3.0)
 
-	if event is InputEventMouseButton and event.is_pressed():
-		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			_target_zoom = clampf(_target_zoom - zoom_step, zoom_min, zoom_max + _build_zoom_extra)
-		if event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			_target_zoom = clampf(_target_zoom + zoom_step, zoom_min, zoom_max + _build_zoom_extra)
 
 
 func get_camera() -> Camera3D:
