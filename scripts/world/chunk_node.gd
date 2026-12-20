@@ -1,5 +1,9 @@
 class_name ChunkNode extends StaticBody3D
 
+signal wall_geometry_rebuilt
+
+const LightBudget = preload("res://scripts/world/mine_light_budget.gd")
+
 const MineTrace = preload("res://scripts/world/mine_s0_trace.gd")
 # 3D-нода одного чанка: меш стен + коллизия + 3 архетипа руды + 3 слоя декора пола + подсветки жил + жидкости + пол чанка.
 
@@ -45,7 +49,7 @@ void vertex() {
 	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0], INV_VIEW_MATRIX[1], INV_VIEW_MATRIX[2], MODEL_MATRIX[3]);
 }
 void fragment() {
-	float vis = fog_visibility(heat_origin.xz, 13.0, 20.0);
+	float vis = fog_sample(heat_origin.xz).r * (1.0 - smoothstep(13.0, 20.0, distance(heat_origin.xz, player_world_pos.xz)));
 	float fade = 1.0 - smoothstep(12.0, 24.0, distance(CAMERA_POSITION_WORLD, heat_origin));
 	float mask = smoothstep(0.0, 0.25, UV.x) * (1.0 - smoothstep(0.75, 1.0, UV.x));
 	mask *= smoothstep(0.0, 0.15, UV.y) * (1.0 - smoothstep(0.55, 1.0, UV.y));
@@ -74,7 +78,9 @@ const DECOR_DETAILS: int = 12
 const MAX_ORE_LIGHTS_PER_CHUNK: int = 5
 
 static var _meshes: Dictionary = {}
+static var _ore_lod_meshes: Dictionary = {}
 static var _materials: Dictionary = {}
+var _ore_low_detail: bool = false
 
 const ORE_SHADER_CODE: String = """
 shader_type spatial;
@@ -229,7 +235,7 @@ func _process(delta: float) -> void:
 		if is_instance_valid(light):
 			var ph: float = float(item["phase"])
 			var p: float = 0.85 + 0.12 * sin(_pulse_t * 1.6 + ph) + 0.04 * sin(_pulse_t * 3.9 + ph * 1.9)
-			light.light_energy = float(item["base"]) * p
+			LightBudget.request_energy(light, float(item["base"]) * p)
 
 
 func _make_ore_layer(node_name: String, archetype: int) -> MultiMeshInstance3D:
@@ -260,9 +266,18 @@ func _make_decor_layer(node_name: String, decor_type: int) -> MultiMeshInstance3
 	return mmi
 
 
-static func get_ore_mesh(archetype: int) -> Mesh:
-	if _meshes.has(archetype):
-		return _meshes[archetype] as Mesh
+func set_ore_low_detail(enabled: bool) -> void:
+	if enabled == _ore_low_detail or ore_multimesh == null:
+		return
+	_ore_low_detail = enabled
+	ore_multimesh.multimesh.mesh = get_ore_mesh(ARCH_CRYSTALS, enabled)
+	ore_blobs_multimesh.multimesh.mesh = get_ore_mesh(ARCH_BLOBS, enabled)
+
+
+static func get_ore_mesh(archetype: int, low_detail: bool = false) -> Mesh:
+	var cache := _ore_lod_meshes if low_detail and archetype != ARCH_METALS else _meshes
+	if cache.has(archetype):
+		return cache[archetype] as Mesh
 	var mesh: Mesh = null
 	match archetype:
 		ARCH_CRYSTALS:
@@ -270,8 +285,8 @@ static func get_ore_mesh(archetype: int) -> Mesh:
 			cyl.top_radius = 0.015
 			cyl.bottom_radius = 0.12
 			cyl.height = 0.52
-			cyl.radial_segments = 5
-			cyl.rings = 1
+			cyl.radial_segments = 4 if low_detail else 5
+			cyl.rings = 0 if low_detail else 1
 			mesh = cyl
 		ARCH_METALS:
 			var box := BoxMesh.new()
@@ -281,11 +296,11 @@ static func get_ore_mesh(archetype: int) -> Mesh:
 			var sph := SphereMesh.new()
 			sph.radius = 0.16
 			sph.height = 0.28
-			sph.radial_segments = 7
-			sph.rings = 4
+			sph.radial_segments = 5 if low_detail else 7
+			sph.rings = 2 if low_detail else 4
 			mesh = sph
 	mesh.surface_set_material(0, get_ore_material(archetype))
-	_meshes[archetype] = mesh
+	cache[archetype] = mesh
 	return mesh
 
 
@@ -416,6 +431,7 @@ func _rebuild_from_result(data: ChunkData, result: Dictionary, material: ShaderM
 		collision_shape.shape = shape
 	else:
 		collision_shape.shape = null
+	wall_geometry_rebuilt.emit()
 
 	if s0_shape >= 0:
 		MineTrace.span(&"wall_shape", s0_shape, MineTrace.chunk_fields(data.chunk_coord, data.chunk_version))
@@ -505,6 +521,7 @@ func _apply_ore_lights(lights_data: Array) -> void:
 		light.distance_fade_begin = 30.0
 		light.distance_fade_length = 8.0
 		ore_lights_root.add_child(light)
+		LightBudget.register_light(light, 0.6, false)
 
 		var wp: Vector3 = position + lpos
 		var ph: float = floorf(wp.x * 0.65) * 2.31 + floorf(wp.z * 0.65) * 3.17
@@ -518,16 +535,20 @@ func _apply_ore_lights(lights_data: Array) -> void:
 
 
 # Один тексель на узел, включая общий ряд соседних чанков.
-static func _wall_liquid_image(data: ChunkData) -> Image:
+static func _wall_liquid_image(data: ChunkData, full_depth: float = 1.25) -> Image:
 	var pixels := PackedByteArray()
-	pixels.resize(data.liquid_level.size() * 2)
+	pixels.resize(data.liquid_level.size() * 3)
+	# Interpolate surface heights, not levels. The mesh uses a nonlinear depth curve.
+	var lift := maxf(full_depth - ChunkMesher.LIQUID_SKIN, ChunkMesher.LIQUID_BASIN_LIFT)
 	for i in range(data.liquid_level.size()):
 		match data.liquid_type[i]:
 			ChunkData.LiquidType.WATER:
-				pixels[i * 2] = data.liquid_level[i]
+				pixels[i * 3] = data.liquid_level[i]
+				var height := ChunkMesher.liquid_surface_offset(data.liquid_level[i], full_depth)
+				pixels[i * 3 + 2] = roundi(255.0 * (height - ChunkMesher.LIQUID_SKIN) / lift)
 			ChunkData.LiquidType.LAVA:
-				pixels[i * 2 + 1] = data.liquid_level[i]
-	return Image.create_from_data(ChunkData.GRID_SIZE, ChunkData.GRID_SIZE, false, Image.FORMAT_RG8, pixels)
+				pixels[i * 3 + 1] = data.liquid_level[i]
+	return Image.create_from_data(ChunkData.GRID_SIZE, ChunkData.GRID_SIZE, false, Image.FORMAT_RGB8, pixels)
 
 
 func _update_wall_liquid(data: ChunkData) -> void:
@@ -537,11 +558,15 @@ func _update_wall_liquid(data: ChunkData) -> void:
 			MineTrace.span(&"wall_liquid_map", s0_started, MineTrace.chunk_fields(data.chunk_coord, data.chunk_version))
 		return
 	if data.liquid_level.count(0) != data.liquid_level.size():
-		var image := _wall_liquid_image(data)
+		var db: Variant = BiomeConfig._db()
+		var depth := float(db.get_world_global().get("water_full_depth", 1.25)) if db != null else 1.25
+		var image := _wall_liquid_image(data, depth)
 		if _wall_liquid_map == null:
 			_wall_liquid_map = ImageTexture.create_from_image(image)
 			var local := _wall_source.duplicate() as ShaderMaterial
 			local.set_shader_parameter("wall_liquid", _wall_liquid_map)
+			local.set_shader_parameter("water_height_range", Vector2(ChunkMesher.LIQUID_SKIN,
+				maxf(depth - ChunkMesher.LIQUID_SKIN, ChunkMesher.LIQUID_BASIN_LIFT)))
 			mesh_instance.material_override = local
 		else:
 			_wall_liquid_map.update(image)
@@ -682,7 +707,13 @@ func _build_lava_steam(data: ChunkData) -> void:
 	for index in range(pts.size()):
 		var p: Vector3 = pts[index]
 		if index < _lava_steam.size():
-			_update_liquid_emitter(_lava_steam[index], p)
+			var existing := _lava_steam[index]
+			if not existing.is_in_group("mine_steam") or not existing.position.is_equal_approx(p):
+				existing.position = p
+				existing.visible = false
+				existing.emitting = false
+				if not existing.is_in_group("mine_steam"):
+					existing.add_to_group("mine_steam")
 			continue
 		var fx := GPUParticles3D.new()
 		fx.name = "LavaSteam"
@@ -690,7 +721,8 @@ func _build_lava_steam(data: ChunkData) -> void:
 		fx.amount = 10
 		fx.lifetime = 2.4
 		fx.preprocess = 1.2
-		fx.visibility_range_end = 26.0
+		fx.visible = false
+		fx.add_to_group("mine_steam")
 		fx.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_ensure_steam_resources()
 		fx.process_material = _steam_process
@@ -698,10 +730,14 @@ func _build_lava_steam(data: ChunkData) -> void:
 		fx.visibility_aabb = AABB(Vector3(-2, -1, -2), Vector3(4, 5, 4))
 		fx.add_to_group("ambient_fx")
 		ambient_fx_root.add_child(fx)
-		fx.emitting = true
+		fx.emitting = false
 		_lava_steam.append(fx)
 	for index in range(pts.size(), _lava_steam.size()):
-		_lava_steam[index].emitting = false
+		var unused := _lava_steam[index]
+		unused.visible = false
+		unused.emitting = false
+		if unused.is_in_group("mine_steam"):
+			unused.remove_from_group("mine_steam")
 
 
 func _find_hot_shore(data: ChunkData, wet: bool) -> Vector3:
@@ -764,19 +800,9 @@ static func _ensure_steam_resources() -> void:
 			var alpha := pow(1.0 - smoothstep(0.05, 1.0, uv.length()), 1.6) * detail
 			img.set_pixel(x, y, Color(1.0, 1.0, 1.0, alpha))
 	img.generate_mipmaps()
-	var mat := StandardMaterial3D.new()
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
-	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	mat.vertex_color_use_as_albedo = true
-	mat.albedo_color = Color(0.55, 0.34, 0.24, 0.22)
-	var puff_texture := ImageTexture.create_from_image(img)
-	mat.albedo_texture = puff_texture
-	# Warm self-light suggests nearby lava without adding lights per emitter.
-	mat.emission_enabled = true
-	mat.emission = Color(0.32, 0.12, 0.045)
-	mat.emission_energy_multiplier = 0.18
-	mat.emission_texture = puff_texture
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://shaders/mine_steam.gdshader")
+	mat.set_shader_parameter("puff", ImageTexture.create_from_image(img))
 	_steam_mesh = QuadMesh.new()
 	_steam_mesh.size = Vector2(0.85, 0.85)
 	_steam_mesh.material = mat

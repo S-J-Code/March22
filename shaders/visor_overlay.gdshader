@@ -8,6 +8,8 @@ uniform float intensity : hint_range(0.0, 1.0) = 0.0;
 uniform float helmet_vignette : hint_range(0.0, 1.0) = 0.0;
 uniform float frost_amount : hint_range(0.0, 1.0) = 0.0;
 uniform float crack_amount : hint_range(0.0, 1.0) = 0.0;
+uniform float hit_flash : hint_range(0.0, 1.0) = 0.0;
+uniform float suffocation : hint_range(0.0, 1.0) = 0.0;
 
 float hash21(vec2 p) {
 	p = fract(p * vec2(127.1, 311.7));
@@ -95,5 +97,13 @@ void fragment() {
 		alpha = clamp(alpha + a_alert * (1.0 - alpha * 0.4), 0.0, 0.92);
 	}
 
+	float breath = 0.91 + 0.09 * sin(TIME * mix(2.6, 4.4, suffocation));
+	float tunnel = suffocation * breath * smoothstep(0.70 - suffocation * 0.18, 1.24, dist);
+	col = mix(col, vec3(0.035, 0.044, 0.060), tunnel / max(alpha + tunnel, 0.001));
+	alpha += tunnel * (1.0 - alpha);
+
+	float hit = hit_flash * smoothstep(0.77, 1.23, dist);
+	col = mix(col, vec3(0.94, 0.27, 0.075), hit / max(alpha + hit, 0.001));
+	alpha += hit * (1.0 - alpha);
 	COLOR = vec4(col, alpha);
 }

@@ -27,6 +27,14 @@ var _network_audio_loops: Dictionary = {}
 var _flashlight_reference_energy: float = 1.0
 
 
+func _hide_until_mine_cull() -> void:
+	if not is_inside_tree():
+		return
+	var fog := get_tree().get_first_node_in_group("mine_visibility_controller")
+	if fog != null:
+		fog.call("hide_until_cull", visuals)
+
+
 func set_network_audio_loop(loop_id: String, active: bool) -> void:
 	if loop_id not in ["drill", "flamer"]:
 		return
@@ -83,6 +91,8 @@ func get_stealth_close_sense_mult() -> float:
 
 
 func _ready() -> void:
+	visuals.add_to_group("mine_remote_visuals")
+	_hide_until_mine_cull()
 	_leak_particles = preload("res://scripts/player/suit_leak_vfx.gd").create()
 	visuals.add_child(_leak_particles)
 	model_rig = PlayerModelRigGLB.new()
@@ -104,6 +114,8 @@ func apply_network_pose(world_position: Vector3, yaw: float, flashlight_on: bool
 		_motion.clear()
 	elif not _motion.push(stamp, Time.get_ticks_msec(), world_position, yaw, Vector3.ZERO):
 		return
+	if not has_network_pose or target_position.distance_squared_to(world_position) > 9.0:
+		_hide_until_mine_cull()
 	target_position = world_position
 	target_yaw = yaw
 	target_suit_powered = suit_powered
@@ -171,6 +183,8 @@ func _update_network_loop_occlusion() -> void:
 
 
 func apply_network_death(death_position: Vector3) -> void:
+	if global_position.distance_squared_to(death_position) > 9.0:
+		_hide_until_mine_cull()
 	_stop_network_audio_loops()
 	if _leak_particles != null:
 		_leak_particles.emitting = false
@@ -192,6 +206,7 @@ func apply_network_death(death_position: Vector3) -> void:
 
 
 func apply_network_revive(world_position: Vector3, yaw: float = 0.0) -> void:
+	_hide_until_mine_cull()
 	if _leak_particles != null:
 		_leak_particles.emitting = false
 	_motion.clear()

@@ -29,6 +29,8 @@ uniform float wall_bump_strength : hint_range(0.0, 1.5) = 0.75;
 uniform float fracture_strength : hint_range(0.0, 1.0) = 1.0;
 uniform float mineral_strength : hint_range(0.0, 1.0) = 1.0;
 uniform sampler2D wall_liquid : hint_default_black, repeat_disable, filter_linear;
+uniform vec2 water_height_range = vec2(0.07, 1.18);
+uniform float caustic_strength : hint_range(0.0, 2.0) = 1.0;
 uniform sampler2D chip_normal : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
 
 varying vec3 world_pos;
@@ -87,6 +89,37 @@ void vertex() {
 	rock_weights = vec4(1.0) - step(vec4(0.5), abs(vec4(UV2.y) - vec4(2.0, 4.0, 5.0, 6.0)));
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	world_normal = safe_norm3((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz, vec3(0.0, 1.0, 0.0));
+}
+
+// Mirror the lamp across the local water plane. The ray to the virtual lamp
+// intersects the surface at the point that would reflect light onto this rock.
+float reflected_beam(vec3 pos, float above, vec2 wall_uv) {
+	vec3 to_lamp = wall_lamp_position_range.xyz - pos;
+	float lamp_height = to_lamp.y + above;
+	if (lamp_height <= 0.0) {
+		return 0.0;
+	}
+	vec3 ray = vec3(-to_lamp.x, -lamp_height - above, -to_lamp.z);
+	float path = length(ray);
+	float angle = dot(ray / path, wall_lamp_direction_cone.xyz);
+	float beam = smoothstep(wall_lamp_direction_cone.w, 1.0, angle)
+		* (1.0 - smoothstep(0.55, 1.0, path / wall_lamp_position_range.w));
+	if (beam <= 0.0) {
+		return 0.0;
+	}
+	vec2 offset = to_lamp.xz * (above / (lamp_height + above));
+	vec2 sample_uv = wall_uv + offset / vec2(textureSize(wall_liquid, 0));
+	vec2 source = textureLod(wall_liquid, sample_uv, 0.0).rg;
+	return beam * smoothstep(0.035, 0.24, source.r) * (1.0 - smoothstep(0.02, 0.18, source.g));
+}
+
+float caustic_lines(vec3 pos) {
+	// Oblique world-space waves keep the pattern continuous around corners.
+	vec3 p = vec3(dot(pos.xz, vec2(9.0, 5.0)), dot(pos.xz, vec2(-5.0, 9.0)), pos.y * 16.0);
+	vec3 warp = sin(p.yzx * 0.68 + p.zxy * 0.35 + TIME * vec3(0.7, -0.52, 0.81));
+	vec3 waves = sin(p + warp * 1.25 + TIME * vec3(0.43, -0.34, 0.51));
+	float ridge = abs(dot(waves, vec3(0.8, 0.8, 1.0)));
+	return 1.0 - smoothstep(0.015, 0.34, ridge);
 }
 
 void fragment() {
@@ -238,11 +271,13 @@ void fragment() {
 	col *= 1.0 - lamp_shadow;
 
 	// Красный канал — вода, зелёный — лава. У подошвы след шире, выше остаются узкие потёки.
-	vec2 liquid = texture(wall_liquid, UV).rg;
+	vec3 liquid = texture(wall_liquid, UV).rgb;
 	float lava = smoothstep(0.04, 0.32, liquid.g);
 	float water = smoothstep(0.025, 0.30, liquid.r) * (1.0 - lava);
 	float wetness = 0.0;
 	float runoff = 0.0;
+	float waterline = 0.0;
+	float caustic = 0.0;
 	if (water > 0.0 && is_cap < 0.5) {
 		vec2 flow = world_pos.xz + vec2(chips * 0.035, grain * 0.012);
 		float streak = _wnoise3(vec3(flow * 6.5, world_pos.y * 0.52));
@@ -250,6 +285,18 @@ void fragment() {
 		float foot = 1.0 - smoothstep(0.02, 0.55 + chips * 0.25, height_above_floor);
 		float reach = 1.0 - smoothstep(0.38, 1.85 + chips * 0.6, height_above_floor);
 		wetness = water * max(foot * (0.56 + trail * 0.34), trail * reach);
+		float above = height_above_floor - (water_height_range.x + liquid.b * water_height_range.y);
+		if (wall_lamp_position_range.w > 0.0 && caustic_strength > 0.0 && fog_vis > 0.01
+				&& above > 0.0 && above < 1.5) {
+			float beam = reflected_beam(world_pos, above, UV);
+			if (beam > 0.0) {
+				float falloff = smoothstep(0.0, 0.08, above) * (1.0 - smoothstep(0.24, 1.5, above));
+				caustic = caustic_strength * water * beam * falloff * caustic_lines(world_pos);
+			}
+		}
+		float margin = above + (streak - 0.5) * 0.09 + grain * 0.025;
+		waterline = water * (1.0 - smoothstep(0.035, 0.14, abs(margin - 0.045)));
+		wetness = max(wetness, water * (1.0 - smoothstep(0.10, 0.34 + trail * 0.18, margin)));
 		float pulse = smoothstep(0.62, 0.98, sin(height_above_floor * 13.0 + TIME * 3.5 + streak * 9.0));
 		runoff = water * smoothstep(0.68, 0.85, streak) * reach * pulse;
 	}
@@ -258,6 +305,8 @@ void fragment() {
 	wetness = max(wetness, damp_patch * natural_dampness * (1.0 - is_cap) * (1.0 - lava));
 	col *= mix(vec3(1.0), vec3(0.55, 0.66, 0.73), wetness);
 	col *= 1.0 - runoff * 0.12;
+	// Modulate the lit rock so Godot's shadows still suppress the pattern.
+	col += vec3(0.085, 0.20, 0.23) * caustic * ao * fog_vis * (1.0 - lamp_shadow);
 	col = mix(col, vec3(0.85, 0.28, 0.06) * ao * fog_vis * detail, lava * 0.42);
 
 	// 5. Верхняя шапка породы И зона полного тумана — строго чистый чёрный.
@@ -335,6 +384,6 @@ void fragment() {
 	ROUGHNESS = mix(mix(wall_rough, 0.98, is_cap), 1.0, blackout);
 	METALLIC = mix(wall_metal, 0.0, is_cap) * fog_vis * (1.0 - blackout);
 	SPECULAR = mix(mix(0.48, 0.65, wetness), 0.15, is_cap) * ao * fog_vis * (1.0 - blackout) * (1.0 - lamp_shadow);
-	CLEARCOAT = clamp(wetness * 0.55 + runoff * 0.32, 0.0, 1.0) * fog_vis * (1.0 - blackout) * (1.0 - lamp_shadow);
-	CLEARCOAT_ROUGHNESS = 0.24;
+	CLEARCOAT = clamp(wetness * 0.55 + runoff * 0.32 + waterline * 0.45, 0.0, 1.0) * fog_vis * (1.0 - blackout) * (1.0 - lamp_shadow);
+	CLEARCOAT_ROUGHNESS = mix(0.24, 0.10, waterline);
 }

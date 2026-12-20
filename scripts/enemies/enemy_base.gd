@@ -76,6 +76,7 @@ var _burn_dps: float = 0.0
 var _burn_tick: float = 0.0
 # Расчленение: данные последнего удара (для ветки MELEE в _on_died)
 var _last_damage_type: int = HealthComponent.DamageType.GENERIC
+var _last_hit_mark_ms: int = -1000
 var _last_hit_dir: Vector3 = Vector3.ZERO
 var _last_hit_pos: Vector3 = Vector3.ZERO
 var _last_hit_crit: bool = false
@@ -176,6 +177,9 @@ func _ready() -> void:
 	collision_layer = 16
 	collision_mask = 3
 	add_to_group("enemies")
+	var fog := get_tree().get_first_node_in_group("mine_visibility_controller")
+	if fog != null:
+		fog.call("hide_until_cull", self)
 
 	_create_visual_root()
 	visual.rotation.y = randf() * TAU
@@ -470,6 +474,8 @@ func apply_network_hit_feedback(amount: float, direction: Vector3, hit_position:
 	if health != null:
 		health.apply_network_state(current_health, max_health)
 	_spawn_damage_number(amount, hit_position, damage_type, crit)
+	if current_health > 0.0:
+		_spawn_hit_mark(hit_position, damage_type, crit)
 	_play_hit_fx()
 	if voice != null and is_instance_valid(voice):
 		voice.on_pain()
@@ -697,7 +703,8 @@ func _state_idle(delta: float, has_target: bool) -> void:
 		_set_state(State.CHASE)
 		return
 
-	if not wander_enabled or not visible:
+	# Perception selects a live player across all peers. Local fog only controls rendering.
+	if not wander_enabled or not has_target or not perception.nearby_player:
 		movement.stop(delta)
 		return
 
@@ -1006,6 +1013,7 @@ func _on_damaged(amount: float, dir: Vector3, hit_pos: Vector3, type: int, crit:
 			health.health, health.max_health)
 	if health.is_dead:
 		return
+	_spawn_hit_mark(hit_pos, type, crit)
 	if last_attacker_peer_id > 0 and perception != null:
 		perception.prefer_target_peer(last_attacker_peer_id, 8.0)
 	if hit_knockback > 0.0 and dir.length_squared() > 0.001:
@@ -1017,6 +1025,24 @@ func _on_damaged(amount: float, dir: Vector3, hit_pos: Vector3, type: int, crit:
 	elif state == State.RETURN and _dist_to_home() <= leash_range * 0.85:
 		_set_state(State.CHASE)
 	_play_hit_fx()
+
+
+func _spawn_hit_mark(hit_pos: Vector3, type: int, crit: bool) -> void:
+	if DisplayServer.get_name() == "headless" or not is_instance_valid(world_manager):
+		return
+	if type not in [HealthComponent.DamageType.MELEE, HealthComponent.DamageType.LASER, HealthComponent.DamageType.DRILL]:
+		return
+	var now := Time.get_ticks_msec()
+	if now - _last_hit_mark_ms < 400:
+		return
+	var at := global_position
+	if hit_pos != Vector3.ZERO and hit_pos.is_finite():
+		var offset := Vector2(hit_pos.x - at.x, hit_pos.z - at.z).limit_length(0.30)
+		at += Vector3(offset.x, 0.0, offset.y)
+	if float(world_manager.peek_liquid_at(at).get("level", 0.0)) > 0.06:
+		return
+	_last_hit_mark_ms = now
+	GoreFX.spawn_splat_decal(world_manager, at, get_gore_spec(), 0.22 if crit else 0.15, 7.0)
 
 
 func _spawn_damage_number(amount: float, hit_pos: Vector3, type: int, crit: bool = false) -> void:

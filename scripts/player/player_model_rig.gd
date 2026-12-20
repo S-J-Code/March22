@@ -65,6 +65,10 @@ var _drill_spin: float = 0.0
 
 var _held_item_node: Node3D
 var _held_key: String = ""
+var _held_item_requested: bool = false
+var _held_bounds: AABB = AABB()
+var _has_held_bounds: bool = false
+const ThrowPlacement = preload("res://scripts/player/throw_placement.gd")
 var _held_tip_mat: StandardMaterial3D   # только у файера
 var _held_light: OmniLight3D            # только у файера
 
@@ -110,6 +114,7 @@ var _headlamp_lens: MeshInstance3D
 
 
 func _ready() -> void:
+	process_priority = 100
 	_init_materials()
 	_build_rig()
 	_build_headlamp()
@@ -347,12 +352,41 @@ func set_held_item(item: ItemData, lit: bool = false, burn_left: float = -1.0) -
 	if key != _held_key:
 		_held_key = key
 		_rebuild_held_item(item)
+		_cache_held_bounds()
 		if item != null:
 			var injector := item.item_type in [ItemData.ItemType.INJECTOR_ADRENALINE, ItemData.ItemType.INJECTOR_COAGULANT]
 			_held_item_node.rotation.x = -0.55 if injector else -PI / 2.0
 
 	if not _held_flare_rig.is_empty():
 		FlareVisual.apply_state(_held_flare_rig, lit, false, burn_left, 8.0)
+
+
+func _cache_held_bounds() -> void:
+	_has_held_bounds = false
+	var inverse: Transform3D = _held_item_node.global_transform.affine_inverse()
+	for child in _held_item_node.find_children("*", "MeshInstance3D", true, false):
+		var mesh := child as MeshInstance3D
+		if mesh == null or not mesh.visible or mesh.mesh == null:
+			continue
+		var bounds: AABB = (inverse * mesh.global_transform) * mesh.get_aabb()
+		_held_bounds = _held_bounds.merge(bounds) if _has_held_bounds else bounds
+		_has_held_bounds = true
+
+
+func _process(_delta: float) -> void:
+	if _held_item_node == null:
+		return
+	_held_item_node.visible = _held_item_requested and is_held_item_clear()
+
+
+func is_held_item_clear() -> bool:
+	if not _held_item_requested or not _has_held_bounds or _held_item_node == null:
+		return true
+	var center: Vector3 = _held_item_node.to_global(_held_bounds.get_center())
+	var scale_abs: Vector3 = _held_item_node.global_basis.get_scale().abs()
+	var radius: float = maxf(0.01, (_held_bounds.size * scale_abs).length() * 0.5)
+	var body_center: Vector3 = global_position + Vector3.UP * 0.8
+	return ThrowPlacement.safe_position(self, center, body_center, radius) == center
 
 
 func _rebuild_held_item(item: ItemData) -> void:
@@ -812,7 +846,8 @@ func set_equipped_tool(tool: EquippedTool) -> void:
 	if _pickaxe_node:
 		_pickaxe_node.visible = show_tool and (tool == EquippedTool.PICKAXE)
 	if _held_item_node:
-		_held_item_node.visible = _action_anim in [ActionAnim.PATCH_SUIT, ActionAnim.INJECT] or (show_tool and tool == EquippedTool.ITEM)
+		_held_item_requested = _action_anim in [ActionAnim.PATCH_SUIT, ActionAnim.INJECT] or (show_tool and tool == EquippedTool.ITEM)
+		_held_item_node.visible = _held_item_requested
 
 
 func discard_injector(left: bool) -> RigidBody3D:
@@ -848,7 +883,8 @@ func discard_injector(left: bool) -> RigidBody3D:
 
 
 func play_throw_swing() -> void:
-	_throw_swing_t = THROW_SWING_DUR
+	# Предмет выходит из руки в начале движения вперёд.
+	_throw_swing_t = THROW_SWING_DUR * 0.75
 
 
 func play_melee_swing() -> void:

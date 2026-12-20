@@ -1,8 +1,8 @@
 
-extends SceneTree
+extends Node
 # Проверка визуала бур-лифта (индустриальная площадка + стартовый свет) и
 # эффекта всасывания породы дезинфикатором-пылесосом.
-# Запуск: godot --headless --path <proj> --script res://tests/pad_vfx_check.gd
+# Запуск: godot --headless --path <proj> res://tests/pad_vfx_check.tscn
 
 var checks: int = 0
 var fails: int = 0
@@ -25,32 +25,32 @@ func ck(cond: bool, label: String) -> void:
 		print("  FAIL ", label)
 
 
-func _initialize() -> void:
+func _ready() -> void:
 	print("── Бур-лифт: визуал и свет + всасывание породы ──")
 	_pad_mine = MineReturnPad.new()
 	_pad_mine.name = "TestMinePad"
-	root.add_child(_pad_mine)
+	add_child(_pad_mine)
 
 	_pad_base = BaseStationsImpl.DrillElevatorPad.new()
 	_pad_base.name = "TestBasePad"
-	root.add_child(_pad_base)
+	add_child(_pad_base)
 
 	_rig = PlayerModelRig.new()
 	_rig.name = "TestRig"
-	root.add_child(_rig)
+	add_child(_rig)
 
 	_vfx = DisintegratorVFX.new()
 	_vfx.name = "TestVfx"
-	root.add_child(_vfx)
+	add_child(_vfx)
 
 	_player = (load("res://scenes/player.tscn") as PackedScene).instantiate() as PlayerController
 	_player.name = "TestPlayer"
-	root.add_child(_player)
+	add_child(_player)
 
 	_stage = 1
 
 
-func _physics_process(_delta: float) -> bool:
+func _physics_process(_delta: float) -> void:
 	if _stage == 1:
 		_stage = 2
 		_pad_checks(_pad_mine, "шахтная площадка", true)
@@ -60,8 +60,7 @@ func _physics_process(_delta: float) -> bool:
 		_player_checks()
 		print("")
 		print("RESULT checks=%d fails=%d" % [checks, fails])
-		return true
-	return true
+		get_tree().quit(1 if fails else 0)
 
 
 func _find_light(pad: Node3D, light_name: String) -> OmniLight3D:
@@ -73,12 +72,16 @@ func _pad_checks(pad: Node3D, what: String, in_mine: bool) -> void:
 	ck(vis != null, "%s: есть процедурная модель площадки" % what)
 	if vis == null:
 		return
+	if in_mine:
+		vis.set_mine_visibility(1.0)
+		vis.advance_mine_visibility(0.25)
 
 	var light := _find_light(pad, "ElevatorLight")
 	ck(light != null, "%s: над площадкой горит прожектор ElevatorLight" % what)
 	if light != null:
 		ck(light.omni_range >= 10.0, "%s: радиус света %.1f м (>= 10)" % [what, light.omni_range])
-		ck(not light.shadow_enabled, "%s: тени прожектора выключены (FPS на Android)" % what)
+		var cfg: Dictionary = GameDB.get_world_global().get("mine_visibility", {})
+		ck(light.shadow_enabled == (in_mine and bool(cfg.get("lift_shadows", true))), "%s: тени соответствуют настройкам шахты" % what)
 		ck(light.light_energy > 0.0 and light.visible, "%s: прожектор включён (энергия %.1f)" % [what, light.light_energy])
 		ck(light.global_position.y > 1.5, "%s: прожектор поднят над платформой (y=%.2f)" % [what, light.global_position.y])
 
@@ -120,7 +123,7 @@ func _vfx_checks() -> void:
 	# Пока бурения нет — ни конуса, ни света, ни осколков
 	_vfx.set_suction_state(false, Vector3.ZERO, Vector3.ZERO)
 	_vfx._process(0.05)
-	ck(not _vfx._beam_mesh.visible and not _vfx._impact_light.visible, "без бурения конус тяги и свет выключены")
+	ck(not _vfx._field.visible and not _vfx._impact_light.visible, "без бурения конус тяги и свет выключены")
 	ck(not _vfx._mm_inst.visible, "без бурения осколки скрыты")
 
 	# Включаем всасывание: сопло -> стена в 1.5 м
@@ -130,9 +133,9 @@ func _vfx_checks() -> void:
 	for i in range(8):
 		_vfx._process(0.05)
 
-	ck(_vfx._beam_mesh.visible, "при бурении виден конус вакуумной тяги")
+	ck(_vfx._field.visible, "при бурении виден конус вакуумной тяги")
 	ck(_vfx._impact_light.visible, "при бурении горит свет дезинтеграции")
-	# Свет ставится на 55% пути от сопла к стене (+0.15 по Y), чтобы не просвечивать породу.
+	# Свет ставится на 0.22 м перед стеной, чтобы не просвечивать породу.
 	var light_to_wall: float = _vfx._impact_light.global_position.distance_to(wall)
 	var light_to_nozzle: float = _vfx._impact_light.global_position.distance_to(nozzle)
 	ck(light_to_wall < 1.0 and light_to_wall < light_to_nozzle,
@@ -140,13 +143,13 @@ func _vfx_checks() -> void:
 	ck(_vfx._mm_inst.visible, "осколки породы втягиваются в сопло")
 	ck(_vfx._impact_light.light_color.b > _vfx._impact_light.light_color.r, "свет подкрашен цветом руды")
 
-	var cone := _vfx._beam_mesh.mesh as CylinderMesh
+	var cone := _vfx._field.mesh as CylinderMesh
 	ck(cone != null and cone.top_radius < cone.bottom_radius, "конус сужается к соплу (%.2f -> %.2f)" % [cone.top_radius, cone.bottom_radius])
-	# Локальная ось Y конуса растянута на дистанцию сопло-стена; поперёк — пульсация 0.90..1.00.
-	var beam_axis_len: float = _vfx._beam_mesh.global_transform.basis.y.length()
-	ck(beam_axis_len > 1.5 * 0.89 and beam_axis_len <= 1.5 + 0.01,
-		"конус растянут по дистанции до стены с пульсацией 0.90–1.00 (%.2f м)" % beam_axis_len)
-	var beam_origin: Vector3 = _vfx._beam_mesh.global_transform.origin
+	# Локальная ось Y конуса растянута на дистанцию сопло-стена; пульсация применяется к кольцу контакта.
+	var beam_axis_len: float = _vfx._field.global_transform.basis.y.length()
+	ck(is_equal_approx(beam_axis_len, 1.5),
+		"конус растянут по дистанции до стены (%.2f м)" % beam_axis_len)
+	var beam_origin: Vector3 = _vfx._field.global_transform.origin
 	ck(beam_origin.distance_to((nozzle + wall) * 0.5) < 0.01, "конус посажен на середину между соплом и стеной")
 
 	# Частицы рождаются у стены и летят ОТ неё в сопло
@@ -165,7 +168,7 @@ func _vfx_checks() -> void:
 	# Выключаем
 	_vfx.set_suction_state(false, Vector3.ZERO, Vector3.ZERO)
 	_vfx._process(0.05)
-	ck(not _vfx._beam_mesh.visible and not _vfx._impact_light.visible, "после бурения конус и свет гаснут")
+	ck(not _vfx._field.visible and not _vfx._impact_light.visible, "после бурения конус и свет гаснут")
 	_vfx._process(0.5)
 	ck(not _vfx._mm_inst.visible, "осколки догорают и скрываются")
 

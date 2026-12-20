@@ -1,4 +1,7 @@
 class_name FogVisibility extends Node
+
+const LightBudget = preload("res://scripts/world/mine_light_budget.gd")
+const RenderQuality = preload("res://scripts/world/mine_render_quality.gd")
 # Туман войны: 2D line-of-sight по сетке плотностей -> текстура RG8 для шейдеров.
 # R = видимость от игрока, G = свет от ракет.
 
@@ -9,7 +12,7 @@ const PLAYER_RADIUS: float = 28.0   # должен быть < HALF
 const FLARE_RADIUS: float = 10.0    # = omni_range ракеты
 const RAY_STEP: float = 0.5
 const FADE_IN: float = 14.0
-const FADE_OUT: float = 7.0
+const FADE_OUT: float = 24.0
 const NEAR_IGNORE: float = 0.9      # первые метры луча не упираются в «стену» (игрок у стены)
 const ISO: int = ChunkData.ISO_LEVEL
 
@@ -20,6 +23,17 @@ const CULL_BURNING_EXTRA: float = 6.0  # горящие файеры гасну�
 
 var world_manager: WorldManager
 
+var _poi_start: float
+var _poi_end: float
+var _steam_end: float
+var _stationary_rays: Dictionary[Vector2, bool] = {}
+var _ray_origin := Vector2(INF, INF)
+var cull_cache_hits: int = 0
+var cull_rays: int = 0
+var cull_usec: int = 0
+var update_usec: int = 0
+var _scratch_los := PackedFloat32Array()
+var _scratch_lit := PackedFloat32Array()
 var _origin: Vector2i = Vector2i.ZERO
 var _solid := PackedByteArray()
 var _solid_origin := Vector2i(2147483647, 2147483647)
@@ -35,14 +49,27 @@ var _image: Image
 var _tex: ImageTexture
 var _last_fog_params: Vector4 = Vector4(NAN, NAN, NAN, NAN)
 var _accum: float = 0.0
-var _cull_accum: float = 0.0
+var _cull_accum: float = CULL_INTERVAL
 var culled_hidden: int = 0     # сколько объектов скрыто последним проходом (для тестов)
 # Временные вспышки в тумане войны (взрыв динамита): {pos: Vector3, radius: float, time_left: float}
 var _temp_lights: Array[Dictionary] = []
+var _light_cfg: Dictionary = {}
+var _render_quality: Dictionary = {}
+var _visible_pads: Array[ElevatorPadVisuals] = []
+var _reveals: Dictionary = {}
 
 
 func _ready() -> void:
+	add_to_group("mine_visibility_controller")
 	var n: int = SIZE * SIZE
+	var cfg: Dictionary = world_manager._world_cfg().get("mine_visibility", {})
+	_light_cfg = cfg
+	_render_quality = world_manager._world_cfg().get("mine_render_quality", {})
+	_poi_start = float(cfg.get("poi_fade_start", 13.0))
+	_poi_end = maxf(_poi_start + 0.1, float(cfg.get("poi_range", 20.0)))
+	_steam_end = maxf(1.0, float(cfg.get("steam_range", 26.0)))
+	_scratch_los.resize(n)
+	_scratch_lit.resize(n)
 	_solid.resize(n)
 	_tgt_los.resize(n)
 	_tgt_lit.resize(n)
@@ -56,26 +83,40 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	_advance_reveals(delta)
+	for i in range(_visible_pads.size() - 1, -1, -1):
+		var pad := _visible_pads[i]
+		if not is_instance_valid(pad):
+			_visible_pads.remove_at(i)
+		else:
+			pad.advance_mine_visibility(delta)
+			var owner_pad := pad.get_parent() as MineReturnPad
+			if owner_pad != null and owner_pad._label_3d != null:
+				owner_pad._label_3d.modulate.a = pad._visibility_gain
 	_cull_accum += delta
-	if _cull_accum >= CULL_INTERVAL:
-		_cull_accum = 0.0
-		_update_culling()
-
 	_accum += delta
-	if _accum < UPDATE_INTERVAL:
+	if _accum < UPDATE_INTERVAL and _cull_accum < CULL_INTERVAL:
 		return
-	var dt: float = _accum
-	_accum = 0.0
 
 	var player := Net.local_player as Node3D
 	if player == null or world_manager == null:
 		return
 	var pp: Vector3 = player.global_position
+	var update_start := Time.get_ticks_usec()
 
 	_shift_window(Vector2i(roundi(pp.x) - HALF, roundi(pp.z) - HALF))
-	var solid_changed: bool = _fill_solid()
+	if _fill_solid():
+		_stationary_rays.clear()
+		_last_player_los = Vector2(INF, INF)
+	if _cull_accum >= CULL_INTERVAL:
+		_cull_accum = 0.0
+		_update_culling(pp)
+	if _accum < UPDATE_INTERVAL:
+		return
+	var dt: float = _accum
+	_accum = 0.0
 	var player_los := Vector2(pp.x, pp.z)
-	if solid_changed or player_los != _last_player_los:
+	if player_los != _last_player_los:
 		_tgt_los.fill(0.0)
 		_cast(player_los, PLAYER_RADIUS, _tgt_los, 1.0, false)
 		_last_player_los = player_los
@@ -84,13 +125,16 @@ func _process(delta: float) -> void:
 	for f in world_manager.active_flares:
 		if not is_instance_valid(f):
 			continue
+		var fp: Vector3 = f.global_position
+		if absf(fp.x - pp.x) > HALF + FLARE_RADIUS + 1.0 or absf(fp.z - pp.z) > HALF + FLARE_RADIUS + 1.0:
+			continue
 		var k: float = 1.0
 		var light := f.get_node_or_null("FlareVisualRoot/FlareLight") as OmniLight3D
 		if light:
-			k = clampf(light.light_energy / 3.5, 0.0, 1.0)
+			# The graphics preset limits rendered lights, not the flare's reveal radius.
+			k = clampf(float(light.get_meta("mine_requested", light.light_energy)) / 3.5, 0.0, 1.0)
 		if k < 0.05:
 			continue
-		var fp: Vector3 = f.global_position
 		_cast(Vector2(fp.x, fp.z), FLARE_RADIUS, _tgt_lit, k, true)
 
 	# Вспышки взрывов используют ту же сетку видимости и затухают по радиусу.
@@ -104,6 +148,7 @@ func _process(delta: float) -> void:
 		_cast(Vector2(tp.x, tp.z), float(tl["radius"]), _tgt_lit, 1.0, true)
 
 	_blend_and_upload(dt)
+	update_usec = Time.get_ticks_usec() - update_start
 
 
 # Короткая подсветка тумана войны вокруг точки (взрыв динамита, вспышки).
@@ -118,72 +163,183 @@ func add_temp_light(world_pos: Vector3, radius: float, duration: float) -> void:
 
 # ─── Отсечение: прячем то, что за глухой стеной или дальше тумана ───
 func force_cull_pass() -> void:
-	_update_culling()
+	_cull_accum = CULL_INTERVAL
+	_process(0.0)
 
 
-func _update_culling() -> void:
-	var player := Net.local_player as Node3D
-	if player == null or world_manager == null:
-		return
-	var pp: Vector3 = player.global_position
+func hide_until_cull(visual: Node3D) -> void:
+	_set_object_visibility(visual, false)
+
+
+func _exit_tree() -> void:
+	for entry: Dictionary in _reveals.values():
+		_restore_reveal(entry)
+	_reveals.clear()
+	LightBudget.release(get_tree())
+	# The spawner may outlive a mine session.
+	for visual: Node3D in get_tree().get_nodes_in_group("mine_remote_visuals"):
+		visual.visible = true
+
+
+func _clear_ray(pp: Vector3, op: Vector3) -> bool:
+	# Never reuse rays crossing the boundary: external chunks are not tracked by _fill_solid.
+	var cell := Vector2i(roundi(op.x), roundi(op.z)) - _origin
+	var inside := cell.x >= 0 and cell.y >= 0 and cell.x < SIZE and cell.y < SIZE
+	var endpoint := Vector2(op.x, op.z)
+	if inside and _stationary_rays.has(endpoint):
+		cull_cache_hits += 1
+		return _stationary_rays[endpoint]
+	cull_rays += 1
+	var clear := world_manager.grid_los_in_window(pp, op, _solid, _origin, SIZE)
+	if inside:
+		_stationary_rays[endpoint] = clear
+	return clear
+
+
+func _in_sight(pp: Vector3, op: Vector3, radius: float) -> bool:
+	return Vector2(op.x - pp.x, op.z - pp.z).length_squared() < radius * radius and _clear_ray(pp, op)
+
+
+func _update_culling(pp: Vector3) -> void:
+	var start := Time.get_ticks_usec()
+	_visible_pads.clear()
 	culled_hidden = 0
-	_cull_group("enemies", pp, true)
-	_cull_group("lootable_corpses", pp, true)
-	_cull_group("world_pickups", pp, true)
+	cull_rays = 0
+	cull_cache_hits = 0
+	var origin := Vector2(pp.x, pp.z)
+	if origin != _ray_origin or _stationary_rays.size() > SIZE * SIZE:
+		_stationary_rays.clear()
+		_ray_origin = origin
+	var visited: Dictionary = {}
+	for group: StringName in [&"enemies", &"lootable_corpses", &"world_pickups", &"mine_remote_visuals"]:
+		for obj: Node3D in get_tree().get_nodes_in_group(group):
+			if visited.has(obj.get_instance_id()):
+				continue
+			visited[obj.get_instance_id()] = true
+			if group == &"mine_remote_visuals":
+				var avatar := obj.get_parent()
+				if avatar != null and avatar.has_method("is_network_target_valid") and not bool(avatar.get("has_network_pose")):
+					obj.visible = false
+					continue
+			var shown := _in_sight(pp, obj.global_position, CULL_RADIUS)
+			_set_object_visibility(obj, shown)
+			culled_hidden += int(not shown)
+
+	for poi: Node3D in get_tree().get_nodes_in_group("points_of_interest"):
+		var pos := poi.global_position
+		var shown := _in_sight(pp, pos, _poi_end)
+		poi.visible = shown
+		culled_hidden += int(not shown)
+		if poi is MineReturnPad:
+			var pad := poi.get_node("PadVisuals") as ElevatorPadVisuals
+			var distance := Vector2(pos.x - pp.x, pos.z - pp.z).length()
+			if shown:
+				_visible_pads.append(pad)
+				for beacon in pad.beacon_meshes:
+					beacon.visible = _in_sight(pp, beacon.global_position, _poi_end)
+			pad.set_mine_visibility(1.0 - smoothstep(_poi_start, _poi_end, distance) if shown else 0.0)
+			if poi._label_3d != null:
+				poi._label_3d.modulate.a = pad._visibility_gain
+
+	for fx: GPUParticles3D in get_tree().get_nodes_in_group("mine_steam"):
+		var shown := _in_sight(pp, fx.global_position, _steam_end)
+		fx.visible = shown
+		if not fx.one_shot:
+			if shown:
+				if fx.has_meta("mine_hidden_since"):
+					fx.remove_meta("mine_hidden_since")
+				fx.speed_scale = 1.0
+				var distance := Vector2(fx.global_position.x - pp.x, fx.global_position.z - pp.z).length()
+				fx.amount_ratio = RenderQuality.steam_ratio(_render_quality, distance,
+					float(_light_cfg.get("steam_full_range", 12.0)), _steam_end,
+					float(_light_cfg.get("steam_reduced_ratio", 0.55)))
+				if not fx.emitting:
+					fx.restart()
+					fx.emitting = true
+			else:
+				if fx.emitting:
+					fx.emitting = false
+				if not fx.has_meta("mine_hidden_since"):
+					fx.set_meta("mine_hidden_since", Time.get_ticks_msec())
+				elif Time.get_ticks_msec() - int(fx.get_meta("mine_hidden_since")) > fx.lifetime * 1000.0:
+					fx.speed_scale = 0.0
+		culled_hidden += int(not shown)
 	_cull_flares(pp)
+	_update_ore_lod(origin)
+	LightBudget.update(get_tree(), pp, _light_cfg, CULL_INTERVAL)
+	cull_usec = Time.get_ticks_usec() - start
 
 
-func _cull_group(group_name: String, pp: Vector3, use_los: bool) -> void:
-	var r2: float = CULL_RADIUS * CULL_RADIUS
-
-	for n in get_tree().get_nodes_in_group(group_name):
-		var n3 := n as Node3D
-
-		if n3 == null or not is_instance_valid(n3):
+func _update_ore_lod(observer: Vector2) -> void:
+	if DisplayServer.get_name() == "headless" or not is_instance_valid(world_manager):
+		return
+	for node in world_manager.active_chunks.values():
+		var chunk := node as ChunkNode
+		if not is_instance_valid(chunk):
 			continue
+		var corner := Vector2(chunk.global_position.x, chunk.global_position.z)
+		var nearest := observer.clamp(corner, corner + Vector2.ONE * ChunkData.CHUNK_SIZE)
+		var distance := nearest.distance_to(observer)
+		chunk.set_ore_low_detail(RenderQuality.ore_uses_low_detail(_render_quality, distance, chunk._ore_low_detail))
 
-		var op: Vector3 = n3.global_position
 
-		var hidden: bool
+func _set_object_visibility(obj: Node3D, shown: bool) -> void:
+	var id := obj.get_instance_id()
+	if not shown:
+		obj.visible = false
+		if _reveals.has(id):
+			_restore_reveal(_reveals[id])
+			_reveals.erase(id)
+		return
+	if obj.visible:
+		return
+	obj.visible = true
+	var meshes: Array[Dictionary] = []
+	if obj is MeshInstance3D:
+		meshes.append({"mesh": obj, "base": (obj as MeshInstance3D).transparency})
+	for child in obj.find_children("*", "MeshInstance3D", true, false):
+		var mesh := child as MeshInstance3D
+		meshes.append({"mesh": mesh, "base": mesh.transparency})
+	if meshes.is_empty():
+		return
+	for item: Dictionary in meshes:
+		(item.mesh as MeshInstance3D).transparency = 1.0
+	_reveals[id] = {"owner": weakref(obj), "meshes": meshes, "elapsed": 0.0}
 
-		if Vector2(op.x, op.z).distance_squared_to(
-				Vector2(pp.x, pp.z)
-		) > r2:
-			hidden = true
-		else:
-			hidden = use_los and not bool(
-				world_manager.call("has_grid_los", pp, op)
-			)
 
-		culled_hidden += int(hidden)
+func _advance_reveals(delta: float) -> void:
+	var duration := maxf(0.01, float(_light_cfg.get("reveal_seconds", 0.2)))
+	for id in _reveals.keys():
+		var entry: Dictionary = _reveals[id]
+		var owner: Node3D = (entry.owner as WeakRef).get_ref() as Node3D
+		if owner == null:
+			_reveals.erase(id)
+			continue
+		entry.elapsed = float(entry.elapsed) + delta
+		var gain := smoothstep(0.0, duration, float(entry.elapsed))
+		if gain >= 1.0:
+			_restore_reveal(entry)
+			_reveals.erase(id)
+			continue
+		for item: Dictionary in entry.meshes:
+			if is_instance_valid(item.mesh):
+				var mesh: MeshInstance3D = item.mesh as MeshInstance3D
+				mesh.transparency = 1.0 - (1.0 - float(item.base)) * gain
 
-		n3.visible = not hidden
 
-		# Не допускаем зависания анимации после перехода IDLE -> CHASE
-		# у скрытого врага.
-		if n is EnemyBase:
-			var e := n as EnemyBase
-
-			# set_process отвечает за процедурную анимацию в _process(),
-			# а AI продолжает работать через _physics_process().
-			e.set_process(not hidden)
+func _restore_reveal(entry: Dictionary) -> void:
+	for item: Dictionary in entry.meshes:
+		if is_instance_valid(item.mesh):
+			var mesh: MeshInstance3D = item.mesh as MeshInstance3D
+			mesh.transparency = float(item.base)
 
 
 func _cull_flares(pp: Vector3) -> void:
-	var r2: float = CULL_RADIUS * CULL_RADIUS
-	for f in world_manager.get("_spent_flares"):
-		var f3 := f as Node3D
-		if f3 == null or not is_instance_valid(f3):
+	for f in world_manager._spent_flares:
+		if not is_instance_valid(f):
 			continue
-		var op: Vector3 = f3.global_position
-		var hidden: bool
-		if Vector2(op.x, op.z).distance_squared_to(Vector2(pp.x, pp.z)) > r2:
-			hidden = true
-		else:
-			hidden = not bool(world_manager.call("has_grid_los", pp, op))
-		f3.visible = not hidden
-		if hidden:
-			culled_hidden += 1
+		f.visible = _in_sight(pp, f.global_position, CULL_RADIUS)
+		culled_hidden += int(not f.visible)
 	# Горящий файер светит и сквозь поворот — прячем только далёкие
 	var r_burn2: float = (CULL_RADIUS + CULL_BURNING_EXTRA) * (CULL_RADIUS + CULL_BURNING_EXTRA)
 	for f in world_manager.get("active_flares"):
@@ -202,11 +358,8 @@ func _shift_window(new_origin: Vector2i) -> void:
 	var d: Vector2i = new_origin - _origin
 	if d == Vector2i.ZERO:
 		return
-	var n: int = SIZE * SIZE
-	var nl := PackedFloat32Array()
-	var nf := PackedFloat32Array()
-	nl.resize(n)
-	nf.resize(n)
+	_scratch_los.fill(0.0)
+	_scratch_lit.fill(0.0)
 	for z in range(SIZE):
 		var oz: int = z + d.y
 		if oz < 0 or oz >= SIZE:
@@ -215,10 +368,14 @@ func _shift_window(new_origin: Vector2i) -> void:
 			var ox: int = x + d.x
 			if ox < 0 or ox >= SIZE:
 				continue
-			nl[z * SIZE + x] = _cur_los[oz * SIZE + ox]
-			nf[z * SIZE + x] = _cur_lit[oz * SIZE + ox]
-	_cur_los = nl
-	_cur_lit = nf
+			_scratch_los[z * SIZE + x] = _cur_los[oz * SIZE + ox]
+			_scratch_lit[z * SIZE + x] = _cur_lit[oz * SIZE + ox]
+	var old_los := _cur_los
+	var old_lit := _cur_lit
+	_cur_los = _scratch_los
+	_cur_lit = _scratch_lit
+	_scratch_los = old_los
+	_scratch_lit = old_lit
 	_origin = new_origin
 
 
@@ -272,21 +429,21 @@ func _cast(src: Vector2, radius: float, target: PackedFloat32Array, intensity: f
 		if radius == PLAYER_RADIUS or radius == FLARE_RADIUS:
 			_ray_directions[rays] = directions
 	for dir: Vector2 in directions:
+		var dx: float = dir.x * RAY_STEP
+		var dz: float = dir.y * RAY_STEP
 		for s in range(steps + 1):
-			var d: float = float(s) * RAY_STEP
-			var p: Vector2 = src + dir * d
-			var nx: int = roundi(p.x) - _origin.x
-			var nz: int = roundi(p.y) - _origin.y
+			var nx: int = roundi(src.x + dx * s) - _origin.x
+			var nz: int = roundi(src.y + dz * s) - _origin.y
 			if nx < 0 or nz < 0 or nx >= SIZE or nz >= SIZE:
 				break
 			var i: int = nz * SIZE + nx
 			var v: float = intensity
 			if falloff:
-				v *= 1.0 - smoothstep(radius * 0.25, radius, d)
+				v *= 1.0 - smoothstep(radius * 0.25, radius, float(s) * RAY_STEP)
 			if v > target[i]:
 				target[i] = v
 			# Клетка стены, в которую упёрся луч, тоже видна, дальше — нет.
-			if _solid[i] == 1 and d > NEAR_IGNORE:
+			if _solid[i] == 1 and float(s) * RAY_STEP > NEAR_IGNORE:
 				break
 
 
@@ -314,7 +471,7 @@ func _blend_and_upload(dt: float) -> void:
 	if changed:
 		_image.set_data(SIZE, SIZE, false, Image.FORMAT_RG8, _bytes)
 		_tex.update(_image)
-	var params := Vector4(_origin.x, _origin.y, SIZE, 0)
+	var params := Vector4(_origin.x, _origin.y, SIZE, _steam_end)
 	if params != _last_fog_params:
 		_last_fog_params = params
 		RenderingServer.global_shader_parameter_set("fog_params", params)

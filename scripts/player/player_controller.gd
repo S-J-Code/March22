@@ -1,4 +1,5 @@
 class_name PlayerController extends CharacterBody3D
+const ThrowPlacement = preload("res://scripts/player/throw_placement.gd")
 # Управление персонажем: движение, камера 360°, наведение, копание/шлак.
 
 @export var move_speed: float = 3.5
@@ -114,9 +115,7 @@ var stats: PlayerStatsComponent
 var locomotion: PlayerLocomotion = PlayerLocomotion.new()
 var progression: ProgressionManager = null
 var _liquid_type: int = 0
-var _jump_water_active: bool = false
-var _jump_started_in_water: bool = false
-var _jump_water_current: Vector3 = Vector3.ZERO
+var _jump_throw_active: bool = false
 var _water_drift := Vector3.ZERO
 var _model_rig: PlayerModelRig
 var _contact_shadow: Decal
@@ -665,13 +664,14 @@ func drop_specific_slot(container_id: String, idx: int, service_complete: bool =
 		if tank != null:
 			_start_timed_action("o2_drop", 1.5, "Снятие баллона O2...", PlayerModelRig.ActionAnim.O2_REMOVE, container_id, idx, tank.id)
 		return
+	var requested_pos: Vector3 = _item_release_position()
+	if not _has_item_release_clearance(requested_pos):
+		status_message.emit("Недостаточно места для броска", 1.2)
+		return
 	var extracted: Dictionary = inventory.extract_slot_for_drop(container_id, idx)
 	if extracted.is_empty():
 		return
-	var dir: Vector3 = -_visuals.global_transform.basis.z
-	dir.y = 0.0
-	dir = dir.normalized()
-	var spawn_pos: Vector3 = global_position + dir * 0.7 + Vector3(0, 0.35, 0)
+	var spawn_pos: Vector3 = requested_pos
 	var vel: Vector3 = _compute_throw_velocity(spawn_pos, 2.0,
 		_get_throw_item_weight(extracted["item"], extracted["count"], extracted["meta"]))
 	if Net.mode == Net.MODE_CLIENT:
@@ -955,6 +955,9 @@ func use_slot_item(container_id: String, idx: int, from_hotbar: bool = false) ->
 			if world_manager == null:
 				status_message.emit("Здесь нельзя бросить файер", 1.2)
 				return
+			if not _has_item_release_clearance(_item_release_position()):
+				status_message.emit("Недостаточно места для броска", 1.2)
+				return
 			var lit_here: bool = _flare_lit and c_id == _flare_container and c_idx == _flare_index
 			var left: float = _flare_time_left if lit_here else -1.0
 			if inventory.consume_from_slot(c_id, c_idx, 1):
@@ -1194,17 +1197,19 @@ func _physics_process(delta: float) -> void:
 	var l_lvl: float = liq.get("level", 0.0)
 	var ground_water: bool = l_type == ChunkData.LiquidType.WATER and l_lvl > 0.12
 	if is_on_floor():
-		_jump_water_active = false
+		_jump_throw_active = false
 	if not is_on_floor():
 		velocity.y -= gravity_force * delta
 	elif not is_inventory_open and Input.is_action_just_pressed("move_jump"):
 		velocity.y = jump_velocity
-		_jump_water_active = true
-		_jump_started_in_water = ground_water
-		_jump_water_current = world_manager.water_current_at(global_position) if ground_water and world_manager else Vector3.ZERO
+		_jump_throw_active = true
 	velocity.y = clampf(velocity.y, -40.0, jump_velocity)
 	var input_dir: Vector2 = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
-	var in_water: bool = _jump_started_in_water if _jump_water_active else ground_water
+	var touching_liquid: bool = false
+	if world_manager != null and l_lvl > 0.12:
+		var liquid_surface: float = world_manager.get_liquid_surface_height(global_position, l_type, l_lvl)
+		touching_liquid = global_position.y - _get_half_height() <= liquid_surface + 0.03
+	var in_water: bool = ground_water and touching_liquid
 	var sprint_intent: bool = not is_inventory_open and Input.is_action_pressed("move_sprint") \
 		and input_dir.length_squared() > 0.01 and _action_timer <= 0.0 and not in_water
 
@@ -1248,13 +1253,13 @@ func _physics_process(delta: float) -> void:
 	if world_manager:
 		if in_water:
 			_liquid_type = ChunkData.LiquidType.WATER
-			var water_current: Vector3 = _jump_water_current if _jump_water_active else world_manager.water_current_at(global_position)
+			var water_current: Vector3 = world_manager.water_current_at(global_position)
 			current = water_current * float(mov_cfg.get("water_current_speed", 5.5))
 			if survival and survival.breaches > 0:
 				effective_speed *= float(mov_cfg.get("water_breach_speed_mult", 0.52))
 			else:
 				effective_speed *= float(mov_cfg.get("water_no_breach_speed_mult", 0.70))
-		elif l_lvl > 0.12 and l_type != ChunkData.LiquidType.WATER:
+		elif touching_liquid and l_type != ChunkData.LiquidType.WATER:
 			_liquid_type = l_type
 			if l_type == ChunkData.LiquidType.LAVA:
 				effective_speed *= float(mov_cfg.get("lava_walk_speed_mult", 0.60))
@@ -1303,6 +1308,8 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 	_knockback = _knockback.move_toward(Vector3.ZERO, 14.0 * delta)
 	var anim_vel: Vector3 = get_real_velocity()
+	if in_water:
+		world_manager.record_water_wake(global_position, Vector2(anim_vel.x, anim_vel.z))
 
 	_update_footsteps(delta, not input_dir.is_zero_approx(), is_sprinting)
 
@@ -1787,6 +1794,9 @@ func _rotate_visuals_toward(target: Vector3, delta: float) -> void:
 
 
 func drop_selected_item() -> void:
+	if _model_rig != null and not _model_rig.is_held_item_clear():
+		status_message.emit("Предмет упирается в стену", 1.2)
+		return
 	if inventory == null or world_manager == null:
 		return
 
@@ -1803,13 +1813,10 @@ func drop_selected_item() -> void:
 
 	var slot_meta: Dictionary = (slot.get("meta", {}) as Dictionary).duplicate(true)
 
-	var dir: Vector3 = -_visuals.global_transform.basis.z
-	dir.y = 0.0
-	if dir.length_squared() < 0.0001:
-		dir = Vector3.FORWARD
-	else:
-		dir = dir.normalized()
-	var spawn_pos: Vector3 = global_position + dir * 0.65 + Vector3(0.0, 0.3, 0.0)
+	var spawn_pos: Vector3 = _item_release_position()
+	if not _has_item_release_clearance(spawn_pos):
+		status_message.emit("Недостаточно места для броска", 1.2)
+		return
 
 	if item.item_type == ItemData.ItemType.FLARE:
 		var is_spent: bool = bool(slot_meta.get("spent", false)) or bool(slot_meta.get("burned", false))
@@ -1851,12 +1858,24 @@ func drop_selected_item() -> void:
 		world_manager.spawn_pickup(item, 1, spawn_pos, drop_vel, slot_meta)
 
 
+func _item_release_position() -> Vector3:
+	var forward: Vector3 = -_visuals.global_transform.basis.z
+	forward.y = 0.0
+	if forward.length_squared() < 0.0001:
+		forward = Vector3.FORWARD
+	return ThrowPlacement.shoulder_release(self, forward, _get_half_height())
+
+
+func _has_item_release_clearance(position: Vector3) -> bool:
+	var direction: Vector3 = _aim_world_pos - position
+	if Vector2(direction.x, direction.z).length_squared() < 0.0001:
+		direction = -_visuals.global_transform.basis.z
+	return ThrowPlacement.has_release_clearance(self, position, global_position, direction)
+
+
 func _drop_flare(burn_left: float = -1.0) -> void:
 	if not world_manager: return
-	var dir: Vector3 = -_visuals.global_transform.basis.z
-	dir.y = 0.0
-	dir = dir.normalized()
-	var spawn_pos: Vector3 = global_position + dir * 0.65 + Vector3(0, 0.3, 0)
+	var spawn_pos: Vector3 = _item_release_position()
 	var vel: Vector3 = _compute_throw_velocity(spawn_pos, 1.2, _flare_throw_weight)
 	world_manager.spawn_flare(spawn_pos, vel, burn_left)
 	if _model_rig: _model_rig.play_throw_swing()
@@ -2854,7 +2873,11 @@ func _compute_throw_velocity(spawn_pos: Vector3, linear_damp_val: float, item_we
 	var flight_time: float = (v_y + sqrt(v_y * v_y + 2.0 * g * drop_h)) / maxf(g, 0.1)
 	var damp_comp: float = 1.0 + linear_damp_val * flight_time * 0.35
 	var v_horiz: float = (dist / maxf(flight_time, 0.1)) * damp_comp
-	return dir * v_horiz + Vector3.UP * v_y
+	var result: Vector3 = dir * v_horiz + Vector3.UP * v_y
+	if _jump_throw_active and not is_on_floor():
+		var bonus: float = float(db.get_rpg_section("throw_ballistics").get("jump_velocity_bonus", 0.15)) if db != null else 0.15
+		result *= 1.0 + bonus
+	return result
 
 
 func _ensure_input_actions() -> void:

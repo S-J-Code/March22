@@ -59,6 +59,9 @@ const TRAPPED_MINER_EVENT := preload("res://scripts/world/trapped_miner_event.gd
 @export var liquid_material: ShaderMaterial
 const WATER_IMPACT_LIMIT: int = 8
 var _water_impacts := PackedVector4Array()
+var _wake_points := PackedVector4Array()
+var _wake_next := 0
+var _wake_delay := 0.0
 var _water_impact_index: int = 0
 var _water_splashes: Array[MeshInstance3D] = []
 var _water_splash_mesh: QuadMesh
@@ -243,6 +246,11 @@ func _ensure_audio_layer() -> void:
 
 func set_level_and_seed(lvl: int, seed_val: int) -> void:
 	_world_epoch += 1
+	if not _wake_points.is_empty():
+		_wake_points.fill(Vector4.ZERO)
+		_wake_delay = 0.0
+		if liquid_material != null:
+			liquid_material.set_shader_parameter("wake_points", _wake_points)
 	if not _water_impacts.is_empty():
 		_water_impacts.fill(Vector4.ZERO)
 		for splash in _water_splashes:
@@ -1184,10 +1192,11 @@ func _spawn_steam_burst(pos: Vector3) -> void:
 	sph.height = 0.28
 	sph.radial_segments = 6
 	sph.rings = 4
-	var mat := StandardMaterial3D.new()
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(0.82, 0.88, 0.94, 0.34)
-	mat.roughness = 0.95
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://shaders/mine_steam.gdshader")
+	mat.set_shader_parameter("burst", true)
+	fx.visible = false
+	fx.add_to_group("mine_steam")
 	sph.material = mat
 	fx.draw_pass_1 = sph
 	fx.add_to_group("ambient_fx")
@@ -1434,7 +1443,32 @@ func emit_water_impact(at: Vector3, strength: float) -> void:
 	splash.show()
 
 
+func record_water_wake(at: Vector3, motion: Vector2) -> void:
+	if liquid_material == null or _wake_delay > 0.0 or DisplayServer.get_name() == "headless":
+		return
+	var speed := motion.length()
+	if speed < 0.18:
+		return
+	if _wake_points.is_empty():
+		_wake_points.resize(6)
+	var behind := Vector2(at.x, at.z) - motion / speed * 0.13
+	_wake_points[_wake_next] = Vector4(behind.x, behind.y, 0.0, clampf(speed / 3.0, 0.2, 1.0))
+	_wake_next = (_wake_next + 1) % _wake_points.size()
+	_wake_delay = 0.14
+
+
 func _update_water_impacts(delta: float) -> void:
+	_wake_delay = maxf(0.0, _wake_delay - delta)
+	var wake_changed := false
+	for i in _wake_points.size():
+		var point := _wake_points[i]
+		if point.w <= 0.0:
+			continue
+		point.z += delta
+		_wake_points[i] = point if point.z < 0.84 else Vector4.ZERO
+		wake_changed = true
+	if wake_changed and liquid_material != null:
+		liquid_material.set_shader_parameter("wake_points", _wake_points)
 	var changed: bool = false
 	for i in range(_water_impacts.size()):
 		var impact: Vector4 = _water_impacts[i]
@@ -1453,6 +1487,14 @@ func _update_water_impacts(delta: float) -> void:
 				splash.set_instance_shader_parameter("splash_age", impact.z)
 	if changed:
 		liquid_material.set_shader_parameter("water_impacts", _water_impacts)
+
+
+func get_liquid_surface_height(world_pos: Vector3, liquid_type: int, level: float) -> float:
+	var depth: int = clampi(roundi(level * 255.0), 0, 255)
+	if liquid_type == ChunkData.LiquidType.LAVA:
+		depth = mini(depth, 145)
+	var full_depth: float = float(_world_cfg().get("water_full_depth", 1.25))
+	return get_floor_height_at(world_pos) + ChunkMesher.liquid_surface_offset(depth, full_depth)
 
 
 func peek_liquid_at(world_pos: Vector3) -> Dictionary:
@@ -2392,6 +2434,12 @@ func _get_cached_liquid(gx: int, gz: int) -> Vector2i:
 
 
 func has_grid_los(from_pos: Vector3, to_pos: Vector3) -> bool:
+	return grid_los_in_window(from_pos, to_pos, PackedByteArray(), Vector2i.ZERO, 0)
+
+
+# The visual pass can reuse its current solid window. Gameplay always reads live chunks.
+func grid_los_in_window(from_pos: Vector3, to_pos: Vector3, solid: PackedByteArray,
+		origin: Vector2i, size: int) -> bool:
 	var delta := to_pos - from_pos
 	var dist: float = Vector2(delta.x, delta.z).length()
 	if dist < 0.05:
@@ -2404,7 +2452,14 @@ func has_grid_los(from_pos: Vector3, to_pos: Vector3) -> bool:
 		if d < EDGE_SKIP or d > dist - EDGE_SKIP:
 			continue
 		var p := from_pos + delta * tt
-		if _get_cached_density(roundi(p.x), roundi(p.z)) >= ChunkData.ISO_LEVEL:
+		var gx := roundi(p.x)
+		var gz := roundi(p.z)
+		var x := gx - origin.x
+		var z := gz - origin.y
+		if x >= 0 and x < size and z >= 0 and z < size:
+			if solid[z * size + x] != 0:
+				return false
+		elif _get_cached_density(gx, gz) >= ChunkData.ISO_LEVEL:
 			return false
 	return true
 

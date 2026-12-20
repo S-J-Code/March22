@@ -259,7 +259,7 @@ func setup_local_suit_fill() -> void:
 	if not is_glb or not is_instance_valid(_model) or is_instance_valid(_local_suit_fill) \
 			or DisplayServer.get_name() == "headless":
 		return
-	# Keep the existing shadow layer and receive this light on the local body only.
+	# Keep the existing layers and isolate the light to the local suit and backpack.
 	for node in _model.find_children("*", "MeshInstance3D", true, false):
 		var mesh_instance := node as MeshInstance3D
 		mesh_instance.layers |= LOCAL_SUIT_FILL_MASK
@@ -268,11 +268,16 @@ func setup_local_suit_fill() -> void:
 				var source := mesh_instance.get_active_material(surface) as StandardMaterial3D
 				if source != null and _visor_materials.has(source):
 					_apply_local_suit_wear(mesh_instance, surface, source)
+	if is_instance_valid(_backpack_node):
+		for node in _backpack_node.find_children("*", "MeshInstance3D", true, false):
+			(node as MeshInstance3D).layers |= LOCAL_SUIT_FILL_MASK
+	var fill_config: Dictionary = GameDB.get_rpg_section("suit_fill")
+	var offset: Array = fill_config.get("offset", [-0.90, 1.55, 0.95])
 	_local_suit_fill = OmniLight3D.new()
 	_local_suit_fill.name = "LocalSuitFill"
-	_local_suit_fill.position = Vector3(-0.85, 1.72, 0.85)
+	_local_suit_fill.position = Vector3(float(offset[0]), float(offset[1]), float(offset[2]))
 	_local_suit_fill.light_color = Color(0.67, 0.76, 1.0)
-	_local_suit_fill.light_energy = 0.25
+	_local_suit_fill.light_energy = maxf(float(fill_config.get("energy", 0.52)), 0.0)
 	_local_suit_fill.omni_range = 3.0
 	_local_suit_fill.light_cull_mask = LOCAL_SUIT_FILL_MASK
 	_local_suit_fill.shadow_enabled = false

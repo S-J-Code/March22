@@ -1,4 +1,15 @@
 {
+	"visor_feedback": {
+		"hit_recovery_seconds": 0.32,
+		"hit_min_strength": 0.18,
+		"hit_max_strength": 0.55,
+		"breach_strength": 0.42,
+		"suffocation_strength": 0.72
+	},
+	"suit_fill": {
+		"energy": 0.52,
+		"offset": [-0.90, 1.55, 0.95]
+	},
 	"buffs": {
 		"adrenaline_dig_bonus": 0.35,
 		"adrenaline_duration": 60.0,
@@ -131,7 +142,7 @@
 		"stamina_per_end": 2.0,
 		"str_penalty_mitigation_min": 0.44,
 		"str_penalty_mitigation_per_lvl": 0.03,
-		"str_throw_bonus_per_lvl": 0.05,
+		"str_throw_bonus_per_lvl": 0.065,
 		"upgrade_base_cost": 20.0,
 		"upgrade_cost_growth": 1.5,
 		"weight_per_str": 1.5
@@ -205,6 +216,7 @@
 		"water_drain": 0.07
 	},
 	"throw_ballistics": {
+		"jump_velocity_bonus": 0.15,
 		"canister_full_extra_weight_kg": 5.0,
 		"heavy_arc_factor": 0.22,
 		"light_weight_threshold_kg": 0.3,

@@ -1,6 +1,8 @@
 class_name FlareVisual
 extends RefCounted
 
+const LightBudget = preload("res://scripts/world/mine_light_budget.gd")
+
 const BODY_RADIUS: float = 0.075
 const BODY_HEIGHT: float = 0.30
 const RING_RADIUS: float = 0.082
@@ -90,6 +92,7 @@ static func build_visual(
 		else:
 			light.shadow_enabled = false
 		root.add_child(light)
+		LightBudget.register_light(light, 3.0, DisplayServer.get_name() != "headless")
 
 	return {
 		"root": root,
@@ -140,9 +143,7 @@ static func apply_state(
 			marker_mat.emission_energy_multiplier = LIT_RING_EMISSION_MULT * (0.4 + 0.6 * fade_t)
 		if light != null:
 			light.visible = true
-			light.light_energy = base_energy * fade_t * flicker
-			if DisplayServer.get_name() != "headless":
-				light.shadow_enabled = true
+			LightBudget.request_energy(light, base_energy * fade_t * flicker)
 		return
 
 	if spent:
@@ -158,7 +159,7 @@ static func apply_state(
 			marker_mat.emission = LIT_RING_EMISSION
 			marker_mat.emission_energy_multiplier = SPENT_RING_EMISSION_MULT
 		if light != null:
-			light.light_energy = 0.0
+			LightBudget.request_energy(light, 0.0)
 			light.shadow_enabled = false
 			light.visible = false
 		return
@@ -175,6 +176,6 @@ static func apply_state(
 		marker_mat.emission_enabled = false
 		marker_mat.emission_energy_multiplier = 0.0
 	if light != null:
-		light.light_energy = 0.0
+		LightBudget.request_energy(light, 0.0)
 		light.shadow_enabled = false
 		light.visible = false

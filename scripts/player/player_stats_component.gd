@@ -321,7 +321,7 @@ func get_battery_drain_mult() -> float:
 func get_max_throw_distance(base_max_dist: float, item_weight_kg: float) -> float:
 	var cfg: Dictionary = _rpg()
 	var tcfg: Dictionary = _throw_cfg()
-	var str_bonus: float = float(cfg.get("str_throw_bonus_per_lvl", 0.10))
+	var str_bonus: float = float(cfg.get("str_throw_bonus_per_lvl", 0.065))
 	var light_thr: float = float(tcfg.get("light_weight_threshold_kg", 0.3))
 	var falloff: float = float(tcfg.get("weight_falloff_factor", 0.38))
 	var min_mult: float = float(tcfg.get("min_weight_dist_mult", 0.28))

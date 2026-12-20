@@ -62,6 +62,12 @@ func _check_wall_liquid() -> bool:
 	var wet := ChunkNode._wall_liquid_image(data)
 	if not is_equal_approx(wet.get_pixel(0, 8).r, 128.0 / 255.0):
 		return false
+	for level: int in [32, 128, 210, 255]:
+		data.set_liquid(0, 8, ChunkData.LiquidType.WATER, level)
+		var encoded := ChunkNode._wall_liquid_image(data, 1.6).get_pixel(0, 8).b
+		var height := lerpf(ChunkMesher.LIQUID_SKIN, 1.6, encoded)
+		if absf(height - ChunkMesher.liquid_surface_offset(level, 1.6)) > 0.004:
+			return false
 	data.set_liquid(0, 8, ChunkData.LiquidType.LAVA, 255)
 	var lava := ChunkNode._wall_liquid_image(data)
 	if lava.get_pixel(0, 8) != Color.GREEN:

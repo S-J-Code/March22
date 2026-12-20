@@ -82,7 +82,8 @@ func _batch_received(_sequence: int, _states: Array) -> void:
 
 func _pose_received(peer_id: int, _stamp: int, position: Vector3, _yaw: float, _flashlight: bool,
 		_moving: bool, _tool: int, _sneaking: bool, _battery: bool, _ore: bool, _ore_fill: float,
-		_slag: bool, _slag_fill: float, _backpack: bool, suit_powered: bool) -> void:
+		_slag: bool, _slag_fill: float, _backpack: bool, suit_powered: bool,
+		_patch_progress: float, _suit_leaking: bool) -> void:
 	if peer_id == net.multiplayer.get_unique_id():
 		return
 	received_poses += 1

@@ -57,6 +57,10 @@
 		"spot_range": 19.0
 	},
 	"laser_pistol": {
+		"stone_impact_chips": 9,
+		"stone_impact_dust": 5,
+		"metal_impact_sparks": 14,
+		"muzzle_vapor_particles": 3,
 		"bolt_speed": 42.0,
 		"combat_height": 0.5,
 		"cooldown": 0.75,

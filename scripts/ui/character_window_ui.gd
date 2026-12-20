@@ -68,6 +68,7 @@ func _fit_compact() -> void:
 		return
 	size = Vector2.ZERO
 	reset_size()
+	_recenter_if_auto()
 	_clamp_to_viewport()
 
 
@@ -103,6 +104,8 @@ func _input(event: InputEvent) -> void:
 
 func _build_layout() -> void:
 	tabs = TabContainer.new()
+	tabs.use_hidden_tabs_for_min_size = false
+	tabs.tab_changed.connect(func(_index: int) -> void: _fit_compact.call_deferred())
 	tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	content_box.add_child(tabs)
@@ -124,6 +127,14 @@ func _build_layout() -> void:
 	st_tab.add_theme_constant_override("margin_bottom", 8)
 	tabs.add_child(st_tab)
 	_build_stats_tab(st_tab)
+	GameDB.locale_changed.connect(_localize_tabs)
+	_localize_tabs(GameDB.current_locale)
+
+
+func _localize_tabs(_locale: String) -> void:
+	set_title(GameDB.t("TAL_TITLE"))
+	tabs.set_tab_title(0, GameDB.t("TAL_INVENTORY"))
+	tabs.set_tab_title(1, GameDB.t("TAL_TAB"))
 
 
 # ══════════════════════════════════════════════════════════════
@@ -456,6 +467,7 @@ func bind_stats(st: PlayerStatsComponent) -> void:
 		return
 	if not stats.stats_changed.is_connected(_on_stats_changed):
 		stats.stats_changed.connect(_on_stats_changed)
+	talent_panel.reset()
 	_refresh_all()
 
 
@@ -516,9 +528,6 @@ func _do_refresh_all() -> void:
 	_weight_bar.value = clampf(float(enc["ratio"]) * 100.0, 0.0, 150.0)
 	_weight_bar.modulate = enc["color"] as Color
 	_weight_card.tooltip_text = str(enc["tooltip"])
-
-	if stats:
-		talent_panel.refresh()
 
 
 func show_stats_tab() -> void:

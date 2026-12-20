@@ -1487,6 +1487,7 @@ func _load_mine_level(level_num: int, load_generation: int) -> void:
 		world.warmup_wall_dust(cam)
 		GoreFX.warmup(world, cam)
 		ExplosionFX.warmup(world, cam)
+		LaserBolt.warmup(world, cam)
 		player.status_message.emit("Уровень %d (сид %d)" % [level_num, lvl_seed], 2.2)
 
 	if Net.mode == Net.MODE_CLIENT:

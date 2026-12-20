@@ -9,6 +9,8 @@ const SHADOW_QUALITY: Array[int] = [1, 2, 3, 4]
 static var preset: int = 2
 static var render_scale: float = 1.0
 static var vsync: bool = true
+static var exposure_compensation: float = 0.0
+static var selected_custom: String = ""
 static var custom_presets: Dictionary = {}
 static var _loaded: bool = false
 
@@ -23,6 +25,8 @@ static func load_settings() -> void:
 	preset = clampi(int(config.get_value("graphics", "preset", 2)), 0, 3)
 	render_scale = clampf(float(config.get_value("graphics", "scale", SCALES[preset])), 0.5, 1.0)
 	vsync = bool(config.get_value("graphics", "vsync", true))
+	exposure_compensation = clampf(float(config.get_value("graphics", "exposure_compensation", 0.0)), -0.5, 0.5)
+	selected_custom = str(config.get_value("graphics", "selected_custom", ""))
 	if config.has_section("presets"):
 		for key in config.get_section_keys("presets"):
 			custom_presets[key] = config.get_value("presets", key)
@@ -31,6 +35,24 @@ static func load_settings() -> void:
 static func select_preset(index: int) -> void:
 	preset = clampi(index, 0, 3)
 	render_scale = SCALES[preset]
+	selected_custom = ""
+
+
+static func snapshot() -> Dictionary:
+	return {"preset": preset, "scale": render_scale, "vsync": vsync,
+		"exposure": exposure_compensation, "custom": selected_custom}
+
+
+static func restore(values: Dictionary) -> void:
+	preset = clampi(int(values.get("preset", 2)), 0, 3)
+	render_scale = clampf(float(values.get("scale", 1.0)), 0.5, 1.0)
+	vsync = bool(values.get("vsync", true))
+	exposure_compensation = clampf(float(values.get("exposure", 0.0)), -0.5, 0.5)
+	selected_custom = str(values.get("custom", ""))
+
+
+static func calibrated_exposure(base: float) -> float:
+	return base * pow(2.0, clampf(exposure_compensation, -0.5, 0.5))
 
 
 static func save_settings() -> Error:
@@ -38,6 +60,8 @@ static func save_settings() -> Error:
 	config.set_value("graphics", "preset", preset)
 	config.set_value("graphics", "scale", render_scale)
 	config.set_value("graphics", "vsync", vsync)
+	config.set_value("graphics", "exposure_compensation", exposure_compensation)
+	config.set_value("graphics", "selected_custom", selected_custom)
 	for key in custom_presets:
 		config.set_value("presets", str(key), custom_presets[key])
 	return config.save(PATH)
@@ -47,15 +71,26 @@ static func store_preset(preset_name: String) -> Error:
 	var clean_name: String = preset_name.strip_edges()
 	if clean_name.is_empty() or clean_name in PRESETS or clean_name.contains("/") or clean_name.contains("[") or clean_name.contains("]"):
 		return ERR_INVALID_PARAMETER
-	custom_presets[clean_name] = {"preset": preset, "scale": render_scale, "vsync": vsync}
-	return save_settings()
+	var previous: Variant = custom_presets.get(clean_name)
+	var previous_selected := selected_custom
+	custom_presets[clean_name] = snapshot()
+	selected_custom = clean_name
+	var result := save_settings()
+	if result != OK:
+		if previous == null:
+			custom_presets.erase(clean_name)
+		else:
+			custom_presets[clean_name] = previous
+		selected_custom = previous_selected
+	return result
 
 
 static func select_custom(preset_name: String) -> void:
+	if not custom_presets.has(preset_name):
+		return
 	var values: Dictionary = custom_presets.get(preset_name, {})
-	preset = clampi(int(values.get("preset", 2)), 0, 3)
-	render_scale = clampf(float(values.get("scale", 1.0)), 0.5, 1.0)
-	vsync = bool(values.get("vsync", true))
+	restore(values)
+	selected_custom = preset_name
 
 
 static func apply_viewport(viewport: Viewport) -> void:
@@ -78,10 +113,10 @@ static func apply_environment(env: Environment) -> void:
 	env.ssr_max_steps = maxi(1, REFLECTION_STEPS[preset])
 
 
-static func apply_fog_budget(env: Environment) -> void:
+static func apply_fog_budget(env: Environment, requested_length: float) -> void:
 	if env == null:
 		return
-	env.volumetric_fog_length = minf(env.volumetric_fog_length, FOG_LENGTHS[preset])
+	env.volumetric_fog_length = minf(requested_length, FOG_LENGTHS[preset])
 	env.volumetric_fog_enabled = preset > 0
 
 
@@ -96,4 +131,4 @@ static func apply_live(viewport: Viewport) -> void:
 		if atmosphere != null and atmosphere.has_method("refresh_graphics"):
 			atmosphere.call("refresh_graphics")
 		else:
-			apply_fog_budget(env)
+			apply_fog_budget(env, env.volumetric_fog_length)

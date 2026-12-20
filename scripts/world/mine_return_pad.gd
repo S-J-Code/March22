@@ -10,6 +10,8 @@ func _ready() -> void:
 	collision_layer = 8  # Layer 4: Interactables
 	collision_mask = 0
 	add_to_group("base_stations")
+	add_to_group("points_of_interest")
+	visible = false
 	_build_visuals()
 
 

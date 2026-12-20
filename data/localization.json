@@ -1,4 +1,5 @@
 {
+	"UI_EXPOSURE": {"ru":"Экспозиция","en":"Exposure"},
 	"UI_LANGUAGE": {"ru":"Язык","en":"Language"},
 	"UI_GRAPHICS": {"ru":"Графика","en":"Graphics"},
 	"UI_QUALITY": {"ru":"Качество","en":"Quality"},
@@ -38,6 +39,46 @@
 	"ITEM_BACKPACK_EXOFRAME_HINT": {"ru":"Нужна специализация Силы. T — усиление.","en":"Requires Strength specialization. T — boost."},
 	"ITEM_BACKPACK_EXOFRAME_SHORT": {"ru":"Усиленный грузовой рюкзак.","en":"Powered cargo backpack."},
 	"ITEM_BACKPACK_EXOFRAME_DETAIL": {"ru":"Увеличивает грузоподъёмность. Потребляет больше энергии в движении.","en":"Increases load capacity. Consumes more power when moving."},
+	"TAL_INVENTORY": {"ru":"Инвентарь","en":"Inventory"},
+	"TAL_MODE": {"ru":"Режим","en":"Mode"},
+	"TAL_BASE": {"ru":"База","en":"Base"},
+	"TAL_FIELD": {"ru":"Рейд","en":"Raid"},
+	"TAL_FREE": {"ru":"Свободно","en":"Free"},
+	"TAL_INVESTED": {"ru":"Вложено","en":"Invested"},
+	"TAL_DRAFT": {"ru":"План","en":"Plan"},
+	"TAL_EARNED": {"ru":"За рейд","en":"This raid"},
+	"TAL_RANK": {"ru":"Ранг %d","en":"Rank %d"},
+	"TAL_TO_RANK": {"ru":"До ранга %d ещё %s XP","en":"Rank %d in %s XP"},
+	"TAL_MAX": {"ru":"Достигнут предел ветки","en":"Branch maxed out"},
+	"TAL_FROM": {"ru":"с ранга %d","en":"from rank %d"},
+	"TAL_REACHED": {"ru":"ранг достигнут","en":"rank reached"},
+	"TAL_PREVIEW": {"ru":"Параметры с учётом плана","en":"Planned attributes"},
+	"TAL_CURRENT": {"ru":"Параметры персонажа","en":"Current attributes"},
+	"TAL_AT": {"ru":"На ранге %d","en":"At rank %d"},
+	"TAL_PENALTY": {"ru":"Штрафы −%.0f%%","en":"Penalties −%.0f%%"},
+	"TAL_REGEN": {"ru":"Восстановление +%.0f%%","en":"Recovery +%.0f%%"},
+	"TAL_AFTER_APPLY": {"ru":"после подтверждения","en":"on confirmation"},
+	"TAL_ACTIVE": {"ru":"активен","en":"active"},
+	"TAL_NEED": {"ru":"нужно %s XP","en":"%s XP needed"},
+	"TAL_FOR": {"ru":"Для %s XP","en":"For %s XP"},
+	"TAL_TO_GOAL": {"ru":"До порога","en":"To threshold"},
+	"TAL_SUPPORT": {"ru":"Добавить недостающее","en":"Add missing XP"},
+	"TAL_LOW": {"ru":"Не хватает %s XP.","en":"Short by %s XP."},
+	"TAL_BUDGET": {"ru":"Превышен общий предел вложений.","en":"Investment limit exceeded."},
+	"TAL_LIMIT": {"ru":"Предел ветки сейчас %s XP. Добавьте недостающее в другие ветки.","en":"Current branch limit is %s XP. Add the missing XP to the other branches."},
+	"TAL_DEATH": {"ru":"Если погибнете","en":"If you die"},
+	"TAL_PLANNED": {"ru":"По плану","en":"Planned"},
+	"TAL_LOSSES": {"ru":"−%s свободных · −%s вложенных","en":"−%s free · −%s invested"},
+	"TAL_OFF": {"ru":"%s отключится","en":"%s will deactivate"},
+	"TAL_STAYS": {"ru":"Перк после смерти — %s","en":"Perk after death — %s"},
+	"TAL_NONE": {"ru":"нет","en":"none"},
+	"TAL_RATE": {"ru":"Опыт за действия","en":"Action XP"},
+	"TAL_DEPTH": {"ru":"Шахта · %d","en":"Mine · %d"},
+	"TAL_SURFACE": {"ru":"Поверхность","en":"Surface"},
+	"TAL_DEEPER": {"ru":"Нужна большая глубина","en":"Go deeper to earn XP"},
+	"TAL_READ_ONLY": {"ru":"Распределение доступно на базе.","en":"Allocate XP at base."},
+	"TAL_CHARGE": {"ru":"Заряд −%d%%.","en":"Charge −%d%%."},
+	"TAL_BAD_AMOUNT": {"ru":"Введите положительное число с точностью до 0,001 XP.","en":"Enter a positive amount with up to three decimal places."},
 	"TAL_TAB": {"ru":"Таланты","en":"Talents"},
 	"TAL_STR": {"ru":"Сила","en":"Strength"},
 	"TAL_AGI": {"ru":"Ловкость","en":"Agility"},
@@ -46,7 +87,7 @@
 	"TAL_ECHO": {"ru":"Эхолокация","en":"Echolocation"},
 	"TAL_CRAFT": {"ru":"Полевая мастерская","en":"Field workshop"},
 	"TAL_NEXT": {"ru":"До порога + поддержка","en":"Threshold + support"},
-	"TAL_UNDO": {"ru":"Сбросить план","en":"Reset plan"},
+	"TAL_UNDO": {"ru":"Отменить","en":"Undo"},
 	"TAL_APPLY": {"ru":"Применить","en":"Apply"},
 	"TAL_INVALID": {"ru":"Проверьте бюджет и баланс. В каждой другой ветке нужно %s XP.","en":"Check funds and budget. Each other branch needs %s XP."},
 	"TAL_STATUS": {"ru":"Свободно  %s XP      Вложено  %s / %d      За рейд  %s XP","en":"Free  %s XP      Invested  %s / %d      Raid  %s XP"},
@@ -264,7 +305,7 @@
 		"ru": "Подходит для изготовления заплаток и баллонов O2."
 	},
 	"ITEM_BAT_WING_NAME": {
-		"en": "",
+		"en": "Wing membrane",
 		"ru": "Перепонка крыла"
 	},
 	"ITEM_BAT_WING_SHORT": {
@@ -317,7 +358,7 @@
 		"ru": "Выберите в хотбаре и нажмите ЛКМ для броска."
 	},
 	"ITEM_FLARE_NAME": {
-		"en": "",
+		"en": "Flare",
 		"ru": "Файер"
 	},
 	"ITEM_FLARE_SHORT": {
@@ -397,7 +438,7 @@
 		"ru": "Используется на Верстаке для крафта и ремонта костюма."
 	},
 	"ITEM_MITE_CHITIN_NAME": {
-		"en": "",
+		"en": "Mite chitin",
 		"ru": "Хитин клеща"
 	},
 	"ITEM_MITE_CHITIN_SHORT": {
@@ -493,7 +534,7 @@
 		"ru": "Выберите в хотбаре (ЛКМ, 1.5 сек) или нажмите «Использовать» через ПКМ."
 	},
 	"ITEM_PATCH_KIT_NAME": {
-		"en": "",
+		"en": "Suit patch",
 		"ru": "Заплатка костюма"
 	},
 	"ITEM_PATCH_KIT_SHORT": {

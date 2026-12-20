@@ -10,10 +10,12 @@ var _graphics: PanelContainer
 var _preset_option: OptionButton
 var _scale_slider: HSlider
 var _scale_label: Label
+var _exposure_slider: HSlider
+var _exposure_label: Label
 var _vsync_check: CheckBox
 var _status: Label
 var _preset_name: LineEdit
-var _previous: Vector3
+var _previous: Dictionary = {}
 var _standalone_graphics: bool = false
 var _language: OptionButton
 
@@ -115,6 +117,7 @@ func _refresh_language(locale: String) -> void:
 			control.set("placeholder_text", GameDB.t(str(control.get_meta("placeholder_key"))))
 	_language.select(1 if locale == "en" else 0)
 	_update_scale_label()
+	_update_exposure_label()
 	_status.text = ""
 	for control in _center.find_children("*", "Control", true, false):
 		if control.has_meta("translation_key"):
@@ -174,11 +177,20 @@ func _build_graphics() -> void:
 	_scale_slider.step = 0.05
 	column.add_child(_scale_slider)
 	_scale_slider.value_changed.connect(_change_scale)
+	_exposure_label = Label.new()
+	column.add_child(_exposure_label)
+	_exposure_slider = HSlider.new()
+	_exposure_slider.min_value = -0.5
+	_exposure_slider.max_value = 0.5
+	_exposure_slider.step = 0.1
+	column.add_child(_exposure_slider)
+	_exposure_slider.value_changed.connect(_change_exposure)
 	_vsync_check = CheckBox.new()
 	_translate(_vsync_check, "UI_VSYNC")
 	column.add_child(_vsync_check)
 	_vsync_check.toggled.connect(func(value: bool) -> void:
 		GraphicsSettings.vsync = value
+		_clear_custom_selection()
 		GraphicsSettings.apply_viewport(get_viewport())
 	)
 	_status = Label.new()
@@ -206,11 +218,13 @@ func _build_graphics() -> void:
 func _open_graphics() -> void:
 	GraphicsSettings.load_settings()
 	_refresh_presets()
-	_previous = Vector3(GraphicsSettings.preset, GraphicsSettings.render_scale, float(GraphicsSettings.vsync))
-	_preset_option.select(GraphicsSettings.preset)
+	_previous = GraphicsSettings.snapshot()
+	_select_current_option()
 	_scale_slider.set_value_no_signal(GraphicsSettings.render_scale)
+	_exposure_slider.set_value_no_signal(GraphicsSettings.exposure_compensation)
 	_vsync_check.set_pressed_no_signal(GraphicsSettings.vsync)
 	_update_scale_label()
+	_update_exposure_label()
 	_status.text = ""
 	_center.hide()
 	_graphics.show()
@@ -230,7 +244,9 @@ func _select_graphics_preset(index: int) -> void:
 		GraphicsSettings.select_custom(_preset_option.get_item_text(index))
 	_vsync_check.set_pressed_no_signal(GraphicsSettings.vsync)
 	_scale_slider.set_value_no_signal(GraphicsSettings.render_scale)
+	_exposure_slider.set_value_no_signal(GraphicsSettings.exposure_compensation)
 	_update_scale_label()
+	_update_exposure_label()
 	GraphicsSettings.apply_live(get_viewport())
 	_status.text = GameDB.t("UI_SETTINGS_APPLIED")
 
@@ -248,9 +264,9 @@ func _refresh_presets() -> void:
 func _store_preset() -> void:
 	var result: Error = GraphicsSettings.store_preset(_preset_name.text)
 	if result == OK:
-		_previous = Vector3(GraphicsSettings.preset, GraphicsSettings.render_scale, float(GraphicsSettings.vsync))
+		_previous = GraphicsSettings.snapshot()
 		_refresh_presets()
-		_preset_option.select(_preset_option.item_count - 1)
+		_select_current_option()
 		_status.text = GameDB.t("UI_PRESET_SAVED")
 	else:
 		_status.text = GameDB.t("UI_PRESET_FAILED")
@@ -258,6 +274,7 @@ func _store_preset() -> void:
 
 func _change_scale(value: float) -> void:
 	GraphicsSettings.render_scale = value
+	_clear_custom_selection()
 	_update_scale_label()
 	GraphicsSettings.apply_viewport(get_viewport())
 	_status.text = GameDB.t("UI_SETTINGS_APPLIED")
@@ -267,19 +284,43 @@ func _update_scale_label() -> void:
 	_scale_label.text = "%s  %d%%" % [GameDB.t("UI_SCALE"), roundi(GraphicsSettings.render_scale * 100.0)]
 
 
+func _update_exposure_label() -> void:
+	if _exposure_label != null:
+		_exposure_label.text = "%s  %+.1f EV" % [GameDB.t("UI_EXPOSURE"), GraphicsSettings.exposure_compensation]
+
+
+func _change_exposure(value: float) -> void:
+	GraphicsSettings.exposure_compensation = value
+	_clear_custom_selection()
+	_update_exposure_label()
+	GraphicsSettings.apply_live(get_viewport())
+	_status.text = GameDB.t("UI_SETTINGS_APPLIED")
+
+
+func _select_current_option() -> void:
+	for index in range(_preset_option.item_count):
+		if not GraphicsSettings.selected_custom.is_empty() and _preset_option.get_item_text(index) == GraphicsSettings.selected_custom:
+			_preset_option.select(index)
+			return
+	_preset_option.select(GraphicsSettings.preset)
+
+
+func _clear_custom_selection() -> void:
+	GraphicsSettings.selected_custom = ""
+	_select_current_option()
+
+
 func _save_graphics() -> void:
 	var result: Error = GraphicsSettings.save_settings()
 	if result == OK:
-		_previous = Vector3(GraphicsSettings.preset, GraphicsSettings.render_scale, float(GraphicsSettings.vsync))
+		_previous = GraphicsSettings.snapshot()
 	_status.text = GameDB.t("UI_SETTINGS_SAVED" if result == OK else "UI_SETTINGS_FAILED")
 
 
 func close_graphics() -> void:
 	if not _graphics.visible:
 		return
-	GraphicsSettings.preset = int(_previous.x)
-	GraphicsSettings.render_scale = _previous.y
-	GraphicsSettings.vsync = _previous.z > 0.5
+	GraphicsSettings.restore(_previous)
 	GraphicsSettings.apply_live(get_viewport())
 	_graphics.hide()
 	_center.show()

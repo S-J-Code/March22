@@ -1,5 +1,6 @@
 # T-54.9: Host-authoritative drop and pickup transaction handlers.
 extends RefCounted
+const ThrowPlacement = preload("res://scripts/player/throw_placement.gd")
 
 func handle_drop_requested(main, peer_id: int, item_id: String, count: int, meta: Dictionary, pos: Vector3, velocity: Vector3, request_id: int) -> void:
 	if Net.mode != Net.MODE_HOST or main.world_manager == null or not is_instance_valid(main.world_manager):
@@ -16,6 +17,13 @@ func handle_drop_requested(main, peer_id: int, item_id: String, count: int, meta
 		var avatars: Dictionary = main.network_player_spawner.get("avatars_by_peer")
 		avatar = avatars.get(peer_id) as Node3D
 	if avatar == null or not is_instance_valid(avatar) or main._get_network_actor_position(peer_id).distance_to(pos) > 3.2:
+		Net.complete_drop_request(peer_id, request_id, false)
+		return
+	if not ThrowPlacement.is_reachable(avatar, pos, main._get_network_actor_position(peer_id)):
+		Net.complete_drop_request(peer_id, request_id, false)
+		return
+	if Vector2(velocity.x, velocity.z).length_squared() > 0.01 and not ThrowPlacement.has_release_clearance(
+			avatar, pos, main._get_network_actor_position(peer_id), velocity):
 		Net.complete_drop_request(peer_id, request_id, false)
 		return
 	var db: Node = main.get_tree().root.get_node_or_null("GameDB")
@@ -42,6 +50,11 @@ func handle_flare_drop_requested(main, peer_id: int, pos: Vector3, velocity: Vec
 		var avatars: Dictionary = main.network_player_spawner.get("avatars_by_peer")
 		avatar = avatars.get(peer_id) as Node3D
 	if avatar == null or not is_instance_valid(avatar) or main._get_network_actor_position(peer_id).distance_to(pos) > 3.2:
+		return
+	if not ThrowPlacement.is_reachable(avatar, pos, main._get_network_actor_position(peer_id)):
+		return
+	if Vector2(velocity.x, velocity.z).length_squared() > 0.01 and not ThrowPlacement.has_release_clearance(
+			avatar, pos, main._get_network_actor_position(peer_id), velocity):
 		return
 	main.world_manager.spawn_flare(pos, velocity, burn_left, lit)
 

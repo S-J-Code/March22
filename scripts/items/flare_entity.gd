@@ -1,4 +1,6 @@
 class_name FlareEntity extends RigidBody3D
+
+const LightBudget = preload("res://scripts/world/mine_light_budget.gd")
 # Бросаемый файер: после затухания гасит OmniLight3D (бюджет источников света),
 # замораживает физику и остаётся лежать на полу как маркер пройденного тоннеля.
 
@@ -36,6 +38,7 @@ func _on_body_entered(_body: Node) -> void:
 
 
 func _init() -> void:
+	continuous_cd = true
 	collision_layer = 8   # Pickups (бит 3)
 	collision_mask = 3    # WorldWalls + Floor (биты 0, 1)
 	linear_damp = 1.2
@@ -123,7 +126,7 @@ func _update_flicker() -> void:
 		# Flicker phase is derived from the host-synchronized remaining burn time.
 		var flicker: float = 0.8 + 0.2 * sin(_time_left * 4.0)
 		if _light:
-			_light.light_energy = _base_energy * t * flicker
+			LightBudget.request_energy(_light, _base_energy * t * flicker)
 		if _body_mat:
 			_body_mat.emission_energy_multiplier = 4.0 * t * flicker
 

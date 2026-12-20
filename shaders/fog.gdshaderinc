@@ -1,7 +1,7 @@
 // Общий код тумана войны. Подключается через #include.
 global uniform vec3 player_world_pos;
 global uniform sampler2D fog_tex;
-global uniform vec4 fog_params; // xy = мировая клетка текселя (0,0), z = размер
+global uniform vec4 fog_params; // xy = мировая клетка текселя (0,0), z = размер, w = дальность пара
 
 // Ручная билинейная выборка (не зависит от фильтра глобальной текстуры).
 // Возвращает vec2(R = LOS игрока, G = свет ракет).

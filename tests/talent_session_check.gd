@@ -46,6 +46,22 @@ func _run() -> void:
 	var panel: Variant = game.character_window.talent_panel
 	panel._add(true)
 	assert(panel.plan[0] == 20000)
+	# Example from docs/PLAYER_TALENTS.html. Strength needs 10 XP in Agility.
+	s.load_save_data({"schema_version":2, "invested":[960000,310000,400000], "free_milli":150000})
+	panel.reset()
+	panel._add(true)
+	assert(panel.plan == s.invested and panel.confirm.disabled)
+	panel._increase(0, true)
+	assert(panel.plan == [1000000,320000,400000] and s.free_milli == 150000)
+	assert(panel.status.text == "100 XP" and panel.values[3].text == "+50 XP")
+	assert(panel.risk.text.count("\n") == 1 and panel.risk.text.contains("430"))
+	assert(panel.detail.text.contains(db.t("TAL_AFTER_APPLY")))
+	panel.undo.pressed.emit()
+	assert(panel.plan == s.invested and panel.confirm.disabled)
+	panel.amount.text = "0,001"
+	panel._add(false)
+	assert(panel.plan[0] == 960001)
+	s.load_save_data({"xp":1700})
 	panel.reset()
 	game.character_window.close_window()
 	s.allocation_requested.emit([1000000, 320000, 320000], s.revision)
@@ -76,6 +92,9 @@ func _run() -> void:
 	game.talents._process(1.1)
 	assert(s.cooldown_until > Time.get_ticks_msec())
 	s.load_save_data({"schema_version":2,"invested":[320000,320000,1000000]})
+	panel.reset()
+	assert(panel.selected == 2 and panel.recipes.visible and not panel.controls.visible)
+	assert(panel.zone_picker.disabled and panel.confirm.disabled)
 	inv.clear_all_slots()
 	inv.add_item(db.make_item_data("torn_cloth"), 3)
 	inv.add_item(db.make_item_data("bat_wing"), 6)
@@ -98,7 +117,11 @@ func _lan(host: bool, port: int) -> void:
 	net.local_uuid = "12345678-1234-4123-8123-123456789ab1" if host else "12345678-1234-4123-8123-123456789ab2"
 	net.connection_status_changed.connect(func(status: String) -> void: print(status))
 	if host:
-		game.save_manager.guest_profiles["12345678-1234-4123-8123-123456789ab2"] = {"player_stats":{"xp":1700}}
+		game.save_manager.guest_profiles["12345678-1234-4123-8123-123456789ab2"] = {"player_stats":{"schema_version":2, "invested":[0,0,0], "free_milli":1700000, "earned_milli":1700000, "revision":0}}
+		net.handshake_succeeded.connect(func(peer: int) -> void:
+			var id: String = net.talent_uuid(peer)
+			net.send_talents(peer, game.save_manager.guest_profiles[id].player_stats, "xp")
+		)
 	var err: int = net.host_session(port) if host else net.join_session("127.0.0.1", port)
 	assert(err == OK)
 	var phase := 0
@@ -113,10 +136,8 @@ func _lan(host: bool, port: int) -> void:
 			var peer: int = net.handshake_peers.keys()[0]
 			var uuid: String = net.talent_uuid(peer)
 			if phase == 0:
-				game.save_manager.guest_profiles[uuid] = {"player_stats":{"xp":1700}}
-				net.send_talents(peer, {"xp":1700}, "xp")
 				phase = 1
-			elif phase == 1 and game.save_manager.guest_profiles[uuid].player_stats.get("revision",0) == 1:
+			if phase == 1 and game.save_manager.guest_profiles[uuid].player_stats.get("revision",0) == 1:
 				game.current_location = 2
 				game.current_level = 5
 				game.talents.enter_area()

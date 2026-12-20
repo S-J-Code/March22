@@ -9,6 +9,7 @@ signal player_died()
 signal talent_hit()
 signal environment_changed(kind: int, drain_mult: float)
 signal contamination_changed(value: float)
+signal suit_hit(integrity_lost: float, new_breach: bool)
 
 enum EnvKind { BASE_HUB, BASE_YARD, SURFACE, MINE }
 
@@ -386,6 +387,7 @@ func take_suit_hit(integrity_damage: float, add_breach: bool = true) -> void:
 	if is_dead:
 		return
 
+	var integrity_before := integrity
 	integrity = maxf(integrity - integrity_damage, 0.0)
 	_announce_hurt_noise()
 
@@ -406,7 +408,17 @@ func take_suit_hit(integrity_damage: float, add_breach: bool = true) -> void:
 	if SoundManager.instance != null:
 		SoundManager.instance.play_2d("suit_breach" if new_breach else "suit_hit", -6.0, 0.06, 120)
 
+	var lost := integrity_before - integrity
+	if lost > 0.0 or new_breach:
+		suit_hit.emit(lost, new_breach)
 	stats_changed.emit()
+
+
+func get_suffocation_progress() -> float:
+	if is_dead or safe_zone or oxygen > 0.0:
+		return 0.0
+	var grace := float(_surv_cfg().get("suffocation_grace_sec", SUFFOCATION_GRACE))
+	return clampf(suffocation_timer / maxf(grace, 0.01), 0.0, 1.0)
 
 
 func patch_breach() -> bool:

@@ -1,5 +1,7 @@
 class_name AtmosphereController extends Node3D
 const GraphicsSettings = preload("res://scripts/ui/graphics_settings.gd")
+const RenderQuality = preload("res://scripts/world/mine_render_quality.gd")
+const VisualAdaptation = preload("res://scripts/world/visual_adaptation.gd")
 # ПК-атмосфера (Forward+): тонмаппинг AgX, SSAO, SSIL, объёмный туман по биомам,
 # процедурная линза-проектор для фонарика и биомная взвесь в воздухе вокруг игрока.
 
@@ -25,31 +27,28 @@ var _air_wake_velocity := Vector2.ZERO
 var _current_level: int = -1
 var _local_mist: FogVolume
 var _mist_material: ShaderMaterial
-const MIST_SHADER_CODE: String = """
-shader_type fog;
-uniform sampler3D density_noise : repeat_enable, filter_linear;
-uniform vec4 mist_color : source_color = vec4(0.42, 0.45, 0.50, 1.0);
-uniform float mist_density = 0.025;
-void fog() {
-	// World-space advection keeps clouds continuous when the volume is recentered.
-	vec3 flow = vec3(0.18, 0.015, 0.09) * TIME;
-	vec3 sample_pos = (WORLD_POSITION - flow) * vec3(0.085, 0.22, 0.085);
-	float cloud = texture(density_noise, sample_pos).r;
-	float shape = smoothstep(0.24, 0.76, cloud);
-	vec3 edge = abs(UVW * 2.0 - 1.0);
-	float border = 1.0 - smoothstep(0.55, 1.0, max(edge.x, edge.z));
-	float height = smoothstep(0.0, 0.16, UVW.y) * (1.0 - smoothstep(0.32, 0.90, UVW.y));
-	DENSITY = mist_density * shape * border * height;
-	ALBEDO = mist_color.rgb;
-	EMISSION = vec3(0.0);
-}
-"""
+const MIST_GRID_SIZE: int = 23
+const MIST_GRID_STEP: int = 2
+var _mist_image: Image
+var _mist_terrain: ImageTexture
+var _mist_center := Vector2.INF
+var _mist_sample_left: float = 0.0
+var _mist_world: WorldManager
+var _mist_wake := Vector2.ZERO
+var _mist_settings: Dictionary = {}
 var _grade_target := Vector4(1.05, 1.06, 0.98, 0.55)
 var _grade_current := Vector4(1.05, 1.06, 0.98, 0.55)
+var _adaptation: float = 0.0
+var _adaptation_target: float = 0.0
+var _adaptation_sample_left: float = 0.0
+var _adaptation_settings: Dictionary = {}
+var _weather_fog_length: float = 65.0
 
 
 func setup(world_env: WorldEnvironment, player_node: Node3D) -> void:
 	var started := Time.get_ticks_msec()
+	_adaptation_settings = GameDB.get_world_global().get("visual_adaptation", {}) as Dictionary
+	_mist_settings = GameDB.get_world_global().get("local_mist", {}) as Dictionary
 	_player = player_node
 	# Сцена может дать общий ресурс Environment — работаем на копии, чтобы не портить .tscn.
 	if world_env != null and world_env.environment != null:
@@ -153,18 +152,23 @@ func apply_level(level_num: int) -> void:
 	_update_air_particles_for_level(level_num)
 	_update_local_mist(level_num)
 	GraphicsSettings.apply_environment(_env)
-	GraphicsSettings.apply_fog_budget(_env)
+	GraphicsSettings.apply_fog_budget(_env, _env.volumetric_fog_length)
 
 
 func refresh_graphics() -> void:
+	if _env == null:
+		return
 	GraphicsSettings.apply_environment(_env)
+	_update_grade(0.0)
 	if _current_level >= 0:
 		apply_level(_current_level)
 	elif _current_level == -2:
 		_env.volumetric_fog_length = 65.0
-		GraphicsSettings.apply_fog_budget(_env)
+		GraphicsSettings.apply_fog_budget(_env, 65.0)
 	else:
-		GraphicsSettings.apply_fog_budget(_env)
+		GraphicsSettings.apply_fog_budget(_env, _weather_fog_length)
+	if is_instance_valid(_local_mist):
+		_local_mist.visible = _current_level > 0 and GraphicsSettings.preset > 0
 
 
 func apply_surface(resonance: int = 0) -> void:
@@ -181,6 +185,7 @@ func apply_surface(resonance: int = 0) -> void:
 		_env.volumetric_fog_emission_energy = 0.18 * r_t
 		_env.volumetric_fog_anisotropy = 0.42
 		_env.volumetric_fog_length = 65.0
+		GraphicsSettings.apply_fog_budget(_env, 65.0)
 	_update_air_particles_for_level(0)
 	_update_local_mist(0)
 
@@ -207,8 +212,8 @@ func apply_weather_state(fog_density: float, sun_energy: float, resonance: int, 
 		_env.volumetric_fog_emission = Color(0.08, 0.02, 0.03) * r_t
 		_env.volumetric_fog_emission_energy = 0.18 * r_t
 		_env.volumetric_fog_anisotropy = 0.42
-		_env.volumetric_fog_length = clampf(65.0 - d * 900.0, 25.0, 65.0)
-		GraphicsSettings.apply_fog_budget(_env)
+		_weather_fog_length = clampf(65.0 - d * 900.0, 25.0, 65.0)
+		GraphicsSettings.apply_fog_budget(_env, _weather_fog_length)
 		# Окружающий свет темнеет вместе с солнцем и багровеет с Резонансом.
 		_env.ambient_light_color = Color(0.11, 0.13, 0.17).lerp(Color(0.22, 0.09, 0.12), r_t)
 		_env.ambient_light_energy = 0.58 * clampf(sun_energy / 1.25, 0.35, 1.1)
@@ -217,8 +222,7 @@ func apply_weather_state(fog_density: float, sun_energy: float, resonance: int, 
 		sun.light_color = Color(0.62, 0.72, 0.88).lerp(Color(0.86, 0.30, 0.38), r_t * 0.85)
 
 
-# Exposure, contrast, saturation, glow intensity. No adaptive exposure:
-# darkness must not become brighter simply because the flashlight is switched off.
+# Exposure, contrast, saturation and glow intensity by location.
 static func _biome_grade(level_num: int) -> Vector4:
 	match level_num:
 		0: return Vector4(1.05, 1.04, 0.98, 0.48)
@@ -239,7 +243,8 @@ func _update_grade(delta: float) -> void:
 	if _env == null:
 		return
 	_grade_current = _grade_current.lerp(_grade_target, 1.0 - exp(-delta * 3.0))
-	_env.tonemap_exposure = _grade_current.x
+	_env.tonemap_exposure = VisualAdaptation.exposure(GraphicsSettings.calibrated_exposure(_grade_current.x), _adaptation,
+		float(_adaptation_settings.get("max_darkening_stops", 0.18)))
 	_env.adjustment_contrast = _grade_current.y
 	_env.adjustment_saturation = _grade_current.z
 	_env.glow_intensity = _grade_current.w
@@ -429,6 +434,7 @@ func _update_air_particles_for_level(level_num: int) -> void:
 		_air_particles.emitting = false
 		_air_particles.visible = false
 		return
+	_air_particles.amount_ratio = RenderQuality.particle_ratio(GameDB.get_world_global().get("mine_render_quality", {}))
 	var p: Dictionary = _mine_preset(level_num)
 	var db: Variant = BiomeConfig._db()
 	var level_def: Dictionary = db.get_level_def(level_num) if db != null else {}
@@ -477,11 +483,17 @@ func _build_local_mist() -> void:
 		_mist_cache.depth = 64
 		_mist_cache.seamless = true
 		_mist_cache.noise = noise
-	var shader := Shader.new()
-	shader.code = MIST_SHADER_CODE
 	_mist_material = ShaderMaterial.new()
-	_mist_material.shader = shader
+	_mist_material.shader = preload("res://shaders/local_biome_mist.gdshader")
 	_mist_material.set_shader_parameter("density_noise", _mist_cache)
+	_mist_image = Image.create(MIST_GRID_SIZE, MIST_GRID_SIZE, false, Image.FORMAT_RGF)
+	_mist_terrain = ImageTexture.create_from_image(_mist_image)
+	_mist_material.set_shader_parameter("terrain_field", _mist_terrain)
+	_mist_material.set_shader_parameter("terrain_span", float(MIST_GRID_SIZE * MIST_GRID_STEP))
+	_mist_material.set_shader_parameter("basin_density_boost",
+		maxf(float(_mist_settings.get("basin_density_boost", 0.85)), 0.0))
+	_mist_material.set_shader_parameter("wake_strength",
+		clampf(float(_mist_settings.get("wake_strength", 0.55)), 0.0, 1.0))
 	_local_mist = FogVolume.new()
 	_local_mist.name = "LocalBiomeMist"
 	_local_mist.shape = RenderingServer.FOG_VOLUME_SHAPE_BOX
@@ -494,12 +506,74 @@ func _build_local_mist() -> void:
 func _update_local_mist(level_num: int) -> void:
 	if not is_instance_valid(_local_mist):
 		return
-	_local_mist.visible = level_num > 0
+	_local_mist.visible = level_num > 0 and GraphicsSettings.preset > 0
 	if level_num <= 0:
+		_mist_center = Vector2.INF
+		_mist_wake = Vector2.ZERO
+		_mist_world = null
 		return
 	var preset: Dictionary = _mine_preset(level_num)
 	_mist_material.set_shader_parameter("mist_color", preset["fog_albedo"] as Color)
 	_mist_material.set_shader_parameter("mist_density", float(preset["fog_density"]) * 0.65)
+
+
+func _mist_floor_sample(world: WorldManager, cell: Vector2i) -> float:
+	if not is_instance_valid(world):
+		return INF
+	var coord := Vector2i(floori(float(cell.x) / ChunkData.CHUNK_SIZE),
+		floori(float(cell.y) / ChunkData.CHUNK_SIZE))
+	if not world.active_chunks.has(coord):
+		return INF
+	var data := world.chunk_data_map.get(coord) as ChunkData
+	var local := cell - coord * ChunkData.CHUNK_SIZE
+	if data == null or data.get_density(local.x, local.y) >= ChunkData.ISO_LEVEL:
+		return INF
+	return data.get_floor_height(local.x, local.y)
+
+
+func _refresh_mist_terrain(world: WorldManager, center: Vector2) -> void:
+	var half_grid := MIST_GRID_SIZE >> 1
+	var origin := Vector2i(center) - Vector2i.ONE * half_grid * MIST_GRID_STEP
+	var heights := PackedFloat32Array()
+	heights.resize(MIST_GRID_SIZE * MIST_GRID_SIZE)
+	for z in range(MIST_GRID_SIZE):
+		for x in range(MIST_GRID_SIZE):
+			heights[z * MIST_GRID_SIZE + x] = _mist_floor_sample(world, origin + Vector2i(x, z) * MIST_GRID_STEP)
+	var full_depth := maxf(float(_mist_settings.get("basin_full_depth", 0.22)), 0.01)
+	for z in range(MIST_GRID_SIZE):
+		for x in range(MIST_GRID_SIZE):
+			var index := z * MIST_GRID_SIZE + x
+			var height := heights[index]
+			var depth := 0.0
+			if not is_finite(height):
+				height = 0.0
+			elif x > 1 and z > 1 and x < MIST_GRID_SIZE - 2 and z < MIST_GRID_SIZE - 2:
+				for stride in [2, 2 * MIST_GRID_SIZE]:
+					var first := heights[index - int(stride)]
+					var second := heights[index + int(stride)]
+					if is_finite(first) and is_finite(second):
+						depth = maxf(depth, minf(first, second) - height)
+			_mist_image.set_pixel(x, z, Color(height, smoothstep(0.0, full_depth, depth), 0.0))
+	_mist_terrain.update(_mist_image)
+	_mist_material.set_shader_parameter("terrain_origin", Vector2(origin) - Vector2.ONE * (MIST_GRID_STEP * 0.5))
+
+
+func _tick_local_mist(delta: float, p: Vector3, body: CharacterBody3D, velocity: Vector2) -> void:
+	var center := Vector2(snappedf(p.x, 8.0), snappedf(p.z, 8.0))
+	var player := body as PlayerController
+	var world: WorldManager = player.world_manager if player != null else null
+	_mist_sample_left -= delta
+	if center != _mist_center or world != _mist_world or _mist_sample_left <= 0.0:
+		_mist_center = center
+		_mist_world = world
+		_mist_sample_left = 0.75
+		_refresh_mist_terrain(world, center)
+		_local_mist.global_position = Vector3(center.x, 0.6, center.y)
+	var target := velocity if body != null and body.is_on_floor() else Vector2.ZERO
+	var response := 4.0 if target.length_squared() > _mist_wake.length_squared() else 1.8
+	_mist_wake = _mist_wake.lerp(target, 1.0 - exp(-delta * response))
+	_mist_material.set_shader_parameter("wake_origin", p)
+	_mist_material.set_shader_parameter("wake_velocity", _mist_wake)
 
 
 func _update_wall_lamp() -> void:
@@ -518,20 +592,47 @@ func _update_wall_lamp() -> void:
 	_wall_lamp_active = true
 
 
+func _physics_process(delta: float) -> void:
+	# Sample only the local beam against terrain. No world generation or GPU readback.
+	if _current_level <= 0 or not is_instance_valid(_wall_lamp) or not _wall_lamp.is_visible_in_tree():
+		_adaptation_target = 0.0
+		_adaptation_sample_left = 0.0
+		return
+	_adaptation_sample_left -= delta
+	if _adaptation_sample_left > 0.0:
+		return
+	_adaptation_sample_left = maxf(float(_adaptation_settings.get("sample_interval", 0.2)), 0.05)
+	var origin := _wall_lamp.global_position
+	var end := origin - _wall_lamp.global_basis.z.normalized() * _wall_lamp.spot_range
+	var query := PhysicsRayQueryParameters3D.create(origin, end, 3)
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	_adaptation_target = 0.0
+	if not hit.is_empty():
+		var position: Vector3 = hit["position"]
+		var normal: Vector3 = hit["normal"]
+		var direction := (position - origin).normalized()
+		_adaptation_target = VisualAdaptation.surface_response(origin.distance_to(position),
+			normal.dot(-direction), _wall_lamp.light_energy,
+			float(_adaptation_settings.get("response_distance", 4.0)))
+
+
 func _process(delta: float) -> void:
+	_adaptation = VisualAdaptation.advance(_adaptation, _adaptation_target, delta,
+		float(_adaptation_settings.get("attack_seconds", 0.7)),
+		float(_adaptation_settings.get("recovery_seconds", 3.5)))
 	_update_grade(delta)
 	_update_wall_lamp()
-	if is_instance_valid(_local_mist) and _local_mist.visible and is_instance_valid(_player):
-		# Snap the field to world-space cells rather than moving it every frame.
-		var p: Vector3 = _player.global_position
-		_local_mist.global_position = Vector3(snappedf(p.x, 8.0), p.y + 0.8, snappedf(p.z, 8.0))
+	if not is_instance_valid(_player):
+		return
+	var p := _player.global_position
+	var body := _player as CharacterBody3D
+	var actual_velocity := body.get_real_velocity() if body != null else Vector3.ZERO
+	var target := Vector2(actual_velocity.x, actual_velocity.z).limit_length(8.0)
+	if is_instance_valid(_local_mist) and _local_mist.visible:
+		_tick_local_mist(delta, p, body, target)
 
-	if is_instance_valid(_air_particles) and _air_particles.visible and is_instance_valid(_player):
-		var p := _player.global_position
+	if is_instance_valid(_air_particles) and _air_particles.visible:
 		_air_particles.global_position = Vector3(p.x, 1.45, p.z)
-		var body := _player as CharacterBody3D
-		var actual_velocity := body.get_real_velocity() if body != null else Vector3.ZERO
-		var target := Vector2(actual_velocity.x, actual_velocity.z).limit_length(8.0)
 		var wake := _air_wake_velocity.lerp(target, 1.0 - exp(-delta * 8.0))
 		if wake.length_squared() < 0.0025:
 			wake = Vector2.ZERO

@@ -12,6 +12,7 @@ uniform sampler2D scene_color : hint_screen_texture, repeat_disable, filter_line
 uniform sampler2D scene_depth : hint_depth_texture, repeat_disable, filter_nearest;
 uniform float refraction_strength : hint_range(0.0, 0.03) = 0.009;
 uniform vec4 water_impacts[8];
+uniform vec4 wake_points[6]; // XZ, age, speed weight
 uniform vec4 water_shallow : source_color = vec4(0.17, 0.22, 0.19, 1.0);
 uniform vec4 water_deep : source_color = vec4(0.055, 0.075, 0.066, 1.0);
 varying vec3 world_pos;
@@ -69,7 +70,8 @@ void fragment() {
 	// ── Органический берег: шум съедает квадратную границу клетки 1×1 м ──
 	// Колодцы под давлением (level > 0.65) остаются ровными: у них стенка из скалы.
 	float shore_amp = 0.26 * (1.0 - smoothstep(0.45, 0.70, level));
-	float shore_noise = (fbm(uv * 1.15 + vec2(3.7, -2.1)) - 0.5) * shore_amp;
+	float variation = fbm(uv * 1.15 + vec2(3.7, -2.1)) - 0.5;
+	float shore_noise = variation * shore_amp;
 	float eff_level = clamp(level + shore_noise, 0.0, 1.0);
 	float edge_mask = mix(smoothstep(0.025, 0.17, eff_level) * smoothstep(0.015, 0.08, level),
 		smoothstep(0.14, 0.36, eff_level) * smoothstep(0.06, 0.15, level), is_lava);
@@ -110,11 +112,32 @@ void fragment() {
 			slope += radial / max(radius, 0.015) * sin(front * 28.0) * ring * 3.8;
 			impact_foam += ring * (1.0 - smoothstep(0.04, 0.28, impact.z));
 		}
+		// Overlapping wave fronts follow the path taken, including turns.
+		float froth = 0.0;
+		for (int i = 0; i < 6; i++) {
+			vec4 point = wake_points[i];
+			vec2 delta = uv - point.xy;
+			if (point.w <= 0.0 || dot(delta, delta) > 1.21) {
+				continue;
+			}
+			float dist = length(delta);
+			float front = dist - 0.16 - point.z * 0.86 + variation * 0.08;
+			float strength = point.w * (1.0 - smoothstep(0.12, 0.84, point.z));
+			float wave = strength * (1.0 - smoothstep(0.02, 0.23, abs(front)));
+			slope += delta / max(dist, 0.02) * sin(front * 24.0) * wave * 2.6;
+			froth += wave * (0.55 + variation * 0.7);
+		}
+		impact_foam += froth;
 		float footprint = max(length(dFdx(uv)), length(dFdy(uv)));
 		float fine = 1.0 - smoothstep(0.025, 0.12, footprint);
 		vec2 k1 = vec2(11.0, 7.0);
 		vec2 k2 = vec2(-8.0, 15.0);
-		slope += (cos(dot(uv, k1) + TIME * 1.4) * k1 + cos(dot(uv, k2) - TIME * 1.1) * k2) * 0.025 * fine * micro_wave_strength;
+		// Break up parallel crests with the same continuous noise used for the banks.
+		float chop = value_noise(uv * vec2(4.5, 7.0) + vec2(TIME * 0.36, -TIME * 0.55));
+		float phase = variation * 9.0 + ripple * 2.0 + chop * 4.0;
+		vec2 capillary = vec2(cos(dot(uv, k1) + TIME * 1.4 + phase),
+			cos(dot(uv, k2) - TIME * 1.1 - phase * 1.3));
+		slope += (capillary.x * k1 + capillary.y * k2) * 0.065 * fine * micro_wave_strength;
 		vec3 n_base = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 		vec3 n_rip = normalize(n_base + vec3(-slope.x * rip_amp, 0.0, -slope.y * rip_amp));
 		NORMAL = normalize((VIEW_MATRIX * vec4(n_rip, 0.0)).xyz);
@@ -126,12 +149,18 @@ void fragment() {
 		float deep_t = max(smoothstep(0.18, 0.85, eff_level) * 0.5, 1.0 - exp(-water_depth * 0.7));
 		float pressure_t = smoothstep(0.62, 0.96, eff_level);
 		vec3 water_col = mix(water_shallow.rgb, water_deep.rgb, deep_t);
+		// Suspended sediment scatters incident light even when the mirror reflection
+		// misses the camera. Keep this in ALBEDO so light cones and shadows apply.
+		float crest = smoothstep(0.55, 1.25, capillary.y + capillary.x * 0.35) * chop * fine * micro_wave_strength;
+		float scatter = smoothstep(0.015, 0.32, water_depth) * (1.0 + variation * 0.65 + crest * 2.2);
+		water_col += vec3(0.028, 0.056, 0.059) * scatter;
 		// Тонкая тихая кромка у берега вместо бурной пены (в стоячей воде её почти нет)
 		// + слабые буруны только на воде под давлением в колодце.
 		float shore_foam = (1.0 - smoothstep(0.10, 0.30, eff_level)) * smoothstep(0.42, 0.72, ripple);
 		float well_foam = pressure_t * smoothstep(0.60, 0.82, ripple) * 0.30;
 		float foam = clamp(shore_foam * 0.45 + well_foam + impact_foam, 0.0, 1.0);
 		water_col = mix(water_col, vec3(0.23, 0.26, 0.22), foam * 0.23);
+		water_col += vec3(0.24, 0.32, 0.33) * min(froth, 1.0) * (0.35 + chop);
 		// Френель по углу взгляда: гладь ловит холодный глянцевый отблеск фонарика
 		// и файеров, поэтому чётко отделяется от плит пола.
 		float fres = pow(1.0 - clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0), 3.0);
@@ -157,6 +186,8 @@ void fragment() {
 		// Short screen-space reflection ray against the opaque depth buffer.
 		if (fres > 0.035 && edge_mask > 0.2) {
 			vec3 ray = reflect(-normalize(VIEW), NORMAL);
+			float previous_gap = -water_depth;
+			float previous_travel = 0.0;
 			for (int i = 0; i < 9; i++) {
 				float travel = 0.12 + float(i * (i + 1)) * 0.065;
 				vec3 probe = VERTEX + ray * travel;
@@ -170,7 +201,12 @@ void fragment() {
 				}
 				float reflected_depth = view_depth_at(reflected_uv, texture(scene_depth, reflected_uv).r, INV_PROJECTION_MATRIX);
 				float behind = -probe.z - reflected_depth;
-				if (behind > 0.0 && behind < 0.09 + travel * 0.09) {
+				// Interpolate a crossing between taps so distant walls don't reflect in bands.
+				if (behind > 0.0 && previous_gap <= 0.0 && behind < 0.09 + travel - previous_travel) {
+					travel = mix(previous_travel, travel, -previous_gap / (behind - previous_gap));
+					probe = VERTEX + ray * travel;
+					clip = PROJECTION_MATRIX * vec4(probe, 1.0);
+					reflected_uv = clip.xy / clip.w * 0.5 + 0.5;
 					vec3 reflected_world = (INV_VIEW_MATRIX * vec4(probe, 1.0)).xyz;
 					vec2 border = min(reflected_uv, 1.0 - reflected_uv);
 					float weight = smoothstep(0.0, 0.10, min(border.x, border.y))
@@ -179,9 +215,11 @@ void fragment() {
 					transmitted += textureLod(scene_color, reflected_uv, 1.2 + foam).rgb * fres * weight * 0.42;
 					break;
 				}
+				previous_gap = behind;
+				previous_travel = travel;
 			}
 		}
-		surface_roughness = mix(0.10, 0.24, foam) + (1.0 - fine) * 0.07;
+		surface_roughness = mix(0.16 - crest * 0.08, 0.26, foam) + (1.0 - fine) * 0.07;
 		final_albedo = water_col;
 		final_alpha = clamp(edge_mask, 0.0, 1.0);
 	} else {

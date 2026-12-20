@@ -223,7 +223,15 @@ func command(peer: int, action: String, revision: int, plan: Array) -> void:
 		inventory_before = main._make_network_death_inventory_snapshot()
 		_apply_cost(action)
 		main.save_manager.capture_player_inventory(inv)
-	_commit(peer, actor, action if accepted else "reject", accepted, old)
+	if not accepted:
+		# Rejected commands must leave the stored profile untouched.
+		if peer != 1:
+			Net.send_talents(peer, old, "reject")
+			actor.free()
+		else:
+			_result("reject")
+		return
+	_commit(peer, actor, action, true, old)
 
 
 func _validate_equipment(peer: int, action: String, plan: Array) -> bool:

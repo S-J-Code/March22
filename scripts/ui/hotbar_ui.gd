@@ -97,6 +97,9 @@ const VISOR_SHADER: Shader = preload("res://shaders/visor_overlay.gdshader")
 var _vignette: ColorRect
 var _vignette_mat: ShaderMaterial = null
 var _vignette_intensity: float = 0.0
+var _visor_feedback: Dictionary = {}
+var _visor_hit: float = 0.0
+var _visor_suffocation: float = 0.0
 var _visor_helmet: float = 0.0
 var _visor_helmet_target: float = 0.0
 var _visor_frost: float = 0.0
@@ -163,7 +166,14 @@ func bind_stats(st: PlayerStatsComponent) -> void:
 
 
 func bind_survival(surv: SuitSurvivalComponent) -> void:
+	if is_instance_valid(survival) and survival != surv and survival.suit_hit.is_connected(_on_suit_hit):
+		survival.suit_hit.disconnect(_on_suit_hit)
 	survival = surv
+	_visor_feedback = GameDB.get_rpg_section("visor_feedback")
+	_visor_hit = 0.0
+	_visor_suffocation = 0.0
+	if not survival.suit_hit.is_connected(_on_suit_hit):
+		survival.suit_hit.connect(_on_suit_hit)
 	if not survival.stats_changed.is_connected(_refresh_survival_hud):
 		survival.stats_changed.connect(_refresh_survival_hud)
 	if not survival.breaches_changed.is_connected(_update_breaches):
@@ -174,6 +184,18 @@ func bind_survival(surv: SuitSurvivalComponent) -> void:
 	_update_breaches(survival.breaches)
 	_update_buffs(survival.active_buffs.duplicate())
 
+
+func _on_suit_hit(integrity_lost: float, new_breach: bool) -> void:
+	if not _gameplay_active or survival == null or survival.is_dead:
+		return
+	var maximum := clampf(float(_visor_feedback.get("hit_max_strength", 0.55)), 0.0, 1.0)
+	var minimum := clampf(float(_visor_feedback.get("hit_min_strength", 0.18)), 0.0, maximum)
+	var strength := lerpf(minimum, maximum, clampf(integrity_lost / maxf(survival.max_integrity * 0.25, 1.0), 0.0, 1.0))
+	if new_breach:
+		strength = maxf(strength, clampf(float(_visor_feedback.get("breach_strength", 0.42)), 0.0, maximum))
+	_visor_hit = maxf(_visor_hit, strength)
+
+
 func set_gameplay_active(active: bool) -> void:
 	_gameplay_active = active
 	visible = active
@@ -181,6 +203,8 @@ func set_gameplay_active(active: bool) -> void:
 	if active:
 		_refresh_survival_hud()
 	else:
+		_visor_hit = 0.0
+		_visor_suffocation = 0.0
 		_o2_warn30_sent = false
 		_o2_warn15_sent = false
 		_bat_warn15_sent = false
@@ -730,6 +754,7 @@ func _process(delta: float) -> void:
 		_alert_o2_pill.modulate.a = 0.72 + 0.28 * sin(_anim_t * 8.0)
 
 	if _vignette_mat:
+		_update_visor_feedback(delta)
 		var target: float = _vig_target_base + (_vig_pulse_amp * sin(_anim_t * _vig_pulse_speed) if _vig_pulse_amp > 0.0 else 0.0)
 		_vignette_intensity = lerpf(_vignette_intensity, maxf(0.0, target), clampf(delta * 8.0, 0.0, 1.0))
 		_vignette_mat.set_shader_parameter("tint_color", _vig_tint)
@@ -741,6 +766,19 @@ func _process(delta: float) -> void:
 		_vignette_mat.set_shader_parameter("helmet_vignette", _visor_helmet)
 		_vignette_mat.set_shader_parameter("frost_amount", _visor_frost)
 		_vignette_mat.set_shader_parameter("crack_amount", _visor_crack)
+
+
+func _update_visor_feedback(delta: float) -> void:
+	var duration := maxf(float(_visor_feedback.get("hit_recovery_seconds", 0.32)), 0.01)
+	var maximum := clampf(float(_visor_feedback.get("hit_max_strength", 0.55)), 0.0, 1.0)
+	_visor_hit = move_toward(_visor_hit, 0.0, maximum * delta / duration)
+	var target := 0.0
+	if survival != null and not survival.is_dead and not survival.safe_zone and survival.oxygen <= 0.0:
+		var limit := clampf(float(_visor_feedback.get("suffocation_strength", 0.72)), 0.0, 1.0)
+		target = lerpf(0.18 * limit, limit, survival.get_suffocation_progress())
+	_visor_suffocation = lerpf(_visor_suffocation, target, 1.0 - exp(-delta * 5.0))
+	_vignette_mat.set_shader_parameter("hit_flash", _visor_hit)
+	_vignette_mat.set_shader_parameter("suffocation", _visor_suffocation)
 
 
 func _on_slot_clicked(idx: int) -> void:
@@ -1190,10 +1228,8 @@ func _update_critical_alerts_and_vignette(o2_pct: float) -> void:
 	_vig_tint = Color(0.92, 0.14, 0.12, 1.0)
 	if not in_safe and not survival.is_dead:
 		if survival.oxygen <= 0.0:
-			_vig_target_base = 0.42
-			_vig_pulse_amp = 0.12
-			_vig_pulse_speed = 11.0
-			_vig_tint = Color(0.85, 0.08, 0.12, 1.0)
+			_vig_target_base = 0.15
+			_vig_tint = Color(0.55, 0.22, 0.25, 1.0)
 		elif o2_pct <= 0.15:
 			var severity: float = clampf((0.15 - o2_pct) / 0.15, 0.0, 1.0)
 			_vig_target_base = lerpf(0.18, 0.34, severity)

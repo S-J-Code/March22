@@ -24,8 +24,8 @@ func setup(h: EnemyBase) -> void:
 
 
 func _move(desired: Vector3, delta: float) -> void:
-	# Спящий скрытый моб (ждёт в засаде) не тратит физику на hover-расчёт.
-	if host != null and not host.visible and host.state == EnemyBase.State.IDLE \
+	# Вдали от всех живых игроков можно пропустить удержание высоты.
+	if host != null and host.perception != null and not host.perception.nearby_player and host.state == EnemyBase.State.IDLE \
 			and desired.length_squared() < 0.0001 and knockback.is_zero_approx():
 		host.velocity = Vector3.ZERO
 		return

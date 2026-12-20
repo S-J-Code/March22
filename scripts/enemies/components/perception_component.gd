@@ -8,6 +8,8 @@ class_name PerceptionComponent extends EnemyComponent
 @export var target_eye_height: float = 0.5
 @export var retarget_interval: float = 0.5
 
+# Refreshed at retarget_interval, independently of any preferred combat target.
+var nearby_player: bool = false
 var target: Node3D
 var distance: float = INF
 var to_target: Vector3 = Vector3.ZERO   # горизонтальный вектор к цели
@@ -101,11 +103,11 @@ func _find_target() -> Node3D:
 		var candidate: Node3D = n as Node3D
 		if _preferred_peer_id > 0 and _peer_id_for_target(candidate) == _preferred_peer_id:
 			preferred = candidate
-			break
 		var d: float = host.global_position.distance_squared_to(candidate.global_position)
 		if d < best_d:
 			best_d = d
 			best = candidate
+	nearby_player = best_d <= lose_range * lose_range
 	if preferred != null:
 		return preferred
 	return best

@@ -265,7 +265,8 @@ static func _spawn_fountain(parent: Node, origin: Vector3, dir: Vector3, spec: D
 		)
 
 
-static func spawn_splat_decal(parent: Node, pos: Vector3, spec: Dictionary, radius: float) -> void:
+static func spawn_splat_decal(parent: Node, pos: Vector3, spec: Dictionary, radius: float,
+		lifetime: float = 0.0) -> void:
 	if parent == null or DisplayServer.get_name() == "headless":
 		return
 	var blood_col: Color = spec.get("blood_color", Color(0.52, 0.07, 0.10))
@@ -320,6 +321,12 @@ static func spawn_splat_decal(parent: Node, pos: Vector3, spec: Dictionary, radi
 	var tw := mi.create_tween()
 	var full_scale := Vector3.ONE if draped else Vector3.ONE * radius * 2.0
 	tw.tween_property(mi, "scale", full_scale, 0.26).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	if lifetime > 0.0:
+		tw.tween_interval(lifetime)
+		tw.tween_method(func(value: float) -> void:
+			mat.set_shader_parameter("fade", value)
+		, 1.0, 0.0, 2.0)
+		tw.tween_callback(mi.queue_free)
 
 
 # Компактная сетка 3x3 (16 вершин, 18 треугольников) в локальных [-radius..+radius]:

@@ -28,6 +28,7 @@ var _hl_mat: ShaderMaterial = null
 
 
 func _ready() -> void:
+	continuous_cd = true
 	# Тяжёлая канистра руды ощущается увесистой и не отлетает от лёгкого касания
 	mass = clampf(InventoryComponent.compute_item_weight(item_data, count, meta_data), 0.1, 8.0)
 	collision_layer = 8  # Layer 4: Pickups / Interactables
@@ -35,6 +36,9 @@ func _ready() -> void:
 	linear_damp = 2.0
 	angular_damp = 2.0
 	add_to_group("world_pickups")
+	var fog := get_tree().get_first_node_in_group("mine_visibility_controller")
+	if fog != null:
+		fog.call("hide_until_cull", self)
 	if Net.mode == Net.MODE_CLIENT and net_id > 0:
 		freeze = true
 		set_process(false)
