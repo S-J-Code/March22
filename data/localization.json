@@ -1,4 +1,8 @@
 {
+	"UI_RAID_DISCARD_EXIT": {"ru":"Выйти в меню без сохранения","en":"Exit to menu without saving"},
+	"UI_RAID_DISCARD_TITLE": {"ru":"Выход без сохранения","en":"Exit without saving"},
+	"UI_RAID_DISCARD_WARNING": {"ru":"Весь прогресс с момента последнего сохранения будет потерян. Выйти без сохранения?","en":"All progress since the last save will be lost. Exit without saving?"},
+	"UI_RAID_DISCARD_CANCEL": {"ru":"Отмена","en":"Cancel"},
 	"UI_EXPOSURE": {"ru":"Экспозиция","en":"Exposure"},
 	"UI_LANGUAGE": {"ru":"Язык","en":"Language"},
 	"UI_GRAPHICS": {"ru":"Графика","en":"Graphics"},
