@@ -5,6 +5,8 @@ const GraphicsSettings = preload("res://scripts/ui/graphics_settings.gd")
 var _title_lbl: Label
 var _sub_lbl: Label
 var _save_exit_btn: Button
+var _discard_exit_btn: Button
+var _discard_confirm: ConfirmationDialog
 var _center: CenterContainer
 var _graphics: PanelContainer
 var _preset_option: OptionButton
@@ -22,6 +24,7 @@ var _language: OptionButton
 signal resume_requested()
 signal codex_requested()
 signal save_and_menu_requested()
+signal discard_and_menu_requested()
 
 
 func _init() -> void:
@@ -94,7 +97,26 @@ func _init() -> void:
 	_save_exit_btn.focus_mode = Control.FOCUS_NONE
 	_save_exit_btn.pressed.connect(func(): save_and_menu_requested.emit())
 	vbox.add_child(_save_exit_btn)
+	_discard_exit_btn = Button.new()
+	_translate(_discard_exit_btn, "UI_RAID_DISCARD_EXIT")
+	_discard_exit_btn.custom_minimum_size.y = 38
+	_discard_exit_btn.focus_mode = Control.FOCUS_NONE
+	_discard_exit_btn.hide()
+	_discard_exit_btn.pressed.connect(_confirm_discard_exit)
+	vbox.add_child(_discard_exit_btn)
+	_discard_confirm = ConfirmationDialog.new()
+	_discard_confirm.process_mode = Node.PROCESS_MODE_ALWAYS
+	_discard_confirm.confirmed.connect(func(): discard_and_menu_requested.emit())
+	add_child(_discard_confirm)
 	_build_graphics()
+
+
+func _confirm_discard_exit() -> void:
+	_discard_confirm.title = GameDB.t("UI_RAID_DISCARD_TITLE")
+	_discard_confirm.dialog_text = GameDB.t("UI_RAID_DISCARD_WARNING")
+	_discard_confirm.ok_button_text = GameDB.t("UI_RAID_DISCARD_EXIT")
+	_discard_confirm.cancel_button_text = GameDB.t("UI_RAID_DISCARD_CANCEL")
+	_discard_confirm.popup_centered()
 
 
 func _ready() -> void:
@@ -333,7 +355,7 @@ func graphics_open() -> bool:
 	return _graphics != null and _graphics.visible
 
 
-func open_pause(in_mine: bool, level_num: int, is_surface: bool = false) -> void:
+func open_pause(in_mine: bool, level_num: int, is_surface: bool = false, allow_discard: bool = false) -> void:
 	if is_surface:
 		_title_lbl.text = "ПАУЗА — ПОКРОВ"
 		_sub_lbl.text = "Открытая поверхность. Возврат в кратер через Ворота Периметра."
@@ -341,10 +363,12 @@ func open_pause(in_mine: bool, level_num: int, is_surface: bool = false) -> void
 		_title_lbl.text = "ПАУЗА — ПОДЗЕМЕЛЬЕ" if in_mine else "МЕНЮ БАЗЫ"
 		_sub_lbl.text = ("Уровень -%d | Возврат на базу через бур-лифт" % level_num) if in_mine else "Безопасная зона. Прогресс можно сохранить."
 	_save_exit_btn.visible = not in_mine
+	_discard_exit_btn.visible = in_mine and not is_surface and allow_discard
 	visible = true
 	move_to_front()
 
 
 func close_pause() -> void:
+	_discard_confirm.hide()
 	close_graphics()
 	visible = false
