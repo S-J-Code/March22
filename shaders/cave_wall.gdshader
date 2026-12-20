@@ -93,7 +93,7 @@ void vertex() {
 
 // Mirror the lamp across the local water plane. The ray to the virtual lamp
 // intersects the surface at the point that would reflect light onto this rock.
-float reflected_beam(vec3 pos, float above, vec2 wall_uv) {
+float reflected_beam(vec3 pos, float above) {
 	vec3 to_lamp = wall_lamp_position_range.xyz - pos;
 	float lamp_height = to_lamp.y + above;
 	if (lamp_height <= 0.0) {
@@ -108,9 +108,10 @@ float reflected_beam(vec3 pos, float above, vec2 wall_uv) {
 		return 0.0;
 	}
 	vec2 offset = to_lamp.xz * (above / (lamp_height + above));
-	vec2 sample_uv = wall_uv + offset / vec2(textureSize(wall_liquid, 0));
-	vec2 source = textureLod(wall_liquid, sample_uv, 0.0).rg;
-	return beam * smoothstep(0.035, 0.24, source.r) * (1.0 - smoothstep(0.02, 0.18, source.g));
+	// The reflection can land across a chunk border. Sample the shared LOS
+	// window, not the clamped texture of the wall receiving the reflection.
+	vec2 source = mine_window_sample(pos.xz + offset).ba;
+	return beam * smoothstep(0.035, 0.24, source.x) * smoothstep(0.28, 0.82, source.y);
 }
 
 float caustic_lines(vec3 pos) {
@@ -288,7 +289,7 @@ void fragment() {
 		float above = height_above_floor - (water_height_range.x + liquid.b * water_height_range.y);
 		if (wall_lamp_position_range.w > 0.0 && caustic_strength > 0.0 && fog_vis > 0.01
 				&& above > 0.0 && above < 1.5) {
-			float beam = reflected_beam(world_pos, above, UV);
+			float beam = reflected_beam(world_pos, above);
 			if (beam > 0.0) {
 				float falloff = smoothstep(0.0, 0.08, above) * (1.0 - smoothstep(0.24, 1.5, above));
 				caustic = caustic_strength * water * beam * falloff * caustic_lines(world_pos);

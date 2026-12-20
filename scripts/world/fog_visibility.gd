@@ -2,8 +2,8 @@ class_name FogVisibility extends Node
 
 const LightBudget = preload("res://scripts/world/mine_light_budget.gd")
 const RenderQuality = preload("res://scripts/world/mine_render_quality.gd")
-# Туман войны: 2D line-of-sight по сетке плотностей -> текстура RG8 для шейдеров.
-# R = видимость от игрока, G = свет от ракет.
+# RG = видимость от игрока и свет ракет. BA = уровень воды и открытая
+# линия видимости для каустики, без подсветки ракет и послесвечения.
 
 const SIZE: int = 64
 const HALF: int = 32
@@ -36,6 +36,8 @@ var _scratch_los := PackedFloat32Array()
 var _scratch_lit := PackedFloat32Array()
 var _origin: Vector2i = Vector2i.ZERO
 var _solid := PackedByteArray()
+var _water := PackedByteArray()
+var _cached_water: Dictionary = {}
 var _solid_origin := Vector2i(2147483647, 2147483647)
 var _cached_density: Dictionary = {}
 var _ray_directions: Dictionary = {}
@@ -71,12 +73,13 @@ func _ready() -> void:
 	_scratch_los.resize(n)
 	_scratch_lit.resize(n)
 	_solid.resize(n)
+	_water.resize(n)
 	_tgt_los.resize(n)
 	_tgt_lit.resize(n)
 	_cur_los.resize(n)
 	_cur_lit.resize(n)
-	_bytes.resize(n * 2)
-	_image = Image.create_from_data(SIZE, SIZE, false, Image.FORMAT_RG8, _bytes)
+	_bytes.resize(n * 4)
+	_image = Image.create_from_data(SIZE, SIZE, false, Image.FORMAT_RGBA8, _bytes)
 	_tex = ImageTexture.create_from_image(_image)
 	RenderingServer.global_shader_parameter_set("fog_tex", _tex)
 	RenderingServer.global_shader_parameter_set("fog_params", Vector4(0, 0, SIZE, 0))
@@ -390,11 +393,18 @@ func _fill_solid() -> bool:
 		for coord: Vector2i in _cached_density.keys():
 			if coord.x < first.x or coord.x > last.x or coord.y < first.y or coord.y > last.y:
 				_cached_density.erase(coord)
+				_cached_water.erase(coord)
 	var changed: bool = moved
 	for cz in range(first.y, last.y + 1):
 		for cx in range(first.x, last.x + 1):
 			var coord := Vector2i(cx, cz)
 			var data: ChunkData = world_manager.chunk_data_map.get(coord) as ChunkData
+			var levels := data.liquid_level if data != null else PackedByteArray()
+			var kinds := data.liquid_type if data != null else PackedByteArray()
+			var cached: Array = _cached_water.get(coord, [])
+			if moved or cached.is_empty() or cached[0] != levels or cached[1] != kinds:
+				_write_water_chunk(coord * chunk_size - _origin, levels, kinds)
+				_cached_water[coord] = [levels.duplicate(), kinds.duplicate()]
 			var density: PackedByteArray = data.density if data != null else PackedByteArray()
 			if moved or density != _cached_density.get(coord, PackedByteArray()):
 				_write_solid_chunk(coord * chunk_size - _origin, density)
@@ -402,6 +412,14 @@ func _fill_solid() -> bool:
 				changed = true
 	_solid_origin = _origin
 	return changed
+
+
+func _write_water_chunk(offset: Vector2i, levels: PackedByteArray, kinds: PackedByteArray) -> void:
+	for z in range(maxi(0, offset.y), mini(SIZE, offset.y + ChunkData.CHUNK_SIZE)):
+		var row := (z - offset.y) * ChunkData.GRID_SIZE - offset.x
+		for x in range(maxi(0, offset.x), mini(SIZE, offset.x + ChunkData.CHUNK_SIZE)):
+			var wet := not kinds.is_empty() and kinds[row + x] == ChunkData.LiquidType.WATER
+			_water[z * SIZE + x] = levels[row + x] if wet else 0
 
 
 func _write_solid_chunk(offset: Vector2i, density: PackedByteArray) -> void:
@@ -463,13 +481,18 @@ func _blend_and_upload(dt: float) -> void:
 
 		var b0: int = int(c * 255.0)
 		var b1: int = int(c2 * 255.0)
-		if _bytes[i * 2] != b0 or _bytes[i * 2 + 1] != b1:
-			_bytes[i * 2] = b0
-			_bytes[i * 2 + 1] = b1
+		var base := i * 4
+		var open := 255 if t > 0.0 and _solid[i] == 0 else 0
+		var water := _water[i] if open else 0
+		if _bytes[base] != b0 or _bytes[base + 1] != b1 or _bytes[base + 2] != water or _bytes[base + 3] != open:
+			_bytes[base] = b0
+			_bytes[base + 1] = b1
+			_bytes[base + 2] = water
+			_bytes[base + 3] = open
 			changed = true
 	# Текстуру грузим в GPU только если хоть один байт реально поменялся.
 	if changed:
-		_image.set_data(SIZE, SIZE, false, Image.FORMAT_RG8, _bytes)
+		_image.set_data(SIZE, SIZE, false, Image.FORMAT_RGBA8, _bytes)
 		_tex.update(_image)
 	var params := Vector4(_origin.x, _origin.y, SIZE, _steam_end)
 	if params != _last_fog_params:

@@ -46,6 +46,8 @@ var engineering: int = 1
 
 # Временные бонусы не входят в сохранённые уровни и стоимость улучшений.
 var _stat_bonuses: Dictionary = {}
+var _carry_bonus_kg: float = 0.0
+var _throw_range_bonus: float = 0.0
 
 
 static func _db() -> Variant:
@@ -200,10 +202,12 @@ func get_effective_stat_level(stat_id: String) -> int:
 	return maxi(1, int(legacy_levels.get(stat_id, get_stat_level(stat_id))) + int(_stat_bonuses.get(stat_id, 0)))
 
 
-func set_stat_bonuses(bonuses: Dictionary) -> void:
-	if _stat_bonuses == bonuses:
+func set_temporary_bonuses(bonuses: Dictionary, carry_bonus_kg: float = 0.0, throw_range_bonus: float = 0.0) -> void:
+	if _stat_bonuses == bonuses and _carry_bonus_kg == carry_bonus_kg and _throw_range_bonus == throw_range_bonus:
 		return
 	_stat_bonuses = bonuses.duplicate()
+	_carry_bonus_kg = carry_bonus_kg
+	_throw_range_bonus = throw_range_bonus
 	stats_changed.emit()
 
 
@@ -222,7 +226,8 @@ func get_max_comfortable_weight() -> float:
 	var cfg: Dictionary = _rpg()
 	var base_w: float = float(cfg.get("base_weight_limit", BASE_WEIGHT_LIMIT))
 	var per_str: float = float(cfg.get("weight_per_str", WEIGHT_PER_STR))
-	return (float(GameDB.talents.exoframe.carry_kg) if frame_active() else 0.0) + base_w + float(get_effective_stat_level("strength") - 1) * per_str
+	var frame_kg: float = float(GameDB.talents.exoframe.carry_kg) if frame_active() else 0.0
+	return base_w + float(get_effective_stat_level("strength") - 1) * per_str + frame_kg + _carry_bonus_kg
 
 
 # Баланс rpg_stats из GameDB для UI-подписей (статические подписи карточек не имеют экземпляра)
@@ -329,7 +334,7 @@ func get_max_throw_distance(base_max_dist: float, item_weight_kg: float) -> floa
 	var str_mult: float = 1.0 + float(get_effective_stat_level("strength") - 1) * str_bonus
 	var w_excess: float = maxf(0.0, item_weight_kg - light_thr)
 	var weight_mult: float = clampf(1.0 / (1.0 + w_excess * falloff), min_mult, 1.0)
-	return maxf(1.0, base_max_dist * str_mult * weight_mult)
+	return maxf(1.0, base_max_dist * str_mult * weight_mult) * (1.0 + _throw_range_bonus)
 
 
 # ── Прогрессирующий перегруз ─────────────────────────────────

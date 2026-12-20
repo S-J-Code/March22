@@ -91,6 +91,27 @@ func _check_fog(world: WorldManager, origin: Vector2i) -> void:
 	var data: ChunkData = world.chunk_data_map[coord]
 	data.set_density(0, 0, 0 if data.get_density(0, 0) >= ChunkData.ISO_LEVEL else 255)
 	_check(fog._fill_solid(), "In-place density edit did not invalidate fog")
+	var i := 8 * FogVisibility.SIZE + 8
+	data.set_density(0, 0, 0)
+	data.set_liquid(0, 0, ChunkData.LiquidType.WATER, 144)
+	fog._fill_solid()
+	fog._tgt_los[i] = 1.0
+	fog._blend_and_upload(0.1)
+	_check(fog._bytes[i * 4 + 2] == 144, "Visible water missing at chunk origin")
+	fog._tgt_los[i] = 0.0
+	fog._tgt_lit[i] = 1.0
+	fog._blend_and_upload(0.01)
+	_check(fog._bytes[i * 4 + 2] == 0, "Occluded water reflected a flare or fading LOS")
+	fog._tgt_los[i] = 1.0
+	data.set_density(0, 0, 255)
+	fog._fill_solid()
+	fog._blend_and_upload(0.1)
+	_check(fog._bytes[i * 4 + 2] == 0, "A solid cell reflected the flashlight")
+	data.set_density(0, 0, 0)
+	data.set_liquid(0, 0, ChunkData.LiquidType.LAVA, 144)
+	fog._fill_solid()
+	fog._blend_and_upload(0.1)
+	_check(fog._bytes[i * 4 + 2] == 0, "Stale water remained after a type change")
 	for offset: Vector2i in [Vector2i.ZERO, Vector2i(3, -5), Vector2i(-22, 13)]:
 		fog._shift_window(window + offset)
 		fog._fill_solid()
@@ -99,6 +120,10 @@ func _check_fog(world: WorldManager, origin: Vector2i) -> void:
 			for x in range(FogVisibility.SIZE):
 				var cell := window + offset + Vector2i(x, z)
 				var solid: bool = world._get_cached_density(cell.x, cell.y) >= ChunkData.ISO_LEVEL
+				var liquid := world._get_cached_liquid(cell.x, cell.y)
+				if fog._water[z * FogVisibility.SIZE + x] != (liquid.y if liquid.x == ChunkData.LiquidType.WATER else 0):
+					matches = false
+					break
 				if (fog._solid[z * FogVisibility.SIZE + x] == 1) != solid:
 					matches = false
 					break

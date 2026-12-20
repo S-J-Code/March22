@@ -374,14 +374,7 @@ func _get_drag_data(_at_position: Vector2) -> Variant:
 	if item == null:
 		return null
 
-	var preview := ColorRect.new()
-	preview.custom_minimum_size = Vector2(44, 44)
-	preview.color = item.icon_color
-	preview.color.a = 0.85
-	preview.z_as_relative = false
-	preview.z_index = 4000
-	set_drag_preview(preview)
-
+	set_drag_preview(make_item_drag_preview(item))
 	return {
 		"from_container": container_id,
 		"from_index": slot_index,
@@ -389,6 +382,35 @@ func _get_drag_data(_at_position: Vector2) -> Variant:
 		"meta": (sd.get("meta", {}) as Dictionary).duplicate(true),
 		"loot_owner": loot_owner,
 	}
+
+static func make_item_drag_preview(item: ItemData) -> Control:
+	var preview := Control.new()
+	preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var baked: Texture2D = ItemIconBaker.get_icon(item.id)
+	if baked != null:
+		var image := TextureRect.new()
+		image.texture = baked
+		image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		image.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		image.size = Vector2(64, 64)
+		image.position = Vector2(-32, -32)
+		preview.add_child(image)
+	else:
+		var fallback := ColorRect.new()
+		fallback.color = item.icon_color
+		fallback.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		fallback.size = Vector2(44, 44)
+		fallback.position = Vector2(-22, -22)
+		preview.add_child(fallback)
+		var caption := Label.new()
+		caption.text = item.short_label
+		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		caption.size = fallback.size
+		fallback.add_child(caption)
+	return preview
 
 
 func _can_drop_data(_at_position: Vector2, data: Variant) -> bool:

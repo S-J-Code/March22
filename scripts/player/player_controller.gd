@@ -855,10 +855,10 @@ func _complete_timed_action(data: Dictionary) -> void:
 				survival.restore_food_water(rv.x, rv.y)
 				var db: Variant = _db()
 				var buff_id: String = str(db.get_item_def(it.id).get("buff_id", "")) if db != null else ""
-				if survival.apply_configured_stat_buff(buff_id):
-					status_message.emit("Паёк съеден, пищевой бонус активен", 2.0)
+				if survival.try_apply_effect(buff_id):
+					status_message.emit(GameDB.t("FOOD_EFFECT_ACTIVE"), 2.0)
 				else:
-					status_message.emit("Паёк съеден", 1.5)
+					status_message.emit(GameDB.t("FOOD_EATEN"), 1.5)
 		"water":
 			if inventory.consume_from_slot(c_id, c_idx, 1):
 				var rv: Vector2 = _get_item_restore(it.id, 0.0, 50.0)
@@ -967,7 +967,7 @@ func use_slot_item(container_id: String, idx: int, from_hotbar: bool = false) ->
 		ItemData.ItemType.DYNAMITE:
 			_throw_dynamite(c_id, c_idx)
 		ItemData.ItemType.RATION:
-			_start_timed_action("ration", 1.8, "Перекус пайком...", PlayerModelRig.ActionAnim.DRINK_EAT, c_id, c_idx, item.id, from_hotbar)
+			_start_timed_action("ration", 1.8, GameDB.t("FOOD_EATING"), PlayerModelRig.ActionAnim.DRINK_EAT, c_id, c_idx, item.id, from_hotbar)
 		ItemData.ItemType.WATER_PACK:
 			_start_timed_action("water", 1.4, "Пьём воду...", PlayerModelRig.ActionAnim.DRINK_EAT, c_id, c_idx, item.id, from_hotbar)
 		ItemData.ItemType.INJECTOR_ADRENALINE:

@@ -127,6 +127,11 @@ func fit_to_content() -> void:
 	size = Vector2.ZERO
 	reset_size()
 
+func place_at(point: Vector2) -> void:
+	_auto_centered = false
+	global_position = point
+	_clamp_to_viewport()
+
 
 func _recenter_if_auto() -> void:
 	if not _auto_centered:

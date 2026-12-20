@@ -158,6 +158,16 @@
 	"EFFECT_ECHOLOCATOR_TIP": {"ru": "Слабая подсветка вокруг игрока. Повторное применение обновляет время.", "en": "Provides a faint light around the player. Reapplying refreshes duration."},
 	"BUFF_WELL_FED_NAME": { "ru": "СЫТОСТЬ", "en": "WELL FED" },
 	"BUFF_WELL_FED_TIP": { "ru": "Сила +{strength}, ловкость +{agility}. Повторное применение обновляет время.", "en": "Strength +{strength}, agility +{agility}. Reapplying refreshes duration." },
+	"EFFECT_MEAL_MITE_NAME": { "ru": "Восстановление сил", "en": "Stamina recovery" },
+	"EFFECT_MEAL_MITE_TIP": { "ru": "Восстановление выносливости +{stamina_regen}%. Повторная порция обновляет время.", "en": "Stamina recovery +{stamina_regen}%. Another serving refreshes the timer." },
+	"EFFECT_MEAL_BAT_NAME": { "ru": "Лёгкий шаг", "en": "Light feet" },
+	"EFFECT_MEAL_BAT_TIP": { "ru": "Скорость передвижения +{speed}%. Повторная порция обновляет время.", "en": "Movement speed +{speed}%. Another serving refreshes the timer." },
+	"EFFECT_MEAL_CRAWLER_NAME": { "ru": "Лёгкая ноша", "en": "Light load" },
+	"EFFECT_MEAL_CRAWLER_TIP": { "ru": "Порог перегруза +{carry_kg} кг, дальность броска +{throw_range}%. Повторная порция обновляет время.", "en": "Encumbrance threshold +{carry_kg} kg, throw range +{throw_range}%. Another serving refreshes the timer." },
+	"FOOD_USE_HINT": { "ru": "ПКМ → «Съесть» или ЛКМ из хотбара.", "en": "Right-click and choose Eat, or left-click with the food selected on the hotbar." },
+	"FOOD_EATING": { "ru": "Едим…", "en": "Eating…" },
+	"FOOD_EATEN": { "ru": "Порция съедена", "en": "Meal eaten" },
+	"FOOD_EFFECT_ACTIVE": { "ru": "Пищевой бонус активен", "en": "Food buff active" },
 	"LIFT_BEACON_TITLE": { "en": "Lift beacon", "ru": "Маячок лифта" },
 	"LIFT_BEACON_ON_ACTION": { "en": "ON", "ru": "ВКЛ" },
 	"LIFT_BEACON_OFF_ACTION": { "en": "OFF", "ru": "ВЫКЛ" },
@@ -316,7 +326,8 @@
 		"en": "",
 		"ru": "Эластичная кожаная мембрана летучей твари."
 	},
-	"ITEM_CRAWLER_FINGER_NAME": "Костяной палец",
+	"ITEM_CRAWLER_FINGER_NAME": { "en": "Crawler finger bone", "ru": "Костяной палец" },
+	"ITEM_CRAWLER_FINGER_HINT": { "en": "Used for reinforced patches, suit upgrades, and bone broth at the workbench.", "ru": "Используется на верстаке для усиленных заплаток, улучшений костюма и костного бульона." },
 	"ITEM_CRAWLER_RESONATOR_NAME": { "en": "Crawler resonator", "ru": "Резонатор ползуна" },
 	"ITEM_CRAWLER_RESONATOR_SHORT": { "en": "The organ a blind crawler uses to navigate underground.", "ru": "Орган, которым слепыш ориентируется под землёй." },
 	"ITEM_CRAWLER_RESONATOR_DETAIL": { "en": "Thin plates of bone from a crawler's throat pick up vibrations reflected by rock.", "ru": "Тонкие костяные пластинки из горла ползуна улавливают вибрации, отражённые от породы." },
@@ -561,9 +572,18 @@
 		"en": "",
 		"ru": "Компактная кирка-топорик для ближнего боя и расчистки мягкой породы."
 	},
+	"ITEM_MEAL_MITE_NAME": { "ru": "Жаркое из клеща", "en": "Roasted Cave Mite" },
+	"ITEM_MEAL_MITE_SHORT": { "ru": "Запечённое на верстаке мясо пещерного клеща.", "en": "Cave mite meat roasted at the workbench." },
+	"ITEM_MEAL_MITE_DETAIL": { "ru": "+{food} сытости, +{water} воды. Восстановление выносливости +{stamina_regen}% на {duration} с.", "en": "+{food} food, +{water} water. Stamina recovery +{stamina_regen}% for {duration}s." },
+	"ITEM_MEAL_BAT_NAME": { "ru": "Вяленое филе нетопыря", "en": "Cave Bat Jerky" },
+	"ITEM_MEAL_BAT_SHORT": { "ru": "Тонкие полоски филе в свёртке из перепонки.", "en": "Thin strips of jerky in a wing-membrane wrap." },
+	"ITEM_MEAL_BAT_DETAIL": { "ru": "+{food} сытости. Скорость передвижения +{speed}% на {duration} с.", "en": "+{food} food. Movement speed +{speed}% for {duration}s." },
+	"ITEM_MEAL_CRAWLER_NAME": { "ru": "Костный бульон слепыша", "en": "Crawler Bone Broth" },
+	"ITEM_MEAL_CRAWLER_SHORT": { "ru": "Навар из фаланги слепыша и мяса клеща в герметичной кружке.", "en": "Crawler bone and mite meat simmered into a broth in a sealed mug." },
+	"ITEM_MEAL_CRAWLER_DETAIL": { "ru": "+{food} сытости, +{water} воды. На {duration} с повышает порог перегруза на {carry_kg} кг и дальность броска на {throw_range}%.", "en": "+{food} food, +{water} water. Encumbrance threshold +{carry_kg} kg and throw range +{throw_range}% for {duration}s." },
 	"ITEM_RATION_DETAIL": {
 		"en": "",
-		"ru": "Восстанавливает +30 сытости и +5 гидратации. На 3 минуты даёт +1 к силе и выносливости."
+		"ru": "Восстанавливает +30 сытости и +5 гидратации. На 3 минуты даёт +1 к силе и ловкости."
 	},
 	"ITEM_RATION_HINT": {
 		"en": "",
@@ -746,14 +766,15 @@
 		"en": "",
 		"ru": "Кирка-топорик"
 	},
-	"RECIPE_CRAFT_RATION_BAT_TITLE": {
-		"en": "",
-		"ru": "Сухпаёк ×2 (Из нетопыря)"
+	"RECIPE_CRAFT_MEAL_BAT_TITLE": {
+		"en": "Cave Bat Jerky",
+		"ru": "Вяленое филе нетопыря"
 	},
-	"RECIPE_CRAFT_RATION_MITE_TITLE": {
-		"en": "",
-		"ru": "Сухпаёк ×1 (Из клеща)"
+	"RECIPE_CRAFT_MEAL_MITE_TITLE": {
+		"en": "Roasted Cave Mite",
+		"ru": "Жаркое из клеща"
 	},
+	"RECIPE_CRAFT_MEAL_CRAWLER_TITLE": { "ru": "Костный бульон слепыша", "en": "Crawler Bone Broth" },
 	"RECIPE_CRAFT_SLAG_CANISTER_TITLE": {
 		"en": "",
 		"ru": "Бак шлака"

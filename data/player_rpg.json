@@ -186,6 +186,31 @@
 			"polarity": "positive",
 			"reapply": "refresh"
 		},
+		"meal_mite": {
+			"description_key": "EFFECT_MEAL_MITE_TIP",
+			"duration_sec": 180.0,
+			"name_key": "EFFECT_MEAL_MITE_NAME",
+			"polarity": "positive",
+			"reapply": "refresh",
+			"stamina_regen_bonus": 0.20
+		},
+		"meal_bat": {
+			"description_key": "EFFECT_MEAL_BAT_TIP",
+			"duration_sec": 120.0,
+			"name_key": "EFFECT_MEAL_BAT_NAME",
+			"polarity": "positive",
+			"reapply": "refresh",
+			"speed_bonus": 0.08
+		},
+		"meal_crawler": {
+			"carry_bonus_kg": 5.0,
+			"description_key": "EFFECT_MEAL_CRAWLER_TIP",
+			"duration_sec": 180.0,
+			"name_key": "EFFECT_MEAL_CRAWLER_NAME",
+			"polarity": "positive",
+			"reapply": "refresh",
+			"throw_range_bonus": 0.10
+		},
 		"well_fed": {
 			"description_key": "BUFF_WELL_FED_TIP",
 			"duration_sec": 180.0,

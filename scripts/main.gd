@@ -442,6 +442,10 @@ func _ready() -> void:
 		win.slot_unhovered.connect(tooltip_ui.hide_tooltip)
 		win.slot_context_requested.connect(context_menu_ui.open_for_slot)
 
+	network_corpse_loot_window.window_opened.connect(window_stack.register_opened.bind(network_corpse_loot_window))
+	network_corpse_loot_window.window_closed.connect(window_stack.register_closed.bind(network_corpse_loot_window))
+	character_window.window_opened.connect(func(): player.is_inventory_open = true)
+
 	context_menu_ui.action_selected.connect(_on_context_menu_action)
 
 	player.inventory_toggled.connect(func(is_open: bool):
@@ -544,6 +548,9 @@ func _on_corpse_loot_requested(corpse: Node) -> void:
 			humanoid_loot_window.close_window()
 		if network_corpse_loot_window != null:
 			network_corpse_loot_window.open_for_corpse_key(corpse_key)
+		if corpse.has_method("is_humanoid_corpse") and bool(corpse.call("is_humanoid_corpse")):
+			if not character_window.visible:
+				character_window.open_window()
 		var request_id: int = Net.request_corpse_snapshot(corpse_key)
 		if request_id <= 0 and player != null:
 			player.status_message.emit("Не удалось запросить лут трупа у хоста.", 2.0)
@@ -562,6 +569,8 @@ func _on_corpse_loot_requested(corpse: Node) -> void:
 			loot_window.close_window()
 		if humanoid_loot_window:
 			humanoid_loot_window.open_for_corpse(corpse)
+		if not character_window.visible:
+			character_window.open_window()
 	else:
 		if humanoid_loot_window and humanoid_loot_window.visible:
 			humanoid_loot_window.close_window()
@@ -1907,6 +1916,10 @@ func _on_build_feedback(text: String, is_error: bool) -> void:
 		player.status_message.emit(text, 2.2 if is_error else 1.8)
 
 
+func _ensure_character_window_open() -> void:
+	if character_window != null and not character_window.visible:
+		character_window.open_window()
+
 func _on_base_station_spawned(st: BaseStation) -> void:
 	if st == null or not is_instance_valid(st):
 		return
@@ -1915,33 +1928,33 @@ func _on_base_station_spawned(st: BaseStation) -> void:
 			var chest_st := st as BaseStationsImpl.BaseChest
 			chest_st.open_ui_requested.connect(func(ch):
 				chest_window.open_for_chest(ch)
-				character_window.open_window()
+				_ensure_character_window_open()
 			)
 		"ore_sorter":
 			var sorter_st := st as BaseStationsImpl.OreSorterStation
 			sorter_st.open_ui_requested.connect(func(sr):
 				sorter_window.open_for_sorter(sr)
-				character_window.open_window()
+				_ensure_character_window_open()
 			)
 		"workbench":
 			var bench_st := st as BaseStationsImpl.WorkbenchStation
 			bench_st.open_ui_requested.connect(func(_wb):
 				workbench_window.open_workbench(player.inventory, player.survival, _base_chest_ref(), progression, bench_st)
-				character_window.open_window()
+				_ensure_character_window_open()
 			)
 		"o2_gen":
 			var o2_st := st as BaseStationsImpl.OxygenGeneratorStation
 			o2_st.open_ui_requested.connect(func(og):
 				o2_window.bind_context(player, player.inventory, _base_chest_ref())
 				o2_window.open_for_station(og)
-				character_window.open_window()
+				_ensure_character_window_open()
 			)
 		"ration_fab":
 			var fab_st := st as BaseStationsImpl.RationFabricatorStation
 			fab_st.open_ui_requested.connect(func(fb):
 				ration_window.bind_context(player.inventory, _base_chest_ref())
 				ration_window.open_for_station(fb)
-				character_window.open_window()
+				_ensure_character_window_open()
 			)
 		"drill_elevator":
 			var pad := st as BaseStationsImpl.DrillElevatorPad

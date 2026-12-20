@@ -24,6 +24,7 @@ func _ready() -> void:
 	await _check_posture(player._model_rig as PlayerModelRigGLB)
 	await _check_motion(player._model_rig as PlayerModelRigGLB)
 	_check_oxygen_service(player)
+	await _check_suffocation_idle(player._model_rig as PlayerModelRigGLB)
 	player.queue_free()
 	await get_tree().process_frame
 	print("FAILURES: ", failures)
@@ -102,18 +103,52 @@ func _check_oxygen_service(player: PlayerController) -> void:
 	check(inventory.get_o2_fill().x == 78.0 and inventory.get_slot("chest", 0)["meta"]["charge"] == 61.0,
 		"replacing the source with another tank of the same type cancels the pending swap")
 
-	var rig := player._model_rig as PlayerModelRigGLB
-	rig.oxygen_starved = true
-	# Let the running-jump check's procedural landing pose fade before testing the idle.
-	for frame in 45:
-		rig.update_animation_v2(STEP, Vector3.ZERO, Vector3.FORWARD, false, true, 0.0)
-	check(not str(rig.clips.get("unsteady_idle", "")).is_empty()
-		and rig._clip == rig.clips.get("unsteady_idle"), "oxygen-starved idle selects the pose from the unsteady walk (%s)" % rig._clip)
-	rig.update_animation_v2(STEP, Vector3.FORWARD, Vector3.FORWARD, false, true, 0.0)
-	check(rig._clip == rig.clips.get("unsteady_walk"), "oxygen-starved movement resumes the unsteady walk")
 	tank_slot.free()
 	chest_slot.free()
 	preview.queue_free()
+
+
+func _check_suffocation_idle(rig: PlayerModelRigGLB) -> void:
+	var anim := rig._anim
+	var original_mode := anim.callback_mode_process
+	anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+	for i in 45:
+		await _tick(rig, Vector3.ZERO)
+	anim.advance(0.4)
+	anim.seek(0.0, true)
+	await get_tree().process_frame
+	var head: int = rig._bones["head"]
+	var foot: int = rig._legs[0].foot
+	var idle_head: Transform3D = rig._posed[head]
+	var idle_foot: Transform3D = rig._posed[foot]
+	rig.oxygen_starved = true
+	await _tick(rig, Vector3.ZERO)
+	check(rig._suffocation_weight > 0.0 and rig._suffocation_weight < 1.0, "suffocation blends in")
+	for i in 40:
+		await _tick(rig, Vector3.ZERO)
+	var lean: Transform3D = rig._posed[head]
+	for i in 55:
+		await _tick(rig, Vector3.ZERO)
+	check(rig._clip == rig.clips.get("idle"), "suffocation keeps the authored idle underneath")
+	check(not lean.is_equal_approx(idle_head) and not rig._posed[head].is_equal_approx(lean),
+		"suffocation bends and sways even with the base idle held at one frame")
+	check(rig._posed[foot].is_equal_approx(idle_foot), "suffocation overlay keeps the feet planted")
+
+	rig.oxygen_starved = false
+	await _tick(rig, Vector3.ZERO)
+	check(rig._suffocation_weight < 1.0 and rig._suffocation_weight > 0.0, "oxygen recovery blends out")
+	for i in 20:
+		await _tick(rig, Vector3.ZERO)
+	check(rig._suffocation_weight == 0.0 and rig._posed[head].is_equal_approx(idle_head),
+		"oxygen recovery restores the original idle pose")
+	rig.oxygen_starved = true
+	rig.set_action_anim(PlayerModelRig.ActionAnim.O2_SWAP, 0.5)
+	await _tick(rig, Vector3.ZERO)
+	check(rig._suffocation_weight == 0.0, "tank replacement takes precedence over the suffocation overlay")
+	rig.set_action_anim(PlayerModelRig.ActionAnim.NONE)
+	await _tick(rig, Vector3.FORWARD)
+	check(rig._clip == rig.clips.get("unsteady_walk"), "oxygen-starved movement uses the unsteady walk")
+	anim.callback_mode_process = original_mode
 
 
 func _tick(rig: PlayerModelRigGLB, velocity: Vector3, on_floor: bool = true,

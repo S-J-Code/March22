@@ -76,6 +76,8 @@ const DECOR_ROCKS: int = 10
 const DECOR_DUST: int = 11
 const DECOR_DETAILS: int = 12
 const MAX_ORE_LIGHTS_PER_CHUNK: int = 5
+# The mesher spaces sources at least 5 m apart, so at most one can match.
+const ORE_LIGHT_REUSE_DISTANCE_SQ: float = 4.0
 
 static var _meshes: Dictionary = {}
 static var _ore_lod_meshes: Dictionary = {}
@@ -495,9 +497,8 @@ func _apply_ore_layer(mmi: MultiMeshInstance3D, result: Dictionary, xf_key: Stri
 func _apply_ore_lights(lights_data: Array) -> void:
 	if ore_lights_root == null:
 		return
-	_ore_lights.clear()
-	for ch in ore_lights_root.get_children():
-		ch.queue_free()
+	var remaining := _ore_lights
+	_ore_lights = []
 
 	var db: Variant = _db()
 	var g: Dictionary = db.get_world_global() if db != null else {}
@@ -509,27 +510,47 @@ func _apply_ore_lights(lights_data: Array) -> void:
 		var d: Dictionary = lights_data[i]
 		var lpos: Vector3 = d.get("pos", Vector3.ZERO) as Vector3
 		var base_energy: float = float(d.get("energy", 0.42)) * energy_mult
+		var ore_material: int = d["material"]
+		var color: Color = d.get("color", Color.WHITE)
 
-		var light := OmniLight3D.new()
+		var light: OmniLight3D = null
+		var phase: float = 0.0
+		for index in range(remaining.size()):
+			var previous := remaining[index]
+			var candidate := previous["node"] as OmniLight3D
+			if previous["material"] == ore_material and candidate.position.distance_squared_to(lpos) <= ORE_LIGHT_REUSE_DISTANCE_SQ:
+				light = candidate
+				phase = float(previous["phase"])
+				remaining.remove_at(index)
+				break
+
+		if light == null:
+			light = OmniLight3D.new()
+			light.light_energy = base_energy
+			light.omni_attenuation = 2.4
+			light.distance_fade_enabled = true
+			light.distance_fade_begin = 30.0
+			light.distance_fade_length = 8.0
+			var wp: Vector3 = position + lpos
+			phase = floorf(wp.x * 0.65) * 2.31 + floorf(wp.z * 0.65) * 3.17
+
 		light.position = lpos
-		light.light_color = d.get("color", Color.WHITE) as Color
-		light.light_energy = base_energy
+		light.light_color = color
 		light.omni_range = light_range
-		light.omni_attenuation = 2.4
-		light.shadow_enabled = false
-		light.distance_fade_enabled = true
-		light.distance_fade_begin = 30.0
-		light.distance_fade_length = 8.0
-		ore_lights_root.add_child(light)
-		LightBudget.register_light(light, 0.6, false)
-
-		var wp: Vector3 = position + lpos
-		var ph: float = floorf(wp.x * 0.65) * 2.31 + floorf(wp.z * 0.65) * 3.17
+		if light.get_parent() == null:
+			ore_lights_root.add_child(light)
+			LightBudget.register_light(light, 0.6, false)
 		_ore_lights.append({
 			"node": light,
+			"material": ore_material,
 			"base": base_energy,
-			"phase": ph,
+			"phase": phase,
 		})
+
+	for previous in remaining:
+		var light := previous["node"] as OmniLight3D
+		ore_lights_root.remove_child(light)
+		light.queue_free()
 
 	set_process(not _ore_lights.is_empty() or _pending_liquid_fx != null)
 

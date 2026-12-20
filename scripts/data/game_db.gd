@@ -197,7 +197,14 @@ func make_item_data(item_id: String) -> ItemData:
 		it.max_charge = float(d.get("max_charge", 100.0))
 		it.short_description = t("ITEM_%s_SHORT" % uk, str(d.get("short_description", "")))
 		it.detailed_description = t("ITEM_%s_DETAIL" % uk, str(d.get("detailed_description", "")))
-		it.usage_hint = t("ITEM_%s_HINT" % uk, str(d.get("usage_hint", "")))
+		var usage_hint: String = str(d.get("usage_hint", ""))
+		if it.item_type == ItemData.ItemType.RATION:
+			var effects: Dictionary = get_rpg_section("status_effects")
+			var effect: Dictionary = effects.get(str(d.get("buff_id", "")), {})
+			it.detailed_description = format_effect_text(it.detailed_description, effect, d)
+			if usage_hint.is_empty():
+				usage_hint = t("FOOD_USE_HINT")
+		it.usage_hint = t("ITEM_%s_HINT" % uk, usage_hint)
 		return it
 
 	var all_ores: Dictionary = ores_db.get("ores", {})
@@ -214,6 +221,22 @@ func make_item_data(item_id: String) -> ItemData:
 		ore_it.short_description = t("ORE_%s_DESC" % uk, str(od.get("description", "")))
 		return ore_it
 	return null
+
+
+func format_effect_text(text: String, effect: Dictionary, item: Dictionary = {}) -> String:
+	var stats: Dictionary = effect.get("stats", {})
+	return text.format({
+		"speed": roundi(float(effect.get("speed_bonus", 0.0)) * 100.0),
+		"dig": roundi(float(effect.get("dig_bonus", 0.0)) * 100.0),
+		"stamina_regen": roundi(float(effect.get("stamina_regen_bonus", 0.0)) * 100.0),
+		"carry_kg": String.num(float(effect.get("carry_bonus_kg", 0.0))),
+		"throw_range": roundi(float(effect.get("throw_range_bonus", 0.0)) * 100.0),
+		"duration": ceili(float(effect.get("duration_sec", 0.0))),
+		"food": String.num(float(item.get("food_restore", 0.0))),
+		"water": String.num(float(item.get("water_restore", 0.0))),
+		"strength": int(stats.get("strength", 0)),
+		"agility": int(stats.get("agility", 0)),
+	})
 
 
 func get_item_display_name(item_id: String) -> String:
@@ -348,6 +371,12 @@ func validate_all() -> PackedStringArray:
 			errors.append("player_rpg.json: неверное правило повторного применения '%s'" % effect_id)
 		if str(effect.get("name_key", "")).is_empty() or str(effect.get("description_key", "")).is_empty():
 			errors.append("player_rpg.json: нет локализации эффекта '%s'" % effect_id)
+		for field: String in ["speed_bonus", "stamina_regen_bonus", "carry_bonus_kg", "throw_range_bonus"]:
+			if not effect.has(field):
+				continue
+			var modifier: float = float(effect[field])
+			if not is_finite(modifier) or modifier < 0.0:
+				errors.append("player_rpg.json: неверный модификатор '%s' для эффекта '%s'" % [field, effect_id])
 	for buff_id: String in stat_buffs:
 		var definition: Variant = stat_buffs[buff_id]
 		if not (definition is Dictionary):

@@ -76,7 +76,7 @@ func _button(parent: Control, key: String, callback: Callable, primary := false)
 	else:
 		button.text = key
 	button.pressed.connect(callback)
-	button.add_theme_font_size_override("font_size", 16)
+	button.add_theme_font_size_override("font_size", 15)
 	if primary:
 		button.add_theme_font_override("font", bold_font)
 	for state in ["normal", "hover", "pressed", "disabled"]:
@@ -84,7 +84,7 @@ func _button(parent: Control, key: String, callback: Callable, primary := false)
 		if state == "disabled":
 			fill = fill.darkened(0.55)
 		var border := Color("cef3ff") if state in ["hover", "pressed"] else fill if primary else Color("425864")
-		button.add_theme_stylebox_override(state, UITheme.make_box(fill, border, 1, 7, 13, 8))
+		button.add_theme_stylebox_override(state, UITheme.make_box(fill, border, 1, 7, 10, 5))
 		if primary:
 			button.add_theme_color_override("font_" + ("" if state == "normal" else state + "_") + "color", Color("0c2725"))
 	parent.add_child(button)
@@ -94,9 +94,9 @@ func _button(parent: Control, key: String, callback: Callable, primary := false)
 func _ready() -> void:
 	bold_font.font_names = PackedStringArray(["Segoe UI", "Inter", "Noto Sans", "DejaVu Sans"])
 	bold_font.font_weight = 700
-	custom_minimum_size.x = 1150
-	add_theme_constant_override("separation", 12)
-	var summary := _panel(self, Color("101e29"), 24, 12)
+	custom_minimum_size.x = 1040
+	add_theme_constant_override("separation", 8)
+	var summary := _panel(self, Color("101e29"), 16, 8)
 	summary.draw.connect(_wash.bind(summary, Color("8fd8ce"), -1))
 	var style := summary.get_theme_stylebox("panel") as StyleBoxFlat
 	style.border_color = Color("8fd8ce")
@@ -111,43 +111,45 @@ func _ready() -> void:
 		cell.size_flags_stretch_ratio = [0.75, 1.0, 1.22, 0.85][i]
 		row.add_child(cell)
 		captions.append(_label(cell, 14, MUTED))
-		values.append(_label(cell, 25, MINT if i == 1 else TEXT, true))
+		values.append(_label(cell, 22, MINT if i == 1 else TEXT, true))
 	status = values[1]
 	status.mouse_filter = MOUSE_FILTER_PASS
 	var body := HBoxContainer.new()
-	body.add_theme_constant_override("separation", 14)
+	body.add_theme_constant_override("separation", 10)
 	add_child(body)
 	var left := VBoxContainer.new()
-	left.custom_minimum_size.x = 480
-	left.add_theme_constant_override("separation", 10)
+	left.custom_minimum_size.x = 420
+	left.add_theme_constant_override("separation", 8)
 	body.add_child(left)
 	for i in 3:
 		_card(left, i)
 	_build_article(body)
-	var strip := _panel(self, Color("101b25"), 18, 10)
+	var strip := _panel(self, Color("101b25"), 14, 6)
 	row = HBoxContainer.new()
 	strip.add_child(row)
 	depth = _label(row, 15, MUTED)
 	depth.size_flags_horizontal = SIZE_EXPAND_FILL
-	row.add_theme_constant_override("separation", 24)
+	row.add_theme_constant_override("separation", 14)
 	row.add_child(zone_picker)
-	zone_picker.custom_minimum_size.x = 170
-	zone_picker.add_theme_font_size_override("font_size", 16)
+	zone_picker.custom_minimum_size.x = 150
+	zone_picker.add_theme_font_size_override("font_size", 15)
 	zone_picker.item_selected.connect(_preview_area)
 	rate = _label(row, 17, Color("8ee9dc"))
-	message = _label(self, 16, Color("ffdb98"))
-	var footer := _panel(self, Color("1d2328"), 16, 12)
+	message = _label(self, 15, Color("ffdb98"))
+	message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	message.hide()
+	var footer := _panel(self, Color("1d2328"), 12, 8)
 	row = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	footer.add_child(row)
 	var forecast := VBoxContainer.new()
 	forecast.size_flags_horizontal = SIZE_EXPAND_FILL
+	forecast.add_theme_constant_override("separation", 2)
 	row.add_child(forecast)
 	var caption := _label(forecast, 14, MUTED)
 	captions.append(caption)
-	risk = _label(forecast, 16, Color("ffc397"))
+	risk = _label(forecast, 15, Color("ffc397"))
 	risk.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	risk.custom_minimum_size.y = 50
 	undo = _button(row, "TAL_UNDO", reset)
 	confirm = _button(row, "TAL_APPLY", _submit, true)
 	undo.size_flags_vertical = SIZE_SHRINK_CENTER
@@ -194,33 +196,33 @@ func _card(left: VBoxContainer, i: int) -> void:
 	var card := Button.new()
 	var tint: Color = COLORS[i]
 	card.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	card.custom_minimum_size.y = 151
+	card.custom_minimum_size.y = 126
 	card.size_flags_vertical = SIZE_EXPAND_FILL
-	card.add_theme_font_size_override("font_size", 22)
+	card.add_theme_font_size_override("font_size", 20)
 	card.add_theme_font_override("font", bold_font)
 	card.draw.connect(_wash.bind(card, tint, i))
-	card.add_theme_constant_override("h_separation", 12)
+	card.add_theme_constant_override("h_separation", 8)
 	var icon := Image.new()
 	icon.load_svg_from_string('<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 32 32"><path fill="none" stroke="#%s" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="%s"/></svg>' % [tint.to_html(false), ICONS[i]], 2.0)
 	card.icon = ImageTexture.create_from_image(icon)
-	card.add_theme_constant_override("icon_max_width", 36)
+	card.add_theme_constant_override("icon_max_width", 30)
 	card.pressed.connect(_select.bind(i))
 	left.add_child(card)
 	cards.append(card)
 	for state in ["normal", "hover", "pressed"]:
-		var box := UITheme.make_box(Color("111f29"), LINE if state == "normal" else Color("cef3ff"), 1, 12, 20, 16)
+		var box := UITheme.make_box(Color("111f29"), LINE if state == "normal" else Color("cef3ff"), 1, 12, 14, 10)
 		box.border_width_left = 4
-		box.content_margin_bottom = 99
+		box.content_margin_bottom = 72
 		card.add_theme_stylebox_override(state, box)
 	card.add_theme_color_override("font_color", tint)
 	card.add_theme_color_override("font_hover_color", tint)
 	card.add_theme_color_override("font_pressed_color", tint)
 	var info := VBoxContainer.new()
 	card.add_child(info)
-	info.set_anchors_and_offsets_preset(PRESET_FULL_RECT, PRESET_MODE_MINSIZE, 20)
+	info.set_anchors_and_offsets_preset(PRESET_FULL_RECT, PRESET_MODE_MINSIZE, 14)
 	info.mouse_filter = MOUSE_FILTER_IGNORE
-	info.add_theme_constant_override("separation", 8)
-	var rank := _label(info, 17)
+	info.add_theme_constant_override("separation", 4)
+	var rank := _label(info, 15)
 	rank.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	ranks.append(rank)
 	var gap := Control.new()
@@ -247,21 +249,21 @@ func _card(left: VBoxContainer, i: int) -> void:
 	var row := HBoxContainer.new()
 	row.mouse_filter = MOUSE_FILTER_IGNORE
 	info.add_child(row)
-	var xp := _label(row, 17)
+	var xp := _label(row, 16)
 	xp.size_flags_horizontal = SIZE_EXPAND_FILL
 	amounts.append(xp)
-	distances.append(_label(row, 16, MUTED))
-	perks.append(_label(info, 16, MUTED))
+	distances.append(_label(row, 15, MUTED))
+	perks.append(_label(info, 15, MUTED))
 
 
 func _build_article(body: Control) -> void:
 	body.add_child(article)
 	article.size_flags_horizontal = SIZE_EXPAND_FILL
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 10)
+	column.add_theme_constant_override("separation", 7)
 	article.add_child(column)
 	heading = _label(column, 14, MUTED)
-	title = _label(column, 23, TEXT, true)
+	title = _label(column, 21, TEXT, true)
 	current = _label(column, 17)
 	future = _label(column, 15, MUTED)
 	column.add_child(perk_box)
@@ -269,7 +271,7 @@ func _build_article(body: Control) -> void:
 	var perk := VBoxContainer.new()
 	perk_box.add_child(perk)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
+	row.add_theme_constant_override("separation", 8)
 	perk.add_child(row)
 	var key := _label(row, 16)
 	key.text = "T"
@@ -285,9 +287,8 @@ func _build_article(body: Control) -> void:
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	changes.size_flags_vertical = SIZE_EXPAND_FILL
 	column.add_child(controls)
-	controls.add_theme_constant_override("separation", 8)
 	row = HBoxContainer.new()
-	row.add_theme_constant_override("separation", 7)
+	row.add_theme_constant_override("separation", 5)
 	controls.add_child(row)
 	_button(row, "+1", _increase.bind(1000))
 	_button(row, "+10", _increase.bind(10000))
@@ -296,9 +297,9 @@ func _build_article(body: Control) -> void:
 	amount.text = "10"
 	amount.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	amount.size_flags_horizontal = SIZE_EXPAND_FILL
-	amount.custom_minimum_size.x = 94
-	amount.add_theme_font_size_override("font_size", 16)
-	amount.add_theme_stylebox_override("normal", UITheme.make_box(Color("0c171f"), LINE, 1, 7, 6, 6))
+	amount.custom_minimum_size.x = 76
+	amount.add_theme_font_size_override("font_size", 15)
+	amount.add_theme_stylebox_override("normal", UITheme.make_box(Color("0c171f"), LINE, 1, 7, 6, 4))
 	amount.text_submitted.connect(func(_text: String) -> void: _add(false))
 	row.add_child(amount)
 	_button(row, "+ XP", _add.bind(false))
@@ -307,12 +308,17 @@ func _build_article(body: Control) -> void:
 		_button(recipes, "", _produce.bind(id))
 
 
+func _set_message(text: String) -> void:
+	message.text = text
+	message.visible = not text.is_empty()
+
+
 func _submit() -> void:
 	if not stats.valid_plan(plan):
 		return
 	if not confirm_specialization_loss and _blocks_specialization():
 		confirm_specialization_loss = true
-		message.text = GameDB.t("TAL_WARNING")
+		_set_message(GameDB.t("TAL_WARNING"))
 		confirm.text = GameDB.t("TAL_SURE")
 		return
 	confirm.disabled = true
@@ -356,7 +362,7 @@ func _add(to_threshold: bool) -> void:
 		return
 	var input := amount.text.strip_edges().replace(",", ".")
 	if not xp_pattern.search(input) or input.to_float() <= 0:
-		message.text = GameDB.t("TAL_BAD_AMOUNT")
+		_set_message(GameDB.t("TAL_BAD_AMOUNT"))
 		return
 	_increase(roundi(input.to_float() * 1000))
 
@@ -368,7 +374,7 @@ func _increase(delta: int, support_all := false) -> void:
 	var rank := Rules.rank_for(cfg, plan[selected])
 	var target := plan.duplicate()
 	if rank == 10 or target[selected] + delta > _threshold(10):
-		message.text = GameDB.t("TAL_MAX")
+		_set_message(GameDB.t("TAL_MAX"))
 		return
 	target[selected] = target[selected] + delta if delta else _threshold(rank + 1)
 	var support := Rules.support_milli(cfg, target[selected])
@@ -378,11 +384,11 @@ func _increase(delta: int, support_all := false) -> void:
 	if not stats.valid_plan(target):
 		var total: int = target[0] + target[1] + target[2] + stats.legacy_pool
 		if target.min() < support:
-			message.text = GameDB.t("TAL_INVALID") % fmt(support)
+			_set_message(GameDB.t("TAL_INVALID") % fmt(support))
 		elif total > roundi(cfg.progression.budget_xp * 1000):
-			message.text = GameDB.t("TAL_BUDGET")
+			_set_message(GameDB.t("TAL_BUDGET"))
 		else:
-			message.text = GameDB.t("TAL_LOW") % fmt(total - stats.held())
+			_set_message(GameDB.t("TAL_LOW") % fmt(total - stats.held()))
 		return
 	plan = target
 	refresh()
@@ -429,10 +435,10 @@ func _show_detail(rank: int, goal: int) -> void:
 		GameDB.t("TAL_ECHO_INFO") % [cfg.echo.listen_sec, cfg.echo.targets, cfg.echo.range_m, cfg.echo.cooldown_sec],
 		GameDB.t("TAL_CRAFT_INFO") % [w.craft_sec, w.crafts_per_raid - stats.crafts, w.cloth_each, w.flare_count, GameDB.get_item_display_name(w.flare_material), w.patch_count, GameDB.get_item_display_name(w.patch_material)]]
 	var tint: Color = COLORS[selected]
-	var box := UITheme.make_box(Color("121e29"), tint, 0, 12, 21, 18)
+	var box := UITheme.make_box(Color("121e29"), tint, 0, 12, 14, 10)
 	box.border_width_top = 2
 	article.add_theme_stylebox_override("panel", box)
-	box = UITheme.make_box(Color("101c25"), tint, 0, 6, 15, 13)
+	box = UITheme.make_box(Color("101c25"), tint, 0, 6, 10, 8)
 	box.border_width_left = 3
 	perk_box.add_theme_stylebox_override("panel", box)
 	heading.text = GameDB.t("TAL_PREVIEW" if stats.area == "base" else "TAL_CURRENT").to_upper()
@@ -534,11 +540,12 @@ func refresh() -> void:
 	_preview_area(zone_picker.selected)
 	if base:
 		var limit := roundi(p.lead_xp * 1000 + p.support_factor * mini(plan[(selected + 1) % 3], plan[(selected + 2) % 3]))
-		message.text = GameDB.t("TAL_LIMIT") % fmt(limit) if rank < 10 and _threshold(rank + 1) > limit else ""
 		if confirm_specialization_loss:
-			message.text = GameDB.t("TAL_WARNING")
+			_set_message(GameDB.t("TAL_WARNING"))
+		else:
+			_set_message(GameDB.t("TAL_LIMIT") % fmt(limit) if rank < 10 and _threshold(rank + 1) > limit else "")
 	else:
-		message.text = GameDB.t("TAL_REFUND") % fmt(stats.legacy_pool) if stats.legacy_pool else GameDB.t("TAL_READ_ONLY")
+		_set_message(GameDB.t("TAL_REFUND") % fmt(stats.legacy_pool) if stats.legacy_pool else GameDB.t("TAL_READ_ONLY"))
 
 
 func _preview_area(index: int) -> void:

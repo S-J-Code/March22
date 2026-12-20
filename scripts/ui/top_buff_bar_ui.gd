@@ -129,12 +129,8 @@ func refresh() -> void:
 				continue
 			var title: String = db.call("t", str(definition.get("name_key", "")), str(bid)) if db != null else str(bid)
 			var tip: String = db.call("t", str(definition.get("description_key", "")), title) if db != null else title
-			tip = tip.format({
-				"speed": roundi(float(definition.get("speed_bonus", 0.0)) * 100.0),
-				"dig": roundi(float(definition.get("dig_bonus", 0.0)) * 100.0),
-				"strength": int(definition.get("stats", {}).get("strength", 0)),
-				"agility": int(definition.get("stats", {}).get("agility", 0))
-			})
+			if db != null:
+				tip = db.call("format_effect_text", tip, definition)
 			var seconds: int = ceili(left)
 			buffs.append({"id": str(bid), "text": "+ %s %02d:%02d" % [title, seconds / 60, seconds % 60], "tip": tip, "col": Color(0.35, 0.9, 0.55)})
 

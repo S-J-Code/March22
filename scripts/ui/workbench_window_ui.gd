@@ -961,6 +961,8 @@ func _make_craft_card(rec: Dictionary) -> PanelContainer:
 
 	# Назначение результата берём из той же базы, что и подсказки.
 	var description: String = _item_description(out_item)
+	if out_item != null and out_item.item_type == ItemData.ItemType.RATION:
+		description = out_item.detailed_description
 	if not description.is_empty():
 		var desc := Label.new()
 		desc.text = description

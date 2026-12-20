@@ -127,7 +127,7 @@ func bind_inventory(inv: InventoryComponent) -> void:
 
 func bind_stats(st: PlayerStatsComponent) -> void:
 	if player_stats != null and player_stats != st:
-		player_stats.set_stat_bonuses({})
+		player_stats.set_temporary_bonuses({})
 	player_stats = st
 	if player_stats:
 		sync_stat_buffs()
@@ -301,6 +301,8 @@ func get_speed_multiplier(carry_weight_ratio: float) -> float:
 
 	if active_buffs.has("adrenaline"):
 		mult *= (1.0 + float(get_effect_definition("adrenaline").get("speed_bonus", bcfg.get("adrenaline_speed_bonus", ADRENALINE_SPEED_BONUS))))
+	if active_buffs.has("meal_bat"):
+		mult *= 1.0 + float(get_effect_definition("meal_bat").get("speed_bonus", 0.0))
 
 	if player_stats:
 		mult *= float(_cached_enc.get("speed_mult", 1.0)) * player_stats.get_agility_speed_mult()
@@ -320,18 +322,22 @@ func get_dig_multiplier() -> float:
 	return mult
 
 
-# Пересчитываем временные характеристики из активных эффектов.
+# Пересчитываем временные характеристики и прямые бонусы из активных эффектов.
 # Вызывается также после восстановления сохранения.
 func sync_stat_buffs() -> void:
 	if player_stats == null:
 		return
 	var bonuses: Dictionary = {}
+	var carry_bonus_kg: float = 0.0
+	var throw_range_bonus: float = 0.0
 	for buff_id: String in active_buffs:
 		var definition: Dictionary = get_effect_definition(buff_id)
+		carry_bonus_kg += float(definition.get("carry_bonus_kg", 0.0))
+		throw_range_bonus += float(definition.get("throw_range_bonus", 0.0))
 		var values: Dictionary = definition.get("stats", {})
 		for stat_id: String in values:
 			bonuses[stat_id] = int(bonuses.get(stat_id, 0)) + int(values[stat_id])
-	player_stats.set_stat_bonuses(bonuses)
+	player_stats.set_temporary_bonuses(bonuses, carry_bonus_kg, throw_range_bonus)
 	max_stamina = player_stats.get_max_stamina()
 	stamina = minf(stamina, max_stamina)
 
@@ -605,6 +611,8 @@ func _update_stamina(delta: float) -> void:
 			_survival_o2_mult *= float(spcfg.get("sprint_o2_mult", SPRINT_O2_MULT)) * sprint_cost
 	else:
 		var st_regen: float = float(spcfg.get("stamina_regen", STAMINA_REGEN))
+		if active_buffs.has("meal_mite"):
+			st_regen *= 1.0 + float(get_effect_definition("meal_mite").get("stamina_regen_bonus", 0.0))
 		var rec_ratio: float = float(spcfg.get("exhaust_recover_ratio", EXHAUST_RECOVER_RATIO))
 		stamina = minf(stamina + st_regen * player_stats.get_stamina_regen_mult() * delta, max_stamina)
 		if is_exhausted and stamina >= max_stamina * rec_ratio:

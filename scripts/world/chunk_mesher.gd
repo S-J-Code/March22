@@ -427,6 +427,7 @@ static func calculate_chunk(data: ChunkData, settings: Dictionary, measure_cap: 
 						if not too_close:
 							ore_lights.append({
 								"pos": lpos,
+								"material": mat_id,
 								"color": oc,
 								"energy": lerpf(0.28, 0.55, em_alpha),
 							})

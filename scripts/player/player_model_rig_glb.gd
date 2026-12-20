@@ -18,6 +18,8 @@ const MODEL_YAW: float = PI            # glTF смотрит в +Z, проект
 const WALK_REF_SPEED: float = 2.5      # подобрать, чтобы ноги не скользили
 const RUN_REF_SPEED: float = 5.0
 const SPRINT_LEAN: float = deg_to_rad(14.0)
+const IDLE_SPEED: float = 0.25
+const SUFFOCATION_CYCLE_SEC: float = 3.4
 const ELBOW_CLEARANCE: float = 0.315 # от оси груди до центра налокотника, м
 const VISOR_MASK_PATH := "res://assets/models/player/player_visor_mask.png"
 const VISOR_GLOW := Color(0.25, 0.78, 1.0)
@@ -76,6 +78,8 @@ var _lower_spine: int = -1
 var _neck: int = -1
 var _run_tilt := Vector3.ZERO
 var _elbow_weight: float = 0.0
+var _suffocation_weight: float = 0.0
+var _suffocation_phase: float = 0.0
 
 
 class LegChain:
@@ -218,7 +222,6 @@ func _load_model() -> bool:
 	_detect_clips()
 	_install_custom_walk()
 	_lock_locomotion_hips()
-	_install_unsteady_idle()
 	return true
 
 
@@ -408,37 +411,6 @@ func _lock_locomotion_hips() -> void:
 				v.x = first.x
 				v.z = first.z
 				anim.track_set_key_value(t, k, v)
-
-
-func _install_unsteady_idle() -> void:
-	var source_name: String = clips.get("unsteady_walk", "")
-	if source_name.is_empty() or clips.has("unsteady_idle"):
-		return
-	var source: Animation = _anim.get_animation(source_name)
-	var library := _anim.get_animation_library("")
-	if source == null or library == null:
-		return
-	var pose := Animation.new()
-	pose.length = 1.0
-	pose.loop_mode = Animation.LOOP_LINEAR
-	var stance_time: float = source.length * 0.10
-	for track in range(source.get_track_count()):
-		if not source.track_is_enabled(track) or source.track_get_key_count(track) == 0:
-			continue
-		var kind: Animation.TrackType = source.track_get_type(track)
-		if kind not in [Animation.TYPE_POSITION_3D, Animation.TYPE_ROTATION_3D, Animation.TYPE_SCALE_3D]:
-			continue
-		var index: int = pose.add_track(kind)
-		pose.track_set_path(index, source.track_get_path(track))
-		match kind:
-			Animation.TYPE_POSITION_3D:
-				pose.position_track_insert_key(index, 0.0, source.position_track_interpolate(track, stance_time))
-			Animation.TYPE_ROTATION_3D:
-				pose.rotation_track_insert_key(index, 0.0, source.rotation_track_interpolate(track, stance_time))
-			Animation.TYPE_SCALE_3D:
-				pose.scale_track_insert_key(index, 0.0, source.scale_track_interpolate(track, stance_time))
-	if pose.get_track_count() > 0 and library.add_animation("unsteady_idle_pose", pose) == OK:
-		clips["unsteady_idle"] = "unsteady_idle_pose"
 
 
 # Если idle отсутствует, возвращаем исходную неподвижную позу модели.
@@ -840,6 +812,8 @@ func _apply_pose(skel: Skeleton3D) -> void:
 			if _neck >= 0:
 				_rotate_bone(skel, _neck, Basis(axis, -tilt * 0.75))
 		_rotate_bone(skel, _bones["spine"], Basis(up, _torso.rotation.y))
+		if _suffocation_weight > 0.0:
+			_apply_suffocation_idle(skel, to_skel * Basis(Vector3.UP, _hips.rotation.y))
 		var torso_rotation: Vector3 = _torso.rotation
 		if procedural > 0.0:
 			var lean_axis: Vector3 = _gait_to_skel.basis * Vector3.RIGHT
@@ -895,6 +869,25 @@ func _apply_pose(skel: Skeleton3D) -> void:
 	_posed.resize(skel.get_bone_count())
 	for i in skel.get_bone_count():
 		_posed[i] = skel.get_bone_global_pose(i)
+
+
+func _apply_suffocation_idle(skel: Skeleton3D, body_to_skel: Basis) -> void:
+	# Два коротких вдоха и длинная пауза. Таз и стопы остаются в позе idle.
+	var phase: float = _suffocation_phase
+	var first_gasp: float = smoothstep(0.08, 0.21, phase) * (1.0 - smoothstep(0.21, 0.33, phase))
+	var second_gasp: float = smoothstep(0.36, 0.44, phase) * (1.0 - smoothstep(0.44, 0.64, phase))
+	var gasp: float = first_gasp * 0.75 + second_gasp
+	var sway: float = sin(phase * TAU)
+	var weight: float = _suffocation_weight
+	var chest: int = _bones["spine"]
+	var lower: int = _lower_spine if _lower_spine >= 0 else chest
+	var lean := Basis.from_euler(Vector3(-0.18 + 0.06 * gasp, sway * 0.035, sway * 0.11) * weight)
+	var breath := Basis(Vector3.RIGHT, 0.13 * gasp * weight)
+	var head := Basis.from_euler(Vector3(0.11 * gasp - 0.06, 0.0, -sway * 0.05) * weight)
+	var from_skel: Basis = body_to_skel.inverse()
+	_rotate_bone(skel, lower, body_to_skel * lean * from_skel)
+	_rotate_bone(skel, chest, body_to_skel * breath * from_skel)
+	_rotate_bone(skel, _bones["head"], body_to_skel * head * from_skel)
 
 
 # Отводим плечо только там, где налокотник проходит рядом с бронёй.
@@ -998,9 +991,7 @@ func _play(key: String, speed: float) -> bool:
 func _drive_legs(speed: float, sprinting: bool, sneaking: bool, backward: bool, oxygen_starved: bool = false) -> void:
 	_model.rotation.y = MODEL_YAW + _hips.rotation.y
 	var sign_: float = -1.0 if backward else 1.0
-	if speed <= 0.25:
-		if oxygen_starved and _play("unsteady_idle", 1.0):
-			return
+	if speed <= IDLE_SPEED:
 		if not (sneaking and _play("sneak_idle", 1.0)) and not _play("idle", 1.0):
 			_rest_pose()
 	elif oxygen_starved and _play("unsteady_walk", sign_ * speed / WALK_REF_SPEED):
@@ -1020,8 +1011,8 @@ func _drive_motion(delta: float, velocity: Vector3, sprinting: bool, sneaking: b
 		_drive_legs(speed, sprinting, sneaking, backward, starved)
 		return
 	_model.rotation.y = MODEL_YAW + _hips.rotation.y
-	var moving: bool = speed > 0.25
-	var key: String = "unsteady_idle" if starved and clips.has("unsteady_idle") else "idle"
+	var moving: bool = speed > IDLE_SPEED
+	var key: String = "idle"
 	var reference_speed: float = WALK_REF_SPEED
 	if moving:
 		key = "walk"
@@ -1060,6 +1051,10 @@ func update_animation_v2(
 	_arm_weight = lerpf(_arm_weight, float(_hands_busy), clampf(12.0 * delta, 0.0, 1.0))
 	var local_velocity: Vector3 = global_transform.basis.orthonormalized().inverse() * Vector3(move_vel.x, 0.0, move_vel.z)
 	local_velocity.y = 0.0
+	var gasping: bool = oxygen_starved and on_floor and local_velocity.length_squared() <= IDLE_SPEED * IDLE_SPEED and not acting
+	var blend_time: float = 0.32 if gasping else 0.22
+	_suffocation_weight = move_toward(_suffocation_weight, float(gasping), delta / blend_time)
+	_suffocation_phase = fposmod(_suffocation_phase + delta / SUFFOCATION_CYCLE_SEC, 1.0) if _suffocation_weight > 0.0 else 0.0
 	_drive_motion(delta, local_velocity, is_sprinting, is_sneaking, _walk_phase < phase, on_floor, vel_y, oxygen_starved)
 	if _lower_spine >= 0:
 		var target_tilt := Vector3.ZERO
@@ -1106,6 +1101,8 @@ func reset_death_pose() -> void:
 	if is_glb:
 		_reset_motion()
 		_run_tilt = Vector3.ZERO
+		_suffocation_weight = 0.0
+		_suffocation_phase = 0.0
 		_elbow_weight = 1.0 if _lower_spine >= 0 else 0.0
 		_hands_busy = false
 		_arm_weight = 0.0

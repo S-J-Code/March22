@@ -66,8 +66,7 @@ func open_window() -> void:
 func _fit_compact() -> void:
 	if not is_inside_tree():
 		return
-	size = Vector2.ZERO
-	reset_size()
+	fit_to_content()
 	_recenter_if_auto()
 	_clamp_to_viewport()
 
@@ -123,12 +122,19 @@ func _build_layout() -> void:
 	st_tab.name = GameDB.t("TAL_TAB", "Таланты")
 	st_tab.add_theme_constant_override("margin_left", 6)
 	st_tab.add_theme_constant_override("margin_right", 6)
-	st_tab.add_theme_constant_override("margin_top", 8)
-	st_tab.add_theme_constant_override("margin_bottom", 8)
+	st_tab.add_theme_constant_override("margin_top", 6)
+	st_tab.add_theme_constant_override("margin_bottom", 6)
 	tabs.add_child(st_tab)
 	_build_stats_tab(st_tab)
+	minimum_size_changed.connect(_refit_talents, CONNECT_DEFERRED)
 	GameDB.locale_changed.connect(_localize_tabs)
 	_localize_tabs(GameDB.current_locale)
+
+
+func _refit_talents() -> void:
+	if is_visible_in_tree() and talent_panel.is_visible_in_tree():
+		fit_to_content()
+		_clamp_to_viewport()
 
 
 func _localize_tabs(_locale: String) -> void:

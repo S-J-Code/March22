@@ -665,7 +665,7 @@
 		},
 		{
 			"category": "Еда и вода",
-			"id": "craft_ration_mite",
+			"id": "craft_meal_mite",
 			"ingredients": [
 				{
 					"count": 2.0,
@@ -677,12 +677,12 @@
 				}
 			],
 			"out_count": 1.0,
-			"out_item_id": "ration",
-			"title": "Сухпаёк ×1 (Из клеща)"
+			"out_item_id": "meal_mite",
+			"title": "Жаркое из клеща"
 		},
 		{
 			"category": "Еда и вода",
-			"id": "craft_ration_bat",
+			"id": "craft_meal_bat",
 			"ingredients": [
 				{
 					"count": 1.0,
@@ -690,12 +690,33 @@
 				},
 				{
 					"count": 1.0,
-					"item_id": "mite_meat"
+					"item_id": "bat_wing"
 				}
 			],
-			"out_count": 2.0,
-			"out_item_id": "ration",
-			"title": "Сухпаёк ×2 (Из нетопыря)"
+			"out_count": 1.0,
+			"out_item_id": "meal_bat",
+			"title": "Вяленое филе нетопыря"
+		},
+		{
+			"category": "Еда и вода",
+			"id": "craft_meal_crawler",
+			"ingredients": [
+				{
+					"count": 1.0,
+					"item_id": "crawler_finger"
+				},
+				{
+					"count": 1.0,
+					"item_id": "mite_meat"
+				},
+				{
+					"count": 1.0,
+					"item_id": "water_pack"
+				}
+			],
+			"out_count": 1.0,
+			"out_item_id": "meal_crawler",
+			"title": "Костный бульон слепыша"
 		},
 		{
 			"category": "Контейнеры",

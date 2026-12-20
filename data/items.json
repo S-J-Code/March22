@@ -135,7 +135,7 @@
 			"max_stack": 16.0,
 			"short_description": "Удлинённая фаланга слепыша со спёкшейся кровью у когтя.",
 			"short_label": "FNG",
-			"usage_hint": "Материал для усиленных заплаток и апгрейдов костюма на Верстаке.",
+			"usage_hint": "Используется на верстаке для усиленных заплаток, улучшений костюма и костного бульона.",
 			"weight": 0.09
 		},
 		"dynamite": {
@@ -348,10 +348,46 @@
 			"usage_hint": "ЛКМ — удар по врагам или медленное копание мягкой породы. Улучшается на Верстаке.",
 			"weight": 1.6
 		},
+		"meal_mite": {
+			"buff_id": "meal_mite",
+			"can_drop": true,
+			"display_name": "Жаркое из клеща",
+			"food_restore": 30.0,
+			"icon_color": "#e5a44e",
+			"item_type": "RATION",
+			"max_stack": 8.0,
+			"short_label": "RST",
+			"water_restore": 5.0,
+			"weight": 0.25
+		},
+		"meal_bat": {
+			"buff_id": "meal_bat",
+			"can_drop": true,
+			"display_name": "Вяленое филе нетопыря",
+			"food_restore": 25.0,
+			"icon_color": "#cc7568",
+			"item_type": "RATION",
+			"max_stack": 8.0,
+			"short_label": "JRK",
+			"water_restore": 0.0,
+			"weight": 0.18
+		},
+		"meal_crawler": {
+			"buff_id": "meal_crawler",
+			"can_drop": true,
+			"display_name": "Костный бульон слепыша",
+			"food_restore": 35.0,
+			"icon_color": "#78cab7",
+			"item_type": "RATION",
+			"max_stack": 8.0,
+			"short_label": "BTH",
+			"water_restore": 20.0,
+			"weight": 0.35
+		},
 		"ration": {
 			"buff_id": "well_fed",
 			"can_drop": true,
-			"detailed_description": "Восстанавливает +30 сытости и +5 гидратации. На 3 минуты даёт +1 к силе и выносливости.",
+			"detailed_description": "Восстанавливает +30 сытости и +5 гидратации. На 3 минуты даёт +1 к силе и ловкости.",
 			"display_name": "Сухпаёк",
 			"food_restore": 30.0,
 			"icon_color": "#b38033",

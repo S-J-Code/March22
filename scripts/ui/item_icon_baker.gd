@@ -88,6 +88,7 @@ func _bake_all_async() -> void:
 		"ore_piroklast", "ore_kriolit", "ore_nekrit", "ore_singulit",
 		"mite_chitin", "mite_legs", "mite_venom", "bat_wing", "bat_echo_gland",
 		"mite_meat", "bat_meat", "ration", "water_pack",
+		"meal_mite", "meal_bat", "meal_crawler",
 		"crawler_finger", "crawler_resonator", "torn_cloth"
 	]
 
@@ -100,6 +101,7 @@ func _bake_all_async() -> void:
 		if model == null:
 			continue
 		holder.add_child(model)
+		_frame_icon_camera(cam, model)
 
 		vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 		await RenderingServer.frame_post_draw
@@ -110,6 +112,30 @@ func _bake_all_async() -> void:
 	vp.queue_free()
 	_baked = true
 	icons_baked.emit()
+
+static func _frame_icon_camera(cam: Camera3D, model: Node3D) -> void:
+	var meshes: Array[Node] = model.find_children("*", "MeshInstance3D", true, false)
+	if model is MeshInstance3D:
+		meshes.append(model)
+	var view_basis: Basis = cam.global_transform.basis.orthonormalized()
+	var inverse_basis: Basis = view_basis.inverse()
+	var low := Vector3(INF, INF, INF)
+	var high := Vector3(-INF, -INF, -INF)
+	for node in meshes:
+		var mesh := node as MeshInstance3D
+		if mesh == null or mesh.mesh == null:
+			continue
+		var box: AABB = mesh.get_aabb()
+		for corner in range(8):
+			var point: Vector3 = inverse_basis * (mesh.global_transform * box.get_endpoint(corner))
+			low = low.min(point)
+			high = high.max(point)
+	if not low.is_finite() or not high.is_finite():
+		return
+	var center: Vector3 = view_basis * ((low + high) * 0.5)
+	var span: Vector3 = high - low
+	cam.size = maxf(0.01, maxf(span.x, span.y) * 1.14)
+	cam.global_position = center + view_basis.z * maxf(1.0, span.length() * 2.0)
 
 
 static func _mat(col: Color, rough: float = 0.45, metal: float = 0.3, emit: float = 0.0) -> StandardMaterial3D:
@@ -334,6 +360,32 @@ static func build_item_model(item_id: String, meta: Dictionary = {}) -> Node3D:
 			var pack_m := _mat(Color(0.58, 0.44, 0.22), 0.68, 0.08)
 			_box(r, Vector3(0.28, 0.16, 0.20), Vector3.ZERO, pack_m, Vector3(6.0, -10.0, 0.0))
 			_box(r, Vector3(0.29, 0.045, 0.21), Vector3(0.0, 0.02, 0.0), yellow, Vector3(6.0, -10.0, 0.0))
+		"meal_mite":
+			var tin := _mat(Color("#706c64"), 0.56, 0.55)
+			var roast := _mat(Color("#ad521e"), 0.54, 0.0)
+			var crust := _mat(Color("#e5a44e"), 0.7, 0.0)
+			_box(r, Vector3(0.37, 0.056, 0.28), Vector3(0.0, -0.047, 0.0), tin)
+			for x: float in [-0.10, 0.0, 0.10]:
+				_box(r, Vector3(0.077, 0.095, 0.20), Vector3(x, 0.025, 0.0), roast, Vector3(0.0, 13.0, 0.0))
+				_box(r, Vector3(0.065, 0.012, 0.17), Vector3(x, 0.074, 0.0), crust, Vector3(0.0, 13.0, 0.0))
+		"meal_bat":
+			var wrap := _mat(Color("#665267"), 0.81, 0.0)
+			var jerky := _mat(Color("#833d32"), 0.69, 0.0)
+			var cord := _mat(Color("#dca087"), 0.84, 0.0)
+			_box(r, Vector3(0.26, 0.05, 0.34), Vector3(0.0, -0.036, 0.0), wrap)
+			for x: float in [-0.068, 0.068]:
+				_box(r, Vector3(0.095, 0.082, 0.27), Vector3(x, 0.026, -0.015), jerky, Vector3(0.0, -12.0, 7.0))
+			_box(r, Vector3(0.275, 0.12, 0.046), Vector3(0.0, 0.012, 0.035), wrap)
+			_box(r, Vector3(0.282, 0.126, 0.016), Vector3(0.0, 0.012, 0.035), cord)
+		"meal_crawler":
+			var enamel := _mat(Color("#3f8e80"), 0.36, 0.25)
+			var lid := _mat(Color("#d8c7a5"), 0.53, 0.3)
+			_cyl(r, 0.14, 0.103, 0.24, Vector3(0.0, -0.015, 0.0), enamel)
+			_cyl(r, 0.148, 0.143, 0.042, Vector3(0.0, 0.11, 0.0), lid)
+			_cyl(r, 0.043, 0.047, 0.037, Vector3(0.0, 0.14, 0.0), enamel)
+			_box(r, Vector3(0.096, 0.03, 0.046), Vector3(0.153, 0.057, 0.0), enamel)
+			_box(r, Vector3(0.096, 0.03, 0.046), Vector3(0.153, -0.071, 0.0), enamel)
+			_box(r, Vector3(0.035, 0.133, 0.046), Vector3(0.196, -0.007, 0.0), enamel)
 		"water_pack":
 			# Герметичная фляга-пакет очищенной воды с голубым окном уровня
 			var pouch_m := _mat(Color(0.24, 0.30, 0.38), 0.52, 0.25)

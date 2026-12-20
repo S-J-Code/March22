@@ -32,13 +32,7 @@ class HotbarSlotButton extends Button:
 		var item: ItemData = sd.get("item") as ItemData
 		if item == null:
 			return null
-		var preview := ColorRect.new()
-		preview.custom_minimum_size = Vector2(44, 44)
-		preview.color = item.icon_color
-		preview.color.a = 0.85
-		preview.z_as_relative = false
-		preview.z_index = 4000
-		set_drag_preview(preview)
+		set_drag_preview(InventorySlotUI.make_item_drag_preview(item))
 		return {"from_container": "hotbar", "from_index": slot_index, "item": item}
 
 	func _gui_input(event: InputEvent) -> void:
