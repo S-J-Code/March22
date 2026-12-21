@@ -12,6 +12,12 @@ const CANISTER_FULL_EXTRA_WEIGHT: float = 5.0
 const DEFAULT_MAX_DURABILITY: float = 100.0
 
 signal inventory_changed()
+signal flashlight_changed()
+
+# Installed parts stay with the suit until the corpse transfer is implemented.
+# Empty entries represent factory parts and never create inventory items.
+var flashlight_modules: Dictionary = {}
+
 var oxygen_slot_action: Callable
 signal selected_slot_changed(index: int)
 signal canisters_changed(ore_fill: Vector2, slag_fill: Vector2)
@@ -597,6 +603,45 @@ func _find_unlinked_same_item(item_id: String) -> Dictionary:
 	return _empty_link()
 
 
+func flashlight_id(slot: String) -> String:
+	var item: ItemData = flashlight_modules.get(slot, {}).get("item")
+	return item.id if item else ""
+
+
+func change_flashlight_module(slot: String, id: String, tier: int) -> bool:
+	var db: Variant = _db()
+	if db == null or flashlight_id(slot) == id:
+		return false
+	var spec: Dictionary = db.get_weapon("flashlight").get("module_slots", {}).get(slot, {})
+	if not spec.get("active", false) or tier < int(spec.tier):
+		return false
+	if not id.is_empty() and db.get_item_def(id).get("flashlight_slot", "") != slot:
+		return false
+
+	# Exchange in place. Removing a part needs a free cell, swapping does not.
+	for container: String in ["backpack", "belt", "chest"]:
+		var cells := _get_array_for_container(container)
+		for index in cells.size():
+			var cell := cells[index]
+			var item: ItemData = cell.get("item")
+			if id.is_empty():
+				if item != null:
+					continue
+			elif item == null or item.id != id or int(cell.get("count", 0)) != 1:
+				continue
+			cells[index] = flashlight_modules.get(slot, _empty_slot())
+			if id.is_empty():
+				flashlight_modules.erase(slot)
+			else:
+				flashlight_modules[slot] = cell
+				_relink_or_clear_empty_ref(container, index, id)
+			sync_backpack_meta()
+			flashlight_changed.emit()
+			inventory_changed.emit()
+			return true
+	return false
+
+
 func _get_array_for_container(c_id: String) -> Array[Dictionary]:
 	match c_id:
 		"backpack": return backpack_slots
@@ -910,6 +955,8 @@ static func get_pickaxe_stats(item: ItemData, meta: Dictionary = {}) -> Dictiona
 
 func get_total_weight() -> float:
 	var total: float = 0.0
+	for part: Dictionary in flashlight_modules.values():
+		total += compute_item_weight(part.item, 1, part.get("meta", {}))
 	for c_id in ["backpack", "belt", "chest"]:
 		for s in _get_array_for_container(c_id):
 			if s.get("item") != null:
@@ -1685,6 +1732,8 @@ static func make_loot_item(
 
 # ─── Стартовый набор (строго из GameDB res://data/items.json) ─
 func reset_to_starter() -> void:
+	flashlight_modules.clear()
+	flashlight_changed.emit()
 	chest_slots.resize(CHEST_SIZE)
 	for i in range(CHEST_SIZE):
 		chest_slots[i] = _empty_slot()

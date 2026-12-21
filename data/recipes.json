@@ -105,26 +105,8 @@
 			]
 		},
 		"flashlight": {
-			"1": [
-				{
-					"count": 6.0,
-					"item_id": "ore_korit"
-				},
-				{
-					"count": 8.0,
-					"item_id": "ore_lumit"
-				}
-			],
-			"2": [
-				{
-					"count": 8.0,
-					"item_id": "ore_valf"
-				},
-				{
-					"count": 12.0,
-					"item_id": "ore_lumit"
-				}
-			],
+			"1": [{"item_id": "ore_korit", "count": 8}, {"item_id": "ore_aurit", "count": 2}],
+			"2": [{"item_id": "ore_valf", "count": 8}, {"item_id": "ore_aurit", "count": 4}],
 			"3": [
 				{
 					"count": 10.0,
@@ -346,6 +328,13 @@
 		]
 	},
 	"workbench": [
+		{"id": "craft_lens_spot", "category": "Фонарь", "title": "Дальнобойная линза", "out_item_id": "lens_spot", "out_count": 1, "ingredients": [{"item_id": "ore_korit", "count": 4}, {"item_id": "ore_lumit", "count": 3}]},
+		{"id": "craft_lens_wide", "category": "Фонарь", "title": "Широкоугольная линза", "out_item_id": "lens_wide", "out_count": 1, "ingredients": [{"item_id": "ore_korit", "count": 4}, {"item_id": "ore_lumit", "count": 3}]},
+		{"id": "craft_emitter_eco", "category": "Фонарь", "title": "Экономичный излучатель", "out_item_id": "emitter_eco", "out_count": 1, "ingredients": [{"item_id": "ore_korit", "count": 4}, {"item_id": "ore_vyaznik", "count": 4}]},
+		{"id": "craft_emitter_lumite", "category": "Фонарь", "title": "Люмитовый излучатель", "out_item_id": "emitter_lumite", "out_count": 1, "ingredients": [{"item_id": "ore_lumit", "count": 10}, {"item_id": "ore_aurit", "count": 2}]},
+		{"id": "craft_emitter_pyro", "category": "Фонарь", "title": "Пирокластовый излучатель", "out_item_id": "emitter_pyro", "out_count": 1, "ingredients": [{"item_id": "ore_piroklast", "count": 8}, {"item_id": "ore_aurit", "count": 4}]},
+		{"id": "craft_filter_uv", "category": "Фонарь", "title": "Ультрафиолетовый фильтр", "out_item_id": "filter_uv", "out_count": 1, "ingredients": [{"item_id": "ore_lumit", "count": 4}, {"item_id": "ore_vyaznik", "count": 4}]},
+		{"id": "craft_filter_red", "category": "Фонарь", "title": "Красный фильтр", "out_item_id": "filter_red", "out_count": 1, "ingredients": [{"item_id": "ore_lumit", "count": 4}, {"item_id": "ore_vyaznik", "count": 4}]},
 		{
 			"category": "Расходники",
 			"id": "craft_patch",

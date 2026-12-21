@@ -58,8 +58,16 @@ static func get_all_recipes() -> Array[Dictionary]:
 					continue
 				var rid: String = str(rec.get("id", ""))
 				var out_id: String = str(rec.get("out_item_id", ""))
+				var module_slot := str(db.get_item_def(out_id).get("flashlight_slot", ""))
+				if not module_slot.is_empty():
+					var slots: Dictionary = db.get_weapon("flashlight").get("module_slots", {})
+					if not slots.get(module_slot, {}).get("active", false):
+						continue
 				var title_fb: String = str(rec.get("title", rid))
 				var title: String = db.t("RECIPE_%s_TITLE" % rid.to_upper(), title_fb)
+
+				if not module_slot.is_empty():
+					title = db.get_item_display_name(out_id)
 
 				var ings: Array = []
 				for ing in rec.get("ingredients", []):
@@ -134,7 +142,7 @@ static func get_recipe(recipe_id: String) -> Dictionary:
 
 
 static func get_categories() -> PackedStringArray:
-	return PackedStringArray(["Все", "Расходники", "Контейнеры", "Оружие", "Био-лаб"])
+	return PackedStringArray(["Все", "Расходники", "Контейнеры", "Оружие", "Фонарь", "Био-лаб"])
 
 
 static func count_item_available(item_id: String, inv: InventoryComponent, chest: BaseStationsImpl.BaseChest) -> int:

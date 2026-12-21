@@ -98,6 +98,14 @@
 			"usage_hint": "Подходит для изготовления заплаток и баллонов O2.",
 			"weight": 0.06
 		},
+		"lens_spot": {"display_name": "Дальнобойная линза", "flashlight_slot": "lens", "item_type": "GENERIC", "max_stack": 1, "can_drop": true, "weight": 0.1, "short_label": "ДЛ", "icon_color": "#87d6ff"},
+		"lens_wide": {"display_name": "Широкоугольная линза", "flashlight_slot": "lens", "item_type": "GENERIC", "max_stack": 1, "can_drop": true, "weight": 0.1, "short_label": "ШЛ", "icon_color": "#a1eddf"},
+		"emitter_eco": {"display_name": "Экономичный излучатель", "flashlight_slot": "emitter", "item_type": "GENERIC", "max_stack": 1, "can_drop": true, "weight": 0.1, "short_label": "ЭК", "icon_color": "#89c087"},
+		"emitter_lumite": {"display_name": "Люмитовый излучатель", "flashlight_slot": "emitter", "item_type": "GENERIC", "max_stack": 1, "can_drop": true, "weight": 0.1, "short_label": "ЛМ", "icon_color": "#7eedef"},
+		"emitter_pyro": {"display_name": "Пирокластовый излучатель", "flashlight_slot": "emitter", "item_type": "GENERIC", "max_stack": 1, "can_drop": true, "weight": 0.1, "short_label": "ПР", "icon_color": "#ec8b52"},
+		"filter_uv": {"display_name": "Ультрафиолетовый фильтр", "flashlight_slot": "filter", "item_type": "GENERIC", "max_stack": 1, "can_drop": true, "weight": 0.1, "short_label": "УФ", "icon_color": "#a692ee"},
+		"filter_red": {"display_name": "Красный фильтр", "flashlight_slot": "filter", "item_type": "GENERIC", "max_stack": 1, "can_drop": true, "weight": 0.1, "short_label": "КР", "icon_color": "#ea6464"},
+		"filter_amber": {"display_name": "Янтарный фильтр", "flashlight_slot": "filter", "item_type": "GENERIC", "max_stack": 1, "can_drop": true, "weight": 0.1, "short_label": "ЯН", "icon_color": "#ebb755"},
 		"battery": {
 			"can_drop": true,
 			"detailed_description": "Питает фонарь, дезинтегратор и перезаряжает лазерный пистолет. Заряжается Люмитом на базе.",

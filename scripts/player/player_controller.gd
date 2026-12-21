@@ -111,9 +111,13 @@ var inventory: InventoryComponent:
 	set(value):
 		if is_instance_valid(inventory) and inventory.oxygen_slot_action == _request_oxygen_slot_action:
 			inventory.oxygen_slot_action = Callable()
+		if is_instance_valid(inventory) and inventory.flashlight_changed.is_connected(_sync_flashlight):
+			inventory.flashlight_changed.disconnect(_sync_flashlight)
 		inventory = value
 		if inventory != null:
+			inventory.flashlight_changed.connect(_sync_flashlight)
 			inventory.oxygen_slot_action = _request_oxygen_slot_action
+		_sync_flashlight()
 var _pending_network_drops: Dictionary = {}
 var survival: SuitSurvivalComponent
 var stats: PlayerStatsComponent
@@ -493,6 +497,10 @@ func _ready() -> void:
 	_apply_db_config()
 
 
+func _sync_flashlight() -> void:
+	flashlight.select_lens(inventory.flashlight_id("lens") if inventory else "")
+
+
 func _apply_db_config() -> void:
 	var db: Variant = _db()
 	if db == null:
@@ -528,6 +536,7 @@ func _apply_db_config() -> void:
 
 	# Фонарик
 	flashlight.configure(db.get_weapon("flashlight"), progression)
+	_sync_flashlight()
 
 	# Дезинтегратор
 	var dg: Dictionary = db.get_weapon("disintegrator")
@@ -1091,7 +1100,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_9:
 				if inventory != null: inventory.select_slot(8)
 			KEY_Y:
-				if OS.is_debug_build():
+				if OS.is_debug_build() and OS.get_cmdline_user_args().has("--debug-lenses"):
 					flashlight.cycle_lens()
 					print("Flashlight: ", flashlight.lens_id if flashlight.lens_id else "stock")
 					get_viewport().set_input_as_handled()

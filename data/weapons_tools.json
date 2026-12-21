@@ -55,6 +55,11 @@
 		"spill_range": 12.5,
 		"spot_angle_deg": 34.0,
 		"spot_range": 19.0,
+		"module_slots": {
+			"lens": {"tier": 1, "active": true},
+			"emitter": {"tier": 2, "active": false},
+			"filter": {"tier": 3, "active": false}
+		},
 		"angle_limits_deg": [10.0, 80.0],
 		"camera_response": 5.0,
 		"lenses": {

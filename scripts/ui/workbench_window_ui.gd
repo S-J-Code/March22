@@ -267,7 +267,7 @@ func _build_craft_tab() -> void:
 	box.add_child(_filter_row)
 	for cat in CraftRecipes.get_categories():
 		var b := Button.new()
-		b.text = cat
+		b.text = _db().t("WB_LAMP", cat) if cat == "Фонарь" and _db() != null else cat
 		b.focus_mode = Control.FOCUS_NONE
 		b.toggle_mode = true
 		b.button_pressed = (cat == _filter)
@@ -902,12 +902,71 @@ func _item_tooltip_text(item_id: String, heading: String = "") -> String:
 
 # ── Карточки крафта ──────────────────────────────────────────
 
+func _render_flashlight(list: VBoxContainer) -> void:
+	var db: Variant = _db()
+	if db == null or _inv == null or _progression == null:
+		return
+	var slots: Dictionary = db.get_weapon("flashlight").get("module_slots", {})
+	var tier := _progression.get_upgrade_tier("flashlight")
+	var header := Label.new()
+	header.text = "%s  ·  %d" % [db.t("WB_LAMP_BODY"), mini(tier, slots.size())]
+	header.modulate = Color(0.52, 0.92, 0.94)
+	list.add_child(header)
+	for slot: String in slots:
+		var spec: Dictionary = slots[slot]
+		var id := _inv.flashlight_id(slot)
+		var row := HFlowContainer.new()
+		list.add_child(row)
+		var title := Label.new()
+		var part: String = db.get_item_display_name(id) if not id.is_empty() else db.t("WB_LAMP_STOCK")
+		if tier < int(spec.tier):
+			part = db.t("WB_LAMP_LOCKED") % int(spec.tier)
+		elif not spec.get("active", false):
+			part = db.t("WB_LAMP_PENDING")
+		title.text = "%s  ·  %s" % [db.t("WB_LAMP_" + slot.to_upper()), part]
+		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(title)
+		if tier < int(spec.tier) or not spec.get("active", false):
+			title.modulate = Color(0.65, 0.7, 0.75)
+			continue
+		if not id.is_empty():
+			_add_module_button(row, db.t("WB_LAMP_REMOVE"), slot, "")
+		var available: Dictionary = {}
+		for cells: Array in [_inv.backpack_slots, _inv.belt_slots, _inv.chest_slots]:
+			for cell: Dictionary in cells:
+				var it: ItemData = cell.get("item")
+				if it != null and it.id != id and db.get_item_def(it.id).get("flashlight_slot", "") == slot:
+					available[it.id] = it.display_name
+		for candidate: String in available:
+			_add_module_button(row, "%s · %s" % [db.t("WB_LAMP_INSTALL"), available[candidate]], slot, candidate)
+	list.add_child(_make_hint(db.t("WB_LAMP_HELP")))
+	list.add_child(HSeparator.new())
+
+
+func _add_module_button(row: Control, text: String, slot: String, id: String) -> void:
+	var button := Button.new()
+	button.text = text
+	button.focus_mode = Control.FOCUS_NONE
+	button.pressed.connect(_change_flashlight_module.bind(slot, id))
+	row.add_child(button)
+
+
+func _change_flashlight_module(slot: String, id: String) -> void:
+	if _inv == null or _progression == null or _db() == null:
+		return
+	var changed := _inv.change_flashlight_module(slot, id, _progression.get_upgrade_tier("flashlight"))
+	_status_lbl.text = "" if changed else _db().t("WB_LAMP_FAILED")
+	refresh()
+
+
 func _render_craft_list(list: VBoxContainer, cat: String, empty_text: String) -> void:
 	if list == null:
 		return
 	for ch in list.get_children():
 		ch.queue_free()
 
+	if cat == "Фонарь":
+		_render_flashlight(list)
 	var shown: int = 0
 	for rec in CraftRecipes.get_all_recipes():
 		if cat != "Все" and str(rec.get("category", "")) != cat:
@@ -1277,7 +1336,7 @@ func _render_upgrades(target: VBoxContainer = null) -> void:
 				_swap_cost_to_chips(pk_card, pk_rec)
 				pk_btn.disabled = not pk_can
 				pk_btn.pressed.connect(_on_upgrade_pickaxe.bind(str(pk["container"]), int(pk["index"])))
-			target.add_child(pk_card["card"])
+		target.add_child(pk_card["card"])
 
 
 func _find_pickaxe_level(db: Variant) -> int:

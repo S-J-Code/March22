@@ -450,7 +450,11 @@ func capture_player_inventory(inv: InventoryComponent) -> void:
 
 static func inventory_snapshot(inv: InventoryComponent) -> Dictionary:
 	inv.sync_backpack_meta()
+	var modules: Dictionary = {}
+	for slot: String in inv.flashlight_modules:
+		modules[slot] = serialize_slot(inv.flashlight_modules[slot])
 	return {
+		"flashlight_modules": modules,
 		"backpack_equip": serialize_slot(inv.backpack_equip_slot),
 		"backpack": serialize_slot_array(inv.backpack_slots),
 		"chest": serialize_slot_array(inv.chest_slots),
@@ -473,6 +477,19 @@ func restore_player_inventory(inv: InventoryComponent) -> void:
 		inv.reset_to_starter()
 		return
 
+	inv.flashlight_modules.clear()
+	var raw_modules: Variant = saved.get("flashlight_modules", {})
+	var db: Variant = _db()
+	if db != null and raw_modules is Dictionary:
+		for slot: String in db.get_weapon("flashlight").get("module_slots", {}):
+			var raw: Variant = raw_modules.get(slot)
+			if raw is not Dictionary or raw.get("item") is not Dictionary:
+				continue
+			var id := str(raw.item.get("id", ""))
+			if db.get_item_def(id).get("flashlight_slot", "") != slot or int(raw.get("count", 0)) != 1:
+				continue
+			inv.flashlight_modules[slot] = deserialize_slot(raw)
+	inv.flashlight_changed.emit()
 	inv.ore_canister_slot = deserialize_slot(saved.get("ore_canister", {}))
 	inv.slag_canister_slot = deserialize_slot(saved.get("slag_canister", {}))
 	inv.o2_tank_slot = deserialize_slot(saved.get("o2_tank", {}))
