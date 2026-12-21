@@ -151,13 +151,7 @@ var is_flashlight_on: bool = true
 var _echolocator_light: OmniLight3D = null
 var _echolocator_was_active: bool = false
 var is_sneaking: bool = false
-var _base_flash_energy: float = 5.5
-var _base_spill_energy: float = 1.5
-var _base_flash_range: float = 19.0
-var _base_spill_range: float = 12.5
-var _base_flash_angle: float = 34.0
-var _base_spill_angle: float = 62.0
-var _base_flashlight_configured: bool = false
+var flashlight := preload("res://scripts/player/flashlight_component.gd").new()
 var _action_timer: float = 0.0
 var _action_duration: float = 0.0
 var _action_label: String = ""
@@ -173,12 +167,6 @@ var _hovered_in_range: bool = false
 # Кэшируемые настройки из GameDB
 var _dig_battery_per_sec: float = 0.65
 var _ore_intake_rate: float = ORE_INTAKE_RATE
-var _flash_drain_per_sec: float = 0.06
-var _flash_low_bat: float = 7.0
-var _flash_flicker_interval: float = 12.0
-var _flash_flicker_duration: float = 0.12
-var _flash_flicker_energy_mult: float = 0.88
-var _flash_low_bat_elapsed: float = 0.0
 var _laser_damage: float = 5.0
 var _flame_light_energy: float = 4.5
 var _flare_throw_weight: float = FLARE_THROW_WEIGHT
@@ -484,12 +472,9 @@ func _ready() -> void:
 	_current_zoom = _target_zoom
 	_update_camera_transform()
 
-	var flash_node := _visuals.get_node_or_null("Flashlight") as SpotLight3D
-	if flash_node:
-		_base_flash_energy = flash_node.light_energy
-	var spill_node := _visuals.get_node_or_null("FlashlightSpill") as SpotLight3D
-	if spill_node:
-		_base_spill_energy = spill_node.light_energy
+	flashlight.name = "FlashlightComponent"
+	add_child(flashlight)
+	flashlight.bind_lights(_visuals.get_node_or_null("Flashlight"), _visuals.get_node_or_null("FlashlightSpill"))
 
 	_model_rig = $Visuals/PlayerModelRig as PlayerModelRigGLB
 	_model_rig.position = Vector3(0.0, -_get_half_height(), 0.0)
@@ -541,30 +526,7 @@ func _apply_db_config() -> void:
 
 
 	# Фонарик
-	var fl: Dictionary = db.get_weapon("flashlight")
-	if not fl.is_empty():
-		_flash_drain_per_sec = float(fl.get("battery_drain_per_sec", 0.06))
-		_flash_low_bat = float(fl.get("low_battery_threshold", _flash_low_bat))
-		_flash_flicker_interval = float(fl.get("low_battery_flicker_interval_sec", _flash_flicker_interval))
-		_flash_flicker_duration = float(fl.get("low_battery_flicker_duration_sec", _flash_flicker_duration))
-		_flash_flicker_energy_mult = float(fl.get("low_battery_flicker_energy_mult", _flash_flicker_energy_mult))
-		_base_flash_energy = float(fl.get("main_energy", _base_flash_energy))
-		_base_spill_energy = float(fl.get("spill_energy", _base_spill_energy))
-		_base_flash_range = float(fl.get("spot_range", _base_flash_range))
-		_base_spill_range = float(fl.get("spill_range", _base_spill_range))
-		_base_flashlight_configured = true
-		var flash_node := _visuals.get_node_or_null("Flashlight") as SpotLight3D
-		if flash_node:
-			flash_node.light_energy = _base_flash_energy
-			flash_node.spot_range = _base_flash_range * _flashlight_range_mult()
-			_base_flash_angle = float(fl.get("spot_angle_deg", flash_node.spot_angle))
-			flash_node.spot_angle = _base_flash_angle
-		var spill_node := _visuals.get_node_or_null("FlashlightSpill") as SpotLight3D
-		if spill_node:
-			spill_node.light_energy = _base_spill_energy
-			spill_node.spot_range = _base_spill_range * _flashlight_range_mult()
-			_base_spill_angle = float(fl.get("spill_angle_deg", spill_node.spot_angle))
-			spill_node.spot_angle = _base_spill_angle
+	flashlight.configure(db.get_weapon("flashlight"), progression)
 
 	# Дезинтегратор
 	var dg: Dictionary = db.get_weapon("disintegrator")
@@ -1366,9 +1328,9 @@ func _physics_process(delta: float) -> void:
 		_cancel_timed_action("Действие прервано!")
 
 	_tick_echolocator(delta)
-	_tick_flashlight(delta)
+	flashlight.tick(delta, is_flashlight_on, survival, progression, _battery_mult())
 	if _model_rig != null:
-		_model_rig.sync_headlamp(_visuals.get_node_or_null("Flashlight") as SpotLight3D, _base_flash_energy)
+		_model_rig.sync_headlamp(flashlight.main, flashlight.base_energy)
 
 	_update_world_hover()
 	var target_point: Vector3 = _get_target_point()
@@ -2658,63 +2620,6 @@ func _tick_echolocator(delta: float) -> void:
 	elif _echolocator_light != null and is_instance_valid(_echolocator_light):
 		_echolocator_light.queue_free()
 		_echolocator_light = null
-
-
-func _flashlight_range_mult() -> float:
-	return progression.get_flashlight_range_mult() if progression != null else 1.0
-
-
-func _flashlight_energy_mult() -> float:
-	return progression.get_flashlight_energy_mult() if progression != null else 1.0
-
-
-func _tick_flashlight(delta: float) -> void:
-	var flash: SpotLight3D = _visuals.get_node_or_null("Flashlight") as SpotLight3D
-	var spill: SpotLight3D = _visuals.get_node_or_null("FlashlightSpill") as SpotLight3D
-	if not flash or not spill:
-		return
-
-	if not _base_flashlight_configured:
-		_base_flash_energy = flash.light_energy
-		_base_spill_energy = spill.light_energy
-		_base_flash_range = flash.spot_range
-		_base_spill_range = spill.spot_range
-		_base_flash_angle = flash.spot_angle
-		_base_spill_angle = spill.spot_angle
-		_base_flashlight_configured = true
-
-	if not is_flashlight_on:
-		_flash_low_bat_elapsed = 0.0
-		flash.visible = false
-		spill.visible = false
-		return
-
-	flash.spot_range = _base_flash_range * _flashlight_range_mult()
-	spill.spot_range = _base_spill_range * _flashlight_range_mult()
-	var width_mult: float = progression.get_flashlight_width_mult() if progression != null else 1.0
-	flash.spot_angle = clampf(_base_flash_angle * width_mult, 1.0, 80.0)
-	spill.spot_angle = clampf(_base_spill_angle * width_mult, 1.0, 85.0)
-
-	if not survival:
-		return
-
-	survival.consume_battery(_flash_drain_per_sec * _battery_mult() * delta)
-
-	var bat: float = survival.battery
-	var has_charge: bool = bat > 0.0
-	flash.visible = has_charge
-	spill.visible = has_charge
-	var energy_mult: float = _flashlight_energy_mult()
-	if has_charge and bat < _flash_low_bat:
-		energy_mult *= bat / _flash_low_bat
-		if _flash_flicker_interval > 0.0:
-			_flash_low_bat_elapsed = fposmod(_flash_low_bat_elapsed + delta, _flash_flicker_interval)
-			if _flash_low_bat_elapsed >= _flash_flicker_interval - _flash_flicker_duration:
-				energy_mult *= _flash_flicker_energy_mult
-	else:
-		_flash_low_bat_elapsed = 0.0
-	flash.light_energy = _base_flash_energy * energy_mult
-	spill.light_energy = _base_spill_energy * energy_mult
 
 
 func _on_player_died() -> void:
