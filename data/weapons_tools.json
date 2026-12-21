@@ -54,7 +54,19 @@
 		"spill_energy": 7.0,
 		"spill_range": 12.5,
 		"spot_angle_deg": 34.0,
-		"spot_range": 19.0
+		"spot_range": 19.0,
+		"angle_limits_deg": [10.0, 80.0],
+		"camera_response": 5.0,
+		"lenses": {
+			"lens_spot": {
+				"angle": 0.5, "range": 1.6, "energy": 1.4,
+				"attenuation": 0.45, "pitch_deg": -6.0, "camera_offset": 3.5, "projector_core": 0.38
+			},
+			"lens_wide": {
+				"angle": 1.5, "range": 0.7, "energy": 0.75,
+				"attenuation": 0.85, "projector_core": 0.64
+			}
+		}
 	},
 	"laser_pistol": {
 		"stone_impact_chips": 9,

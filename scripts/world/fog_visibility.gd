@@ -41,6 +41,7 @@ var _cached_water: Dictionary = {}
 var _solid_origin := Vector2i(2147483647, 2147483647)
 var _cached_density: Dictionary = {}
 var _ray_directions: Dictionary = {}
+var _last_radius := PLAYER_RADIUS
 var _last_player_los := Vector2(INF, INF)
 var _tgt_los := PackedFloat32Array()
 var _tgt_lit := PackedFloat32Array()
@@ -119,9 +120,15 @@ func _process(delta: float) -> void:
 	var dt: float = _accum
 	_accum = 0.0
 	var player_los := Vector2(pp.x, pp.z)
-	if player_los != _last_player_los:
+	var radius := PLAYER_RADIUS
+	if player is PlayerController:
+		var lamp := (player as PlayerController).flashlight
+		if lamp.lens_id == "lens_spot" and lamp.main and lamp.main.visible:
+			radius = clampf(lamp.main.spot_range, PLAYER_RADIUS, HALF - 1.0)
+	if player_los != _last_player_los or radius != _last_radius:
+		_last_radius = radius
 		_tgt_los.fill(0.0)
-		_cast(player_los, PLAYER_RADIUS, _tgt_los, 1.0, false)
+		_cast(player_los, radius, _tgt_los, 1.0, false)
 		_last_player_los = player_los
 	_tgt_lit.fill(0.0)
 
@@ -175,6 +182,7 @@ func hide_until_cull(visual: Node3D) -> void:
 
 
 func _exit_tree() -> void:
+	RenderingServer.global_shader_parameter_set("lens_fog_cone", Vector4.ZERO)
 	for entry: Dictionary in _reveals.values():
 		_restore_reveal(entry)
 	_reveals.clear()
@@ -444,7 +452,7 @@ func _cast(src: Vector2, radius: float, target: PackedFloat32Array, intensity: f
 		for r in range(rays):
 			var angle: float = TAU * float(r) / float(rays)
 			directions[r] = Vector2(cos(angle), sin(angle))
-		if radius == PLAYER_RADIUS or radius == FLARE_RADIUS:
+		if radius == PLAYER_RADIUS or radius == FLARE_RADIUS or radius == _last_radius:
 			_ray_directions[rays] = directions
 	for dir: Vector2 in directions:
 		var dx: float = dir.x * RAY_STEP

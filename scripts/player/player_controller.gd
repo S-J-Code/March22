@@ -126,6 +126,7 @@ var _model_rig: PlayerModelRig
 var _contact_shadow: Decal
 var _lava_damage_timer: float = 0.0
 var _camera_pivot: Node3D
+var _lens_offset := Vector3.ZERO
 var _camera: Camera3D
 var _visuals: Node3D
 var _mouse_rotation: float = 0.0
@@ -1089,6 +1090,11 @@ func _unhandled_input(event: InputEvent) -> void:
 				if inventory != null: inventory.select_slot(7)
 			KEY_9:
 				if inventory != null: inventory.select_slot(8)
+			KEY_Y:
+				if OS.is_debug_build():
+					flashlight.cycle_lens()
+					print("Flashlight: ", flashlight.lens_id if flashlight.lens_id else "stock")
+					get_viewport().set_input_as_handled()
 			KEY_F:
 				is_flashlight_on = not is_flashlight_on
 				status_message.emit("Фонарь включён" if is_flashlight_on else "Фонарь выключен", 1.2)
@@ -1136,6 +1142,14 @@ func set_build_zoom(active: bool) -> void:
 func _process(delta: float) -> void:
 	RenderingServer.global_shader_parameter_set("player_world_pos", global_position)
 	_current_zoom = lerpf(_current_zoom, _target_zoom, clampf(zoom_smooth * delta, 0.0, 1.0))
+	var target_offset := Vector3.ZERO
+	if flashlight.main and flashlight.main.visible and not is_inventory_open and not is_dead:
+		var distance := float(flashlight.lens.get("camera_offset", 0.0))
+		if distance > 0.0:
+			var viewport := get_viewport()
+			var cursor := viewport.get_mouse_position() / viewport.get_visible_rect().size * 2.0 - Vector2.ONE
+			target_offset = Vector3(cursor.x, 0.0, cursor.y).limit_length() * distance
+	_lens_offset = _lens_offset.lerp(target_offset, 1.0 - exp(-flashlight.camera_response * delta))
 	_update_camera_transform()
 	if _camera:
 		if _cam_shake_trauma > 0.0:
@@ -1162,7 +1176,7 @@ func _update_camera_transform() -> void:
 
 	var horiz: float = cos(pitch_rad) * _current_zoom
 	var vert: float = sin(pitch_rad) * _current_zoom
-	_camera.position = Vector3(0.0, focus_y + vert, horiz)
+	_camera.position = Vector3(0.0, focus_y + vert, horiz) + _lens_offset
 	_camera.rotation = Vector3(-pitch_rad, 0.0, 0.0)
 
 

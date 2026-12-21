@@ -5,7 +5,8 @@ const VisualAdaptation = preload("res://scripts/world/visual_adaptation.gd")
 # ПК-атмосфера (Forward+): тонмаппинг AgX, SSAO, SSIL, объёмный туман по биомам,
 # процедурная линза-проектор для фонарика и биомная взвесь в воздухе вокруг игрока.
 
-static var _lens_cache: ImageTexture
+static var _lens_cache: Dictionary = {}
+var _projected_lens := ""
 static var _dust_cache: ImageTexture
 static var _mist_cache: NoiseTexture3D
 const AIR_PARTICLE_STYLES: Dictionary = {
@@ -353,6 +354,7 @@ func _apply_flashlight_projector(player_node: Node3D) -> void:
 		main_light.light_size = 0.06
 		main_light.shadow_blur = 1.8
 		main_light.shadow_normal_bias = 0.35
+		_projected_lens = ""
 		main_light.light_projector = _build_lens_projector_texture()
 	if spill_light != null:
 		spill_light.light_volumetric_fog_energy = 0.32
@@ -364,9 +366,9 @@ func _apply_flashlight_projector(player_node: Node3D) -> void:
 		amb_fill.light_volumetric_fog_energy = 0.08
 
 
-static func _build_lens_projector_texture() -> ImageTexture:
-	if _lens_cache != null:
-		return _lens_cache
+static func _build_lens_projector_texture(core_radius: float = 0.24) -> ImageTexture:
+	if _lens_cache.has(core_radius):
+		return _lens_cache[core_radius]
 	# Процедурная линза фонарика: яркое ядро, мягкие концентрические кольца и лёгкая фактура стекла.
 	const SZ: int = 512
 	var img := Image.create(SZ, SZ, false, Image.FORMAT_RGB8)
@@ -379,7 +381,7 @@ static func _build_lens_projector_texture() -> ImageTexture:
 			if r >= 1.0:
 				img.set_pixel(x, y, Color(0.0, 0.0, 0.0))
 				continue
-			var core: float = 1.0 - smoothstep(0.24, 0.98, r)
+			var core: float = 1.0 - smoothstep(core_radius, 0.98, r)
 			var ring1: float = 0.035 * exp(-pow((r - 0.52) / 0.07, 2.0))
 			var ring2: float = 0.018 * exp(-pow((r - 0.78) / 0.05, 2.0))
 			var smudge: float = 0.98 + 0.02 * sin(nx * 11.0 + ny * 7.0) * cos(nx * 5.0 - ny * 13.0)
@@ -388,8 +390,8 @@ static func _build_lens_projector_texture() -> ImageTexture:
 			var c := Color(v, v * lerpf(0.99, 0.95, r), v * lerpf(0.95, 1.0, r))
 			img.set_pixel(x, y, c)
 	img.generate_mipmaps()
-	_lens_cache = ImageTexture.create_from_image(img)
-	return _lens_cache
+	_lens_cache[core_radius] = ImageTexture.create_from_image(img)
+	return _lens_cache[core_radius]
 
 
 func _build_air_particles() -> void:
@@ -581,6 +583,7 @@ func _update_wall_lamp() -> void:
 			or not _wall_lamp.is_visible_in_tree() or _wall_lamp.light_energy <= 0.01:
 		if _wall_lamp_active:
 			RenderingServer.global_shader_parameter_set("wall_lamp_position_range", Vector4.ZERO)
+			RenderingServer.global_shader_parameter_set("lens_fog_cone", Vector4.ZERO)
 			_wall_lamp_active = false
 		return
 	var pos := _wall_lamp.global_position
@@ -589,6 +592,16 @@ func _update_wall_lamp() -> void:
 		Vector4(pos.x, pos.y, pos.z, _wall_lamp.spot_range))
 	RenderingServer.global_shader_parameter_set("wall_lamp_direction_cone",
 		Vector4(direction.x, direction.y, direction.z, cos(deg_to_rad(_wall_lamp.spot_angle))))
+	var cone := Vector4.ZERO
+	if _player is PlayerController:
+		var lamp := (_player as PlayerController).flashlight
+		if _projected_lens != lamp.lens_id:
+			_projected_lens = lamp.lens_id
+			_wall_lamp.light_projector = _build_lens_projector_texture(lamp.lens.projector_core) if lamp.lens.has("projector_core") else _build_lens_projector_texture()
+		if lamp.lens_id == "lens_spot":
+			var axis := Vector2(direction.x, direction.z).normalized()
+			cone = Vector4(axis.x, axis.y, cos(deg_to_rad(_wall_lamp.spot_angle)), minf(_wall_lamp.spot_range, FogVisibility.HALF - 1.0))
+	RenderingServer.global_shader_parameter_set("lens_fog_cone", cone)
 	_wall_lamp_active = true
 
 

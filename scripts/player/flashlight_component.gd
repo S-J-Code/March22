@@ -13,10 +13,45 @@ var _interval: float
 var _duration: float
 var _dim: float
 var _elapsed: float
+var _lenses: Dictionary
+var _limits: Array = []
+var _pitch: float
+var _attenuation: float
+var lens_id: String = ""
+var lens: Dictionary
+var camera_response: float
+
+
+func select_lens(id: String) -> void:
+	lens_id = id if _lenses.has(id) else ""
+	lens = _lenses.get(lens_id, {})
+	if main:
+		main.spot_attenuation = lens.get("attenuation", _attenuation)
+		main.rotation.x = deg_to_rad(lens.pitch_deg) if lens.has("pitch_deg") else _pitch
+
+
+func cycle_lens() -> void:
+	var ids := _lenses.keys()
+	var next := ids.find(lens_id) + 1
+	select_lens(ids[next] if next < ids.size() else "")
+
+
+func beam(width: float, reach: float, energy: float) -> Vector3:
+	var angle := _angles.x * width * float(lens.get("angle", 1.0))
+	if _limits.size() == 2:
+		angle = clampf(angle, _limits[0], _limits[1])
+	return Vector3(
+		angle,
+		_ranges.x * reach * float(lens.get("range", 1.0)),
+		base_energy * energy * float(lens.get("energy", 1.0))
+	)
 
 
 func bind_lights(primary: SpotLight3D, secondary: SpotLight3D) -> void:
 	main = primary
+	if main:
+		_pitch = main.rotation.x
+		_attenuation = main.spot_attenuation
 	spill = secondary
 	if main and spill:
 		base_energy = main.light_energy
@@ -26,6 +61,10 @@ func bind_lights(primary: SpotLight3D, secondary: SpotLight3D) -> void:
 
 
 func configure(data: Dictionary, upgrades: ProgressionManager = null) -> void:
+	_lenses = data.get("lenses", {})
+	_limits = data.get("angle_limits_deg", _limits)
+	camera_response = data.get("camera_response", 0.0)
+	select_lens(lens_id)
 	base_energy = data.get("main_energy", base_energy)
 	_spill_energy = data.get("spill_energy", _spill_energy)
 	_ranges = Vector2(data.get("spot_range", _ranges.x), data.get("spill_range", _ranges.y))
@@ -44,9 +83,10 @@ func configure(data: Dictionary, upgrades: ProgressionManager = null) -> void:
 func _apply_geometry(upgrades: ProgressionManager) -> void:
 	var reach := upgrades.get_flashlight_range_mult() if upgrades else 1.0
 	var width := upgrades.get_flashlight_width_mult() if upgrades else 1.0
-	main.spot_range = _ranges.x * reach
+	var params := beam(width, reach, 1.0)
+	main.spot_range = params.y
 	spill.spot_range = _ranges.y * reach
-	main.spot_angle = clampf(_angles.x * width, 1.0, 80.0)
+	main.spot_angle = params.x
 	spill.spot_angle = clampf(_angles.y * width, 1.0, 85.0)
 
 
@@ -78,5 +118,5 @@ func tick(delta: float, enabled: bool, suit: SuitSurvivalComponent,
 	if main and spill:
 		main.visible = charge > 0.0
 		spill.visible = main.visible
-		main.light_energy = base_energy * energy
+		main.light_energy = beam(1.0, 1.0, energy).z
 		spill.light_energy = _spill_energy * energy

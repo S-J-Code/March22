@@ -1,5 +1,6 @@
 // Общий код тумана войны. Подключается через #include.
 global uniform vec3 player_world_pos;
+global uniform vec4 lens_fog_cone;
 global uniform sampler2D fog_tex;
 global uniform vec4 fog_params; // xy = мировая клетка текселя (0,0), z = размер, w = дальность пара
 
@@ -28,5 +29,10 @@ vec2 fog_sample(vec2 wxz) {
 float fog_visibility(vec2 wxz, float fs, float fe) {
 	vec2 f = fog_sample(wxz);
 	float d = distance(wxz, player_world_pos.xz);
+	if (lens_fog_cone.w > fe && d > fs) {
+		vec2 ray = (wxz - player_world_pos.xz) / max(d, 0.001);
+		float weight = smoothstep(lens_fog_cone.z, 1.0, dot(ray, lens_fog_cone.xy));
+		fe = mix(fe, lens_fog_cone.w, weight);
+	}
 	return max(f.r * (1.0 - smoothstep(fs, fe, d)), f.g);
 }

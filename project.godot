@@ -144,6 +144,10 @@ anti_aliasing/quality/use_taa=true
 
 [shader_globals]
 
+lens_fog_cone={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
 wall_lamp_position_range={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)
