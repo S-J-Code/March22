@@ -502,6 +502,46 @@ func _sync_flashlight() -> void:
 	flashlight.select_emitter(inventory.flashlight_id("emitter") if inventory else "")
 
 
+	flashlight.select_filter(inventory.flashlight_id("filter") if inventory else "")
+
+
+var _filter_change_left: float = 0.0
+var _filter_target: String = ""
+var _filter_restore_light: bool = false
+
+
+func _start_filter_change() -> void:
+	if not inventory or not world_manager or _filter_change_left > 0.0:
+		return
+	var db: Variant = _db()
+	if db == null:
+		return
+	var spec: Dictionary = db.get_weapon("flashlight").get("module_slots", {}).get("filter", {})
+	if not progression or progression.flashlight_tier < int(spec.get("tier", 999)):
+		return
+	var choices: Array[String] = [""]
+	for cell: Dictionary in inventory.backpack_slots:
+		var item: ItemData = cell.get("item")
+		if item and db.get_item_def(item.id).get("flashlight_slot") == "filter":
+			if not choices.has(item.id):
+				choices.append(item.id)
+	var current := inventory.flashlight_id("filter")
+	var next := choices.find(current) + 1
+	_filter_target = choices[next % choices.size()]
+	if _filter_target != current:
+		_filter_restore_light = is_flashlight_on
+		_filter_change_left = float(spec.get("change_sec", 1.5))
+		is_flashlight_on = false
+
+
+func _tick_filter_change(delta: float) -> void:
+	if _filter_change_left <= 0.0:
+		return
+	_filter_change_left -= delta
+	if _filter_change_left <= 0.0:
+		if inventory and progression:
+			inventory.change_flashlight_module("filter", _filter_target, progression.flashlight_tier)
+		is_flashlight_on = _filter_restore_light
 func get_light_exposure(point: Vector3) -> float:
 	if not is_flashlight_on or is_dead:
 		return 0.0
@@ -1133,10 +1173,14 @@ func _unhandled_input(event: InputEvent) -> void:
 					get_viewport().set_input_as_handled()
 			KEY_G:
 				_try_flashlight_flash()
+			KEY_H:
+				_start_filter_change()
 				get_viewport().set_input_as_handled()
 			KEY_F:
 				is_flashlight_on = not is_flashlight_on
 				status_message.emit("Фонарь включён" if is_flashlight_on else "Фонарь выключен", 1.2)
+				if _filter_change_left > 0.0:
+					return
 				get_viewport().set_input_as_handled()
 			KEY_J:
 				_debug_spawn_enemy("cave_mite")
@@ -1383,6 +1427,7 @@ func _physics_process(delta: float) -> void:
 	_tick_echolocator(delta)
 	flashlight.tick(delta, is_flashlight_on, survival, progression, _battery_mult())
 	if _model_rig != null:
+	_tick_filter_change(delta)
 		_model_rig.sync_headlamp(flashlight.main, flashlight.base_energy)
 
 	_update_world_hover()

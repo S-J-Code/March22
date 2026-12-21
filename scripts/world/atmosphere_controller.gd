@@ -590,10 +590,15 @@ func _update_wall_lamp() -> void:
 	var direction := -_wall_lamp.global_basis.z.normalized()
 	RenderingServer.global_shader_parameter_set("wall_lamp_position_range",
 		Vector4(pos.x, pos.y, pos.z, _wall_lamp.spot_range))
+			RenderingServer.global_shader_parameter_set("flashlight_uv", 0.0)
 	RenderingServer.global_shader_parameter_set("wall_lamp_direction_cone",
 		Vector4(direction.x, direction.y, direction.z, cos(deg_to_rad(_wall_lamp.spot_angle))))
 	var cone := Vector4.ZERO
 	if _player is PlayerController:
+	var uv := 0.0
+	if _player is PlayerController:
+		uv = 1.0 if (_player as PlayerController).flashlight.filter_id == "filter_uv" else 0.0
+	RenderingServer.global_shader_parameter_set("flashlight_uv", uv)
 		var lamp := (_player as PlayerController).flashlight
 		if _projected_lens != lamp.lens_id:
 			_projected_lens = lamp.lens_id

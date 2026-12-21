@@ -42,6 +42,9 @@ const HEAT_SHADER_CODE: String = """
 shader_type spatial;
 render_mode unshaded, blend_mix, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled;
 #include "res://shaders/fog.gdshaderinc"
+global uniform float flashlight_uv;
+global uniform vec4 wall_lamp_position_range;
+global uniform vec4 wall_lamp_direction_cone;
 uniform sampler2D scene_color : hint_screen_texture, repeat_disable, filter_linear;
 varying vec3 heat_origin;
 void vertex() {
@@ -127,7 +130,15 @@ void fragment() {
 	vec3 body = COLOR.rgb * mix(0.42, 1.0, base_ao);
 	ALBEDO = body * mix(1.0, core, crystal_optics) * vis;
 	float glow_profile = mix(tip_glow + fresnel * 0.30, tip_glow * (0.82 + fresnel * 0.42) * (1.0 - inclusion * 0.18), crystal_optics);
-	EMISSION = rich_col * (COLOR.a * emission_energy * pulse) * glow_profile * vis;
+	float uv_beam = 0.0;
+	if (flashlight_uv > 0.0 && wall_lamp_position_range.w > 0.0) {
+		vec3 ray = world_pos - wall_lamp_position_range.xyz;
+		float distance_to_lamp = length(ray);
+		float alignment = dot(normalize(ray), wall_lamp_direction_cone.xyz);
+		uv_beam = smoothstep(wall_lamp_direction_cone.w, 1.0, alignment)
+			* (1.0 - smoothstep(0.0, wall_lamp_position_range.w, distance_to_lamp));
+	}
+	EMISSION = rich_col * (COLOR.a * emission_energy * pulse + uv_beam) * glow_profile * vis;
 	ROUGHNESS = mix(1.0, clamp(ore_roughness + inclusion * 0.19, 0.08, 0.95), vis);
 	METALLIC = ore_metallic * vis;
 	SPECULAR = mix(0.5, 0.65, crystal_optics) * smoothstep(0.0, 0.25, vis);

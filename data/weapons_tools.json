@@ -66,6 +66,10 @@
 			"emitter_eco": {"energy": 0.75, "drain": 0.6},
 			"emitter_lumite": {"energy": 1.35, "drain": 1.5, "fear_mult": 1.3},
 			"emitter_pyro": {
+		"filters": {
+			"filter_uv": {"color": "#a58cff", "spill_mult": 0.4, "uv": true},
+			"filter_red": {"color": "#ff4949", "range": 0.6, "fear_mult": 0.0}
+		},
 				"energy": 1.7, "drain": 2.0,
 				"overheat_sec": 45.0, "cooldown_sec": 10.0,
 				"flicker_interval_sec": 0.7,
@@ -82,7 +86,7 @@
 		"module_slots": {
 			"lens": {"tier": 1, "active": true},
 			"emitter": {"tier": 2, "active": true},
-			"filter": {"tier": 3, "active": false}
+			"filter": {"tier": 3, "active": true, "change_sec": 1.5}
 		},
 		"angle_limits_deg": [10.0, 80.0],
 		"camera_response": 5.0,

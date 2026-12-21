@@ -265,6 +265,18 @@ func _workbench_check(db: Node) -> bool:
 			bench._change_flashlight_module("emitter", "emitter_lumite")
 			ok = ok and game.player.flashlight.emitter_id == "emitter_lumite"
 	ok = _fear_check(game.player, db.get_weapon("flashlight").emitters.emitter_lumite) and ok
+	for id: String in ["filter_uv", "filter_red"]:
+		var recipe: Dictionary = recipes.get_recipe("craft_" + id)
+		for ing: Dictionary in recipe.ingredients:
+			inv.add_item(db.make_item_data(ing.item_id), ing.count)
+		bench._craft_recipe(recipe)
+		ok = ok and inv.count_item_id(id) == 1
+	ok = ok and inv.change_flashlight_module("filter", "filter_red", prog.flashlight_tier)
+	ok = ok and game.player.flashlight.fear_mult == 0.0
+	ok = ok and game.player.flashlight.try_flash(game.player.survival, true, "filter_red") == 0.0
+	ok = ok and inv.change_flashlight_module("filter", "filter_uv", prog.flashlight_tier)
+	ok = ok and game.player.flashlight.try_flash(game.player.survival, true, "filter_uv") == 0.0
+	ok = ok and inv.change_flashlight_module("filter", "", prog.flashlight_tier)
 	saves.data.progression = prog.get_save_data()
 	saves.capture_player_inventory(inv)
 	var written: bool = saves.save_game()

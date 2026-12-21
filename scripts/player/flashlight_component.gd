@@ -13,6 +13,17 @@ var _low_color: Color
 var _main_color: Color
 var _spill_color: Color
 var _low_elapsed: float
+var _filters: Dictionary
+var _filter: Dictionary
+var filter_id: String = ""
+
+
+func select_filter(id: String) -> void:
+	filter_id = id if _filters.has(id) else ""
+	_filter = _filters.get(filter_id, {})
+	fear_mult = float(_emitter.get("fear_mult", 1.0)) * float(_filter.get("fear_mult", 1.0))
+
+
 var _emitters: Dictionary
 var _emitter: Dictionary
 var _on_time: float
@@ -84,7 +95,7 @@ func select_emitter(id: String) -> void:
 		overheated = false
 	emitter_id = next
 	_emitter = _emitters.get(emitter_id, {})
-	fear_mult = _emitter.get("fear_mult", 1.0)
+	fear_mult = float(_emitter.get("fear_mult", 1.0)) * float(_filter.get("fear_mult", 1.0))
 
 
 func cycle_lens() -> void:
@@ -99,7 +110,7 @@ func beam(width: float, reach: float, energy: float) -> Vector3:
 		angle = clampf(angle, _limits[0], _limits[1])
 	return Vector3(
 		angle,
-		_ranges.x * reach * _beam_mult * float(lens.get("range", 1.0)),
+		_ranges.x * reach * _beam_mult * float(_filter.get("range", 1.0)) * float(lens.get("range", 1.0)),
 		base_energy * energy * float(lens.get("energy", 1.0)) * float(_emitter.get("energy", 1.0))
 	)
 
@@ -129,8 +140,11 @@ func configure(data: Dictionary, upgrades: ProgressionManager = null) -> void:
 	_ranges = Vector2(data.get("spot_range", _ranges.x), data.get("spill_range", _ranges.y))
 	_angles = Vector2(data.get("spot_angle_deg", _angles.x), data.get("spill_angle_deg", _angles.y))
 	_drain = data.get("battery_drain_per_sec", 0.0)
+	_filters = data.get("filters", {})
+	select_filter(filter_id)
 	_emitters = data.get("emitters", {})
 	select_emitter(emitter_id)
+	fear_mult = float(_emitter.get("fear_mult", 1.0)) * float(_filter.get("fear_mult", 1.0))
 	_low = data.get("low_battery", {})
 	_flash = data.get("flash", {})
 	_low_color = Color.from_string(str(_low.get("color", "")), _main_color)
@@ -150,11 +164,12 @@ func _apply_light(upgrades: ProgressionManager, low: bool, flicker: float) -> vo
 	main.spot_range = params.y
 	main.spot_angle = params.x
 	main.light_energy = params.z * flash_mult
-	main.light_color = _low_color if low else _main_color
+	var tint := Color.from_string(str(_filter.get("color", "")), _main_color)
+	main.light_color = _low_color if low else tint
 	spill.spot_range = _ranges.y * reach * _beam_mult
 	spill.spot_angle = clampf(_angles.y * width * _beam_mult, 1.0, 85.0)
-	spill.light_energy = _spill_energy * energy * flicker * float(_emitter.get("energy", 1.0))
-	spill.light_color = _low_color if low else _spill_color
+	spill.light_energy = _spill_energy * energy * flicker * float(_emitter.get("energy", 1.0)) * float(_filter.get("spill_mult", 1.0))
+	spill.light_color = _low_color if low else Color.from_string(str(_filter.get("color", "")), _spill_color)
 
 
 static func _flicker(settings: Dictionary, elapsed: float) -> float:
