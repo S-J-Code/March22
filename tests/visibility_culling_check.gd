@@ -1,6 +1,5 @@
 extends SceneTree
 
-const LightBudget = preload("res://scripts/world/mine_light_budget.gd")
 # Проверка отсечения невидимых объектов: стена породы между игроком и врагом/трупом/
 # предметом/маркером файера -> они скрыты; прокопали проход -> снова видны.
 # Отдельно: has_grid_los не должен генерировать новые чанки.
@@ -92,7 +91,7 @@ func _physics_process(_delta: float) -> bool:
 		var pad = load("res://scripts/world/mine_return_pad.gd").new()
 		wm.add_child(pad)
 		pad.global_position = live_enemy.global_position
-		var lamp := pad.get_node("PadVisuals/ElevatorLight") as OmniLight3D
+		var visuals := pad.get_node("PadVisuals") as ElevatorPadVisuals
 		var remote := (load("res://scenes/network_player_avatar.tscn") as PackedScene).instantiate()
 		wm.add_child(remote)
 		remote.apply_network_pose(pad.global_position, 0.0, true)
@@ -119,7 +118,7 @@ func _physics_process(_delta: float) -> bool:
 		ck(fog.culled_hidden >= 4, "проход отсечения скрыл минимум 4 объекта (got %d)" % fog.culled_hidden)
 		ck(live_enemy.is_processing(), "отрисовка не отключает обработку врага")
 
-		ck(not lamp.is_visible_in_tree() and lamp.light_energy == 0.0 and not pad._label_3d.is_visible_in_tree(), "свет и подпись лифта скрыты")
+		ck(not visuals.is_visible_in_tree() and not pad._label_3d.is_visible_in_tree(), "модель и подпись лифта скрыты")
 		ck(not steam.visible and not steam.emitting and not burst.visible, "пар за стеной отключён")
 		remote.apply_network_pose(pad.global_position, 0.0, true)
 		ck(not remote.flashlight.is_visible_in_tree() and remote.is_network_target_valid(), "поза не раскрывает фонарь, цель доступна")
@@ -147,9 +146,8 @@ func _physics_process(_delta: float) -> bool:
 		fog._advance_reveals(0.25)
 		ck(not fog._reveals.has(live_enemy.get_instance_id()), "переход возвращает исходную прозрачность")
 		pad.get_node("PadVisuals").advance_mine_visibility(0.25)
-		LightBudget.update(self, pp, {"light_fade_seconds": 0.01}, 1.0)
 		ck(wm.has_grid_los(pp, live_enemy.global_position), "после прокопа прохода линия видимости свободна")
-		ck(lamp.is_visible_in_tree() and lamp.light_energy > 0.0 and pad._label_3d.is_visible_in_tree(), "свет и подпись восстановлены")
+		ck(visuals.is_visible_in_tree() and pad._label_3d.is_visible_in_tree(), "модель и подпись восстановлены")
 		var blocked_beacons := 0
 		for beacon in pad.get_node("PadVisuals").beacon_meshes:
 			var clear: bool = wm.has_grid_los(pp, beacon.global_position)

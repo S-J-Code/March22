@@ -105,7 +105,7 @@ func host_step() -> bool:
 		var snap: Dictionary = game.save_manager.guest_profiles[uuid_for(i)].player_stats
 		if snap.get("revision", 0) < 3:
 			return false
-		assert(snap.free_milli == 67750)
+		assert(snap.free_milli == 61000)
 		assert(snap.invested == plans[i - 1])
 	if port == 32872:
 		var profile: Dictionary = game.save_manager.guest_profiles[uuid_for(2)]
@@ -142,7 +142,7 @@ func guest_step() -> bool:
 	if phase == 0 and st.free_milli == 1700000 and not game.talents.waiting:
 		st.allocation_requested.emit(plans[index - 1], st.revision)
 		states.phase = 1
-	elif phase == 1 and st.free_milli == 67750:
+	elif phase == 1 and st.free_milli == 61000:
 		game.current_location = 2
 		game.current_level = 5
 		game.talents.enter_area()

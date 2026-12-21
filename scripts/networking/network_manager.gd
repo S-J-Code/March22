@@ -30,6 +30,7 @@ const LOCAL_TEST_IDENTITY_ENV: String = "MARCH22_NETWORK_INSTANCE_ID"
 
 var mode: int = MODE_OFFLINE
 var local_player: Node3D = null
+var patch_help: Node
 var raid: Node = null
 var multiplayer_peer: MultiplayerPeer = null
 var session_status: String = "offline"
@@ -41,7 +42,7 @@ var authoritative_level: int = -1
 var pending_death_peers: Dictionary = {}
 var confirmed_death_peers: Dictionary = {}
 
-const PROTOCOL_VERSION: int = 44
+const PROTOCOL_VERSION: int = 47
 const LiquidPacket = preload("res://scripts/networking/liquid_packet.gd")
 const GuestMotionBudget = preload("res://scripts/networking/net_guest_motion_budget.gd")
 var _guest_motion_by_peer: Dictionary = {}
@@ -122,7 +123,7 @@ signal doppel_beacon_received(level: int, target_position: Vector3)
 signal enemy_died_received(net_id: int, enemy_id: String, spawn_key: String, position: Vector3, yaw: float, dismembered: bool)
 signal talent_command(peer: int, action: String, revision: int, plan: Array)
 signal talent_update(snapshot: Dictionary, action: String, payload: Array)
-signal talent_kill(peer: int, enemy: String, amount: int)
+signal talent_kill(peer: int, enemy: String, amount: int, reward_multiplier: float)
 signal enemy_combat_request_received(peer_id: int, request_id: int, attack_type: String, payload: Dictionary)
 signal enemy_combat_result_received(request_id: int, accepted: bool, reason: String)
 signal enemy_damaged_received(net_id: int, amount: float, direction: Vector3, hit_position: Vector3, damage_type: int, crit: bool, current_health: float, max_health: float)
@@ -137,10 +138,12 @@ var _last_noise_request_by_peer: Dictionary = {}
 var _last_sound_request_by_peer: Dictionary = {}
 var _last_laser_shot_by_peer: Dictionary = {}
 var _last_tool_loop_request_by_peer: Dictionary = {}
-signal player_pose_received(peer_id: int, stamp: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool, pistol_battery_present: bool, has_ore_canister: bool, ore_fill_ratio: float, has_slag_canister: bool, slag_fill_ratio: float, has_backpack: bool, suit_powered: bool, patch_progress: float, suit_leaking: bool)
-signal player_death_report_received(peer_id: int, death_position: Vector3, location: int, level: int, inventory_snapshot: Dictionary)
+signal player_pose_received(peer_id: int, stamp: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool, pistol_battery_present: bool, has_ore_canister: bool, ore_fill_ratio: float, has_slag_canister: bool, slag_fill_ratio: float, has_backpack: bool, suit_powered: bool, patch_progress: float, suit_leaking: bool, helping: bool)
+signal player_death_report_received(peer_id: int, death_position: Vector3, location: int, level: int, inventory_snapshot: Dictionary, death_id: String)
 signal player_death_confirmed(peer_id: int, death_position: Vector3, location: int, level: int)
-signal player_death_owner_committed(peer_id: int)
+signal player_death_owner_committed(peer_id: int, first_mine_death: bool, death_id: String)
+signal entity_state_received(world_id: String, view: Dictionary)
+signal entity_episode_received(sound_id: String, position: Vector3)
 signal player_death_report_rejected(peer_id: int, reason: String)
 
 signal elevator_action_requested(peer_id: int, action: String, value: int)
@@ -329,6 +332,9 @@ func _ready() -> void:
 	raid = load("res://scripts/networking/net_raid.gd").new()
 	raid.name = "Raid"
 	add_child(raid)
+	patch_help = load("res://scripts/networking/network_patch_help.gd").new()
+	patch_help.name = "PatchHelp"
+	add_child(patch_help)
 	var api: MultiplayerAPI = get_tree().get_multiplayer()
 	api.peer_connected.connect(_on_peer_connected)
 	api.peer_disconnected.connect(_on_peer_disconnected)
@@ -402,6 +408,8 @@ func join_session(address: String, port: int = DEFAULT_PORT) -> Error:
 
 
 func leave_session() -> void:
+	if patch_help != null:
+		patch_help.reset()
 	_guest_motion_by_peer.clear()
 	if raid != null:
 		raid.motion_epoch = 0
@@ -677,15 +685,15 @@ func send_expedition_loaded_to_peer(peer_id: int, save_data: Dictionary, guest_p
 	_rpc_shared_expedition_loaded.rpc_id(peer_id, save_data, profile)
 
 
-func submit_guest_profile(profile: Dictionary) -> void:
+func submit_guest_profile(profile: Dictionary, death_receipt: String = "") -> void:
 	if mode == MODE_CLIENT and handshake_complete and not client_chest_world_id.is_empty():
-		_rpc_guest_profile_checkpoint.rpc_id(1, client_chest_world_id, profile)
+		_rpc_guest_profile_checkpoint.rpc_id(1, client_chest_world_id, profile, death_receipt)
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func _rpc_guest_profile_checkpoint(world_id: String, profile: Dictionary) -> void:
+func _rpc_guest_profile_checkpoint(world_id: String, profile: Dictionary, death_receipt: String) -> void:
 	var peer_id := multiplayer.get_remote_sender_id()
-	if mode != MODE_HOST or not _is_ready_sender(peer_id) or not SaveManager.is_valid_world_id(world_id):
+	if mode != MODE_HOST or not _is_ready_sender(peer_id) or not SaveManager.is_valid_world_id(world_id) or death_receipt.length() > 128:
 		return
 	var now := Time.get_ticks_msec()
 	if now - int(_guest_profile_received_at.get(peer_id, -1000)) < 500:
@@ -699,6 +707,8 @@ func _rpc_guest_profile_checkpoint(world_id: String, profile: Dictionary) -> voi
 	var uuid: String = _peer_uuid_by_id[peer_id]
 	profile["uuid"] = uuid
 	profile["name"] = _peer_name_by_id[peer_id]
+	if not death_receipt.is_empty():
+		profile["entity_death_id"] = death_receipt
 	guest_profile_received.emit(world_id, uuid, profile)
 
 
@@ -735,16 +745,16 @@ func _accept_guest_motion(peer_id: int, position: Vector3, stamp: int) -> bool:
 	return budget.accept(position, stamp)
 
 
-func send_player_pose(world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool = false, pistol_battery_present: bool = false, has_ore_canister: bool = false, ore_fill_ratio: float = 0.0, has_slag_canister: bool = false, slag_fill_ratio: float = 0.0, has_backpack: bool = false, suit_powered: bool = false, patch_progress: float = -1.0, suit_leaking: bool = false) -> void:
+func send_player_pose(world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool = false, pistol_battery_present: bool = false, has_ore_canister: bool = false, ore_fill_ratio: float = 0.0, has_slag_canister: bool = false, slag_fill_ratio: float = 0.0, has_backpack: bool = false, suit_powered: bool = false, patch_progress: float = -1.0, suit_leaking: bool = false, helping: bool = false) -> void:
 	if mode == MODE_OFFLINE or not handshake_complete:
 		return
 	if mode == MODE_HOST:
-		_send_to_ready_peers(_rpc_replicate_player_pose, [1, raid.motion_epoch, Time.get_ticks_msec(), world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered, patch_progress, suit_leaking])
+		_send_to_ready_peers(_rpc_replicate_player_pose, [1, raid.motion_epoch, Time.get_ticks_msec(), world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered, patch_progress, suit_leaking, helping])
 	elif mode == MODE_CLIENT:
-		_rpc_submit_player_pose.rpc_id(1, raid.motion_epoch, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered, patch_progress, suit_leaking)
+		_rpc_submit_player_pose.rpc_id(1, raid.motion_epoch, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered, patch_progress, suit_leaking, helping)
 
 @rpc("any_peer", "call_remote", "unreliable_ordered", 4)
-func _rpc_submit_player_pose(epoch: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool, pistol_battery_present: bool, has_ore_canister: bool, ore_fill_ratio: float, has_slag_canister: bool, slag_fill_ratio: float, has_backpack: bool, suit_powered: bool = false, patch_progress: float = -1.0, suit_leaking: bool = false) -> void:
+func _rpc_submit_player_pose(epoch: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool, pistol_battery_present: bool, has_ore_canister: bool, ore_fill_ratio: float, has_slag_canister: bool, slag_fill_ratio: float, has_backpack: bool, suit_powered: bool = false, patch_progress: float = -1.0, suit_leaking: bool = false, helping: bool = false) -> void:
 	if mode != MODE_HOST:
 		return
 	var sender_id: int = multiplayer.get_remote_sender_id()
@@ -757,15 +767,15 @@ func _rpc_submit_player_pose(epoch: int, world_position: Vector3, yaw: float, fl
 	if confirmed_death_peers.has(sender_id) or not _accept_guest_motion(sender_id, world_position, stamp):
 		return
 	# Host also needs to apply the client pose locally; rpc() only sends to remote peers.
-	player_pose_received.emit(sender_id, stamp, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered, patch_progress, suit_leaking)
-	_send_to_ready_peers(_rpc_replicate_player_pose, [sender_id, epoch, stamp, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered, patch_progress, suit_leaking])
+	player_pose_received.emit(sender_id, stamp, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered, patch_progress, suit_leaking, helping)
+	_send_to_ready_peers(_rpc_replicate_player_pose, [sender_id, epoch, stamp, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered, patch_progress, suit_leaking, helping])
 
 @rpc("authority", "call_remote", "unreliable_ordered", 4)
-func _rpc_replicate_player_pose(peer_id: int, epoch: int, stamp: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool, pistol_battery_present: bool, has_ore_canister: bool, ore_fill_ratio: float, has_slag_canister: bool, slag_fill_ratio: float, has_backpack: bool, suit_powered: bool = false, patch_progress: float = -1.0, suit_leaking: bool = false) -> void:
+func _rpc_replicate_player_pose(peer_id: int, epoch: int, stamp: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool, pistol_battery_present: bool, has_ore_canister: bool, ore_fill_ratio: float, has_slag_canister: bool, slag_fill_ratio: float, has_backpack: bool, suit_powered: bool = false, patch_progress: float = -1.0, suit_leaking: bool = false, helping: bool = false) -> void:
 	if mode != MODE_CLIENT or epoch != raid.motion_epoch or raid.in_barrier() \
 			or not is_finite(patch_progress) or patch_progress < -1.0 or patch_progress > 1.0:
 		return
-	player_pose_received.emit(peer_id, stamp, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered, patch_progress, suit_leaking)
+	player_pose_received.emit(peer_id, stamp, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered, patch_progress, suit_leaking, helping)
 
 
 
@@ -1636,10 +1646,11 @@ func _rpc_enemy_died(net_id: int, enemy_id: String, spawn_key: String,
 	enemy_died_received.emit(net_id, enemy_id, spawn_key, position, yaw, dismembered)
 
 
-func send_enemy_kill_xp(peer_id: int, enemy_id: String, xp_reward: int) -> void:
+func send_enemy_kill_xp(peer_id: int, enemy_id: String, xp_reward: int,
+		reward_multiplier: float = 1.0) -> void:
 	if mode != MODE_HOST or not handshake_complete or peer_id <= 1 or not connected_peers.has(peer_id):
 		return
-	talent_kill.emit(peer_id, enemy_id, xp_reward)
+	talent_kill.emit(peer_id, enemy_id, xp_reward, reward_multiplier)
 
 
 func talent_uuid(peer: int) -> String:
@@ -2265,23 +2276,23 @@ func set_authoritative_location_state(location: int, level: int) -> void:
 	authoritative_level = level
 
 
-func report_player_death(death_position: Vector3, location: int, level: int, inventory_snapshot: Dictionary) -> bool:
+func report_player_death(death_position: Vector3, location: int, level: int, inventory_snapshot: Dictionary, death_id: String) -> bool:
 	if mode == MODE_HOST:
-		return _queue_player_death_report(1, death_position, location, level, inventory_snapshot)
+		return _queue_player_death_report(1, death_position, location, level, inventory_snapshot, death_id)
 	if mode == MODE_CLIENT and handshake_complete:
-		_rpc_report_player_death.rpc_id(1, death_position, location, level, inventory_snapshot)
+		_rpc_report_player_death.rpc_id(1, death_position, location, level, inventory_snapshot, death_id)
 		return true
 	return false
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func _rpc_report_player_death(death_position: Vector3, location: int, level: int, inventory_snapshot: Dictionary) -> void:
+func _rpc_report_player_death(death_position: Vector3, location: int, level: int, inventory_snapshot: Dictionary, death_id: String) -> void:
 	if mode != MODE_HOST or not handshake_complete:
 		return
 	var sender_id: int = multiplayer.get_remote_sender_id()
 	if sender_id <= 1 or not connected_peers.has(sender_id) or not handshake_peers.has(sender_id):
 		return
-	if not _queue_player_death_report(sender_id, death_position, location, level, inventory_snapshot):
+	if not _queue_player_death_report(sender_id, death_position, location, level, inventory_snapshot, death_id):
 		# Do not cancel a report that is already being processed for this peer.
 		if not pending_death_peers.has(sender_id) and not confirmed_death_peers.has(sender_id):
 			_rpc_player_death_report_rejected.rpc_id(sender_id, "invalid_death_report")
@@ -2308,16 +2319,17 @@ func _is_valid_death_report(peer_id: int, death_position: Vector3, location: int
 	return true
 
 
-func _queue_player_death_report(peer_id: int, death_position: Vector3, location: int, level: int, inventory_snapshot: Dictionary) -> bool:
-	if mode != MODE_HOST or not _is_valid_death_report(peer_id, death_position, location, level):
+func _queue_player_death_report(peer_id: int, death_position: Vector3, location: int, level: int, inventory_snapshot: Dictionary, death_id: String) -> bool:
+	if mode != MODE_HOST or not _is_valid_death_report(peer_id, death_position, location, level) \
+			or death_id.is_empty() or death_id.length() > 128:
 		return false
 	pending_death_peers[peer_id] = true
-	player_death_report_received.emit(peer_id, death_position, location, level, inventory_snapshot.duplicate(true))
+	player_death_report_received.emit(peer_id, death_position, location, level, inventory_snapshot.duplicate(true), death_id)
 	return true
 
 
 # Called by Main only after the host has built and stored the death consequences.
-func resolve_player_death(peer_id: int, death_position: Vector3, location: int, level: int) -> bool:
+func resolve_player_death(peer_id: int, death_position: Vector3, location: int, level: int, first_mine_death: bool, death_id: String) -> bool:
 	if mode != MODE_HOST or not pending_death_peers.has(peer_id):
 		return false
 	pending_death_peers.erase(peer_id)
@@ -2326,9 +2338,9 @@ func resolve_player_death(peer_id: int, death_position: Vector3, location: int, 
 	if handshake_complete:
 		_send_to_ready_peers(_rpc_player_death_confirmed, [peer_id, death_position, location, level])
 	if peer_id == 1:
-		player_death_owner_committed.emit(peer_id)
+		player_death_owner_committed.emit(peer_id, first_mine_death, death_id)
 	elif connected_peers.has(peer_id):
-		_rpc_player_death_owner_committed.rpc_id(peer_id, peer_id)
+		_rpc_player_death_owner_committed.rpc_id(peer_id, peer_id, first_mine_death, death_id)
 	return true
 
 
@@ -2354,9 +2366,32 @@ func _rpc_player_death_confirmed(peer_id: int, death_position: Vector3, location
 
 
 @rpc("authority", "call_remote", "reliable")
-func _rpc_player_death_owner_committed(peer_id: int) -> void:
+func _rpc_player_death_owner_committed(peer_id: int, first_mine_death: bool, death_id: String) -> void:
 	if mode == MODE_CLIENT and peer_id == multiplayer.get_unique_id():
-		player_death_owner_committed.emit(peer_id)
+		player_death_owner_committed.emit(peer_id, first_mine_death, death_id)
+
+
+func broadcast_entity_state(world_id: String, view: Dictionary) -> void:
+	if mode == MODE_HOST and handshake_complete:
+		_send_to_ready_peers(_rpc_entity_state, [world_id, view])
+
+
+func broadcast_entity_episode(sound_id: String, position: Vector3) -> void:
+	if mode == MODE_HOST and handshake_complete and not raid.in_barrier():
+		_send_to_ready_peers(_rpc_entity_episode, [raid.motion_epoch, sound_id, position])
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_entity_episode(epoch: int, sound_id: String, position: Vector3) -> void:
+	if mode == MODE_CLIENT and handshake_complete and epoch == raid.motion_epoch and not raid.in_barrier() \
+			and position.is_finite() and sound_id in ["ent_wall_reply", "ent_gravel_flow", "ent_backfill_stop"]:
+		entity_episode_received.emit(sound_id, position)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_entity_state(world_id: String, view: Dictionary) -> void:
+	if mode == MODE_CLIENT and handshake_complete:
+		entity_state_received.emit(world_id, view)
 
 
 @rpc("authority", "call_remote", "reliable")

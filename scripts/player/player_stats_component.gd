@@ -28,6 +28,7 @@ var revision := 0
 var area := "base"
 var density := 0.0
 var density_area := ""
+var reward_remainder := 0
 var crafts := 0
 var last_craft := ""
 var cooldown_until := 0
@@ -108,16 +109,28 @@ func set_area(zone: String) -> void:
 	stats_changed.emit()
 
 
-func award(source: String, amount: float) -> void:
+func award(source: String, amount: float, kill_multiplier: float = 1.0) -> void:
 	if penalized:
 		return
-	var gain := Rules.reward(GameDB.talents, area, held(), source, amount)
+	var cfg := GameDB.talents
+	var current := held()
+	var amount_milli := Rules.reward_milli(cfg, area, current, source, amount, kill_multiplier)
+	if amount_milli <= 0 or roundi(cfg[area].cap_xp * Rules.UNIT) - current < Rules.UNIT:
+		return
+	var pending := amount_milli + reward_remainder
+	var gain := Rules.whole_reward(cfg, area, current, pending)
+	# Carry the rounding error so repeated small rewards can still award XP.
+	reward_remainder = pending - gain
+	if reward_remainder >= (Rules.UNIT >> 1):
+		reward_remainder = 0
 	if gain > 0:
 		free_milli += gain
 		earned_milli += gain
 		raid_xp += gain
 		xp_gained.emit(gain, source)
 		_changed()
+	else:
+		revision += 1
 
 
 func dig(rock: float, ore: Dictionary) -> void:
@@ -182,6 +195,7 @@ func penalize() -> void:
 		invested[i] = remaining(invested[i], cfg.death_loss_pct)
 	lost_invested -= held() - free_milli
 	density = 0
+	reward_remainder = 0
 	boost_until = 0
 	_changed()
 
@@ -419,7 +433,8 @@ func get_save_data() -> Dictionary:
 	return {"schema_version": 2, "legacy_pool": legacy_pool, "legacy_levels": legacy_levels.duplicate(), "free_milli": free_milli, "earned_milli": earned_milli,
 		"invested": invested.duplicate(), "revision": revision, "crafts": crafts, "last_craft": last_craft,
 		"lost_free": lost_free, "lost_invested": lost_invested,
-		"density": density, "area": density_area, "penalized": penalized, "raid_xp": raid_xp,
+		"density": density, "area": density_area, "reward_remainder": reward_remainder,
+		"penalized": penalized, "raid_xp": raid_xp,
 		"ready_at": Time.get_unix_time_from_system() + maxf(0, cooldown_until - Time.get_ticks_msec()) / 1000.0}
 
 
@@ -455,6 +470,7 @@ func load_save_data(d: Dictionary, in_raid := false) -> void:
 	last_craft = str(d.get("last_craft", ""))
 	density = float(d.get("density", 0))
 	density_area = str(d.get("area", ""))
+	reward_remainder = clampi(int(d.get("reward_remainder", 0)), -500, 499)
 	lost_free = int(d.get("lost_free", 0))
 	lost_invested = int(d.get("lost_invested", 0))
 	penalized = bool(d.get("penalized", false))

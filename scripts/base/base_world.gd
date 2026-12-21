@@ -32,6 +32,8 @@ const HUB_SIZE: Vector2 = Vector2(12.0, 11.0)
 const HUB_CENTER: Vector3 = Vector3(0.0, 0.0, -2.0)
 const DOOR_Z: float = 3.5                       # южная стена ХАБа (HUB_CENTER.z + HUB_SIZE.y/2)
 const TOWER_POS: Vector3 = Vector3(0.0, 0.0, 11.5)
+const TOWER_MODEL: PackedScene = preload("res://assets/models/structures/drill_elevator_tower.glb")
+const BASE_DITHER_SHADER: Shader = preload("res://shaders/base_dither.gdshader")
 const PERIMETER_GATE_POS: Vector3 = Vector3(0.0, 0.0, 31.5) # Южный край кратера (CENTER.z = 4, CRATER_R = 30)
 const SPAWN_FALLBACK: Vector3 = Vector3(0.0, 1.0, -6.0)
 const BLUEPRINTS_PATH: String = "res://data/base_blueprints.json"
@@ -281,49 +283,33 @@ func _build_tower_and_elevator() -> void:
 	elevator_pad.position = TOWER_POS
 	_register_station(elevator_pad)
 
-	var dither_mat := ShaderMaterial.new()
-	dither_mat.shader = load("res://shaders/base_dither.gdshader")
-	dither_mat.set_shader_parameter("albedo_color", Color(0.32, 0.34, 0.38, 1.0))
-	dither_mat.set_shader_parameter("roughness_val", 0.6)
-	dither_mat.set_shader_parameter("metallic_val", 0.5)
-	dither_mat.set_shader_parameter("enable_player_cutout", true)
-	dither_mat.set_shader_parameter("cutout_radius", 2.4)
-
-	var truss := Node3D.new()
-	truss.name = "OpenworkTower"
-	truss.position = TOWER_POS
-	add_child(truss)
-
-	var h: float = 5.4
-	for sx in [-1.65, 1.65]:
-		for sz in [-1.65, 1.65]:
-			_add_truss_bar(truss, Vector3(0.14, h, 0.14), Vector3(sx, h * 0.5, sz), dither_mat)
-
-	# Верхняя рама фермы.
-	for side in [-1.65, 1.65]:
-		_add_truss_bar(truss, Vector3(3.44, 0.14, 0.14), Vector3(0.0, h, side), dither_mat)
-		_add_truss_bar(truss, Vector3(0.14, 0.14, 3.44), Vector3(side, h, 0.0), dither_mat)
-
-	# Диагональные раскосы — «ажурность» издалека.
-	for sx in [-1.65, 1.65]:
-		var diag := MeshInstance3D.new()
-		var dm := BoxMesh.new()
-		dm.size = Vector3(0.1, 4.0, 0.1)
-		diag.mesh = dm
-		diag.position = Vector3(sx, h * 0.5, 0.0)
-		diag.rotation_degrees = Vector3(28.0, 0.0, 0.0)
-		diag.material_override = dither_mat
-		truss.add_child(diag)
+	var tower := TOWER_MODEL.instantiate() as Node3D
+	tower.name = "OpenworkTower"
+	tower.position = TOWER_POS
+	_apply_tower_cutout(tower)
+	add_child(tower)
 
 
-func _add_truss_bar(parent: Node3D, sz: Vector3, pos: Vector3, mat: Material) -> void:
-	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = sz
-	mi.mesh = bm
-	mi.position = pos
-	mi.material_override = mat
-	parent.add_child(mi)
+func _apply_tower_cutout(tower: Node3D) -> void:
+	# Оставляем цвета и свечение GLB, применяя вырезание фермы перед игроком.
+	for child in tower.get_children():
+		var part := child as MeshInstance3D
+		if part == null or part.mesh == null:
+			continue
+		for surface in range(part.mesh.get_surface_count()):
+			var source := part.mesh.surface_get_material(surface) as StandardMaterial3D
+			if source == null:
+				continue
+			var material := ShaderMaterial.new()
+			material.shader = BASE_DITHER_SHADER
+			material.set_shader_parameter("albedo_color", source.albedo_color)
+			material.set_shader_parameter("roughness_val", source.roughness)
+			material.set_shader_parameter("metallic_val", source.metallic)
+			material.set_shader_parameter("cutout_radius", 2.4)
+			if source.emission_enabled:
+				material.set_shader_parameter("emission_color", source.emission)
+				material.set_shader_parameter("emission_energy", source.emission_energy_multiplier)
+			part.set_surface_override_material(surface, material)
 
 
 func _build_resurrection_pod() -> void:

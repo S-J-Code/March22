@@ -21,11 +21,11 @@
 	},
 	"rewards": {
 		"rock_density": 1000,
-		"rock_xp": 1,
-		"ore_pct": 50,
-		"kill_pct": 20,
-		"kill_max_xp": 10,
-		"ore_max_xp": 2
+		"rock_xp": 0.1,
+		"ore_pct": 5,
+		"kill_pct": 2,
+		"kill_max_xp": 1,
+		"ore_max_xp": 0.2
 	},
 	"exoframe": {
 		"extra_slots": 12,

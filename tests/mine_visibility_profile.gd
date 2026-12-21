@@ -7,7 +7,6 @@ var game: Node
 var frames: int = 0
 var origin: Vector3
 var samples: Dictionary = {}
-var shadows: bool = true
 var started: bool = false
 var ready_frames: int = 0
 var stress: bool = false
@@ -15,7 +14,6 @@ var stress: bool = false
 
 func _ready() -> void:
 	process_priority = 100
-	shadows = not OS.get_cmdline_user_args().has("--shadows=off")
 	stress = OS.get_cmdline_user_args().has("--stress")
 	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 	game = load("res://scenes/main.tscn").instantiate()
@@ -44,10 +42,6 @@ func _process(delta: float) -> void:
 		origin = game.player.global_position
 		if stress:
 			_spawn_stress(world)
-		for node in get_tree().get_nodes_in_group("mine_budget_lights"):
-			var light := node as Light3D
-			if light != null and light.name == "ElevatorLight":
-				light.set_meta("mine_shadows", shadows)
 	# Fixed seed and a four-metre loop around the entrance.
 	var phase: float = TAU * float(frames % SAMPLES) / float(SAMPLES)
 	game.player.global_position = origin + Vector3(cos(phase) - 1.0, 0.0, sin(phase)) * 2.0
@@ -83,7 +77,7 @@ func _process(delta: float) -> void:
 			_sample("cull_group_objects", _count_objects())
 	frames += 1
 	if frames >= WARMUP + SAMPLES:
-		print("VIS_PROFILE seed=424242 level=3 shadows=", shadows, " stress=", stress, " renderer=", RenderingServer.get_current_rendering_method())
+		print("VIS_PROFILE seed=424242 level=3 stress=", stress, " renderer=", RenderingServer.get_current_rendering_method())
 		for key: String in samples:
 			var values: Array = samples[key]
 			values.sort()

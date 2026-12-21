@@ -5,7 +5,7 @@ class_name PlayerModelRig extends Node3D
 # Ориентация корня: лицо/прицел смотрит в -Z. Точка опоры (0, 0, 0) — под подошвами.
 
 enum EquippedTool { NONE, DRILL, PISTOL, FLAMETHROWER, PICKAXE, ITEM }
-enum ActionAnim { NONE, PATCH_SUIT, FIST_BUMP, DRINK_EAT, INJECT, O2_SWAP, O2_REMOVE, O2_INSTALL }
+enum ActionAnim { NONE, PATCH_SUIT, FIST_BUMP, DRINK_EAT, INJECT, O2_SWAP, O2_REMOVE, O2_INSTALL, PATCH_TEAMMATE }
 
 var _action_anim: ActionAnim = ActionAnim.NONE
 var _action_anim_t: float = 0.0
@@ -846,7 +846,7 @@ func set_equipped_tool(tool: EquippedTool) -> void:
 	if _pickaxe_node:
 		_pickaxe_node.visible = show_tool and (tool == EquippedTool.PICKAXE)
 	if _held_item_node:
-		_held_item_requested = _action_anim in [ActionAnim.PATCH_SUIT, ActionAnim.INJECT] or (show_tool and tool == EquippedTool.ITEM)
+		_held_item_requested = _action_anim in [ActionAnim.PATCH_SUIT, ActionAnim.PATCH_TEAMMATE, ActionAnim.INJECT] or (show_tool and tool == EquippedTool.ITEM)
 		_held_item_node.visible = _held_item_requested
 
 
@@ -1281,7 +1281,7 @@ func update_animation_v2(
 	var sway: float = (sin(_walk_phase) * 0.04 if horiz_speed > 0.25 else sin(_idle_phase) * 0.015) * sway_scale
 
 	# Наклон головы «вниз, на руки» нужен только во время возни предметами
-	if _action_anim not in [ActionAnim.PATCH_SUIT, ActionAnim.INJECT]:
+	if _action_anim not in [ActionAnim.PATCH_SUIT, ActionAnim.PATCH_TEAMMATE, ActionAnim.INJECT]:
 		_forearm_l.rotation.y = lerpf(_forearm_l.rotation.y, 0.0, arm_blend)
 		_forearm_r.rotation.y = lerpf(_forearm_r.rotation.y, 0.0, arm_blend)
 	if _action_anim == ActionAnim.NONE:
@@ -1429,9 +1429,26 @@ func _animate_patch(p: float, blend: float) -> void:
 	_head.rotation.x = lerpf(_head.rotation.x, -(0.25 * present + 0.09 * press) * (1.0 - lower), blend)
 
 
+# Снять подложку, вытянуть обе руки к напарнику и разгладить края.
+func _animate_patch_teammate(p: float, blend: float) -> void:
+	var lift := smoothstep(0.0, 0.18, p) * (1.0 - smoothstep(0.88, 1.0, p))
+	var reach := smoothstep(0.22, 0.48, p) * (1.0 - smoothstep(0.82, 0.96, p))
+	var press := sin(TAU * 2.0 * smoothstep(0.48, 0.82, p)) * reach
+	var right := Vector3(0.78, 0.0, -0.18).lerp(Vector3(1.48 + 0.05 * press, 0.0, -0.12), reach)
+	var left := Vector3(0.88, 0.0, 0.26).lerp(Vector3(1.33, 0.0, 0.15 + 0.13 * press), reach)
+	_arm_r.rotation = _arm_r.rotation.lerp(right * lift, blend)
+	_arm_l.rotation = _arm_l.rotation.lerp(left * lift, blend)
+	_forearm_r.rotation = _forearm_r.rotation.lerp(Vector3(1.2 - reach, 0.36 * (1.0 - reach), 0.0) * lift, blend)
+	_forearm_l.rotation = _forearm_l.rotation.lerp(Vector3(1.22 - 0.87 * reach, -0.65 + 0.42 * reach, 0.0) * lift, blend)
+	_head.rotation.x = lerpf(_head.rotation.x, -0.25 * lift + 0.18 * reach, blend)
+
+
 func _animate_action_hands(_delta: float, blend: float) -> void:
 	var t: float = _action_anim_t
 	match _action_anim:
+		ActionAnim.PATCH_TEAMMATE:
+			_animate_patch_teammate(_action_progress, blend)
+
 		ActionAnim.PATCH_SUIT:
 			_animate_patch(_action_progress, blend)
 

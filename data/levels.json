@@ -18,7 +18,6 @@
 			"sample_interval": 0.2
 		},
 		"mine_visibility": {
-			"lift_shadows": true,
 			"light_limits": [32, 48, 64, 96],
 			"shadow_limits": [1, 2, 3, 4],
 			"light_fade_seconds": 0.25,
@@ -35,6 +34,7 @@
 		"enemy_max_per_chunk": 2.0,
 		"enemy_safe_radius": 25.0,
 		"enemy_spawn_tries": 30.0,
+		"enemy_ring_multipliers": [1.0, 1.25, 1.5],
 		"lift_safe_radius": 5.8,
 		"max_floor_details_per_chunk": 16.0,
 		"max_floor_dust_per_chunk": 22.0,

@@ -1427,17 +1427,45 @@ func _craft_recipe(rec: Dictionary) -> void:
 	refresh()
 
 
-func _on_repair_suit() -> void:
-	if Net.is_client():
-		_status_lbl.text = "Это действие доступно хосту."
-		return
+func _repair_pending() -> bool:
+	if not Net.is_client():
+		return false
+	for record: Dictionary in Net.get_unresolved_base_chest_transactions().values():
+		var operation: Dictionary = record.get("operation", {})
+		if record.get("world_id") == Net.client_chest_world_id and operation.get("type") == "workbench_craft" and operation.get("recipe_id") == CraftRecipes.SUIT_REPAIR_ID:
+			return true
+	return false
+
+
+func show_repair_result(accepted: bool) -> void:
 	if _survival == null:
 		return
+	_status_lbl.text = GameDB.t("WB_SUIT_DONE") % _suit_integrity_percent() if accepted else GameDB.t("WB_REPAIR_REJECTED")
+	if visible:
+		refresh()
+
+
+func _on_repair_suit() -> void:
+	if _survival == null or _inv == null or _repair_pending():
+		return
 	_play_battery_click()
-	if _survival.integrity >= _survival.max_integrity and _survival.breaches <= 0:
-		_status_lbl.text = "Костюм уже полностью исправен."
+	if _survival.integrity >= _survival.max_integrity:
+		_status_lbl.text = GameDB.t("WB_SUIT_FULL")
 		return
 	var ingredients: Array[Dictionary] = CraftRecipes.get_suit_repair_ingredients()
+	if Net.is_client():
+		var amounts: Dictionary = RESOURCE_PAYMENT.cost({"ingredients": ingredients})
+		if _station == null or amounts.is_empty() or not RESOURCE_PAYMENT.plan(amounts, _inv, _chest) is Array:
+			_status_lbl.text = GameDB.t("WB_REPAIR_UNAVAILABLE")
+			return
+		var request_id: int = Net.request_base_chest_transaction({
+			"type": "workbench_craft", "recipe_id": CraftRecipes.SUIT_REPAIR_ID,
+			"station_key": _station.network_station_key, "revision": Net.base_chest_revision,
+			"personal": RESOURCE_PAYMENT.personal_share(amounts, _inv),
+		})
+		_status_lbl.text = GameDB.t("WB_REPAIR_PENDING" if request_id > 0 else "WB_REPAIR_UNAVAILABLE")
+		refresh()
+		return
 	for ing in ingredients:
 		if CraftRecipes.count_item_available(ing.item_id, _inv, _chest) < ing.count:
 			var name_parts: Array[String] = []
@@ -1448,7 +1476,17 @@ func _on_repair_suit() -> void:
 	for ing in ingredients:
 		CraftRecipes.consume_item(ing.item_id, ing.count, _inv, _chest)
 	_survival.repair_suit_step()
-	_status_lbl.text = "Ремонт выполнен, пробоины герметизированы."
+	_status_lbl.text = GameDB.t("WB_SUIT_DONE") % _suit_integrity_percent()
+	refresh()
+
+
+func _on_seal_breaches() -> void:
+	if _survival == null or (_survival.breaches == 0 and _survival.patch_seconds_left.is_empty()):
+		return
+	# Личный костюм владельца. Общие ресурсы станции не расходуются.
+	_play_battery_click()
+	_survival.seal_all_breaches()
+	_status_lbl.text = GameDB.t("WB_SEALED")
 	refresh()
 
 
@@ -1462,6 +1500,7 @@ func _render_repair_list(target: VBoxContainer = null) -> void:
 	if _inv == null:
 		return
 	target.add_child(_make_suit_repair_card())
+	target.add_child(_make_seal_card())
 	target.add_child(_make_repair_cell_card())
 	target.add_child(HSeparator.new())
 	var damaged: Array[Dictionary] = _inv.get_damaged_items()
@@ -1656,32 +1695,39 @@ func _on_repair_cell_pressed() -> void:
 	refresh()
 
 
+func _suit_integrity_percent() -> int:
+	if _survival == null:
+		return 100
+	return roundi(_survival.integrity / maxf(_survival.max_integrity, 0.01) * 100.0)
+
+
 func _make_suit_repair_card() -> PanelContainer:
 	var repair_percent: float = CraftRecipes.get_suit_repair_ratio_per_step() * 100.0
 	var c: Dictionary = _make_service_card(
-		"Ремонт скафандра",
-		"За один ремонт восстанавливает до %s%% максимальной целостности и герметизирует все пробоины." % String.num(repair_percent, 2),
-		"Отремонтировать"
+		GameDB.t("WB_SUIT_TITLE") % _suit_integrity_percent(),
+		GameDB.t("WB_SUIT_DESC") % String.num(repair_percent, 2),
+		GameDB.t("WB_SUIT_REPAIR")
 	)
+	var ingredients: Array[Dictionary] = CraftRecipes.get_suit_repair_ingredients()
 	var vb: VBoxContainer = c["vb"]
-	vb.add_child(_make_ingredient_chips(CraftRecipes.get_suit_repair_ingredients()))
-	var enough: bool = _can_afford_cost(CraftRecipes.get_suit_repair_ingredients())
-	var pct: int = 100
-	var breaches: int = 0
-	var full: bool = true
-	if _survival != null:
-		pct = roundi(_survival.integrity / maxf(_survival.max_integrity, 0.01) * 100.0)
-		breaches = int(_survival.breaches)
-		full = _survival.integrity >= _survival.max_integrity and breaches == 0
-	var st := Label.new()
-	st.text = "Костюм: %d%%, пробоин: %d" % [pct, breaches]
-	st.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	st.add_theme_font_size_override("font_size", 11)
-	st.modulate = UITheme.COL_GOOD if enough else UITheme.COL_DANGER
-	vb.add_child(st)
+	vb.add_child(_make_ingredient_chips(ingredients))
 	var btn: Button = c["btn"]
-	btn.disabled = not enough or full
+	btn.disabled = _survival == null or _survival.integrity >= _survival.max_integrity or not _can_afford_cost(ingredients) or _repair_pending()
 	btn.pressed.connect(_on_repair_suit)
+	return c["card"] as PanelContainer
+
+
+func _make_seal_card() -> PanelContainer:
+	var breaches: int = _survival.breaches if _survival != null else 0
+	var patched: int = _survival.patch_seconds_left.size() if _survival != null else 0
+	var c: Dictionary = _make_service_card(
+		GameDB.t("WB_SEAL_TITLE") % [breaches, patched],
+		GameDB.t("WB_SEAL_DESC"),
+		GameDB.t("WB_SEAL")
+	)
+	var btn: Button = c["btn"]
+	btn.disabled = breaches + patched == 0
+	btn.pressed.connect(_on_seal_breaches)
 	return c["card"] as PanelContainer
 
 

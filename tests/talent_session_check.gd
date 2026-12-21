@@ -22,6 +22,20 @@ func _run() -> void:
 	var s: Variant = game.player.stats
 	var inv: Variant = game.player.inventory
 	var db: Variant = root.get_node("GameDB")
+	var world: Node3D = load("res://scripts/world/world_manager.gd").new()
+	root.add_child(world)
+	var mite: Dictionary = db.get_enemy_def("cave_mite")
+	for index in range(3):
+		var distance: float = [25.0, 150.0, 300.0][index]
+		var multiplier: float = [1.0, 1.25, 1.5][index]
+		var enemy: Variant = world.call("spawn_enemy_at", Vector3(distance, 1, 0),
+			"", "cave_mite", 0, true)
+		assert(is_equal_approx(enemy.mine_ring_multiplier, multiplier))
+		assert(is_equal_approx(enemy.health.health, mite.max_health * multiplier))
+		assert(is_equal_approx(enemy.health.max_health, mite.max_health * multiplier))
+		assert(is_equal_approx(enemy.attack.integrity_damage, mite.integrity_damage * multiplier))
+		assert(is_equal_approx(enemy.attack.breach_chance, mite.breach_chance * multiplier))
+	world.free()
 	s.load_save_data({"xp": 12, "strength": 3, "agility": 2, "endurance": 2})
 	assert(s.free_milli == 102000)
 	s.load_save_data({"xp": 12, "strength": 3, "agility": 2, "endurance": 2}, true)
@@ -36,7 +50,7 @@ func _run() -> void:
 	game.talents.enter_area()
 	game.player._award_dig_xp(1000.0, {})
 	game._on_enemy_killed("cave_mite", 25)
-	assert(s.free_milli == 6000)
+	assert(s.free_milli == 1000 and s.reward_remainder == -400)
 	assert(not s.allocate([1000, 0, 0], s.revision))
 	game.current_location = 0
 	game.talents.enter_area()
@@ -141,11 +155,12 @@ func _lan(host: bool, port: int) -> void:
 				game.current_location = 2
 				game.current_level = 5
 				game.talents.enter_area()
-				net.send_enemy_kill_xp(peer, "cave_mite", 25)
+				net.send_enemy_kill_xp(peer, "cave_mite", 25, 1.5)
 				phase = 2
 			elif phase == 2:
 				var snapshot: Dictionary = game.save_manager.guest_profiles[uuid].player_stats
-				assert(snapshot.free_milli == 67750)
+				assert(snapshot.free_milli == 61000)
+				assert(snapshot.reward_remainder == 163)
 				if snapshot.revision < 3:
 					continue
 				if branch == 2:
@@ -165,7 +180,7 @@ func _lan(host: bool, port: int) -> void:
 			if phase == 0 and st.free_milli == 1700000:
 				st.allocation_requested.emit(plan, 0)
 				phase = 1
-			elif phase == 1 and st.free_milli == 67750 and not game._is_transitioning:
+			elif phase == 1 and st.free_milli == 61000 and not game._is_transitioning:
 				game.current_location = 2
 				game.current_level = 5
 				game.talents.enter_area()

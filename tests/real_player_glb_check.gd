@@ -11,6 +11,9 @@ func check(c: bool, label: String) -> void:
 func _ready() -> void:
 	var scene := load("res://scenes/player.tscn") as PackedScene
 	var player := scene.instantiate() as PlayerController
+	var scene_rig := player.get_node_or_null("Visuals/PlayerModelRig") as PlayerModelRigGLB
+	check(scene_rig != null and scene_rig.scene_file_path == "res://scenes/player_model_rig.tscn",
+		"local scene instances the shared rig before entering the tree")
 	var inventory := InventoryComponent.new()
 	add_child(inventory)
 	add_child(player)
@@ -20,6 +23,10 @@ func _ready() -> void:
 	await get_tree().process_frame
 	check(player._model_rig is PlayerModelRigGLB and player._model_rig.is_glb, "player scene loads real GLB")
 	check(player.collision_layer == 4, "player physics layer is unchanged")
+	var capsule := (player.get_node("CollisionShape3D") as CollisionShape3D).shape as CapsuleShape3D
+	check(capsule != null and is_equal_approx(capsule.radius, 0.4) and is_equal_approx(capsule.height, 1.6)
+		and player._model_rig == scene_rig and is_equal_approx(scene_rig.position.y, -capsule.height * 0.5),
+		"the scene rig starts at the foot of the physical capsule")
 	check(player._model_rig._backpack_node != null and player._model_rig._ore_canister_node != null and player._model_rig._slag_canister_node != null, "backpack and canisters are built")
 	await _check_posture(player._model_rig as PlayerModelRigGLB)
 	await _check_motion(player._model_rig as PlayerModelRigGLB)

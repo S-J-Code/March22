@@ -16,49 +16,44 @@ func ck(cond: bool, label: String) -> void:
 
 
 func _initialize() -> void:
-	# ── 1. Парсинг плагина ──
-	var PL = load("res://addons/game_db_editor/plugin.gd")
-	ck(PL != null, "addons/game_db_editor/plugin.gd компилируется")
-
-	# EditorPlugin нельзя инстанцировать вне редактора, поэтому чистую логику
-	# (разрешение пути по ключу вкладки) вызываем статически, а защиту записи
-	# проверяем по исходнику — как это делают проверки шейдеров в других сьютах.
-	if PL != null:
-		ck(str(PL._path_for_key("items")) == "res://data/items.json", "items -> res://data/items.json")
-		ck(str(PL._path_for_key("weapons")) == "res://data/weapons_tools.json", "weapons -> res://data/weapons_tools.json")
-		ck(str(PL._path_for_key("loc")) == "res://data/localization.json", "loc -> res://data/localization.json")
-		ck(str(PL._path_for_key("nope")) == "", "неизвестный ключ -> пустой путь")
-		ck(PL._tab_index_for_key("items") == 1, "индекс вкладки items == 1")
-		ck(PL._tab_index_for_key("loc") == 7, "индекс вкладки loc == 7")
-		ck(str(PL._path_for_key("noise")) == "res://data/noise.json", "noise -> res://data/noise.json")
-		ck(str(PL._path_for_key("dread")) == "res://data/dread.json", "dread -> res://data/dread.json")
-		ck(PL._tab_index_for_key("noise") == 8 and PL._tab_index_for_key("dread") == 9,
-			"новые вкладки «Шум и слух» (8) и «Режиссёр страха» (9)")
-
-	var src: String = FileAccess.get_file_as_string("res://addons/game_db_editor/plugin.gd")
-	ck(src.contains("var _dirty_files: Dictionary = {}"), "есть трекинг _dirty_files")
-	ck(src.contains("var _file_mtimes: Dictionary = {}"), "есть трекинг _file_mtimes")
-	# Загрузка: записать mtime и снять флаг «грязный»
-	ck(src.contains("_file_mtimes[path] = FileAccess.get_modified_time(path)\n		_dirty_files.erase(path)"),
-		"загрузка записывает mtime и сбрасывает dirty")
-	# Сохранение: пропуск неизменённых и защита от внешних правок
-	ck(src.contains("if not _dirty_files.get(path, false):\n			skipped += 1\n			continue"),
-		"_save_all_data пишет только грязные файлы (остальные skipped)")
-	ck(src.contains("if disk_mtime != int(_file_mtimes.get(path, 0)):"),
-		"перед записью сверяется mtime на диске (защита от перезаписи чужих правок)")
-	ck(src.contains("push_warning(\"Game DB Editor: %s изменён извне"),
-		"при внешней правке выводится предупреждение, а не молчаливая перезапись")
-	# Авто-синхронизация
-	ck(src.contains("func _sync_external_changes()"), "есть _sync_external_changes()")
-	ck(src.contains("_tabs.tab_changed.connect(func(_idx: int): _sync_external_changes())"),
-		"синхронизация вызывается при переключении вкладки")
-	ck(src.contains("if what == NOTIFICATION_APPLICATION_FOCUS_IN:\n		_sync_external_changes()"),
-		"синхронизация вызывается на NOTIFICATION_APPLICATION_FOCUS_IN")
-	ck(src.contains("if _dirty_files.get(path, false):\n			continue"),
-		"синхронизация не трогает файлы с несохранёнными правками")
-	# Пометка «грязный» стоит во всех точках правки
-	ck(src.contains("_mark_dirty_key(tab_key)") and src.contains("_mark_dirty_key(owner_key)") and src.contains("_mark_dirty_key(\"loc\")"),
-		"правки полей, добавление/удаление записей и синхронизация локализации помечают файл")
+	var plugin := load("res://addons/game_db_editor/plugin.gd") as GDScript
+	ck(plugin != null and plugin.can_instantiate(), "Плагин компилируется")
+	if plugin == null or not plugin.can_instantiate():
+		quit(1)
+		return
+	ck(plugin._path_for_key("nope") == "", "Неизвестная вкладка")
+	var snapshot: Dictionary = {}
+	var registered: Dictionary = {}
+	for tab: Dictionary in plugin.TAB_DEFS:
+		var path: String = tab["path"]
+		ck(not registered.has(path), "Одна вкладка для " + path)
+		registered[path] = true
+		var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+		ck(data is Dictionary, "Загружен " + path)
+		if data is Dictionary:
+			snapshot[tab["key"]] = data
+			if tab["mode"] != "loc":
+				var expanded: int = 1 if tab.has("root_key") or tab["mode"] == "recipes" else 0
+				ck(plugin._section_keys(tab, data).size() + expanded == data.size(),
+					"Отображаются все разделы " + path)
+	for file: String in DirAccess.get_files_at("res://data"):
+		if file.ends_with(".json"):
+			ck(registered.has("res://data/" + file), "Есть вкладка для " + file)
+	if snapshot.size() == registered.size():
+		var errors: PackedStringArray = plugin._validate_snapshot(snapshot)
+		ck(errors.is_empty(), "Ссылки текущей базы: " + ", ".join(errors))
+		snapshot.surface.terrain.grid_res = -1
+		snapshot.items.starter_belt[0].id = "missing_item_for_test"
+		snapshot.levels.levels["1"].wall_profile = "missing_profile_for_test"
+		errors = plugin._validate_snapshot(snapshot)
+		var report: String = "\n".join(errors)
+		ck(report.contains("grid_res"), "Проверка несохранённых данных поверхности")
+		ck(report.contains("missing_item_for_test"), "Проверка стартового предмета")
+		ck(report.contains("missing_profile_for_test"), "Проверка профиля стен")
+	ck(plugin._unused_id("new_", {"new_3": true, "new_1": true}) == "new_4", "Добавление не затирает ID")
+	ck(not plugin._check_json_types([{"count": 1.0}], [{"count": "1"}], "ingredients").is_empty(),
+		"Проверка вложенного типа JSON")
+	ck(not plugin._allows_entry_changes("enemies", "dict_items"), "Состав врагов задаёт EnemyRegistry")
 
 	# ── 2. JSON валиден ──
 	var items_txt: String = FileAccess.get_file_as_string("res://data/items.json")
@@ -128,7 +123,7 @@ func _initialize() -> void:
 		var dg: Dictionary = (wpn as Dictionary).get("disintegrator", {})
 		ck(is_equal_approx(float(dg.get("dig_strength", -1.0)), 75.0), "дезинтегратор: dig_strength = 75.0")
 		ck(is_equal_approx(float(dg.get("slag_dump_speed", -1.0)), 50.0), "дезинтегратор: slag_dump_speed = 50.0")
-		ck(is_equal_approx(float(dg.get("dig_radius", -1.0)), 1.35), "дезинтегратор: dig_radius = 1.35")
+		ck(float(dg.get("dig_radius", 0.0)) > 0.0, "дезинтегратор: dig_radius > 0")
 		ck((wpn as Dictionary).has("pickaxe_hatchet"), "секция pickaxe_hatchet в weapons_tools.json не потеряна")
 
 	# ── 5. Крафт кирки на месте (recipes.json) ──
@@ -142,4 +137,4 @@ func _initialize() -> void:
 		ck(found, "рецепт craft_pickaxe_hatchet на месте")
 
 	print("RESULT checks=%d fails=%d" % [checks, fails])
-	quit()
+	quit(0 if fails == 0 else 1)

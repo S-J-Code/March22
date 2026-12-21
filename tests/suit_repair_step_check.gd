@@ -20,7 +20,7 @@ func _ready() -> void:
 	_check(is_equal_approx(CraftRecipes.get_suit_repair_ratio_per_step(), 0.25), "Рецепт задаёт 25%")
 	suit.repair_suit_step()
 	_check(is_equal_approx(suit.integrity, 31.25), "Первый шаг восстанавливает 25% максимума")
-	_check(suit.breaches == 0 and last_breaches[0] == 0, "Пробоины герметизированы, сигнал отправлен")
+	_check(suit.breaches == 3 and last_breaches[0] == -1, "Ремонт прочности не меняет пробоины")
 	for i in range(3):
 		suit.repair_suit_step()
 	_check(is_equal_approx(suit.integrity, 125.0), "Четыре шага восстанавливают костюм")
@@ -33,9 +33,83 @@ func _ready() -> void:
 	suit.repair_suit_step()
 	_check(is_equal_approx(suit.integrity, 31.25), "Предел 25% соблюдается при завышенном значении рецепта")
 	GameDB.recipes_db["suit_repair"]["integrity_ratio_per_step"] = original
+	_check_zero_integrity(suit)
+	_check_patches(suit)
 	_check_workbench_payment(suit)
 	print("Suit repair check: ", "PASS" if failures == 0 else "FAIL")
 	get_tree().quit(1 if failures > 0 else 0)
+
+
+func _check_zero_integrity(suit: SuitSurvivalComponent) -> void:
+	suit.reset_suit()
+	suit.safe_zone = false
+	suit.integrity = 0.0
+	var interval: float = suit.get_zero_integrity_interval()
+	var expected: float = suit.oxygen - suit._compute_o2_drain(1.0)
+	suit._process(1.0)
+	_check(is_equal_approx(suit.oxygen, expected), "При нуле нет отдельной утечки")
+	suit.safe_zone = true
+	suit._process(interval)
+	_check(suit.breaches == 0 and suit.zero_integrity_elapsed == 1.0, "На базе пробоины не появляются")
+	suit.safe_zone = false
+	suit._tick_zero_integrity(interval - 2.0)
+	var save := SaveManager.new()
+	save.capture_player_survival(suit)
+	suit.reset_suit()
+	save.restore_player_survival(suit)
+	save.free()
+	_check(suit.breaches == 0, "До конца интервала пробоин нет")
+	suit._process(1.0)
+	_check(suit.breaches == 1, "Отсчёт продолжается после загрузки")
+	suit.patch_breach()
+	_check(suit.integrity == 0.0 and suit.breaches == 0, "Заплатка только герметизирует")
+	suit._tick_zero_integrity(interval)
+	_check(suit.breaches == 1 and suit.patch_seconds_left.size() == 1, "При нуле появляется следующая пробоина")
+	suit.repair_suit_step()
+	suit._process(interval)
+	_check(suit.breaches == 1 and suit.zero_integrity_elapsed == 0.0, "Ремонт прочности останавливает появление дыр")
+	suit.reset_suit()
+
+
+func _check_patches(suit: SuitSurvivalComponent) -> void:
+	suit.integrity = suit.max_integrity
+	suit.breaches = 2
+	var duration: float = suit.get_patch_duration()
+	_check(suit.patch_breach(), "Первая заплатка")
+	suit._tick_patches(10.0)
+	_check(suit.patch_breach() and not suit.patch_breach(), "Только открытые пробоины")
+	var hud := TopBuffBarUI.new()
+	add_child(hud)
+	hud.survival = suit
+	hud.refresh()
+	_check(hud.get_buff_count() == 1, "Общая плашка для двух заплаток")
+	suit.safe_zone = true
+	suit._process(15.0)
+	_check(is_equal_approx(suit.patch_seconds_left[0], duration - 10.0), "На базе отсчёт стоит")
+	var save := SaveManager.new()
+	save.capture_player_survival(suit)
+	suit.reset_suit()
+	_check(suit.patch_seconds_left.is_empty(), "Сброс костюма снимает заплатки")
+	save.restore_player_survival(suit)
+	suit.safe_zone = false
+	suit._tick_patches(duration - 11.0)
+	suit._process(1.0)
+	_check(suit.breaches == 1 and suit.patch_seconds_left.size() == 1, "Первая отклеилась после загрузки")
+	suit._tick_patches(10.0)
+	_check(suit.breaches == 2 and suit.patch_seconds_left.is_empty(), "Вторая отклеилась отдельно")
+	hud.refresh()
+	_check(hud.get_buff_count() == 0, "После отклейки таймер исчезает")
+	hud.queue_free()
+	suit.patch_breach()
+	save.player_profile["player_survival"] = {"breaches": 1}
+	save.restore_player_survival(suit)
+	_check(suit.breaches == 1 and suit.patch_seconds_left.is_empty(), "Старое сохранение")
+	save.free()
+	suit.breaches = suit.get_breach_limit()
+	suit.patch_breach()
+	suit.take_suit_hit(0.0)
+	suit._tick_patches(duration)
+	_check(suit.breaches == suit.get_breach_limit(), "Заплатка не увеличивает лимит пробоин")
 
 
 func _check_workbench_payment(suit: SuitSurvivalComponent) -> void:
@@ -44,6 +118,16 @@ func _check_workbench_payment(suit: SuitSurvivalComponent) -> void:
 	add_child(workbench)
 	workbench._inv = inventory
 	workbench._survival = suit
+	suit.breaches = 2
+	suit.patch_breach()
+	suit.integrity = 50.0
+	workbench._on_seal_breaches()
+	suit._tick_patches(suit.get_patch_duration())
+	_check(suit.breaches == 0 and is_equal_approx(suit.integrity, 50.0), "Без ресурсов заделаны все пробоины")
+	suit.breaches = 1
+	suit.patch_breach()
+	workbench._on_seal_breaches()
+	_check(suit.patch_seconds_left.is_empty(), "Можно заделать только заклеенную пробоину")
 	suit.integrity = 0.0
 	workbench._on_repair_suit()
 	_check(is_equal_approx(suit.integrity, 0.0), "Без оплаты ремонт не выполняется")

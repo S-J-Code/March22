@@ -1,24 +1,40 @@
 @tool
 extends EditorPlugin
 # Встроенная вкладка «База игры» в верхней панели Godot 4.
-# Редактирует 7 JSON-файлов баланса + 8-ю вкладку «Локализация (RU/EN)» с полными подсказками.
+# Редактирует игровые JSON из res://data/.
 
 const TAB_DEFS: Array[Dictionary] = [
 	{"key": "player_rpg", "title": "Игрок и RPG", "path": "res://data/player_rpg.json", "mode": "sections"},
 	{"key": "items", "title": "Предметы", "path": "res://data/items.json", "mode": "dict_items", "root_key": "items"},
 	{"key": "talents", "title": "Таланты", "path": "res://data/talents.json", "mode": "sections"},
-	{"key": "ores", "title": "Руды и породы", "path": "res://data/ores.json", "mode": "mixed", "root_key": "ores", "extra_key": "rock_hardness"},
+	{"key": "ores", "title": "Руды и породы", "path": "res://data/ores.json", "mode": "mixed", "root_key": "ores"},
 	{"key": "weapons", "title": "Оружие и инструменты", "path": "res://data/weapons_tools.json", "mode": "sections"},
 	{"key": "enemies", "title": "Монстры", "path": "res://data/enemies.json", "mode": "dict_items", "root_key": "enemies"},
-	{"key": "levels", "title": "Уровни и мир", "path": "res://data/levels.json", "mode": "mixed", "root_key": "levels", "extra_key": "global"},
+	{"key": "levels", "title": "Уровни и мир", "path": "res://data/levels.json", "mode": "mixed", "root_key": "levels"},
 	{"key": "recipes", "title": "Крафт и апгрейды", "path": "res://data/recipes.json", "mode": "recipes"},
 	{"key": "loc", "title": "Локализация (RU/EN)", "path": "res://data/localization.json", "mode": "loc"},
 	{"key": "noise", "title": "Шум и слух", "path": "res://data/noise.json", "mode": "sections"},
 	{"key": "dread", "title": "Режиссёр страха", "path": "res://data/dread.json", "mode": "sections"},
+	{"key": "surface", "title": "Поверхность", "path": "res://data/surface.json", "mode": "sections"},
+	{"key": "base_blueprints", "title": "Строительство базы", "path": "res://data/base_blueprints.json", "mode": "sections"},
 ]
 
 # Человеческие названия секций в левом списке и заголовке
 const SECTION_TITLES: Dictionary = {
+	"starter_equipment": "Стартовая экипировка",
+	"starter_belt": "Стартовый пояс",
+	"starter_backpack": "Стартовый рюкзак",
+	"starter_chest": "Стартовый сундук",
+	"wall_profiles": "Профили стен шахты",
+	"item_repair": "Ремонт предметов",
+	"workbench_processes": "Процессы верстака",
+	"status_effects": "Эффекты костюма",
+	"terrain": "Рельеф поверхности",
+	"anomalies": "Аномалии",
+	"wrecks": "Обломки и добыча",
+	"weather": "Погода",
+	"surface_shader": "Шейдер поверхности",
+	"blueprints": "Чертежи базы",
 	"progression": "Бюджет и смерть",
 	"ranks": "Пороги рангов",
 	"rewards": "Награды за действия",
@@ -61,7 +77,7 @@ const SECTION_TITLES: Dictionary = {
 	"events": "Фантомные события режиссёра страха",
 }
 
-# Полный справочник подсказок на русском для всех полей во всех 8 JSON-файлах
+# Подсказки к игровым полям
 const FIELD_HINTS: Dictionary = {
 	"budget_xp": "Общий предел вложений, XP. Синхронизируйте с потолком пятого уровня.",
 	"perk_rank": "Ранг открытия единственного перка.",
@@ -173,7 +189,6 @@ const FIELD_HINTS: Dictionary = {
 	"breach_o2_leak": "Дополнительная утечка O2 в секунду на каждую незаклеенную пробоину.",
 	"max_breaches": "Максимальное количество одновременных пробоин в скафандре.",
 	"suffocation_grace_sec": "Сколько секунд даётся на спасение после падения O2 до 0%.",
-	"depressurization_drain": "Аварийная утечка O2 в секунду при целостности костюма = 0%.",
 	"food_drain": "Базовый расход сытости в секунду.",
 	"water_drain": "Базовый расход гидратации (воды) в секунду.",
 	"food_water_penalty_threshold": "Порог голода/жажды (%), ниже которого включаются штрафы скорости и O2.",
@@ -182,8 +197,9 @@ const FIELD_HINTS: Dictionary = {
 	"lava_tick_interval": "Как часто лава наносит урон костюму (секунд между тиками).",
 	"lava_integrity_damage": "Урон по целостности скафандра за один тик в лаве.",
 	"lava_breach_chance": "Базовый шанс получить пробоину за один тик в лаве (0.35 = 35%).",
+	"patch_lifetime_sec": "Срок службы заплатки вне базы (сек).",
+	"patch_help_range_m": "Дистанция помощи напарнику (м).",
 	"patch_duration_sec": "Длительность анимации заклеивания пробоины (сек).",
-	"patch_integrity_heal": "Сколько целостности костюма восстанавливает полевая заплатка.",
 
 	# ── player_rpg.json: buffs ──
 	"buff_id": "ID временного бонуса предмета из buffs.stat_buffs.",
@@ -212,7 +228,7 @@ const FIELD_HINTS: Dictionary = {
 
 	# ── items.json ──
 	"display_name": "Отображаемое название (русский fallback, перевод задаётся во вкладке «Локализация»).",
-	"item_type": "Тип предмета: TOOL_DRILL, LASER_PISTOL, FLAMETHROWER, DYNAMITE, FLARE, PATCH_KIT, BATTERY, O2_TANK, ORE_CANISTER, SLAG_CANISTER, RATION, WATER_PACK, INJECTOR_ADRENALINE, INJECTOR_COAGULANT, MONSTER_LOOT, ORE_CHUNK.",
+	"item_type": "Тип предмета из ItemData.ItemType. Например, GENERIC, BACKPACK, MELEE_PICKAXE.",
 	"ore_dig_mult": "Дополнительный множитель скорости кирки при добыче руды (0.35 = втрое медленнее).",
 	"ore_drop_threshold": "Количество собранной твёрдой руды для выпадения одного обработанного куска.",
 	"allowed_materials_by_level": "JSON-объект уровней кирки (\"0\"..\"4\") -> массив ID материалов ChunkData.MaterialType, которые кирка может копать. Каждый уровень добавляет тир руд.",
@@ -385,7 +401,7 @@ const FIELD_HINTS: Dictionary = {
 	"drill": "Рецепты апгрейда дезинтегратора по текущему тиру (\"1\" -> Тир 2, \"2\" -> Тир 3, \"3\" -> Тир 4).",
 	"suit": "Рецепты апгрейда скафандра по текущему тиру (\"1\" -> Тир 2, \"2\" -> Тир 3, \"3\" -> Тир 4).",
 	"sorter": "Рецепты апгрейда сортировщика по текущему тиру (\"1\" -> Тир 2, \"2\" -> Тир 3, \"3\" -> Тир 4).",
-	"workbench_processes": "Фоновые процессы Верстака: сбор росы и ускоренная заправка O2 (параметры живут в данных, а не в коде).",
+	"workbench_processes": "Настройки сбора росы, заправки O2 и зарядки батарей на верстаке.",
 	"dew_collection": "Медленный сбор росы: сколько секунд длится один цикл и сколько задач можно поставить в очередь.",
 	"max_queue": "Максимум задач процесса в очереди одновременно.",
 	"o2_refill": "Заправка баллона O2 на Верстаке: базовая и ускоренная (за руду) скорость.",
@@ -462,9 +478,6 @@ const FIELD_HINTS: Dictionary = {
 	"point_distance_min": "Минимальная дистанция точки фантома от игрока (м).",
 	"point_distance_max": "Максимальная дистанция точки фантома от игрока (м).",
 	"point_tries": "Сколько раз пробовать найти проходимую клетку без LOS.",
-	"phantom_event_weight": "Относительный вес фантомного события в dread.json.events.",
-	"phantom_event_bus": "Аудио-шина фантомного события (Dread/Ambient/CaveSFX/UI).",
-	"phantom_event_volume_db": "Громкость фантомного события (дБ).",
 	"first_visit_bonus_db": "Бонус громкости для первого срабатывания за вылазку (дБ).",
 	"first_visit_distance_mult": "Множитель дистанции точки для первого срабатывания (0.75 = ближе).",
 	"duck_sec": "Сколько секунд глушить Ambient у события «фантомное молчание».",
@@ -480,7 +493,9 @@ var _tabs: TabContainer
 var _db_cache: Dictionary = {}
 var _tab_uis: Dictionary = {}
 var _dirty_files: Dictionary = {}   # path -> bool (файл правился в плагине, но ещё не сохранён)
-var _file_mtimes: Dictionary = {}   # path -> int (FileAccess.get_modified_time на момент загрузки)
+var _file_hashes: Dictionary = {}
+var _load_errors: Dictionary = {}
+const GAME_DB := preload("res://scripts/data/game_db.gd")
 
 
 func _enter_tree() -> void:
@@ -510,6 +525,8 @@ func _get_plugin_icon() -> Texture2D:
 func _make_visible(visible: bool) -> void:
 	if is_instance_valid(_root):
 		_root.visible = visible
+		if visible:
+			_sync_external_changes()
 
 
 func _section_title(sec_key: String) -> String:
@@ -555,33 +572,22 @@ func _mark_dirty_key(tab_key: String) -> void:
 func _sync_external_changes() -> void:
 	if _tab_uis.is_empty():
 		return
-	var reloaded: PackedStringArray = []
+	var reloaded := PackedStringArray()
 	for td in TAB_DEFS:
-		var path: String = str(td["path"])
-		var key: String = str(td["key"])
-		if _dirty_files.get(path, false):
+		var path: String = td["path"]
+		if _dirty_files.has(path):
 			continue
-		if not FileAccess.file_exists(path):
+		var hash: String = FileAccess.get_sha256(path) if FileAccess.file_exists(path) else ""
+		if hash == _file_hashes.get(path, "") and not _load_errors.has(path):
 			continue
-		var mtime: int = FileAccess.get_modified_time(path)
-		if mtime == int(_file_mtimes.get(path, 0)):
-			continue
-		var f := FileAccess.open(path, FileAccess.READ)
-		if f == null:
-			continue
-		var res: Variant = JSON.parse_string(f.get_as_text())
-		f.close()
-		if typeof(res) != TYPE_DICTIONARY:
-			continue
-		_db_cache[key] = res as Dictionary
-		_file_mtimes[path] = mtime
-		reloaded.append(path.get_file())
-		# Если открыта именно эта вкладка — обновляем её список и форму
-		var tab_idx: int = _tab_index_for_key(key)
-		if tab_idx >= 0 and _tabs != null and tab_idx == _tabs.current_tab:
-			_refresh_list(key)
-	if not reloaded.is_empty():
-		_set_status("Подхвачены внешние правки: %s" % ", ".join(reloaded), Color(0.55, 0.90, 1.0))
+		var key: String = td["key"]
+		if _load_tab(key, path):
+			reloaded.append(path.get_file())
+		_refresh_list(key)
+	if not _load_errors.is_empty():
+		_set_status("\n".join(_load_errors.values()), Color.ORANGE)
+	elif not reloaded.is_empty():
+		_set_status("Подхвачены внешние правки (%d). Несохранённых файлов: %d" % [reloaded.size(), _dirty_count()], Color.SKY_BLUE)
 
 
 func _notification(what: int) -> void:
@@ -611,7 +617,16 @@ func _build_ui() -> void:
 
 	var reload_btn := Button.new()
 	reload_btn.text = "Перезагрузить с диска"
-	reload_btn.pressed.connect(_reload_all_data)
+	var reload_dialog := ConfirmationDialog.new()
+	reload_dialog.dialog_text = "Отменить несохранённые правки и перечитать данные с диска?"
+	_root.add_child(reload_dialog)
+	reload_dialog.confirmed.connect(_reload_all_data)
+	reload_btn.pressed.connect(func():
+		if _dirty_files.is_empty():
+			_reload_all_data()
+		else:
+			reload_dialog.popup_centered()
+	)
 	toolbar.add_child(reload_btn)
 
 	var val_btn := Button.new()
@@ -628,7 +643,8 @@ func _build_ui() -> void:
 	_status_lbl.text = "Готово к редактированию res://data/*.json"
 	_status_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	toolbar.add_child(_status_lbl)
+	_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	outer.add_child(_status_lbl)
 
 	_tabs = TabContainer.new()
 	_tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -668,7 +684,7 @@ func _build_ui() -> void:
 		btn_row.add_child(del_btn)
 
 		var mode: String = str(td["mode"])
-		btn_row.visible = (mode == "dict_items" or mode == "recipes" or mode == "loc")
+		btn_row.visible = _allows_entry_changes(td["key"], mode)
 
 		var scroll := ScrollContainer.new()
 		scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -686,7 +702,7 @@ func _build_ui() -> void:
 			"search": search,
 			"list": list,
 			"form_box": form_box,
-			"selected": "",
+			"selected": {},
 		}
 		search.text_changed.connect(func(_t: String): _refresh_list(key))
 		list.item_selected.connect(func(idx: int): _on_item_selected(key, idx))
@@ -694,76 +710,106 @@ func _build_ui() -> void:
 		del_btn.pressed.connect(func(): _on_delete_entry(key))
 
 
+func _load_tab(key: String, path: String) -> bool:
+	var file := FileAccess.open(path, FileAccess.READ)
+	var parser := JSON.new()
+	if file == null:
+		_load_errors[path] = "%s: %s" % [path.get_file(), error_string(FileAccess.get_open_error())]
+	else:
+		var bytes := file.get_buffer(file.get_length())
+		if parser.parse(bytes.get_string_from_utf8()) != OK:
+			_load_errors[path] = "%s:%d — %s" % [path.get_file(), parser.get_error_line(), parser.get_error_message()]
+		elif not (parser.data is Dictionary):
+			_load_errors[path] = "%s: корень должен быть JSON-объектом" % path.get_file()
+		else:
+			var context := HashingContext.new()
+			context.start(HashingContext.HASH_SHA256)
+			context.update(bytes)
+			_file_hashes[path] = context.finish().hex_encode()
+			_db_cache[key] = parser.data
+			_load_errors.erase(path)
+			return true
+	if not _dirty_files.has(path):
+		_db_cache.erase(key)
+	return false
+
+
 func _reload_all_data() -> void:
-	_db_cache.clear()
 	for td in TAB_DEFS:
-		var path: String = str(td["path"])
-		var key: String = str(td["key"])
-		var parsed: Dictionary = {}
-		if FileAccess.file_exists(path):
-			var f := FileAccess.open(path, FileAccess.READ)
-			if f:
-				var res: Variant = JSON.parse_string(f.get_as_text())
-				f.close()
-				if typeof(res) == TYPE_DICTIONARY:
-					parsed = res as Dictionary
-		_db_cache[key] = parsed
-		_file_mtimes[path] = FileAccess.get_modified_time(path)
-		_dirty_files.erase(path)
+		var path: String = td["path"]
+		var key: String = td["key"]
+		if _load_tab(key, path):
+			_dirty_files.erase(path)
 		_refresh_list(key)
-	_set_status("Данные загружены из res://data/", Color(0.65, 0.92, 0.72))
+	if _load_errors.is_empty():
+		_set_status("Данные загружены из res://data/", Color.PALE_GREEN)
+	else:
+		_set_status("\n".join(_load_errors.values()), Color.ORANGE)
 
 
 func _save_all_data() -> void:
-	if _dirty_files.get(_path_for_key("talents"), false):
+	_sync_external_changes()
+	if _dirty_files.has(_path_for_key("talents")):
 		var problem := _check_talent_balance()
 		if not problem.is_empty():
 			_set_status("Сохранение отменено. Таланты — " + problem, Color.ORANGE)
 			return
-	DirAccess.make_dir_recursive_absolute("res://data")
 	var saved: int = 0
-	var skipped: int = 0
-	var conflicted: PackedStringArray = []
+	var problems := PackedStringArray()
 	for td in TAB_DEFS:
-		var key: String = str(td["key"])
-		var path: String = str(td["path"])
-		# Пишем ТОЛЬКО те файлы, что реально правились в плагине
-		if not _dirty_files.get(path, false):
-			skipped += 1
+		var key: String = td["key"]
+		var path: String = td["path"]
+		if not _dirty_files.has(path):
 			continue
-		# Файл изменился на диске уже после загрузки в плагин — молча не затираем
-		var disk_mtime: int = FileAccess.get_modified_time(path)
-		if disk_mtime != int(_file_mtimes.get(path, 0)):
-			conflicted.append(path.get_file())
-			push_warning("Game DB Editor: %s изменён извне после загрузки — сохранение пропущено. Нажми «Перезагрузить с диска»." % path)
+		if FileAccess.get_sha256(path) != _file_hashes.get(path, ""):
+			problems.append("%s изменён извне" % path.get_file())
 			continue
-		var f := FileAccess.open(path, FileAccess.WRITE)
-		if f:
-			f.store_string(JSON.stringify(_db_cache.get(key, {}), "	"))
-			f.close()
-			_file_mtimes[path] = FileAccess.get_modified_time(path)
-			_dirty_files.erase(path)
-			saved += 1
-	EditorInterface.get_resource_filesystem().scan()
-	if not conflicted.is_empty():
-		_set_status("Сохранено: %d. Пропущено (изменено извне): %s — нажми «Перезагрузить с диска»"
-			% [saved, ", ".join(conflicted)], Color(1.0, 0.50, 0.40))
-	else:
-		_set_status("Сохранено файлов: %d (+ %d неизменённых не тронуто)" % [saved, skipped], Color(0.55, 0.95, 0.65))
+		var contents := JSON.stringify(_db_cache[key], "\t", false, true) + "\n"
+		var temp := "%s.%d.gamedb.tmp" % [path, OS.get_process_id()]
+		var file := FileAccess.open(temp, FileAccess.WRITE)
+		var result := FileAccess.get_open_error()
+		if file != null:
+			var written := file.store_string(contents)
+			file.close()
+			if not written:
+				result = ERR_FILE_CANT_WRITE
+			elif FileAccess.get_sha256(path) != _file_hashes[path]:
+				result = ERR_BUSY
+			else:
+				result = DirAccess.rename_absolute(temp, path)
+			if result != OK:
+				DirAccess.remove_absolute(temp)
+		if result != OK:
+			problems.append("%s: %s" % [path.get_file(), error_string(result)])
+			continue
+		_file_hashes[path] = contents.sha256_text()
+		_dirty_files.erase(path)
+		_load_errors.erase(path)
+		saved += 1
+	if saved > 0:
+		EditorInterface.get_resource_filesystem().scan()
+	var message := "Сохранено файлов: %d. Несохранённых: %d" % [saved, _dirty_count()]
+	if not problems.is_empty():
+		message += "\n" + "\n".join(problems)
+	_set_status(message, Color.PALE_GREEN if problems.is_empty() else Color.ORANGE)
 
 
 func _sync_loc_keys_from_db() -> void:
-	var loc: Dictionary = _db_cache.get("loc", {})
-	var added: int = 0
+	_sync_external_changes()
+	if not _load_errors.is_empty():
+		return
+	var loc: Dictionary = _db_cache["loc"]
+	var changed: Array[String] = []
 
 	var ensure := func(k: String, ru_text: String):
 		if ru_text.is_empty():
 			return
 		if not loc.has(k):
 			loc[k] = {"ru": ru_text, "en": ""}
-			added += 1
+			changed.append(k)
 		elif loc[k] is Dictionary and str((loc[k] as Dictionary).get("ru", "")).is_empty():
 			(loc[k] as Dictionary)["ru"] = ru_text
+			changed.append(k)
 
 	var items: Dictionary = _db_cache.get("items", {}).get("items", {})
 	for id in items.keys():
@@ -796,42 +842,20 @@ func _sync_loc_keys_from_db() -> void:
 		if not rid.is_empty():
 			ensure.call("RECIPE_%s_TITLE" % rid, str(rec.get("title", "")))
 
-	_db_cache["loc"] = loc
-	_mark_dirty_key("loc")
-	_refresh_list("loc")
-	_set_status("Синхронизация завершена: добавлено %d ключей (нажми «Сохранить всё»)" % added, Color(0.55, 0.90, 1.0))
+	if not changed.is_empty():
+		_mark_dirty_key("loc")
+		_refresh_list("loc")
+	_set_status("Добавлено или дополнено ключей: %d" % changed.size(), Color.SKY_BLUE)
 
 
 func _validate_and_report() -> void:
-	var errors := PackedStringArray()
-	var valid_items: Dictionary = {}
-	for k in (_db_cache.get("items", {}).get("items", {}) as Dictionary).keys():
-		valid_items[str(k)] = true
-	for k in (_db_cache.get("ores", {}).get("ores", {}) as Dictionary).keys():
-		valid_items[str(k)] = true
-	var valid_enemies: Dictionary = {}
-	for k in (_db_cache.get("enemies", {}).get("enemies", {}) as Dictionary).keys():
-		valid_enemies[str(k)] = true
-
-	for rec in _db_cache.get("recipes", {}).get("workbench", []):
-		var rid: String = str(rec.get("id", "?"))
-		if not valid_items.has(str(rec.get("out_item_id", ""))):
-			errors.append("Рецепт %s: неизвестный out_item_id" % rid)
-		for ing in rec.get("ingredients", []):
-			if not valid_items.has(str(ing.get("item_id", ""))):
-				errors.append("Рецепт %s: неизвестный %s" % [rid, str(ing.get("item_id", ""))])
-
-	var enemies: Dictionary = _db_cache.get("enemies", {}).get("enemies", {})
-	for eid in enemies.keys():
-		for d in enemies[eid].get("loot_table", []):
-			if not valid_items.has(str(d.get("item_id", ""))):
-				errors.append("Враг %s: неизвестный лут %s" % [eid, str(d.get("item_id", ""))])
-
-	var lvls: Dictionary = _db_cache.get("levels", {}).get("levels", {})
-	for lk in lvls.keys():
-		for sp in lvls[lk].get("spawn_table", []):
-			if not valid_enemies.has(str(sp.get("enemy_id", ""))):
-				errors.append("Уровень %s: неизвестный враг %s" % [lk, str(sp.get("enemy_id", ""))])
+	_sync_external_changes()
+	if not _load_errors.is_empty():
+		return
+	var errors := _validate_snapshot(_db_cache)
+	var talent_problem := _check_talent_balance()
+	if not talent_problem.is_empty():
+		errors.append("talents.json: " + talent_problem)
 
 	var loc: Dictionary = _db_cache.get("loc", {})
 	var missing_en: int = 0
@@ -847,6 +871,92 @@ func _validate_and_report() -> void:
 			push_warning("GameDB Validator: " + e)
 
 
+static func _validate_snapshot(snapshot: Dictionary) -> PackedStringArray:
+	var db := GAME_DB.new()
+	db.items_db = snapshot["items"]
+	db.ores_db = snapshot["ores"]
+	db.enemies_db = snapshot["enemies"]
+	db.levels_db = snapshot["levels"]
+	db.recipes_db = snapshot["recipes"]
+	db.player_rpg = snapshot["player_rpg"]
+	db.noise_db = snapshot["noise"]
+	db.dread_db = snapshot["dread"]
+	db.surface_db = snapshot["surface"]
+	var errors: PackedStringArray = db.validate_all()
+	db.free()
+
+	var items: Dictionary = snapshot["items"].get("items", {})
+	var ores: Dictionary = snapshot["ores"].get("ores", {})
+	var item_ids := items.merged(ores)
+	var levels: Dictionary = snapshot["levels"]
+	var wall_profiles: Dictionary = levels.get("wall_profiles", {})
+	for level_id in levels.get("levels", {}):
+		var profile: String = str(levels["levels"][level_id].get("wall_profile", ""))
+		if not profile.is_empty() and not wall_profiles.has(profile):
+			errors.append("levels.json: уровень %s ссылается на неизвестный профиль '%s'" % [level_id, profile])
+	for enemy_id in snapshot["enemies"].get("enemies", {}):
+		if not EnemyRegistry.SCRIPTS.has(enemy_id):
+			errors.append("enemies.json: '%s' отсутствует в EnemyRegistry" % enemy_id)
+	for section: String in ["starter_equipment", "starter_belt", "starter_backpack", "starter_chest"]:
+		var entries: Variant = snapshot["items"].get(section, [])
+		if entries is Dictionary:
+			entries = entries.values()
+		_check_item_entries(errors, "items.json." + section, entries, "id", item_ids)
+	_check_item_entries(errors, "recipes.json.suit_repair.ingredients",
+		snapshot["recipes"].get("suit_repair", {}).get("ingredients", []), "item_id", item_ids)
+	var processes: Dictionary = snapshot["recipes"].get("workbench_processes", {})
+	for process_id in processes:
+		var process: Variant = processes[process_id]
+		if not process is Dictionary:
+			errors.append("recipes.json.workbench_processes.%s: ожидался объект" % process_id)
+			continue
+		if process.has("out_item_id") and not item_ids.has(str(process["out_item_id"])):
+			errors.append("recipes.json.%s: неизвестный результат '%s'" % [process_id, process["out_item_id"]])
+		var boost_ores: Variant = process.get("boost_ores", [])
+		if boost_ores is Array:
+			for ore_id in boost_ores:
+				if not ores.has(str(ore_id)):
+					errors.append("recipes.json.%s: неизвестная руда '%s'" % [process_id, ore_id])
+		else:
+			errors.append("recipes.json.%s: boost_ores должен быть массивом" % process_id)
+	var effects: Dictionary = snapshot["player_rpg"].get("status_effects", {})
+	for effect_id in effects:
+		if not effects[effect_id] is Dictionary:
+			continue
+		for field: String in ["name_key", "description_key"]:
+			var key: String = str(effects[effect_id].get(field, ""))
+			if not key.is_empty() and not snapshot["loc"].has(key):
+				errors.append("player_rpg.json.status_effects.%s: ключ '%s' отсутствует в локализации" % [effect_id, key])
+
+	var blueprints: Variant = snapshot["base_blueprints"].get("blueprints")
+	if blueprints is Array:
+		var blueprint_ids: Dictionary = {}
+		for bp in blueprints:
+			if not bp is Dictionary:
+				errors.append("base_blueprints.json: чертёж должен быть объектом")
+				continue
+			var id: String = str(bp.get("id", ""))
+			if id.is_empty() or blueprint_ids.has(id):
+				errors.append("base_blueprints.json: пустой или повторяющийся ID '%s'" % id)
+			blueprint_ids[id] = true
+			_check_item_entries(errors, "base_blueprints.json." + id, bp.get("ingredients", []), "item_id", item_ids)
+	else:
+		errors.append("base_blueprints.json: blueprints должен быть массивом")
+	return errors
+
+
+static func _check_item_entries(errors: PackedStringArray, path: String, entries: Variant, field: String, item_ids: Dictionary) -> void:
+	if not entries is Array:
+		errors.append("%s: ожидался массив" % path)
+		return
+	for i in range(entries.size()):
+		var entry: Variant = entries[i]
+		if not entry is Dictionary:
+			errors.append("%s[%d]: ожидался объект" % [path, i])
+		elif not item_ids.has(str(entry.get(field, ""))):
+			errors.append("%s[%d]: неизвестный предмет '%s'" % [path, i, entry.get(field, "")])
+
+
 func _set_status(msg: String, col: Color) -> void:
 	if is_instance_valid(_status_lbl):
 		_status_lbl.text = msg
@@ -854,6 +964,15 @@ func _set_status(msg: String, col: Color) -> void:
 
 
 # ── Список записей слева ──────────────────────────────────────
+
+static func _section_keys(tab: Dictionary, data: Dictionary) -> PackedStringArray:
+	var keys := PackedStringArray()
+	var expanded_root: String = str(tab.get("root_key", "workbench" if tab["mode"] == "recipes" else ""))
+	for key in data:
+		if key != expanded_root:
+			keys.append(key)
+	return keys
+
 
 func _refresh_list(tab_key: String) -> void:
 	var ui: Dictionary = _tab_uis[tab_key]
@@ -865,14 +984,13 @@ func _refresh_list(tab_key: String) -> void:
 	var data: Dictionary = _db_cache.get(tab_key, {})
 	var mode: String = str(td["mode"])
 
-	if mode == "sections":
-		for k in data.keys():
-			var ks: String = str(k)
+	if mode != "loc":
+		for ks in _section_keys(td, data):
 			var label: String = _section_title(ks)
 			if query.is_empty() or label.to_lower().contains(query) or ks.to_lower().contains(query):
 				var idx: int = list.add_item(label)
 				list.set_item_metadata(idx, {"kind": "section", "id": ks})
-	elif mode == "loc":
+	if mode == "loc":
 		var keys: Array = data.keys()
 		keys.sort()
 		for k in keys:
@@ -885,7 +1003,7 @@ func _refresh_list(tab_key: String) -> void:
 			if query.is_empty() or label.to_lower().contains(query) or ru_low.contains(query):
 				var idx: int = list.add_item(label)
 				list.set_item_metadata(idx, {"kind": "loc", "id": ks})
-	elif mode == "dict_items":
+	elif mode in ["dict_items", "mixed"]:
 		var root_key: String = str(td["root_key"])
 		var dict: Dictionary = data.get(root_key, {})
 		var keys: Array = dict.keys()
@@ -894,47 +1012,30 @@ func _refresh_list(tab_key: String) -> void:
 			var label: String = str(k)
 			if dict[k] is Dictionary and dict[k].has("display_name"):
 				label = "%s (%s)" % [str(dict[k]["display_name"]), str(k)]
-			if query.is_empty() or label.to_lower().contains(query):
-				var idx: int = list.add_item(label)
-				list.set_item_metadata(idx, {"kind": "dict", "root": root_key, "id": str(k)})
-	elif mode == "mixed":
-		var extra_key: String = str(td["extra_key"])
-		var extra_label: String = "[Общие] " + _section_title(extra_key)
-		if data.has(extra_key) and (query.is_empty() or extra_label.to_lower().contains(query) or extra_key.to_lower().contains(query)):
-			var idx0: int = list.add_item(extra_label)
-			list.set_item_metadata(idx0, {"kind": "section", "id": extra_key})
-		var root_key: String = str(td["root_key"])
-		var dict: Dictionary = data.get(root_key, {})
-		var keys: Array = dict.keys()
-		keys.sort()
-		for k in keys:
-			var label: String = str(k)
-			if dict[k] is Dictionary:
-				if dict[k].has("display_name"):
-					label = "%s (%s)" % [str(dict[k]["display_name"]), str(k)]
-				elif dict[k].has("biome_name"):
-					label = "Уровень -%s: %s" % [str(k), str(dict[k]["biome_name"])]
+			elif dict[k] is Dictionary and dict[k].has("biome_name"):
+				label = "%s (%s)" % [str(dict[k]["biome_name"]), str(k)]
 			if query.is_empty() or label.to_lower().contains(query):
 				var idx: int = list.add_item(label)
 				list.set_item_metadata(idx, {"kind": "dict", "root": root_key, "id": str(k)})
 	elif mode == "recipes":
-		for sec in ["suit_repair", "elevator_unlocks", "base_upgrades"]:
-			var slabel: String = "[Секция] " + _section_title(sec)
-			if data.has(sec) and (query.is_empty() or slabel.to_lower().contains(query) or sec.contains(query)):
-				var idxs: int = list.add_item(slabel)
-				list.set_item_metadata(idxs, {"kind": "section", "id": sec})
 		var wb: Array = data.get("workbench", [])
 		for i in range(wb.size()):
-			var r: Dictionary = wb[i]
-			var label: String = "%s [%s]" % [str(r.get("title", r.get("id", i))), str(r.get("category", ""))]
+			var r: Dictionary = wb[i] if wb[i] is Dictionary else {}
+			var label: String = "%s [%s]" % [str(r.get("title", r.get("id", i))), str(r.get("id", i))]
 			if query.is_empty() or label.to_lower().contains(query):
 				var idxr: int = list.add_item(label)
 				list.set_item_metadata(idxr, {"kind": "wb", "index": i})
 
 	if list.item_count > 0:
-		list.select(0)
-		_on_item_selected(tab_key, 0)
+		var selected: int = 0
+		for i in range(list.item_count):
+			if list.get_item_metadata(i) == ui["selected"]:
+				selected = i
+				break
+		list.select(selected)
+		_on_item_selected(tab_key, selected)
 	else:
+		ui["selected"] = {}
 		_clear_form(ui["form_box"] as VBoxContainer)
 
 
@@ -969,7 +1070,7 @@ func _on_item_selected(tab_key: String, idx: int) -> void:
 			var arr: Array = data.get("workbench", [])
 			if wb_idx >= 0 and wb_idx < arr.size():
 				target = arr[wb_idx]
-				header_text = "Рецепт: %s" % str((target as Dictionary).get("id", wb_idx))
+				header_text = "Рецепт: %s" % str(target.get("id", wb_idx) if target is Dictionary else wb_idx)
 
 	var hdr := Label.new()
 	hdr.text = header_text
@@ -980,18 +1081,20 @@ func _on_item_selected(tab_key: String, idx: int) -> void:
 		if tab_key == "talents":
 			_build_talent_preview(form, str(meta["id"]))
 		_build_dict_form(form, target as Dictionary, str(meta.get("kind", "")) == "loc", tab_key)
-	elif target is Array:
-		var aid: String = str(meta.get("id", "list"))
-		if FIELD_HINTS.has(aid):
-			var ahint := Label.new()
-			ahint.text = "↳ " + str(FIELD_HINTS[aid])
-			ahint.modulate = Color(0.62, 0.68, 0.76)
-			ahint.add_theme_font_size_override("font_size", 11)
-			ahint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			form.add_child(ahint)
-		_add_json_field(form, aid, target, func(new_val: Variant):
-			data[aid] = new_val
-		, tab_key)
+	elif meta["kind"] == "section":
+		var fields := {meta["id"]: target}
+		_build_dict_form(form, fields, false, tab_key, func(): data[meta["id"]] = fields[meta["id"]])
+
+
+static func _allows_entry_changes(tab_key: String, mode: String) -> bool:
+	return tab_key == "items" or mode in ["recipes", "loc"]
+
+
+static func _unused_id(prefix: String, entries: Dictionary) -> String:
+	var suffix: int = entries.size() + 1
+	while entries.has(prefix + str(suffix)):
+		suffix += 1
+	return prefix + str(suffix)
 
 
 func _on_add_entry(tab_key: String) -> void:
@@ -1000,36 +1103,33 @@ func _on_add_entry(tab_key: String) -> void:
 	var mode: String = str(td["mode"])
 	var data: Dictionary = _db_cache.get(tab_key, {})
 
+	if not _db_cache.has(tab_key) or not _allows_entry_changes(tab_key, mode):
+		return
+	var added: Dictionary
 	if mode == "loc":
-		var new_key: String = "UI_CUSTOM_%d" % (data.size() + 1)
+		var new_key := _unused_id("UI_CUSTOM_", data)
 		data[new_key] = {"ru": "", "en": ""}
+		added = {"kind": "loc", "id": new_key}
 	elif mode == "dict_items":
-		var root_key: String = str(td["root_key"])
-		var dict: Dictionary = data.get(root_key, {})
-		var new_id: String = "new_%s_%d" % [root_key, dict.size() + 1]
-		if root_key == "items":
-			dict[new_id] = {
-				"display_name": "Новый предмет", "item_type": "GENERIC", "short_label": "NEW",
-				"icon_color": "#ffffff", "max_stack": 16, "weight": 0.2, "can_drop": true,
-				"max_capacity": 100.0, "max_charge": 100.0,
-				"short_description": "", "detailed_description": "", "usage_hint": ""
-			}
-		else:
-			dict[new_id] = {
-				"display_name": "Новый враг", "max_health": 20.0, "xp_reward": 30,
-				"move_speed_factor": 1.0, "base_move_speed": 5.0, "direct_chase_range": 7.0,
-				"hit_knockback": 3.0, "aggro_range": 12.0, "lose_range": 26.0,
-				"close_sense_range": 5.0, "leash_range": 22.0, "wander_radius": 4.5,
-				"wander_speed_factor": 0.35, "attack_range": 1.4, "attack_cooldown": 1.4,
-				"windup_time": 0.3, "integrity_damage": 6.0, "breach_chance": 0.2,
-				"knockback_force": 3.0, "light_fear_enabled": false, "fear_chance": 0.0,
-				"flee_time": 0.0, "brave_time": 0.0, "death_sound_id": "", "loot_table": []
-			}
-		data[root_key] = dict
+		var dict: Dictionary = data.get("items", {})
+		var new_id := _unused_id("new_items_", dict)
+		dict[new_id] = {
+			"display_name": "Новый предмет", "item_type": "GENERIC", "short_label": "NEW",
+			"icon_color": "#ffffff", "max_stack": 16, "weight": 0.2, "can_drop": true,
+			"max_capacity": 100.0, "max_charge": 100.0,
+			"short_description": "", "detailed_description": "", "usage_hint": ""
+		}
+		data["items"] = dict
+		added = {"kind": "dict", "root": "items", "id": new_id}
 	elif mode == "recipes":
 		var arr: Array = data.get("workbench", [])
+		var ids: Dictionary = {}
+		for entry in arr:
+			if entry is Dictionary:
+				ids[str(entry.get("id", ""))] = true
+		added = {"kind": "wb", "index": arr.size()}
 		arr.append({
-			"id": "craft_new_%d" % (arr.size() + 1),
+			"id": _unused_id("craft_new_", ids),
 			"title": "Новый рецепт",
 			"category": "Расходники",
 			"out_item_id": "flare",
@@ -1038,6 +1138,8 @@ func _on_add_entry(tab_key: String) -> void:
 		})
 		data["workbench"] = arr
 
+	ui["selected"] = added
+	(ui["search"] as LineEdit).clear()
 	_mark_dirty_key(tab_key)
 	_refresh_list(tab_key)
 	_set_status("Добавлена новая запись (не забудь нажать «Сохранить всё»)", Color(1.0, 0.88, 0.45))
@@ -1048,7 +1150,9 @@ func _on_delete_entry(tab_key: String) -> void:
 	var meta = ui.get("selected")
 	if typeof(meta) != TYPE_DICTIONARY:
 		return
-	var data: Dictionary = _db_cache.get(tab_key, {})
+	if not _db_cache.has(tab_key) or not _allows_entry_changes(tab_key, ui["def"]["mode"]):
+		return
+	var data: Dictionary = _db_cache[tab_key]
 	var kind: String = str(meta.get("kind", ""))
 	if kind == "loc":
 		data.erase(str(meta["id"]))
@@ -1059,6 +1163,11 @@ func _on_delete_entry(tab_key: String) -> void:
 		var i: int = int(meta["index"])
 		if i >= 0 and i < arr.size():
 			arr.remove_at(i)
+		else:
+			return
+	else:
+		return
+	ui["selected"] = {}
 	_mark_dirty_key(tab_key)
 	_refresh_list(tab_key)
 	_set_status("Запись удалена (не забудь нажать «Сохранить всё»)", Color(1.0, 0.72, 0.45))
@@ -1068,6 +1177,7 @@ func _on_delete_entry(tab_key: String) -> void:
 
 func _clear_form(box: VBoxContainer) -> void:
 	for ch in box.get_children():
+		box.remove_child(ch)
 		ch.queue_free()
 
 
@@ -1109,8 +1219,11 @@ func _build_talent_preview(form: VBoxContainer, section: String) -> void:
 	refresh.call()
 
 
-func _build_dict_form(parent: VBoxContainer, dict: Dictionary, multiline_strings: bool = false, owner_key: String = "") -> void:
-	var touch := func(): _mark_dirty_key(owner_key)
+func _build_dict_form(parent: VBoxContainer, dict: Dictionary, multiline_strings: bool = false, owner_key: String = "", on_change: Callable = Callable()) -> void:
+	var touch := func():
+		if on_change.is_valid():
+			on_change.call()
+		_mark_dirty_key(owner_key)
 	for k in dict.keys():
 		var key_str: String = str(k)
 		var val: Variant = dict[k]
@@ -1140,22 +1253,23 @@ func _build_dict_form(parent: VBoxContainer, dict: Dictionary, multiline_strings
 			var sp := SpinBox.new()
 			sp.min_value = -9999.0
 			sp.max_value = 99999.0
-			sp.step = 1.0 if typeof(val) == TYPE_INT else 0.01
+			sp.step = 0.0
 			sp.allow_greater = true
 			sp.allow_lesser = true
 			sp.value = float(val)
 			sp.custom_minimum_size = Vector2(160, 0)
 			sp.value_changed.connect(func(v: float):
-				dict[k] = int(round(v)) if typeof(val) == TYPE_INT else snappedf(v, 0.001)
+				dict[k] = v
 				touch.call()
 			)
 			row.add_child(sp)
 		elif typeof(val) == TYPE_STRING and (val as String).begins_with("#") and (val as String).length() in [7, 9]:
 			var cp := ColorPickerButton.new()
 			cp.color = Color(val as String)
+			cp.edit_alpha = (val as String).length() == 9
 			cp.custom_minimum_size = Vector2(120, 26)
 			cp.color_changed.connect(func(c: Color):
-				dict[k] = "#" + c.to_html(false)
+				dict[k] = "#" + c.to_html(cp.edit_alpha)
 				touch.call()
 			)
 			row.add_child(cp)
@@ -1180,7 +1294,10 @@ func _build_dict_form(parent: VBoxContainer, dict: Dictionary, multiline_strings
 				)
 				row.add_child(le)
 		else:
-			_add_json_field(card, key_str, val, func(new_val: Variant): dict[k] = new_val, owner_key)
+			_add_json_field(card, key_str, val, func(new_val: Variant):
+				dict[k] = new_val
+				touch.call()
+			)
 
 		if FIELD_HINTS.has(key_str):
 			var hint := Label.new()
@@ -1191,9 +1308,9 @@ func _build_dict_form(parent: VBoxContainer, dict: Dictionary, multiline_strings
 			card.add_child(hint)
 
 
-func _add_json_field(parent: VBoxContainer, key_str: String, val: Variant, on_commit: Callable, owner_key: String = "") -> void:
+func _add_json_field(parent: VBoxContainer, key_str: String, val: Variant, on_commit: Callable) -> void:
 	var te := TextEdit.new()
-	te.text = JSON.stringify(val, "\t")
+	te.text = JSON.stringify(val, "\t", false, true)
 	te.custom_minimum_size = Vector2(480, 120)
 	te.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	parent.add_child(te)
@@ -1202,12 +1319,31 @@ func _add_json_field(parent: VBoxContainer, key_str: String, val: Variant, on_co
 	apply_btn.text = "Применить JSON для «%s»" % key_str
 	apply_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	apply_btn.pressed.connect(func():
-		var parsed: Variant = JSON.parse_string(te.text)
-		if parsed == null:
-			_set_status("Ошибка JSON в поле «%s»!" % key_str, Color(1.0, 0.4, 0.4))
+		var parser := JSON.new()
+		if parser.parse(te.text) != OK:
+			_set_status("%s, строка %d — %s" % [key_str, parser.get_error_line(), parser.get_error_message()], Color.ORANGE)
 			return
-		on_commit.call(parsed)
-		_mark_dirty_key(owner_key)
+		var problem := _check_json_types(val, parser.data, key_str)
+		if not problem.is_empty():
+			_set_status(problem, Color.ORANGE)
+			return
+		on_commit.call(parser.data)
 		_set_status("Поле «%s» обновлено (нажми «Сохранить всё»)" % key_str, Color(0.65, 0.92, 0.72))
 	)
 	parent.add_child(apply_btn)
+
+static func _check_json_types(previous: Variant, updated: Variant, path: String) -> String:
+	if typeof(previous) != typeof(updated):
+		return "%s: ожидался тип %s" % [path, type_string(typeof(previous))]
+	if previous is Dictionary:
+		for key in previous:
+			if updated.has(key):
+				var problem := _check_json_types(previous[key], updated[key], path + "." + str(key))
+				if not problem.is_empty():
+					return problem
+	elif previous is Array and not previous.is_empty():
+		for i in range(updated.size()):
+			var problem := _check_json_types(previous[mini(i, previous.size() - 1)], updated[i], "%s[%d]" % [path, i])
+			if not problem.is_empty():
+				return problem
+	return ""

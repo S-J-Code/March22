@@ -185,7 +185,7 @@ var _delta_cells: Dictionary = {}
 const MAX_ACTIVE_FLARES: int = 6
 const MAX_SPENT_FLARES: int = 100
 signal terrain_modified(pos: Vector3, radius: float, strength: float, mat_id: int, op_seed: int)
-signal enemy_killed(enemy_id: String, xp_reward: int)
+signal enemy_killed(enemy_id: String, xp_reward: int, reward_multiplier: float)
 
 var active_flares: Array = []
 var _spent_flares: Array = []
@@ -2680,6 +2680,11 @@ func spawn_enemy_at(pos: Vector3, key: String = "", enemy_id: String = "cave_mit
 		pos.x, get_floor_height_at(pos) + e.spawn_height, pos.z
 	)
 	e.position = spawn_pos
+	if NetUtil.is_authority():
+		var multipliers: Array = _world_cfg().get("enemy_ring_multipliers", [])
+		var ring := BiomeConfig.get_ring_index(spawn_pos.x, spawn_pos.z)
+		if ring < multipliers.size():
+			e.mine_ring_multiplier = clampf(float(multipliers[ring]), 1.0, 1.5)
 	e.rotation.y = rotation_y
 	e.set_home_position(spawn_pos)
 	e.died.connect(_on_enemy_died.bind(e))
@@ -2865,11 +2870,12 @@ func _on_enemy_died(key: String, enemy: Node = null) -> void:
 		if dead_enemy != null and dead_enemy.net_id > 0 and NetUtil.is_authority() and not NetUtil.is_offline():
 			_broadcast_network_enemy_death.call_deferred(dead_enemy)
 			if dead_enemy.last_attacker_peer_id > 1:
-				Net.send_enemy_kill_xp(dead_enemy.last_attacker_peer_id, dead_enemy.enemy_id, dead_enemy.xp_reward)
+				Net.send_enemy_kill_xp(dead_enemy.last_attacker_peer_id, dead_enemy.enemy_id,
+					dead_enemy.xp_reward, dead_enemy.mine_ring_multiplier)
 			else:
-				enemy_killed.emit(dead_enemy.enemy_id, dead_enemy.xp_reward)
+				enemy_killed.emit(dead_enemy.enemy_id, dead_enemy.xp_reward, dead_enemy.mine_ring_multiplier)
 		else:
-			enemy_killed.emit(str(enemy.get("enemy_id")), int(enemy.get("xp_reward")))
+			enemy_killed.emit(str(enemy.get("enemy_id")), int(enemy.get("xp_reward")), 1.0)
 
 
 func _broadcast_network_enemy_death(enemy: EnemyBase) -> void:

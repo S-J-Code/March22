@@ -1,0 +1,35 @@
+{
+	"depth_minimums": [0, 5, 10, 15, 20],
+	"stage_step": 20,
+	"stage_hysteresis": 3,
+	"mine_death": 10,
+	"surface_death": 4,
+	"free_xp_per_bonus": 20,
+	"max_xp_bonus": 5,
+	"death_streak_percent": [100, 60, 40],
+	"raid_death_cap": 20,
+	"doppelganger_refund_percent": 70,
+	"qualified_raid_seconds": 180,
+	"death_grace_seconds": 300,
+	"journal_limit": 20,
+	"attention": {
+		"noise": {"step_walk": 0.5, "step_sprint": 2, "pickaxe_hit": 3, "drill_rock": 4, "drill_ore": 5, "laser": 7, "dynamite": 18},
+		"team_share": 0.25,
+		"window_cap": 24,
+		"quiet_delay": 4,
+		"quiet_decay": 2
+	},
+	"first_reply": {
+		"drill_seconds": 3,
+		"max_drill_gap": 0.65,
+		"reply_delay": 0.8,
+		"gravel_delay": 2,
+		"gravel_seconds": 5,
+		"witness_radius": 14,
+		"flare_radius": 5
+	},
+	"wake_sounds": [
+		"res://assets/sfx/entity_events/ent_pod_wake_01.wav",
+		"res://assets/sfx/entity_events/ent_pod_wake_02.wav"
+	]
+}

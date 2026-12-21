@@ -2,7 +2,7 @@ class_name HumanoidLootWindowUI extends DraggableWindow
 # Особое окно обыска трупа-двойника: гуманоидная карта слотов, рюкзак-контейнер
 # и умный забор экипировки сразу в пустые слоты игрока.
 
-const USER_PIC_PATH: String = "res://assets/user_pic.png"
+const ZOMBIE_PORTRAIT = preload("res://scripts/ui/zombie_loot_portrait.gd")
 
 signal slot_hovered(slot_data: Dictionary, is_loot: bool)
 signal slot_unhovered()
@@ -18,6 +18,7 @@ var _bp_empty: Label
 var _empty_label: Label
 var _take_all_btn: Button
 var _last_bp_cap: int = -1
+var _portrait: ZOMBIE_PORTRAIT
 
 
 func _init() -> void:
@@ -62,23 +63,10 @@ func _build_layout() -> void:
 	))
 	doll_row.add_child(pic_frame)
 
-	if ResourceLoader.exists(USER_PIC_PATH):
-		var tex := load(USER_PIC_PATH) as Texture2D
-		var pic_rect := TextureRect.new()
-		pic_rect.texture = tex
-		pic_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		pic_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		pic_rect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		pic_rect.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		pic_rect.modulate = Color(0.72, 0.50, 0.92, 0.92)
-		pic_frame.add_child(pic_rect)
-	else:
-		var ph := Label.new()
-		ph.text = "ДВОЙНИК"
-		ph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		ph.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		ph.modulate = Color(0.72, 0.50, 0.92)
-		pic_frame.add_child(ph)
+	_portrait = ZOMBIE_PORTRAIT.new()
+	_portrait.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_portrait.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	pic_frame.add_child(_portrait)
 
 	var right_slots := VBoxContainer.new()
 	right_slots.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -295,6 +283,8 @@ func refresh() -> void:
 		close_window()
 		return
 
+	if _portrait != null:
+		_portrait.set_corpse_equipment(current_corpse)
 	_rebuild_backpack_grid(false)
 	for s in _fixed_slot_uis:
 		s.refresh()

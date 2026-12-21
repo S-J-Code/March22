@@ -29,7 +29,8 @@ static func rate(cfg: Dictionary, area: String, held: int) -> float:
 
 # One confirmed event. Rock units are complete density batches, ore is one
 # rolled amount per material, kill is the reward from enemies.json.
-static func reward(cfg: Dictionary, area: String, held: int, source: String, amount: float) -> int:
+static func reward_milli(cfg: Dictionary, area: String, held: int, source: String,
+		amount: float, kill_multiplier: float = 1.0) -> int:
 	if not is_finite(amount) or amount <= 0.0 or amount > 1000000.0:
 		return 0
 	var multiplier := rate(cfg, area, held)
@@ -40,9 +41,20 @@ static func reward(cfg: Dictionary, area: String, held: int, source: String, amo
 	match source:
 		"rock": base = floorf(amount) * rules.rock_xp
 		"ore": base = minf(rules.ore_max_xp, amount * rules.ore_pct / 100.0)
-		"kill": base = minf(rules.kill_max_xp, amount * rules.kill_pct / 100.0)
+		"kill": base = minf(rules.kill_max_xp, amount * rules.kill_pct / 100.0) * kill_multiplier
 		_: return 0
-	return mini(roundi(base * multiplier * UNIT), roundi(cfg[area].cap_xp * UNIT) - held)
+	return roundi(base * multiplier * UNIT)
+
+
+static func whole_reward(cfg: Dictionary, area: String, held: int, pending: int) -> int:
+	if area not in AREAS or pending <= 0:
+		return 0
+	var room := floori(float(roundi(cfg[area].cap_xp * UNIT) - held) / UNIT)
+	return mini(roundi(float(pending) / UNIT), maxi(0, room)) * UNIT
+
+
+static func reward(cfg: Dictionary, area: String, held: int, source: String, amount: float) -> int:
+	return whole_reward(cfg, area, held, reward_milli(cfg, area, held, source, amount))
 
 
 static func validate(cfg: Dictionary) -> String:

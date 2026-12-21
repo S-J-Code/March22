@@ -141,12 +141,12 @@ func _can_play(peer: int) -> bool:
 	return Net.handshake_peers.has(peer) and not Net.confirmed_death_peers.has(peer) and not Net.pending_death_peers.has(peer)
 
 
-func kill(peer: int, enemy: String, amount: int) -> void:
+func kill(peer: int, enemy: String, amount: int, reward_multiplier: float = 1.0) -> void:
 	if not _can_play(peer) or zone == "base" or enemy == "player_zombie":
 		return
 	var actor := _actor(peer)
 	if actor:
-		actor.award("kill", amount)
+		actor.award("kill", amount, reward_multiplier)
 		_commit(peer, actor, "xp")
 
 
@@ -159,12 +159,16 @@ func dig(peer: int, result: Dictionary) -> void:
 		_commit(peer, actor, "xp")
 
 
-func death(peer: int) -> void:
+func death(peer: int, persist: bool = true) -> int:
 	scans.erase(peer)
 	var actor := _actor(peer)
-	if actor:
-		actor.penalize()
-		_commit(peer, actor, "death", true)
+	if actor == null:
+		return 0
+	var before := actor.free_milli
+	actor.penalize()
+	var lost := before - actor.free_milli
+	_commit(peer, actor, "death", persist)
+	return lost
 
 
 func _allocate(plan: Array, expected: int) -> void:

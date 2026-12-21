@@ -145,7 +145,9 @@ func _physics_process(_delta: float) -> bool:
 		chest._add_to_chest(OC.make_ore_item(CD.MaterialType.ORE_VYAZNIK), 1, {})
 		main.workbench_window._on_repair_suit()
 		ck(is_equal_approx(surv.integrity, 66.0), "1 шаг: 41% → 66%")
-		ck(surv.breaches == 0, "пробоины заделаны")
+		ck(surv.breaches == 3, "платный ремонт сохраняет пробоины")
+		main.workbench_window._on_seal_breaches()
+		ck(surv.breaches == 0 and is_equal_approx(surv.integrity, 66.0), "бесплатная герметизация")
 		ck(breach_signal_last == 0, "breaches_changed эмит")
 
 		# 2-е нажатие: 66% → 91%

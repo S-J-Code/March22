@@ -141,9 +141,26 @@ func refresh() -> void:
 			elif bat_pct <= 0.15:
 				debuffs.append({"id": "battery", "text": _tr("HUD_BATTERY", "🔋 ЗАРЯД %d%%") % roundi(bat_pct * 100.0), "tip": _tr("HUD_BATTERY_TIP", "Низкий заряд аккумулятора."), "col": Color(1.0, 0.74, 0.20)})
 
+		if not survival.patch_seconds_left.is_empty():
+			var next_patch: int = ceili(float(survival.patch_seconds_left.min()))
+			buffs.append({
+				"id": "suit_patches",
+				"text": GameDB.t("HUD_PATCHES") % [survival.patch_seconds_left.size(), next_patch / 60, next_patch % 60],
+				"tip": GameDB.t("HUD_PATCHES_TIP"),
+				"col": Color(1.0, 0.74, 0.20),
+			})
+
 		if survival.breaches > 0:
 			debuffs.append({"id": "suit", "text": _tr("HUD_BREACHES", "⚠ ПРОБОИНЫ ×%d") % survival.breaches, "tip": _tr("HUD_BREACHES_TIP", "Утечка O2 и шум! Заклейте заплаткой."), "col": Color(0.98, 0.26, 0.22)})
-		elif survival.integrity / maxf(survival.max_integrity, 1.0) <= 0.25:
+		if survival.integrity <= 0.0 and survival.can_add_breach():
+			var until_breach: int = ceili(survival.get_zero_integrity_interval() - survival.zero_integrity_elapsed)
+			debuffs.append({
+				"id": "next_breach",
+				"text": GameDB.t("HUD_NEXT_BREACH") % [until_breach / 60, until_breach % 60],
+				"tip": GameDB.t("HUD_NEXT_BREACH_TIP"),
+				"col": Color(0.98, 0.26, 0.22),
+			})
+		elif survival.breaches == 0 and survival.integrity / maxf(survival.max_integrity, 1.0) <= 0.25:
 			debuffs.append({"id": "suit", "text": _tr("HUD_SUIT", "⚠ КОСТЮМ ПОВРЕЖДЁН"), "tip": _tr("HUD_SUIT_TIP", "Критическая целостность костюма."), "col": Color(0.98, 0.26, 0.22)})
 		var hunger_threshold: float = float(survival._surv_cfg().get("food_water_penalty_threshold", SuitSurvivalComponent.FOOD_WATER_PENALTY_THRESHOLD))
 		if survival.food < hunger_threshold:

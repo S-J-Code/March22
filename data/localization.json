@@ -1,4 +1,16 @@
 {
+	"ENTITY_POWER": {"ru": "Сила Сущности", "en": "Entity Power"},
+	"ENTITY_ATTENTION": {"ru": "Внимание", "en": "Attention"},
+	"ENTITY_PAUSED": {"ru": "Пауза", "en": "Paused"},
+	"ENTITY_SHARED": {"ru": "Общее состояние команды", "en": "Shared team state"},
+	"ENTITY_STAGE_0": {"ru": "Спит", "en": "Dormant"},
+	"ENTITY_STAGE_1": {"ru": "Шепчет", "en": "Whispering"},
+	"ENTITY_STAGE_2": {"ru": "Смотрит", "en": "Watching"},
+	"ENTITY_STAGE_3": {"ru": "Тянется", "en": "Reaching"},
+	"ENTITY_STAGE_4": {"ru": "Пробуждена", "en": "Awakened"},
+	"ENTITY_STAGE_FALL": {"ru": "Ослабнет до «%s» при %d", "en": "Falls to %s at %d"},
+	"ENTITY_DOPPEL_KILLED": {"ru": "Двойник уничтожен.", "en": "Doppelganger destroyed."},
+	"ENTITY_DOPPEL_REFUND": {"ru": "Двойник уничтожен. Сила Сущности −%d.", "en": "Doppelganger destroyed. Entity Power −%d."},
 	"UI_RAID_DISCARD_EXIT": {"ru":"Выйти в меню без сохранения","en":"Exit to menu without saving"},
 	"UI_RAID_DISCARD_TITLE": {"ru":"Выход без сохранения","en":"Exit without saving"},
 	"UI_RAID_DISCARD_WARNING": {"ru":"Весь прогресс с момента последнего сохранения будет потерян. Выйти без сохранения?","en":"All progress since the last save will be lost. Exit without saving?"},
@@ -40,8 +52,8 @@
 	"TAL_WATCH": {"ru":"НАБЛЮДЕНИЕ · ждём возвращения отряда на базу", "en":"SPECTATING · waiting for the squad to return"},
 	"TAL_CORPSE": {"ru":"Твой оживший труп останется бродить на уровне −%d.", "en":"Your reanimated corpse remains on level −%d."},
 	"ITEM_BACKPACK_EXOFRAME_NAME": {"ru":"Экзорама","en":"Exoframe"},
-	"ITEM_BACKPACK_EXOFRAME_HINT": {"ru":"Нужна специализация Силы. T — усиление.","en":"Requires Strength specialization. T — boost."},
-	"ITEM_BACKPACK_EXOFRAME_SHORT": {"ru":"Усиленный грузовой рюкзак.","en":"Powered cargo backpack."},
+	"ITEM_BACKPACK_EXOFRAME_HINT": {"ru": "Для экипировки нужна специализация Силы. T — активировать способность.", "en": "Requires the Strength specialization to equip. Press T to activate the ability."},
+	"ITEM_BACKPACK_EXOFRAME_SHORT": {"ru": "Усиленный грузовой рюкзак с дополнительной грузоподъёмностью.", "en": "A powered cargo backpack that increases carrying capacity."},
 	"ITEM_BACKPACK_EXOFRAME_DETAIL": {"ru":"Увеличивает грузоподъёмность. Потребляет больше энергии в движении.","en":"Increases load capacity. Consumes more power when moving."},
 	"TAL_INVENTORY": {"ru":"Инвентарь","en":"Inventory"},
 	"TAL_MODE": {"ru":"Режим","en":"Mode"},
@@ -133,8 +145,31 @@
 	"HUD_NO_BATTERY_TIP": {"ru": "Нет аккумулятора: бур и фонарик не работают.", "en": "No battery: drill and flashlight are unavailable."},
 	"HUD_BATTERY": {"ru": "! ЗАРЯД %d%%", "en": "! CHARGE %d%%"},
 	"HUD_BATTERY_TIP": {"ru": "Низкий заряд аккумулятора.", "en": "Battery charge is low."},
+	"WB_REPAIR_PENDING": {"ru":"Ожидание подтверждения ремонта…","en":"Waiting for repair confirmation…"},
+	"WB_REPAIR_UNAVAILABLE": {"ru":"Не удалось оплатить ремонт. Проверьте материалы и подключение.","en":"Could not pay for repairs. Check materials and connection."},
+	"WB_REPAIR_REJECTED": {"ru":"Ремонт отменён. Личные материалы возвращены.","en":"Repair cancelled. Personal materials returned."},
+	"WB_SUIT_TITLE": {"ru": "Прочность скафандра — %d%%", "en": "Suit integrity — %d%%"},
+	"WB_SUIT_DESC": {"ru": "За один ремонт восстанавливается до %s%% максимальной прочности.", "en": "Restore up to %s%% of maximum integrity per repair."},
+	"WB_SUIT_REPAIR": {"ru": "Восстановить", "en": "Repair"},
+	"WB_SUIT_FULL": {"ru": "Прочность уже максимальная.", "en": "Integrity is already full."},
+	"WB_SUIT_DONE": {"ru": "Прочность повышена до %d%%.", "en": "Integrity restored to %d%%."},
+	"WB_SEAL_TITLE": {"ru": "Пробоины — открыто %d, под заплатками %d", "en": "Breaches — %d open, %d patched"},
+	"WB_SEAL_DESC": {"ru": "Бесплатно заделывает все пробоины навсегда. Прочность не меняется.", "en": "Permanently seal all breaches for free. Integrity stays the same."},
+	"WB_SEAL": {"ru": "Заделать все", "en": "Seal all"},
+	"WB_SEALED": {"ru": "Все пробоины заделаны.", "en": "All breaches sealed."},
+	"PATCH_HELP_HINT": {"ru":"E — заклеить пробоину","en":"E — Patch breach"},
+	"PATCH_HELP_ACTION": {"ru":"Заклеиваем пробоину напарника…","en":"Patching teammate…"},
+	"PATCH_HELP_NONE": {"ru":"В пределах %s м нет напарника с пробоиной.","en":"No teammate with a breach within %s m."},
+	"PATCH_HELP_CANCEL": {"ru":"Помощь прервана. Заплатка сохранена.","en":"Help cancelled. Patch kept."},
+	"PATCH_HELP_DONE": {"ru":"Пробоина напарника заклеена.","en":"Teammate patched."},
+	"PATCH_HELP_RECEIVED": {"ru":"Напарник заклеил пробоину.","en":"A teammate patched your suit."},
+	"HUD_PATCHES": {"ru": "+ Заплатки ×%d %02d:%02d", "en": "+ Patches ×%d %02d:%02d"},
+	"HUD_PATCHES_TIP": {"ru": "Время до отклейки первой заплатки. На базе отсчёт остановлен. Верстак бесплатно заделает все пробоины.", "en": "Time until the first patch comes off. Paused at base. Seal all breaches for free at the workbench."},
+	"HUD_PATCH_APPLIED": {"ru": "Пробоина заклеена на %02d:%02d", "en": "Breach patched for %02d:%02d"},
 	"HUD_BREACHES": {"ru": "! ПРОБОИНЫ ×%d", "en": "! BREACHES ×%d"},
-	"HUD_BREACHES_TIP": {"ru": "Утечка O₂ и шум. Заклейте заплаткой.", "en": "O₂ leak and noise. Apply a patch."},
+	"HUD_BREACHES_TIP": {"ru": "Утечка O₂ и шум. Используйте заплатку или бесплатно заделайте пробоины на верстаке.", "en": "O₂ leak and noise. Apply a patch or seal breaches for free at the workbench."},
+	"HUD_NEXT_BREACH": {"ru":"! Новая пробоина через %02d:%02d","en":"! Next breach in %02d:%02d"},
+	"HUD_NEXT_BREACH_TIP": {"ru":"Прочность на нуле. Вне базы появляются новые пробоины. Восстановите прочность на верстаке.","en":"Zero integrity. New breaches form outside the base. Restore integrity at the workbench."},
 	"HUD_SUIT": {"ru": "! КОСТЮМ ПОВРЕЖДЁН", "en": "! SUIT DAMAGED"},
 	"HUD_SUIT_TIP": {"ru": "Критическая целостность костюма.", "en": "Suit integrity is critical."},
 	"HUD_HUNGER": {"ru": "! ГОЛОД", "en": "! HUNGRY"},
@@ -179,143 +214,137 @@
 	"LIFT_BEACON_WEAK": { "en": "%s  ~%d m  ·  Weak signal", "ru": "%s  ~%d м  ·  Помехи" },
 	"LIFT_BEACON_LOAD": { "en": "Battery  %.1f%%/min", "ru": "Расход  %.1f%%/мин" },
 	"BIOME_1_NAME": {
-		"en": "",
+		"en": "Damp Catacombs",
 		"ru": "Сырые катакомбы"
 	},
 	"BIOME_2_NAME": {
-		"en": "",
+		"en": "Fungal Rift",
 		"ru": "Грибной разлом"
 	},
 	"BIOME_3_NAME": {
-		"en": "",
+		"en": "Magmatic Crust",
 		"ru": "Магматическая кора"
 	},
 	"BIOME_4_NAME": {
-		"en": "",
+		"en": "Crystal Abyss",
 		"ru": "Кристальная бездна"
 	},
 	"BIOME_5_NAME": {
-		"en": "",
+		"en": "The Entity's Core",
 		"ru": "Ядро Сущности"
 	},
 	"ENEMY_CAVE_BAT_NAME": {
-		"en": "",
+		"en": "Cave Bat",
 		"ru": "Пещерный нетопырь"
 	},
 	"ENEMY_CAVE_MITE_NAME": {
-		"en": "",
+		"en": "Cave Mite",
 		"ru": "Пещерный клещ"
 	},
-	"ENEMY_PALE_CRAWLER_NAME": "Слепыш-ползун",
+	"ENEMY_PALE_CRAWLER_NAME": {"ru": "Слепыш-ползун", "en": "Pale Crawler"},
 	"ENEMY_TRAPPED_MINER_NAME": { "en": "Missing miner", "ru": "Пропавший шахтёр" },
 	"TRAPPED_MINER_HIT": { "en": "The miner strikes your suit!", "ru": "Шахтёр бьёт по скафандру!" },
 	"TRAPPED_MINER_BREACH": { "en": "The miner tore through your suit!", "ru": "Шахтёр пробил обшивку скафандра!" },
 	"ENEMY_PLAYER_ZOMBIE_NAME": {
-		"en": "",
+		"en": "Your Reanimated Corpse",
 		"ru": "Твой оживший труп"
 	},
 	"ITEM_BACKPACK_BASIC_DETAIL": {
-		"en": "",
+		"en": "A standard miner's backpack with 5 slots. Upgrade it at the base workbench.",
 		"ru": "Стандартный шахтёрский рюкзак на 5 ячеек. Расширяется на верстаке базы."
 	},
 	"ITEM_BACKPACK_BASIC_HINT": {
-		"en": "",
+		"en": "Equip it in the backpack slot. Upgrade it at the workbench.",
 		"ru": "Экипируется в слот рюкзака; расширяется на верстаке."
 	},
 	"ITEM_BACKPACK_BASIC_NAME": {
-		"en": "",
+		"en": "Miner's Backpack",
 		"ru": "Рюкзак диггера"
 	},
 	"ITEM_BACKPACK_BASIC_SHORT": {
-		"en": "",
+		"en": "A starter backpack with 5 slots.",
 		"ru": "Стартовый рюкзак на 5 ячеек."
 	},
 	"ITEM_BACKPACK_HEAVY_DETAIL": {
-		"en": "",
+		"en": "A heavy cargo exopack with 15 slots, a load-bearing frame, and steel containers.",
 		"ru": "Тяжёлый грузовой экзо-ранец на 15 ячеек. Силовой каркас и стальные контейнеры."
 	},
 	"ITEM_BACKPACK_HEAVY_HINT": {
-		"en": "",
+		"en": "Equip it in the backpack slot. Upgrade it at the workbench.",
 		"ru": "Экипируется в слот рюкзака; расширяется на верстаке."
 	},
 	"ITEM_BACKPACK_HEAVY_NAME": {
-		"en": "",
+		"en": "Cargo Exopack",
 		"ru": "Грузовой экзо-ранец"
 	},
 	"ITEM_BACKPACK_HEAVY_SHORT": {
-		"en": "",
+		"en": "A roomy 15-slot backpack that weighs more to carry.",
 		"ru": "Вместительный рюкзак на 15 ячеек ценой веса."
 	},
 	"ITEM_BACKPACK_TACTICAL_DETAIL": {
-		"en": "",
+		"en": "A reinforced expedition backpack with 10 slots, side pouches, and a support frame.",
 		"ru": "Усиленный экспедиционный рюкзак на 10 ячеек с боковыми подсумками и каркасом."
 	},
 	"ITEM_BACKPACK_TACTICAL_HINT": {
-		"en": "",
+		"en": "Equip it in the backpack slot. Upgrade it at the workbench.",
 		"ru": "Экипируется в слот рюкзака; расширяется на верстаке."
 	},
 	"ITEM_BACKPACK_TACTICAL_NAME": {
-		"en": "",
+		"en": "Expedition Backpack",
 		"ru": "Экспедиционный рюкзак"
 	},
 	"ITEM_BACKPACK_TACTICAL_SHORT": {
-		"en": "",
+		"en": "A reinforced backpack with 10 slots.",
 		"ru": "Усиленный рюкзак на 10 ячеек."
 	},
 	"ITEM_BATTERY_DETAIL": {
-		"en": "",
+		"en": "Powers the flashlight and disintegrator and reloads the laser pistol. Recharge it with Lumit at the base.",
 		"ru": "Питает фонарь, дезинтегратор и перезаряжает лазерный пистолет. Заряжается Люмитом на базе."
 	},
 	"ITEM_BATTERY_HINT": {
-		"en": "",
+		"en": "Equip it in the power slot or press R while holding the laser pistol.",
 		"ru": "Установите в слот питания или нажмите R с лазером в руках."
 	},
 	"ITEM_BATTERY_NAME": {
-		"en": "",
+		"en": "Battery",
 		"ru": "Аккумулятор"
 	},
 	"ITEM_BATTERY_SHORT": {
-		"en": "",
+		"en": "A rechargeable power cell for the suit.",
 		"ru": "Многоразовая энергоячейка костюма."
 	},
 	"ITEM_BAT_ECHO_GLAND_DETAIL": {
-		"en": "",
+		"en": "A warm, bioluminescent gland that reacts to vibrations in rock.",
 		"ru": "Тёплая биолюминесцентная железа, реагирующая на вибрации породы."
 	},
 	"ITEM_BAT_ECHO_GLAND_HINT": {
-		"en": "",
+		"en": "Used to craft the Bio-Echolocator Injector.",
 		"ru": "Компонент для инъектора «Био-эхолокатор»."
 	},
 	"ITEM_BAT_ECHO_GLAND_NAME": {
-		"en": "",
+		"en": "Echo Gland",
 		"ru": "Эхо-железа"
 	},
 	"ITEM_BAT_ECHO_GLAND_SHORT": {
-		"en": "",
+		"en": "An organ used for ultrasonic navigation.",
 		"ru": "Орган ультразвуковой навигации."
 	},
-	"ITEM_BAT_MEAT_DETAIL": {
-		"en": "",
-		"ru": "Плотные грудные мышцы пещерного нетопыря. После термической обработки на верстаке дают сразу двойную порцию пайка."
-	},
-	"ITEM_BAT_MEAT_HINT": {
-		"en": "",
-		"ru": "Используется на Верстаке для приготовления сухпайков."
-	},
+	"ITEM_BAT_MEAT_DETAIL": {"ru": "Плотные грудные мышцы пещерного нетопыря. На верстаке из них можно приготовить вяленое филе.", "en": "Dense breast meat from a cave bat. Use it to make jerky at the workbench."},
+	"ITEM_BAT_MEAT_HINT": {"ru": "Используется на верстаке для приготовления вяленого филе.", "en": "Used to make cave bat jerky at the workbench."},
 	"ITEM_BAT_MEAT_NAME": {
-		"en": "",
+		"en": "Bat Fillet",
 		"ru": "Филе нетопыря"
 	},
 	"ITEM_BAT_MEAT_SHORT": {
-		"en": "",
+		"en": "Nutritious raw meat from a cave bat.",
 		"ru": "Питательное сырое мясо летучей твари."
 	},
 	"ITEM_BAT_WING_DETAIL": {
-		"en": "",
+		"en": "Thin, airtight tissue that can withstand a pressure difference.",
 		"ru": "Тонкая, но герметичная ткань, способная удерживать перепад давления."
 	},
 	"ITEM_BAT_WING_HINT": {
-		"en": "",
+		"en": "Used to craft suit patches and O₂ tanks.",
 		"ru": "Подходит для изготовления заплаток и баллонов O2."
 	},
 	"ITEM_BAT_WING_NAME": {
@@ -323,7 +352,7 @@
 		"ru": "Перепонка крыла"
 	},
 	"ITEM_BAT_WING_SHORT": {
-		"en": "",
+		"en": "A flexible, leathery wing membrane.",
 		"ru": "Эластичная кожаная мембрана летучей твари."
 	},
 	"ITEM_CRAWLER_FINGER_NAME": { "en": "Crawler finger bone", "ru": "Костяной палец" },
@@ -333,95 +362,80 @@
 	"ITEM_CRAWLER_RESONATOR_DETAIL": { "en": "Thin plates of bone from a crawler's throat pick up vibrations reflected by rock.", "ru": "Тонкие костяные пластинки из горла ползуна улавливают вибрации, отражённые от породы." },
 	"ITEM_CRAWLER_RESONATOR_HINT": { "en": "Required to craft a Bio-Echolocator Injector at the workbench.", "ru": "Нужен для изготовления инъектора «Био-эхолокатор» на верстаке." },
 	"ITEM_DYNAMITE_DETAIL": {
-		"en": "",
+		"en": "Blasts through hard rock and basalt, but may open pockets of water or lava.",
 		"ru": "Пробивает даже твёрдую породу и базальт, но может вскрыть карман воды или лавы."
 	},
 	"ITEM_DYNAMITE_HINT": {
-		"en": "",
+		"en": "Select it on the hotbar and left-click to throw it toward the cursor.",
 		"ru": "Выберите в хотбаре и нажмите ЛКМ для броска к курсору."
 	},
 	"ITEM_DYNAMITE_NAME": {
-		"en": "",
+		"en": "Dynamite",
 		"ru": "Динамит"
 	},
-	"ITEM_DYNAMITE_SHORT": {
-		"en": "",
-		"ru": "Шашка с фитилём 2.2 с: вырезает породу и бьёт врагов рядом."
-	},
+	"ITEM_DYNAMITE_SHORT": {"ru": "Шашка с фитилём 1.5 с. Разрушает породу и наносит урон рядом.", "en": "A stick with a 1.5 s fuse. Breaks rock and damages nearby enemies."},
 	"ITEM_FLAMETHROWER_DETAIL": {
-		"en": "",
+		"en": "A thermal weapon for close to medium range. Refuel it with refined Vyaznik.",
 		"ru": "Термическое оружие ближне-средней дистанции. Заправляется очищенным Вязником."
 	},
 	"ITEM_FLAMETHROWER_HINT": {
-		"en": "",
+		"en": "Hold left click to fire. Press R to refuel with Vyaznik.",
 		"ru": "Удерживайте ЛКМ для струи огня, R — заправка Вязником."
 	},
 	"ITEM_FLAMETHROWER_NAME": {
-		"en": "",
+		"en": "Flamethrower",
 		"ru": "Огнемёт"
 	},
 	"ITEM_FLAMETHROWER_SHORT": {
-		"en": "",
+		"en": "A 5.5 m jet of flame that burns enemies and sets them alight.",
 		"ru": "Струя пламени на 5.5 м: жжёт врагов и поджигает их."
 	},
-	"ITEM_FLARE_DETAIL": {
-		"en": "",
-		"ru": "Ярко освещает тоннель в течение 2–3 минут, отпугивает клещей и остаётся маркером пути."
-	},
-	"ITEM_FLARE_HINT": {
-		"en": "",
-		"ru": "Выберите в хотбаре и нажмите ЛКМ для броска."
-	},
+	"ITEM_FLARE_DETAIL": {"ru": "Освещает тоннель и остаётся маркером пути.", "en": "Lights the tunnel and marks your route."},
+	"ITEM_FLARE_HINT": {"ru": "Выберите файер и нажмите E, чтобы зажечь его. При смене слота горящий файер остаётся на полу.", "en": "Select the flare and press E to light it. Switching slots puts the lit flare on the ground."},
 	"ITEM_FLARE_NAME": {
 		"en": "Flare",
 		"ru": "Файер"
 	},
 	"ITEM_FLARE_SHORT": {
-		"en": "",
+		"en": "A chemical signal flare.",
 		"ru": "Химическая сигнальная шашка."
 	},
-	"ITEM_INJECTOR_ADRENALINE_DETAIL": {
-		"en": "",
-		"ru": "На 60 сек даёт +30% к скорости и +35% к бурению."
-	},
+	"ITEM_INJECTOR_ADRENALINE_DETAIL": {"ru": "На 60 сек даёт +30% к скорости и +35% к бурению. Повторное применение обновляет время.", "en": "Increases movement speed by 30% and drilling speed by 35% for 60 seconds. Reapplying refreshes the duration."},
 	"ITEM_INJECTOR_ADRENALINE_HINT": {
-		"en": "",
+		"en": "Right-click and choose Use, or select it on the hotbar and left-click.",
 		"ru": "ПКМ → «Использовать» или ЛКМ из хотбара."
 	},
 	"ITEM_INJECTOR_ADRENALINE_NAME": {
-		"en": "",
+		"en": "Adrenaline Injector",
 		"ru": "Инъектор «Адреналин»"
 	},
 	"ITEM_INJECTOR_ADRENALINE_SHORT": {
-		"en": "",
+		"en": "A stimulant that improves movement and drilling speed.",
 		"ru": "Стимулятор скорости и бурения."
 	},
 	"ITEM_INJECTOR_COAGULANT_DETAIL": {
-		"en": "",
+		"en": "Pauses the suffocation countdown for 15 seconds. Each additional dose adds 15 seconds. It can only be used when your O₂ runs out.",
 		"ru": "При удушье останавливает отсчёт до смерти на 15 сек. Повторные инъекции добавляют по 15 сек. При наличии O₂ не используется."
 	},
 	"ITEM_INJECTOR_COAGULANT_HINT": {
-		"en": "",
+		"en": "Right-click and choose Use, or select it on the hotbar and left-click.",
 		"ru": "ПКМ → «Использовать» или ЛКМ из хотбара."
 	},
 	"ITEM_INJECTOR_COAGULANT_NAME": {
-		"en": "",
+		"en": "Coagulant Injector",
 		"ru": "Инъектор «Коагулянт»"
 	},
 	"ITEM_INJECTOR_COAGULANT_SHORT": {
-		"en": "",
+		"en": "Pauses suffocation for 15 seconds.",
 		"ru": "Приостанавливает удушье на 15 сек."
 	},
-	"ITEM_INJECTOR_ECHOLOCATOR_DETAIL": {
-		"en": "",
-		"ru": "Усиливает восприятие в темноте."
-	},
+	"ITEM_INJECTOR_ECHOLOCATOR_DETAIL": {"ru": "На 35 сек даёт слабое биосвечение вокруг игрока. Повторное применение обновляет время.", "en": "Provides a faint glow around you for 35 seconds. Reapplying refreshes the duration."},
 	"ITEM_INJECTOR_ECHOLOCATOR_HINT": {
-		"en": "",
+		"en": "Right-click and choose Use, or select it on the hotbar and left-click.",
 		"ru": "ПКМ → «Использовать» или ЛКМ из хотбара."
 	},
 	"ITEM_INJECTOR_ECHOLOCATOR_NAME": {
-		"en": "",
+		"en": "Bio-Echolocator Injector",
 		"ru": "Инъектор «Био-эхолокатор»"
 	},
 	"ITEM_INJECTOR_ECHOLOCATOR_SHORT": {
@@ -429,27 +443,27 @@
 		"ru": "Синтезирован из эхо-железы нетопыря и резонатора ползуна."
 	},
 	"ITEM_LASER_PISTOL_DETAIL": {
-		"en": "",
+		"en": "Fires energy pulses that knock back and kill underground creatures. Powered by a built-in battery.",
 		"ru": "Стреляет энергоимпульсами, отбрасывая и уничтожая подземных тварей. Питается от встроенного аккумулятора."
 	},
 	"ITEM_LASER_PISTOL_HINT": {
-		"en": "",
+		"en": "Drag it to the hotbar. Left-click to fire. Press R to reload from a battery in your backpack.",
 		"ru": "Перетащите на хотбар. ЛКМ — огонь, R — перезарядка из аккумулятора в рюкзаке."
 	},
 	"ITEM_LASER_PISTOL_NAME": {
-		"en": "",
+		"en": "Laser Pistol",
 		"ru": "Лазерный пистолет"
 	},
 	"ITEM_LASER_PISTOL_SHORT": {
-		"en": "",
+		"en": "A compact pulsed laser.",
 		"ru": "Компактный импульсный лазер."
 	},
 	"ITEM_MITE_CHITIN_DETAIL": {
-		"en": "",
+		"en": "A light, resilient biopolymer suitable for repairing suits and containers.",
 		"ru": "Лёгкий и упругий биополимер, подходящий для ремонта скафандра и контейнеров."
 	},
 	"ITEM_MITE_CHITIN_HINT": {
-		"en": "",
+		"en": "Used for crafting and suit repair at the workbench.",
 		"ru": "Используется на Верстаке для крафта и ремонта костюма."
 	},
 	"ITEM_MITE_CHITIN_NAME": {
@@ -457,119 +471,113 @@
 		"ru": "Хитин клеща"
 	},
 	"ITEM_MITE_CHITIN_SHORT": {
-		"en": "",
+		"en": "A tough plate from a cave mite's shell.",
 		"ru": "Прочная пластина панциря пещерного клеща."
 	},
 	"ITEM_MITE_LEGS_DETAIL": {
-		"en": "",
+		"en": "Contain a natural stimulant that enables sudden bursts of movement.",
 		"ru": "Содержат природный стимулятор резких рывков."
 	},
 	"ITEM_MITE_LEGS_HINT": {
-		"en": "",
+		"en": "Used to craft the Adrenaline Injector.",
 		"ru": "Компонент для крафта инъектора «Адреналин»."
 	},
 	"ITEM_MITE_LEGS_NAME": {
-		"en": "",
+		"en": "Mite Legs",
 		"ru": "Лапки клеща"
 	},
 	"ITEM_MITE_LEGS_SHORT": {
-		"en": "",
+		"en": "Muscle fibers from a mite's jumping legs.",
 		"ru": "Мышечные волокна прыжковых конечностей."
 	},
 	"ITEM_MITE_MEAT_DETAIL": {
-		"en": "",
+		"en": "Fibrous soft tissue from beneath the chitin shell. Used to make basic ration bars.",
 		"ru": "Волокнистые мягкие ткани из-под хитинового панциря. Сырьё для базовых питательных брикетов."
 	},
-	"ITEM_MITE_MEAT_HINT": {
-		"en": "",
-		"ru": "Используется на Верстаке для приготовления сухпайков."
-	},
+	"ITEM_MITE_MEAT_HINT": {"ru": "Используется на верстаке для жаркого и костного бульона.", "en": "Used to make roasted cave mite and crawler bone broth at the workbench."},
 	"ITEM_MITE_MEAT_NAME": {
-		"en": "",
+		"en": "Mite Meat",
 		"ru": "Мясо клеща"
 	},
 	"ITEM_MITE_MEAT_SHORT": {
-		"en": "",
+		"en": "Raw cave mite meat.",
 		"ru": "Сырое мясо пещерного клеща."
 	},
 	"ITEM_MITE_VENOM_DETAIL": {
-		"en": "",
+		"en": "A reactive ingredient used to make stimulants and fuel mixtures.",
 		"ru": "Активный реагент для синтеза стимуляторов и горючих смесей."
 	},
 	"ITEM_MITE_VENOM_HINT": {
-		"en": "",
+		"en": "Used at the workbench to craft injectors and the flamethrower.",
 		"ru": "Используется на Верстаке для инъекторов и огнемёта."
 	},
 	"ITEM_MITE_VENOM_NAME": {
-		"en": "",
+		"en": "Venom Gland",
 		"ru": "Ядовитая железа"
 	},
 	"ITEM_MITE_VENOM_SHORT": {
-		"en": "",
+		"en": "A cave mite's acid sac.",
 		"ru": "Кислотный био-мешочек клеща."
 	},
 	"ITEM_O2_TANK_DETAIL": {
-		"en": "",
+		"en": "Supplies breathable oxygen in the mine. Refill the empty tank at the base.",
 		"ru": "Обеспечивает дыхание в шахте. При разрядке не исчезает — можно заправить на базе."
 	},
 	"ITEM_O2_TANK_HINT": {
-		"en": "",
+		"en": "Drag it into the suit slot, or select it on the hotbar and left-click for a quick swap.",
 		"ru": "Перетащите в слот костюма или нажмите ЛКМ из хотбара для быстрой замены."
 	},
 	"ITEM_O2_TANK_NAME": {
-		"en": "",
+		"en": "O₂ Tank",
 		"ru": "Баллон O2"
 	},
 	"ITEM_O2_TANK_SHORT": {
-		"en": "",
+		"en": "A refillable tank of compressed oxygen.",
 		"ru": "Многоразовый баллон сжатого кислорода."
 	},
 	"ITEM_ORE_CANISTER_DETAIL": {
-		"en": "",
+		"en": "Fits in an equipment slot. A full canister adds 5 kg to the suit.",
 		"ru": "Устанавливается в слот экипировки. Полная канистра утяжеляет костюм на +5 кг."
 	},
 	"ITEM_ORE_CANISTER_HINT": {
-		"en": "",
+		"en": "When full, empty it into the sorter at the base or swap it for a spare.",
 		"ru": "При заполнении сдайте в сортировщик на базе или замените запасной."
 	},
 	"ITEM_ORE_CANISTER_NAME": {
-		"en": "",
+		"en": "Ore Canister",
 		"ru": "Канистра руды"
 	},
 	"ITEM_ORE_CANISTER_SHORT": {
-		"en": "",
+		"en": "A removable container for collecting valuable ore.",
 		"ru": "Съёмный контейнер для сбора ценной руды."
 	},
 	"ITEM_PATCH_KIT_DETAIL": {
-		"en": "",
-		"ru": "Заделывает одну пробоину скафандра, останавливая утечку кислорода и шипение."
+		"en": "Temporarily seals one breach. The leak resumes when the patch comes off. Seal all breaches for free at the workbench.",
+		"ru": "Временно закрывает одну пробоину. Когда заплатка отклеится, утечка возобновится. На верстаке все пробоины можно заделать бесплатно."
 	},
 	"ITEM_PATCH_KIT_HINT": {
-		"en": "",
-		"ru": "Выберите в хотбаре (ЛКМ, 1.5 сек) или нажмите «Использовать» через ПКМ."
+		"en": "Select the patch. Left click to patch yourself or press E to help the nearest teammate. Stay close until finished.",
+		"ru": "Выберите заплатку. ЛКМ — заклеить свою пробоину, E — помочь ближайшему напарнику. Не отходите до конца действия."
 	},
 	"ITEM_PATCH_KIT_NAME": {
 		"en": "Suit patch",
 		"ru": "Заплатка костюма"
 	},
 	"ITEM_PATCH_KIT_SHORT": {
-		"en": "",
+		"en": "A sealant patch for field repairs.",
 		"ru": "Полевой герметизирующий пластырь."
 	},
-	"ITEM_PICKAXE_HATCHET_DETAIL": {
-		"en": "",
-		"ru": "Отбивает мелких тварей без расхода батареи и медленно скалывает обычный камень и шлак. Улучшения на верстаке снижают вес и слегка повышают урон."
-	},
+	"ITEM_PICKAXE_HATCHET_DETAIL": {"ru": "Позволяет отбиваться от мелких тварей и медленно скалывать породу и шлак без расхода батареи. Улучшения на верстаке снижают вес и повышают урон.", "en": "Fends off small creatures and slowly chips away at rock and slag without draining the battery. Workbench upgrades reduce weight and increase damage."},
 	"ITEM_PICKAXE_HATCHET_HINT": {
-		"en": "",
+		"en": "Left-click to strike enemies or slowly dig through soft rock. Upgrade it at the workbench.",
 		"ru": "ЛКМ — удар по врагам или медленное копание мягкой породы. Улучшается на Верстаке."
 	},
 	"ITEM_PICKAXE_HATCHET_NAME": {
-		"en": "",
+		"en": "Pickaxe-Hatchet",
 		"ru": "Кирка-топорик"
 	},
 	"ITEM_PICKAXE_HATCHET_SHORT": {
-		"en": "",
+		"en": "A compact pickaxe-hatchet for close combat and clearing soft rock.",
 		"ru": "Компактная кирка-топорик для ближнего боя и расчистки мягкой породы."
 	},
 	"ITEM_MEAL_MITE_NAME": { "ru": "Жаркое из клеща", "en": "Roasted Cave Mite" },
@@ -581,189 +589,186 @@
 	"ITEM_MEAL_CRAWLER_NAME": { "ru": "Костный бульон слепыша", "en": "Crawler Bone Broth" },
 	"ITEM_MEAL_CRAWLER_SHORT": { "ru": "Навар из фаланги слепыша и мяса клеща в герметичной кружке.", "en": "Crawler bone and mite meat simmered into a broth in a sealed mug." },
 	"ITEM_MEAL_CRAWLER_DETAIL": { "ru": "+{food} сытости, +{water} воды. На {duration} с повышает порог перегруза на {carry_kg} кг и дальность броска на {throw_range}%.", "en": "+{food} food, +{water} water. Encumbrance threshold +{carry_kg} kg and throw range +{throw_range}% for {duration}s." },
-	"ITEM_RATION_DETAIL": {
-		"en": "",
-		"ru": "Восстанавливает +30 сытости и +5 гидратации. На 3 минуты даёт +1 к силе и ловкости."
-	},
+	"ITEM_RATION_DETAIL": {"ru": "Восстанавливает {food} сытости и {water} гидратации. На {duration} с даёт +{strength} к силе и +{agility} к ловкости.", "en": "Restores {food} food and {water} hydration. Grants +{strength} Strength and +{agility} Agility for {duration}s."},
 	"ITEM_RATION_HINT": {
-		"en": "",
+		"en": "Right-click and choose Eat, or select it on the hotbar and left-click.",
 		"ru": "ПКМ → «Съесть» или ЛКМ из хотбара."
 	},
 	"ITEM_RATION_NAME": {
-		"en": "",
+		"en": "Ration",
 		"ru": "Сухпаёк"
 	},
 	"ITEM_RATION_SHORT": {
-		"en": "",
+		"en": "A concentrated ration bar.",
 		"ru": "Концентрированный питательный брикет."
 	},
 	"ITEM_SLAG_CANISTER_DETAIL": {
-		"en": "",
+		"en": "Fills as you drill through rock. Use the contents to build barricades and dams.",
 		"ru": "Наполняется при бурении камня. Содержимое используется для возведения баррикад и плотин."
 	},
 	"ITEM_SLAG_CANISTER_HINT": {
-		"en": "",
+		"en": "Hold V or the middle mouse button to eject hot slag.",
 		"ru": "Зажмите V / СКМ, чтобы выплевывать раскалённый шлак."
 	},
 	"ITEM_SLAG_CANISTER_NAME": {
-		"en": "",
+		"en": "Slag Canister",
 		"ru": "Бак шлака"
 	},
 	"ITEM_SLAG_CANISTER_SHORT": {
-		"en": "",
+		"en": "A container for compacted waste rock.",
 		"ru": "Ёмкость для спрессованной пустой породы."
 	},
 	"ITEM_TOOL_DRILL_DETAIL": {
-		"en": "",
+		"en": "Breaks up rock and sends the material to the slag and ore canisters. Powered by the suit battery.",
 		"ru": "Разрушает породу и распределяет её по бакам шлака и руды. Работает от аккумулятора костюма."
 	},
 	"ITEM_TOOL_DRILL_HINT": {
-		"en": "",
+		"en": "Hold left click to drill. Press V or the middle mouse button to eject slag.",
 		"ru": "Удерживайте ЛКМ для бурения, V / СКМ — для сброса шлака."
 	},
 	"ITEM_TOOL_DRILL_NAME": {
-		"en": "",
+		"en": "Disintegrator",
 		"ru": "Дезинтегратор"
 	},
 	"ITEM_TOOL_DRILL_SHORT": {
-		"en": "",
+		"en": "A mining tool that breaks down and vacuums up rock.",
 		"ru": "Шахтёрский пылесос-дезинтегратор."
 	},
-	"ITEM_TORN_CLOTH_NAME": "Лоскут комбинезона",
+	"ITEM_TORN_CLOTH_NAME": {"ru": "Лоскут комбинезона", "en": "Torn Jumpsuit Cloth"},
 	"ITEM_WATER_PACK_DETAIL": {
-		"en": "",
+		"en": "Restores 50 hydration to keep you from dehydrating deep in the mine.",
 		"ru": "Восстанавливает +50 гидратации, предотвращая обезвоживание в глубоких шахтах."
 	},
 	"ITEM_WATER_PACK_HINT": {
-		"en": "",
+		"en": "Right-click and choose Drink, or select it on the hotbar and left-click.",
 		"ru": "ПКМ → «Выпить» или ЛКМ из хотбара."
 	},
 	"ITEM_WATER_PACK_NAME": {
-		"en": "",
+		"en": "Water Pack",
 		"ru": "Фляга воды"
 	},
 	"ITEM_WATER_PACK_SHORT": {
-		"en": "",
+		"en": "A sealed pouch of purified water.",
 		"ru": "Герметичный пакет очищенной воды."
 	},
 	"ORE_ORE_AURIT_DESC": {
-		"en": "",
+		"en": "Rare golden veins. Used for high-end upgrades and laser weapons.",
 		"ru": "Редкие золотистые жилы. Нужен для дорогих апгрейдов и лазерного оружия."
 	},
 	"ORE_ORE_AURIT_NAME": {
-		"en": "",
+		"en": "Aurit",
 		"ru": "Аурит"
 	},
 	"ORE_ORE_KORIT_DESC": {
-		"en": "",
+		"en": "A copper-bronze metal from level -1. Used for containers, repairs, and drilling down to level -2.",
 		"ru": "Медно-бронзовый металл уровня -1. База для контейнеров, ремонта и пробития на -2."
 	},
 	"ORE_ORE_KORIT_NAME": {
-		"en": "",
+		"en": "Korit",
 		"ru": "Корит"
 	},
 	"ORE_ORE_KRIOLIT_DESC": {
-		"en": "",
+		"en": "Amethyst-colored crystals from level -4. Used for heat protection and reaching level -5.",
 		"ru": "Аметистовые кристаллы уровня -4. Нужны для термозащиты и спуска на -5."
 	},
 	"ORE_ORE_KRIOLIT_NAME": {
-		"en": "",
+		"en": "Kriolit",
 		"ru": "Криолит"
 	},
 	"ORE_ORE_LUMIT_DESC": {
-		"en": "",
+		"en": "Blue energy crystals found on every level. Used for battery charging and crafting.",
 		"ru": "Голубые энергокристаллы. Встречаются на всех уровнях, питают зарядник батарей и крафт."
 	},
 	"ORE_ORE_LUMIT_NAME": {
-		"en": "",
+		"en": "Lumit",
 		"ru": "Люмит"
 	},
 	"ORE_ORE_NEKRIT_DESC": {
-		"en": "",
+		"en": "A deep crimson living ore from level -5.",
 		"ru": "Рубиново-багровая живая руда уровня -5."
 	},
 	"ORE_ORE_NEKRIT_NAME": {
-		"en": "",
+		"en": "Nekrit",
 		"ru": "Некрит"
 	},
 	"ORE_ORE_PIROKLAST_DESC": {
-		"en": "",
+		"en": "Fiery orange magmatic ore from level -3. Used for tier III upgrades and reaching level -4.",
 		"ru": "Огненно-оранжевая магматическая руда уровня -3. Основа III тира и спуска на -4."
 	},
 	"ORE_ORE_PIROKLAST_NAME": {
-		"en": "",
+		"en": "Pyroclast",
 		"ru": "Пирокласт"
 	},
 	"ORE_ORE_SINGULIT_DESC": {
-		"en": "",
+		"en": "Exceptionally rare turquoise crystals from the outer rings of levels -4 and -5. Used for endgame crafting.",
 		"ru": "Редчайшие бирюзовые кристаллы дальних колец -4/-5. Ресурс для эндгейма."
 	},
 	"ORE_ORE_SINGULIT_NAME": {
-		"en": "",
+		"en": "Singulit",
 		"ru": "Сингулит"
 	},
 	"ORE_ORE_VALF_DESC": {
-		"en": "",
+		"en": "A cold steel alloy from level -2. Used for tier II upgrades and drilling down to level -3.",
 		"ru": "Холодный стальной сплав уровня -2. Нужен для апгрейдов II тира и пробития на -3."
 	},
 	"ORE_ORE_VALF_NAME": {
-		"en": "",
+		"en": "Valf",
 		"ru": "Вальф"
 	},
 	"ORE_ORE_VYAZNIK_DESC": {
-		"en": "",
+		"en": "Lime-green chemical deposits. Used for suit patches, flares, dynamite, and flamethrower fuel.",
 		"ru": "Лаймовые химические натёки. Идут на заплатки, файеры, динамит и топливо огнемёта."
 	},
 	"ORE_ORE_VYAZNIK_NAME": {
-		"en": "",
+		"en": "Vyaznik",
 		"ru": "Вязник"
 	},
 	"RECIPE_CRAFT_ADRENALINE_TITLE": {
-		"en": "",
+		"en": "Adrenaline Injector",
 		"ru": "Инъектор: Адреналин"
 	},
 	"RECIPE_CRAFT_BATTERY_TITLE": {
-		"en": "",
+		"en": "Battery",
 		"ru": "Аккумулятор"
 	},
 	"RECIPE_CRAFT_COAGULANT_TITLE": {
-		"en": "",
+		"en": "Coagulant Injector",
 		"ru": "Инъектор: Коагулянт"
 	},
 	"RECIPE_CRAFT_DYNAMITE_TITLE": {
-		"en": "",
+		"en": "Dynamite ×2",
 		"ru": "Динамит ×2"
 	},
 	"RECIPE_CRAFT_ECHOLOCATOR_TITLE": {
-		"en": "",
+		"en": "Bio-Echolocator Injector",
 		"ru": "Инъектор: Био-эхолокатор"
 	},
 	"RECIPE_CRAFT_FLAMETHROWER_TITLE": {
-		"en": "",
+		"en": "Flamethrower",
 		"ru": "Огнемёт"
 	},
 	"RECIPE_CRAFT_FLARES_TITLE": {
-		"en": "",
+		"en": "Flares ×4",
 		"ru": "Файеры ×4"
 	},
 	"RECIPE_CRAFT_LASER_PISTOL_TITLE": {
-		"en": "",
+		"en": "Laser Pistol",
 		"ru": "Лазерный пистолет"
 	},
 	"RECIPE_CRAFT_O2_TANK_TITLE": {
-		"en": "",
+		"en": "O₂ Tank",
 		"ru": "Баллон O2"
 	},
 	"RECIPE_CRAFT_ORE_CANISTER_TITLE": {
-		"en": "",
+		"en": "Ore Canister",
 		"ru": "Канистра руды"
 	},
 	"RECIPE_CRAFT_PATCH_TITLE": {
-		"en": "",
+		"en": "Suit Patches ×2",
 		"ru": "Заплатки костюма ×2"
 	},
 	"RECIPE_CRAFT_PICKAXE_HATCHET_TITLE": {
-		"en": "",
+		"en": "Pickaxe-Hatchet",
 		"ru": "Кирка-топорик"
 	},
 	"RECIPE_CRAFT_MEAL_BAT_TITLE": {
@@ -776,7 +781,31 @@
 	},
 	"RECIPE_CRAFT_MEAL_CRAWLER_TITLE": { "ru": "Костный бульон слепыша", "en": "Crawler Bone Broth" },
 	"RECIPE_CRAFT_SLAG_CANISTER_TITLE": {
-		"en": "",
+		"en": "Slag Canister",
 		"ru": "Бак шлака"
-	}
+	},
+	"RECIPE_CRAFT_DISINTEGRATOR_TITLE": {"ru": "Дезинтегратор", "en": "Disintegrator"},
+	"RECIPE_CRAFT_BACKPACK_TACTICAL_TITLE": {"ru": "Экспедиционный рюкзак", "en": "Expedition Backpack"},
+	"RECIPE_CRAFT_BACKPACK_HEAVY_TITLE": {"ru": "Грузовой экзо-ранец", "en": "Cargo Exopack"},
+	"RECIPE_CRAFT_BACKPACK_EXOFRAME_TITLE": {"ru": "Экзорама", "en": "Exoframe"},
+	"ITEM_MEAL_MITE_HINT": {"ru": "ПКМ → «Съесть» или ЛКМ из хотбара.", "en": "Right-click and choose Eat, or select it on the hotbar and left-click."},
+	"ITEM_MEAL_BAT_HINT": {"ru": "ПКМ → «Съесть» или ЛКМ из хотбара.", "en": "Right-click and choose Eat, or select it on the hotbar and left-click."},
+	"ITEM_MEAL_CRAWLER_HINT": {"ru": "ПКМ → «Съесть» или ЛКМ из хотбара.", "en": "Right-click and choose Eat, or select it on the hotbar and left-click."},
+	"ITEM_CRAWLER_FINGER_SHORT": {"ru": "Удлинённая фаланга слепыша со спёкшейся кровью у когтя.", "en": "An elongated crawler finger bone with dried blood near the claw."},
+	"ITEM_CRAWLER_FINGER_DETAIL": {"ru": "Пятисуставчатый палец слепыша-ползуна: кость на удивление крепкая, а на кончике запеклась тёмная кровь, будто существо копалось ею в камне.", "en": "A five-jointed finger from a pale crawler. The bone is remarkably strong, with dark dried blood at the tip."},
+	"ITEM_TORN_CLOTH_SHORT": {"ru": "Пропитанная сыростью ткань диггера со светоотражающей полосой.", "en": "Damp miner fabric with a reflective stripe."},
+	"ITEM_TORN_CLOTH_DETAIL": {"ru": "Кусок рабочего комбинезона, который ползун таскал на себе так долго, что ткань срослась с его телом. Оранжевая полоса ещё отражает свет фонаря.", "en": "A scrap of workwear carried so long by a crawler that the fabric grew into its body. The orange stripe still reflects flashlight beams."},
+	"ITEM_TORN_CLOTH_HINT": {"ru": "Материал для рюкзака и крафта глушителя шума.", "en": "Used for backpacks and noise suppressor crafting."},
+	"ITEM_WRECK_CHASSIS_SHORT": {"ru": "Основание вездехода диггеров-предшественников.", "en": "The chassis of an ancestral digger vehicle."},
+	"ITEM_WRECK_CHASSIS_DETAIL": {"ru": "Силовой блок шасси экспедиционного вездехода. Обгоревший по краям, но рама и крепления целы — без него машину не собрать.", "en": "A scorched expedition vehicle chassis. The frame and mounting points are intact."},
+	"ITEM_WRECK_CHASSIS_HINT": {"ru": "Деталь вездехода. Чертёж сборки — в Кодексе.", "en": "Vehicle component. See the Codex for the assembly blueprint."},
+	"ITEM_WRECK_DRILL_HEAD_SHORT": {"ru": "Передний бур вездехода.", "en": "The front drill of a vehicle."},
+	"ITEM_WRECK_DRILL_HEAD_DETAIL": {"ru": "Массивная бур-голова «Якорь» с закалёнными зубьями. Ею предшественники пытались пробиться глубже любого Рубца.", "en": "A massive Anchor drill head with hardened teeth, once used by the predecessors."},
+	"ITEM_WRECK_DRILL_HEAD_HINT": {"ru": "Деталь вездехода. Чертёж сборки — в Кодексе.", "en": "Vehicle component. See the Codex for the assembly blueprint."},
+	"ITEM_WRECK_REACTOR_SHORT": {"ru": "Источник энергии вездехода.", "en": "A vehicle power source."},
+	"ITEM_WRECK_REACTOR_DETAIL": {"ru": "Реактор капсулы, переживший падение. Слабо гудит в руках и реагирует на Резонанс — Сущность чувствует его издалека.", "en": "A capsule reactor that survived the crash. It hums faintly and responds to Resonance."},
+	"ITEM_WRECK_REACTOR_HINT": {"ru": "Деталь вездехода. Чертёж сборки — в Кодексе.", "en": "Vehicle component. See the Codex for the assembly blueprint."},
+	"ITEM_WRECK_TRACKS_SHORT": {"ru": "Ходовая часть для сборки вездехода.", "en": "A vehicle track assembly."},
+	"ITEM_WRECK_TRACKS_DETAIL": {"ru": "Секция гусеничной ленты с натяжным роликом. Порвана в одном месте, но звенья можно переклепать.", "en": "A section of track with a tension roller. The links are damaged in one place."},
+	"ITEM_WRECK_TRACKS_HINT": {"ru": "Деталь вездехода. Чертёж сборки — в Кодексе.", "en": "Vehicle component. See the Codex for the assembly blueprint."}
 }

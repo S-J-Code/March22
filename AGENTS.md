@@ -86,3 +86,8 @@ March22 — 3D extraction-выживание для ПК с разрушаемы
 - База игры: JSON-файлы в `data/`, загрузчик `scripts/data/game_db.gd`.
 - Для точного списка файлов смотрите дерево репозитория: структура активно меняется.
 
+
+## Blender на рабочем ПК
+
+- Путь к лаунчеру: `C:\Program Files\Blender Foundation\Blender 5.2\blender-launcher.exe`.
+- Для фоновых задач и Python-скриптов используйте `C:\Program Files\Blender Foundation\Blender 5.2\blender.exe` с параметрами `--background --python`.

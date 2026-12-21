@@ -79,5 +79,5 @@ func _run() -> void:
 
 func _on_pose(peer_id: int, _stamp: int, _position: Vector3, _yaw: float, _flash: bool,
 		_moving: bool, _tool: int, _sneak: bool, _battery: bool, _ore: bool, _ore_fill: float,
-		_slag: bool, _slag_fill: float, _pack: bool, _powered: bool, _patch: float, _leak: bool) -> void:
+		_slag: bool, _slag_fill: float, _pack: bool, _powered: bool, _patch: float, _leak: bool, _helping: bool) -> void:
 	seen[peer_id] = true

@@ -191,6 +191,7 @@ static func _distribute(pos: Vector3, noise_id: String, radius: float, mult: flo
 	var tree := Engine.get_main_loop() as SceneTree
 	if tree == null or tree.root == null:
 		return
+	tree.call_group("entity_noise_listener", "on_entity_noise", pos, noise_id, mult, source_peer_id)
 	var r2: float = radius * radius
 	for raw in tree.root.get_tree().get_nodes_in_group(GROUP):
 		var listener := raw as Node

@@ -128,6 +128,18 @@ func _count_items(inv: InventoryComponent) -> int:
 # ── Подготовка: лут в рюкзаке, XP и дальние дельты, затем смерть ──
 func _setup_death() -> void:
 	var inv: InventoryComponent = main.player.inventory
+	var test_inv := InventoryComponent.new()
+	var tank: ItemData = GameDB.make_item_data("o2_tank")
+	ck(not main._should_grant_respawn_tank(test_inv, main.Location.MINE), "без баллона в шахте набор без баллона")
+	ck(not main._should_grant_respawn_tank(test_inv, main.Location.SURFACE), "без баллона на поверхности набор без баллона")
+	test_inv.set_slot_direct("chest", 0, {"item": tank, "count": 1, "meta": {"charge": 100.0}})
+	ck(not main._should_grant_respawn_tank(test_inv, main.Location.MINE), "запасной баллон не считается надетым")
+	test_inv.set_slot_direct("o2_tank", 0, {"item": tank, "count": 1, "meta": {"charge": 0.0}})
+	ck(main._should_grant_respawn_tank(test_inv, main.Location.MINE), "пустой надетый баллон считается")
+	test_inv.clear_all_slots()
+	main._grant_respawn_kit(test_inv, false)
+	ck(test_inv.o2_tank_slot.get("item") == null and test_inv.hand_right_slot.get("item") != null, "аварийный набор содержит только кирку")
+	test_inv.free()
 	ck(inv != null, "у игрока есть инвентарь")
 	ck(inv.get_backpack_capacity() == 5, "стартовый рюкзак на 5 слотов")
 
@@ -162,6 +174,7 @@ func _setup_death() -> void:
 	ck(_deltas_before >= 40, "записано дальних дельт: %d" % _deltas_before)
 
 	main.player.global_position = DEATH_POS
+	seed(39)
 	# Реальная цепочка смерти: пустой баллон -> удушье -> player_died -> координатор
 	inv.o2_tank_slot.meta["charge"] = 0.0
 	main.player.survival.oxygen = 0.0
@@ -180,7 +193,7 @@ func _death_checks() -> void:
 	ck(main.player.survival.is_dead == false, "костюм восстановлен после смерти")
 	ck(main.player.survival.safe_zone, "на базе включена безопасная атмосфера")
 	ck(main.player.stats.xp == 0, "свободный опыт сброшен при смерти (%d)" % main.player.stats.xp)
-	ck(main.save_manager.get_resonance() == 1, "Резонанс Сущности вырос до 1")
+	ck(int(main.save_manager.data.entity.power) == 15, "Сила выросла на 15 с учётом потерянных 120 XP")
 
 	# Аварийный набор: кирка в правой руке + полный баллон O2, всё остальное потеряно.
 	ck(_count_items(inv) == 2, "воскрешение: только аварийный набор (%d слота)" % _count_items(inv))
@@ -246,7 +259,10 @@ func _doppel_checks() -> void:
 	ck(_zombie.enemy_id == "player_zombie", "id врага — player_zombie")
 	ck(_zombie.health.max_health == 50.0, "у двойника 50 HP")
 	ck(_zombie.xp_reward == 60, "за двойника дают 60 XP")
-	ck(absf(_zombie.move_speed_factor - 0.42) < 0.01, "базовая скорость 0.42")
+	var zombie_config := GameDB.get_enemy_def("player_zombie")
+	var base_speed := float(zombie_config["move_speed_factor"])
+	var sprint_multiplier := float(zombie_config["sprint_speed_mult"])
+	ck(is_equal_approx(_zombie.move_speed_factor, base_speed), "базовая скорость соответствует GameDB")
 	var melee := _zombie.attack as MeleeAttackComponent
 	ck(melee != null and absf(melee.windup_time - 0.24) < 0.001, "замах 0.24 с")
 	ck(melee != null and absf(melee.attack_range - 1.85) < 0.001, "дистанция атаки 1.85 м")
@@ -279,14 +295,14 @@ func _doppel_checks() -> void:
 	_zombie._sprint_exhausted = false
 	_zombie._update_sprint_state(1.0)
 	ck(_zombie._is_sprinting, "на дистанции 6 м двойник переходит в рывок")
-	ck(absf(_zombie.move_speed_factor - 0.42 * 2.15) < 0.01, "скорость рывка x2.15 (%.2f)" % _zombie.move_speed_factor)
+	ck(is_equal_approx(_zombie.move_speed_factor, base_speed * sprint_multiplier), "скорость рывка соответствует GameDB")
 	ck(_zombie._sprint_stamina < 100.0, "стамина тратится в рывке (%.0f)" % _zombie._sprint_stamina)
 	var stamina_mid: float = _zombie._sprint_stamina
 	_zombie.perception.distance = 30.0
 	_zombie._update_sprint_state(1.0)
 	ck(not _zombie._is_sprinting, "вне дистанции рывок прекращается")
 	ck(_zombie._sprint_stamina > stamina_mid, "стамина восстанавливается (%.0f)" % _zombie._sprint_stamina)
-	ck(absf(_zombie.move_speed_factor - 0.42) < 0.01, "после рывка скорость возвращается к базовой")
+	ck(is_equal_approx(_zombie.move_speed_factor, base_speed), "после рывка скорость возвращается к базовой")
 
 	# ── Заражённая зона и зомби-вид ──
 	ck(_zombie._zone_decal != null and _zombie._zone_mat != null, "заражённая зона построена")
@@ -338,7 +354,9 @@ func _doppel_checks() -> void:
 func _kill_checks() -> void:
 	ck(main._live_doppelgangers.is_empty(), "координатор сбросил ссылку на двойника")
 	ck(main.save_manager.get_doppelgangers_for_level(1).is_empty(), "запись двойника очищена из сейва")
-	ck(main.save_manager.get_resonance() == 0, "Резонанс Сущности вернулся к 0")
+	ck(int(main.save_manager.data.entity.power) == 5, "Двойник вернул 10 из 15 Силы")
+	main._on_doppelganger_killed(_zombie, _zombie.spawn_key)
+	ck(int(main.save_manager.data.entity.power) == 5, "Повтор гибели двойника не возвращает Силу")
 	ck(main.player.stats.xp == 0, "за убийство двойника нет XP (всего %d)" % main.player.stats.xp)
 	if _zombie == null or not is_instance_valid(_zombie):
 		ck(false, "труп двойника существует")

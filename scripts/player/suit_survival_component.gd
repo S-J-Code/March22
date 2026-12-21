@@ -44,7 +44,6 @@ const BASE_O2_DRAIN: float = 0.14
 const BREACH_O2_LEAK: float = 0.55
 const MAX_BREACHES: int = 5
 const SUFFOCATION_GRACE: float = 15.0
-const DEPRESSURIZATION_DRAIN: float = 20.0
 const FOOD_DRAIN: float = 0.03
 const WATER_DRAIN: float = 0.045
 const FOOD_WATER_PENALTY_THRESHOLD: float = 20.0
@@ -61,7 +60,10 @@ const COAGULANT_DUR: float = 15.0
 const ADRENALINE_SPEED_BONUS: float = 0.30
 const ADRENALINE_DIG_BONUS: float = 0.35
 
+# Только открытые пробоины дают утечку. Под каждой заплаткой остаётся одна пробоина.
 var breaches: int = 0
+var patch_seconds_left: Array[float] = []
+var zero_integrity_elapsed: float = 0.0
 var is_dead: bool = false
 var suffocation_timer: float = 0.0
 var _was_suffocating: bool = false
@@ -185,6 +187,8 @@ func _process(delta: float) -> void:
 	# Учитываем остаток до обновления баффов, чтобы точно обработать их окончание.
 	var suffocation_pause: float = get_buff_time_remaining("coagulant")
 	var buffs_updated: bool = _tick_buffs(delta)
+	if not safe_zone and not patch_seconds_left.is_empty():
+		_tick_patches(delta)
 	_update_stamina(delta)
 
 	if safe_zone:
@@ -205,15 +209,8 @@ func _process(delta: float) -> void:
 			var o2_drain: float = _compute_o2_drain(delta)
 			oxygen = maxf(oxygen - o2_drain, 0.0)
 
-		if integrity <= 0.0 and oxygen > 0.0:
-			var dep_drain: float = float(scfg.get("depressurization_drain", DEPRESSURIZATION_DRAIN))
-			var leak: float = dep_drain * delta
-			if inventory:
-				inventory.drain_equipped_o2(leak)
-				var of2: Vector2 = inventory.get_o2_fill()
-				oxygen = of2.x
-			else:
-				oxygen = maxf(oxygen - leak, 0.0)
+		if integrity <= 0.0:
+			_tick_zero_integrity(delta)
 
 		var grace: float = float(scfg.get("suffocation_grace_sec", SUFFOCATION_GRACE))
 		if oxygen <= 0.0:
@@ -404,9 +401,8 @@ func take_suit_hit(integrity_damage: float, add_breach: bool = true) -> void:
 		inventory.damage_item_durability("slag_canister", 0, gear_wear)
 		inventory.damage_item_durability("backpack_equip", 0, gear_wear)
 
-	var max_b: int = int(_surv_cfg().get("max_breaches", MAX_BREACHES))
 	var new_breach: bool = false
-	if add_breach and breaches < max_b:
+	if add_breach and can_add_breach():
 		breaches += 1
 		new_breach = true
 		breaches_changed.emit(breaches)
@@ -432,20 +428,78 @@ func patch_breach() -> bool:
 		return false
 
 	breaches -= 1
-	var heal: float = float(_surv_cfg().get("patch_integrity_heal", 5.0))
-	integrity = minf(integrity + heal, max_integrity)
+	patch_seconds_left.append(get_patch_duration())
 	breaches_changed.emit(breaches)
 	stats_changed.emit()
 	return true
 
 
-# Один оплаченный такт восстанавливает долю максимальной целостности и герметизирует пробоины.
+func get_zero_integrity_interval() -> float:
+	return maxf(1.0, float(_surv_cfg().get("zero_integrity_breach_interval_sec", 60.0)))
+
+
+func can_add_breach() -> bool:
+	return breaches + patch_seconds_left.size() < get_breach_limit()
+
+
+func _tick_zero_integrity(delta: float) -> void:
+	var interval: float = get_zero_integrity_interval()
+	zero_integrity_elapsed += delta
+	while zero_integrity_elapsed >= interval and can_add_breach():
+		zero_integrity_elapsed -= interval
+		take_suit_hit(0.0, true)
+	if zero_integrity_elapsed >= interval:
+		zero_integrity_elapsed = fmod(zero_integrity_elapsed, interval)
+
+
+func get_breach_limit() -> int:
+	return maxi(0, int(_surv_cfg().get("max_breaches", MAX_BREACHES)))
+
+
+func get_patch_duration() -> float:
+	return maxf(1.0, float(_surv_cfg().get("patch_lifetime_sec", 480.0)))
+
+
+func restore_patches(saved: Variant) -> void:
+	patch_seconds_left.clear()
+	if saved is not Array:
+		return
+	var limit: int = get_breach_limit()
+	var duration: float = get_patch_duration()
+	for entry: Variant in saved:
+		if breaches + patch_seconds_left.size() >= limit:
+			break
+		if entry is float or entry is int:
+			var left: float = float(entry)
+			if is_finite(left) and left > 0.0:
+				patch_seconds_left.append(minf(left, duration))
+
+
+func _tick_patches(delta: float) -> void:
+	var previous: int = breaches
+	for i in range(patch_seconds_left.size() - 1, -1, -1):
+		patch_seconds_left[i] -= delta
+		if patch_seconds_left[i] <= 0.0:
+			patch_seconds_left.remove_at(i)
+			breaches += 1
+	if breaches != previous:
+		breaches_changed.emit(breaches)
+		stats_changed.emit()
+
+
+func seal_all_breaches() -> void:
+	zero_integrity_elapsed = 0.0
+	patch_seconds_left.clear()
+	breaches = 0
+	breaches_changed.emit(0)
+	stats_changed.emit()
+
+
 func repair_suit_step() -> void:
 	var heal_amount: float = max_integrity * CraftRecipes.get_suit_repair_ratio_per_step()
 	integrity = minf(integrity + heal_amount, max_integrity)
-	breaches = 0
-	suffocation_timer = 0.0
-	breaches_changed.emit(0)
+	if integrity > 0.0:
+		zero_integrity_elapsed = 0.0
 	stats_changed.emit()
 
 
@@ -504,6 +558,8 @@ func restore_food_water(add_food: float, add_water: float) -> void:
 
 
 func reset_suit() -> void:
+	zero_integrity_elapsed = 0.0
+	patch_seconds_left.clear()
 	integrity = max_integrity
 	if inventory:
 		inventory.refill_equipped_o2_full()

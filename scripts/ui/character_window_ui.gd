@@ -329,7 +329,7 @@ func _build_preview(frame: PanelContainer) -> void:
 func _ensure_preview_model() -> void:
 	if _preview_model != null or DisplayServer.get_name() == "headless":
 		return
-	_preview_model = PlayerModelRigGLB.new()
+	_preview_model = preload("res://scenes/player_model_rig.tscn").instantiate() as PlayerModelRigGLB
 	_preview_root.add_child(_preview_model)
 	_preview_model.set_equipped_tool(PlayerModelRig.EquippedTool.NONE)
 

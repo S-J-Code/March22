@@ -70,7 +70,6 @@ func create_new_game(slot: String, base_seed: int = 0) -> Dictionary:
 		"level_flares": {},
 		"level_entities": {},
 		"progression": {},
-		"entity_resonance": 0,
 		"doppelganger": {},
 		"base_corpses": [],
 		"base_stations": {},
@@ -83,10 +82,11 @@ func create_new_game(slot: String, base_seed: int = 0) -> Dictionary:
 	for lvl in range(1, MAX_MINE_LEVEL + 1):
 		data["level_seeds"][str(lvl)] = _derive_level_seed(base_seed, lvl)
 
+	EntityState.migrate(data)
 	save_game()
 	return data
 
-func add_doppelganger(level_num: int, death_pos: Vector3, slots: Array[Dictionary]) -> String:
+func add_doppelganger(level_num: int, death_pos: Vector3, slots: Array[Dictionary], entity_death: Dictionary = {}) -> String:
 	var uid: String = make_corpse_uid()
 	var list: Array = data.get("doppelgangers", [])
 	list.append({
@@ -97,6 +97,7 @@ func add_doppelganger(level_num: int, death_pos: Vector3, slots: Array[Dictionar
 		"y": snappedf(death_pos.y, 0.05),
 		"z": snappedf(death_pos.z, 0.05),
 		"slots": serialize_slot_array(slots),
+		"entity_death": entity_death,
 	})
 	data["doppelgangers"] = list
 	return uid
@@ -161,10 +162,10 @@ func load_game(slot: String) -> bool:
 		data["base_stations"] = {}
 	if not data.has("progression"):
 		data["progression"] = {}
-	if not data.has("entity_resonance"):
-		data["entity_resonance"] = 0
 	if not data.has("doppelganger"):
 		data["doppelganger"] = {}
+	EntityState.migrate(data)
+	_migrate_legacy_doppelganger()
 	if not data.has("base_corpses"):
 		data["base_corpses"] = []
 	if not data.has("current_location"):
@@ -444,8 +445,12 @@ static func deserialize_slot_array(raw: Variant, target_size: int) -> Array[Dict
 func capture_player_inventory(inv: InventoryComponent) -> void:
 	if inv == null:
 		return
+	player_profile["player_inventory"] = inventory_snapshot(inv)
+
+
+static func inventory_snapshot(inv: InventoryComponent) -> Dictionary:
 	inv.sync_backpack_meta()
-	player_profile["player_inventory"] = {
+	return {
 		"backpack_equip": serialize_slot(inv.backpack_equip_slot),
 		"backpack": serialize_slot_array(inv.backpack_slots),
 		"chest": serialize_slot_array(inv.chest_slots),
@@ -530,6 +535,8 @@ func capture_player_survival(surv: SuitSurvivalComponent) -> void:
 	player_profile["player_survival"] = {
 		"integrity": snappedf(surv.integrity, 0.1),
 		"breaches": int(surv.breaches),
+		"patch_seconds_left": surv.patch_seconds_left.duplicate(),
+		"zero_integrity_elapsed": surv.zero_integrity_elapsed,
 		"food": snappedf(surv.food, 0.1),
 		"water": snappedf(surv.water, 0.1),
 		"stamina": snappedf(surv.stamina, 0.1),
@@ -545,9 +552,11 @@ func restore_player_survival(surv: SuitSurvivalComponent) -> void:
 	if surv == null:
 		return
 	var saved: Dictionary = player_profile.get("player_survival", {})
+	surv.zero_integrity_elapsed = 0.0
 	if saved.is_empty():
 		surv.integrity = surv.max_integrity
 		surv.breaches = 0
+		surv.patch_seconds_left.clear()
 		surv.food = surv.max_stamina_food
 		surv.water = surv.max_stamina_food
 		surv.stamina = surv.max_stamina
@@ -555,7 +564,10 @@ func restore_player_survival(surv: SuitSurvivalComponent) -> void:
 		surv.spore_contamination = 0.0
 	else:
 		surv.integrity = clampf(float(saved.get("integrity", surv.max_integrity)), 0.0, surv.max_integrity)
-		surv.breaches = clampi(int(saved.get("breaches", 0)), 0, SuitSurvivalComponent.MAX_BREACHES)
+		surv.breaches = clampi(int(saved.get("breaches", 0)), 0, surv.get_breach_limit())
+		surv.restore_patches(saved.get("patch_seconds_left", []))
+		if surv.integrity <= 0.0:
+			surv.zero_integrity_elapsed = clampf(float(saved.get("zero_integrity_elapsed", 0.0)), 0.0, surv.get_zero_integrity_interval())
 		surv.food = clampf(float(saved.get("food", surv.max_stamina_food)), 0.0, surv.max_stamina_food)
 		surv.water = clampf(float(saved.get("water", surv.max_stamina_food)), 0.0, surv.max_stamina_food)
 		surv.stamina = clampf(float(saved.get("stamina", surv.max_stamina)), 0.0, surv.max_stamina)
@@ -633,16 +645,27 @@ func restore_progression(p: ProgressionManager) -> void:
 # ── Резонанс Сущности и оживший двойник ──────────────────────
 
 func get_resonance() -> int:
-	return clampi(int(data.get("entity_resonance", 0)), 0, 5)
+	return clampi(roundi(float(EntityState.migrate(data).power) / 20.0), 0, 5)
 
 
-func set_resonance(value: int) -> void:
-	data["entity_resonance"] = clampi(value, 0, 5)
-
-
-func add_resonance(delta: int) -> int:
-	set_resonance(get_resonance() + delta)
-	return get_resonance()
+func _migrate_legacy_doppelganger() -> void:
+	if not has_doppelganger():
+		return
+	var legacy := get_doppelganger()
+	var key := str(legacy.get("spawn_key", ""))
+	if key.is_empty():
+		key = "legacy_doppelganger_%d" % int(legacy.level)
+	var list: Array = data.get_or_add("doppelgangers", [])
+	for raw in list:
+		if raw is Dictionary and str(raw.get("spawn_key", "")) == key:
+			clear_doppelganger()
+			return
+	var level_state: Dictionary = data.level_entities.get(str(int(legacy.level)), {})
+	if not (level_state.get("dead_spawns", []) as Array).has(key):
+		legacy["spawn_key"] = key
+		legacy["legacy_floor"] = not legacy.has("y")
+		list.append(legacy)
+	clear_doppelganger()
 
 
 func has_doppelganger() -> bool:
@@ -661,16 +684,17 @@ func get_doppelgangers_for_level(level_num: int) -> Array:
 	return out
 	
 	
-func remove_doppelganger_by_key(spawn_key: String) -> void:
+func remove_doppelganger_by_key(spawn_key: String) -> Dictionary:
 	if spawn_key.is_empty():
-		return
+		return {}
 	var list: Array = data.get("doppelgangers", [])
-	var kept: Array = []
-	for raw in list:
-		if typeof(raw) == TYPE_DICTIONARY and str((raw as Dictionary).get("spawn_key", "")) == spawn_key:
-			continue
-		kept.append(raw)
-	data["doppelgangers"] = kept
+	var removed: Dictionary = {}
+	for i in range(list.size() - 1, -1, -1):
+		var raw: Variant = list[i]
+		if raw is Dictionary and str(raw.get("spawn_key", "")) == spawn_key:
+			list.remove_at(i)
+			removed = raw
+	return removed
 
 static func make_corpse_uid() -> String:
 	return "player_corpse_%d_%d" % [Time.get_ticks_usec(), randi() % 10000]

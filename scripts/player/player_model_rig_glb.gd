@@ -828,7 +828,7 @@ func _apply_pose(skel: Skeleton3D) -> void:
 				var arm: Node3D = _arm_l if side == "l" else _arm_r
 				var fore: Node3D = _forearm_l if side == "l" else _forearm_r
 				var upper: Basis = torso * arm.basis.orthonormalized()
-				if _action_anim in [ActionAnim.PATCH_SUIT, ActionAnim.INJECT] or (_equipped_tool != EquippedTool.NONE and _action_anim == ActionAnim.NONE):
+				if _action_anim in [ActionAnim.PATCH_SUIT, ActionAnim.PATCH_TEAMMATE, ActionAnim.INJECT] or (_equipped_tool != EquippedTool.NONE and _action_anim == ActionAnim.NONE):
 					var dest: String = str(side)
 					var lower: Basis = upper * fore.basis
 					if _left_hand:

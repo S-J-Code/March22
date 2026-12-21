@@ -647,7 +647,7 @@ class DrillElevatorPad extends BaseStation:
 		box_size = Vector3(2.8, 0.25, 2.8)
 		box_color = Color(0.82, 0.65, 0.16)
 
-	# Индустриальная площадка вместо плоского бокса-плейсхолдера
+	# Общая модель площадки для базы и шахты.
 	func _build_placeholder_visuals() -> void:
 		var col := CollisionShape3D.new()
 		var shape := BoxShape3D.new()
@@ -661,9 +661,6 @@ class DrillElevatorPad extends BaseStation:
 		_pad_visuals.setup(false)
 		_pad_visuals.position = Vector3(0.0, 0.11, 0.0)
 		add_child(_pad_visuals)
-
-		# Индикатор на переднем крае плиты: имя станка теперь даёт WorldHoverUI.
-		_build_top_indicator(box_color, Vector3(2.6, 0.06, 0.18), Vector3(0.0, 0.30, -1.42))
 
 	func _ready() -> void:
 		super._ready()

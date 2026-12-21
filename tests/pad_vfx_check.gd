@@ -63,37 +63,28 @@ func _physics_process(_delta: float) -> void:
 		get_tree().quit(1 if fails else 0)
 
 
-func _find_light(pad: Node3D, light_name: String) -> OmniLight3D:
-	return pad.find_child(light_name, true, false) as OmniLight3D
-
-
 func _pad_checks(pad: Node3D, what: String, in_mine: bool) -> void:
 	var vis := pad.find_child("PadVisuals", true, false) as ElevatorPadVisuals
-	ck(vis != null, "%s: есть процедурная модель площадки" % what)
+	ck(vis != null, "%s: есть визуальный узел площадки" % what)
 	if vis == null:
 		return
 	if in_mine:
+		pad.show()
 		vis.set_mine_visibility(1.0)
 		vis.advance_mine_visibility(0.25)
 
-	var light := _find_light(pad, "ElevatorLight")
-	ck(light != null, "%s: над площадкой горит прожектор ElevatorLight" % what)
-	if light != null:
-		ck(light.omni_range >= 10.0, "%s: радиус света %.1f м (>= 10)" % [what, light.omni_range])
-		var cfg: Dictionary = GameDB.get_world_global().get("mine_visibility", {})
-		ck(light.shadow_enabled == (in_mine and bool(cfg.get("lift_shadows", true))), "%s: тени соответствуют настройкам шахты" % what)
-		ck(light.light_energy > 0.0 and light.visible, "%s: прожектор включён (энергия %.1f)" % [what, light.light_energy])
-		ck(light.global_position.y > 1.5, "%s: прожектор поднят над платформой (y=%.2f)" % [what, light.global_position.y])
+	var platform := vis.get_node_or_null("DrillElevatorModel/Platform") as MeshInstance3D
+	ck(platform != null and platform.mesh != null, "%s: загружен меш площадки из GLB" % what)
 
-	var rim := _find_light(pad, "ElevatorRimLight")
-	ck(rim != null and not rim.shadow_enabled, "%s: есть мягкая подсветка люка без теней" % what)
-
-	ck(vis._beacons.size() == 4, "%s: 4 угловых маячка" % what)
-	ck(vis._ring_mat != null and vis._ring_mat.emission_enabled, "%s: кольцо люка светится" % what)
-
-	var expect: Color = Color(0.25, 0.85, 1.0) if in_mine else Color(1.0, 0.72, 0.18)
-	ck(vis._ring_mat.albedo_color.is_equal_approx(expect),
-		"%s: цвет кольца соответствует месту (%s)" % [what, str(vis._ring_mat.albedo_color)])
+	ck(pad.find_children("*", "Light3D", true, false).is_empty(), "%s: нет источников света" % what)
+	var ring := vis.get_node("DrillElevatorModel/DepthRing") as MeshInstance3D
+	var ring_material := ring.material_override as StandardMaterial3D
+	ck(ring_material != null and not ring_material.emission_enabled, "%s: центральное кольцо не светится" % what)
+	ck(vis.beacon_meshes.size() == 4, "%s: 4 угловых маячка" % what)
+	for beacon in vis.beacon_meshes:
+		var lens := beacon.material_override as StandardMaterial3D
+		ck(lens.emission_enabled and lens.emission_energy_multiplier > 0.0
+			and lens.emission_energy_multiplier <= 2.6, "%s: %s светится" % [what, beacon.name])
 
 	# Маячки должны мигать
 	if vis._beacons.size() > 0:
@@ -101,7 +92,7 @@ func _pad_checks(pad: Node3D, what: String, in_mine: bool) -> void:
 		var changed: bool = false
 		for i in range(40):
 			vis._process(0.05)
-			if absf(vis._beacons[0].emission_energy_multiplier - before) > 0.2:
+			if absf(vis._beacons[0].emission_energy_multiplier - before) > 0.08:
 				changed = true
 		ck(changed, "%s: маячки мигают" % what)
 

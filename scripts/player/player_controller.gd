@@ -5,6 +5,11 @@ const ThrowPlacement = preload("res://scripts/player/throw_placement.gd")
 @export var move_speed: float = 3.5
 @export var sprint_multiplier: float = 1.55
 @export var jump_velocity: float = 5.6
+var _jump_stamina_cost: float = 8.0
+var _jump_min_stamina_mult: float = 0.18
+var _jump_weight_start: float = 0.85
+var _jump_weight_min: float = 1.75
+var _jump_min_weight_mult: float = 0.18
 @export var gravity_force: float = 16.0
 @export var cam_rotate_speed: float = 5.5
 @export var cam_mouse_sensitivity: float = 0.005
@@ -329,7 +334,7 @@ func _timed_action_item() -> ItemData:
 func _sync_held_item_visual() -> void:
 	if _model_rig == null:
 		return
-	var use_action_item := _action_anim in [PlayerModelRig.ActionAnim.PATCH_SUIT, PlayerModelRig.ActionAnim.INJECT]
+	var use_action_item := _action_anim in [PlayerModelRig.ActionAnim.PATCH_SUIT, PlayerModelRig.ActionAnim.PATCH_TEAMMATE, PlayerModelRig.ActionAnim.INJECT]
 	var it := _timed_action_item() if use_action_item else _selected_item()
 	_model_rig.set_held_item(it if _is_holdable_item(it) else null, _flare_lit, _flare_time_left)
 
@@ -486,17 +491,8 @@ func _ready() -> void:
 	if spill_node:
 		_base_spill_energy = spill_node.light_energy
 
-	var old_body := _visuals.get_node_or_null("BodyMesh")
-	if old_body:
-		old_body.visible = false
-	var old_drill := _visuals.get_node_or_null("DrillMesh")
-	if old_drill:
-		old_drill.visible = false
-
-	_model_rig = PlayerModelRigGLB.new()
-	_model_rig.name = "PlayerModelRig"
+	_model_rig = $Visuals/PlayerModelRig as PlayerModelRigGLB
 	_model_rig.position = Vector3(0.0, -_get_half_height(), 0.0)
-	_visuals.add_child(_model_rig)
 	# Модель отбрасывает реальные тени от файеров/солнца и живёт на визуальном
 	# слое 2, чтобы контактная тень под ногами (cull_mask = 1) не затемняла ботинки.
 	_setup_player_shadow_layers(_model_rig)
@@ -519,6 +515,11 @@ func _apply_db_config() -> void:
 	var mov: Dictionary = db.get_rpg_section("movement")
 	move_speed = float(mov.get("move_speed", move_speed))
 	jump_velocity = float(mov.get("jump_velocity", jump_velocity))
+	_jump_stamina_cost = maxf(0.0, float(mov.get("jump_stamina_cost", _jump_stamina_cost)))
+	_jump_min_stamina_mult = clampf(float(mov.get("jump_min_stamina_velocity_mult", _jump_min_stamina_mult)), 0.0, 1.0)
+	_jump_weight_start = float(mov.get("jump_weight_start_ratio", _jump_weight_start))
+	_jump_weight_min = maxf(_jump_weight_start + 0.01, float(mov.get("jump_weight_min_ratio", _jump_weight_min)))
+	_jump_min_weight_mult = clampf(float(mov.get("jump_min_weight_velocity_mult", _jump_min_weight_mult)), 0.0, 1.0)
 	gravity_force = float(mov.get("gravity_force", gravity_force))
 	interact_distance = float(mov.get("interact_distance", interact_distance))
 	_walk_step_distance = maxf(0.1, float(mov.get("walk_step_distance", _walk_step_distance)))
@@ -731,8 +732,12 @@ func _get_buff_dur(key: String, fallback: float) -> float:
 # ═══════════════════════════════════════════════════════════════
 #  Универсальные действия применения предметов (с таймером на ходу)
 # ═══════════════════════════════════════════════════════════════
+func is_patching_teammate() -> bool:
+	return _action_anim == PlayerModelRig.ActionAnim.PATCH_TEAMMATE
+
+
 func get_network_patch_progress() -> float:
-	if _action_anim != PlayerModelRig.ActionAnim.PATCH_SUIT or _action_timer <= 0.0 or _action_duration <= 0.0:
+	if (_action_anim != PlayerModelRig.ActionAnim.PATCH_SUIT and not is_patching_teammate()) or _action_timer <= 0.0 or _action_duration <= 0.0:
 		return -1.0
 	return clampf(1.0 - _action_timer / _action_duration, 0.0, 1.0)
 
@@ -798,6 +803,10 @@ func _start_timed_action(
 
 
 func _cancel_timed_action(msg: String = "") -> void:
+	if is_patching_teammate():
+		Net.patch_help.cancel()
+		if _model_rig != null:
+			_model_rig.set_action_anim(PlayerModelRig.ActionAnim.NONE)
 	_action_timer = 0.0
 	_action_duration = 0.0
 	_action_label = ""
@@ -811,6 +820,9 @@ func _cancel_timed_action(msg: String = "") -> void:
 func _tick_timed_action(delta: float) -> void:
 	if _action_timer <= 0.0:
 		return
+	if is_patching_teammate() and not Net.patch_help.still_valid(self):
+		_cancel_timed_action(GameDB.t("PATCH_HELP_CANCEL"))
+		return
 	var previous_time := _action_timer
 	_action_timer -= delta
 	if _action_anim == PlayerModelRig.ActionAnim.INJECT:
@@ -821,6 +833,10 @@ func _tick_timed_action(delta: float) -> void:
 	var progress: float = clampf(1.0 - _action_timer / maxf(_action_duration, 0.01), 0.0, 1.0)
 	action_progress.emit(progress, _action_label)
 	if _action_timer <= 0.0:
+		if is_patching_teammate():
+			Net.patch_help.finish(self)
+			_cancel_timed_action()
+			return
 		var data: Dictionary = _action_data.duplicate()
 		_cancel_timed_action()
 		_complete_timed_action(data)
@@ -846,7 +862,8 @@ func _complete_timed_action(data: Dictionary) -> void:
 				survival.patch_breach()
 				if SoundManager.instance != null:
 					SoundManager.instance.play_2d("patch_apply", -5.0, 0.05, 120)
-				status_message.emit("Пробоина заклеена!", 1.8)
+				var seconds: int = ceili(survival.get_patch_duration())
+				status_message.emit(GameDB.t("HUD_PATCH_APPLIED") % [seconds / 60, seconds % 60], 1.8)
 			else:
 				status_message.emit("Нет пробоин для ремонта", 1.2)
 		"ration":
@@ -1091,6 +1108,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 		if event.physical_keycode == KEY_E:
+			if not Net.is_offline() and not is_inventory_open and not build_mode_active and _action_timer <= 0.0:
+				var selected := _selected_item()
+				if selected != null and selected.id == "patch_kit":
+					Net.patch_help.start(self)
+					get_viewport().set_input_as_handled()
+					return
 			if not _pointer_blocks_world_click() and _action_timer <= 0.0 and _is_flare_selected() and not _flare_lit:
 				_light_held_flare()
 				get_viewport().set_input_as_handled()
@@ -1204,7 +1227,15 @@ func _physics_process(delta: float) -> void:
 	if not is_on_floor():
 		velocity.y -= gravity_force * delta
 	elif not is_inventory_open and Input.is_action_just_pressed("move_jump"):
-		velocity.y = jump_velocity
+		var stamina_ratio: float = 1.0
+		if survival != null:
+			stamina_ratio = clampf(survival.stamina / maxf(survival.max_stamina, 1.0), 0.0, 1.0)
+		var stamina_mult: float = lerpf(_jump_min_stamina_mult, 1.0, stamina_ratio)
+		var weight_t: float = inverse_lerp(_jump_weight_start, _jump_weight_min, _weight_ratio())
+		var weight_mult: float = lerpf(1.0, _jump_min_weight_mult, clampf(weight_t, 0.0, 1.0))
+		velocity.y = jump_velocity * stamina_mult * weight_mult
+		if survival != null:
+			survival.consume_stamina(_jump_stamina_cost)
 		_jump_throw_active = true
 	velocity.y = clampf(velocity.y, -40.0, jump_velocity)
 	var input_dir: Vector2 = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
@@ -1341,6 +1372,8 @@ func _physics_process(delta: float) -> void:
 
 	_update_world_hover()
 	var target_point: Vector3 = _get_target_point()
+	if is_patching_teammate() and is_instance_valid(_action_data.get("target")):
+		target_point = _action_data.target.global_position
 	if target_point != Vector3.ZERO:
 		_rotate_visuals_toward(target_point, delta)
 

@@ -23,7 +23,7 @@ func _build_visuals() -> void:
 	col.position = Vector3(0.0, 0.125, 0.0)
 	add_child(col)
 
-	# Индустриальная площадка бур-лифта + стартовое освещение островка света
+	# Индустриальная площадка бур-лифта
 	var vis := ElevatorPadVisuals.new()
 	vis.name = "PadVisuals"
 	vis.setup(true)

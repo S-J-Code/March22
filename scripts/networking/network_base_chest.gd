@@ -89,7 +89,8 @@ func transaction_requested(main, peer_id: int, operation: Dictionary, request_id
 			accepted = bool(changed_station.call("reload_filter", null, main.base_world.chest))
 			reason = "filter_full_or_missing"
 	elif operation.get("type", "") == "workbench_craft":
-		var recipe: Dictionary = CraftRecipes.get_recipe(str(operation.get("recipe_id", "")))
+		var recipe_id: String = str(operation.get("recipe_id", ""))
+		var recipe: Dictionary = {"ingredients": CraftRecipes.get_suit_repair_ingredients()} if recipe_id == CraftRecipes.SUIT_REPAIR_ID else CraftRecipes.get_recipe(recipe_id)
 		var cost: Dictionary = RESOURCE_PAYMENT.cost(recipe)
 		var personal: Variant = operation.get("personal", null)
 		var station: BaseStation = null

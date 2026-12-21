@@ -13,18 +13,21 @@ static func _db() -> Variant:
 const MAX_SUIT_REPAIR_RATIO_PER_STEP: float = 0.25
 
 
+const SUIT_REPAIR_ID: String = "suit_repair"
+
+
 static func get_suit_repair_ratio_per_step() -> float:
 	var db: Variant = _db()
 	if db == null:
 		return MAX_SUIT_REPAIR_RATIO_PER_STEP
-	var recipe: Dictionary = db.recipes_db.get("suit_repair", {})
+	var recipe: Dictionary = db.recipes_db.get(SUIT_REPAIR_ID, {})
 	return clampf(float(recipe.get("integrity_ratio_per_step", MAX_SUIT_REPAIR_RATIO_PER_STEP)), 0.0, MAX_SUIT_REPAIR_RATIO_PER_STEP)
 
 
 static func get_suit_repair_ingredients() -> Array[Dictionary]:
 	var db: Variant = _db()
 	if db != null:
-		var raw: Variant = db.recipes_db.get("suit_repair", {}).get("ingredients", [])
+		var raw: Variant = db.recipes_db.get(SUIT_REPAIR_ID, {}).get("ingredients", [])
 		if raw is Array and not (raw as Array).is_empty():
 			var out: Array[Dictionary] = []
 			for ing in (raw as Array):

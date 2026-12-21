@@ -1,5 +1,5 @@
-extends SceneTree
-# Запуск: godot --headless --script res://tests/patch_anim_check.gd
+extends Node
+# Запуск: godot --headless res://tests/patch_anim_check.tscn
 
 var fails: int = 0
 
@@ -10,13 +10,13 @@ func ck(condition: bool, label: String) -> void:
 		push_error(label)
 
 
-func _initialize() -> void:
-	await process_frame
+func _ready() -> void:
+	await get_tree().process_frame
 	await _check_action(PlayerModelRig.new(), false)
 	await _check_action(PlayerModelRigGLB.new(), false)
 	await _check_action(PlayerModelRigGLB.new(), true)
 	print("patch_anim_check fails=", fails)
-	quit(fails)
+	get_tree().quit(fails)
 
 
 func _free_palm(rig: PlayerModelRig, left: bool) -> Vector3:
@@ -30,8 +30,8 @@ func _free_palm(rig: PlayerModelRig, left: bool) -> Vector3:
 
 
 func _check_action(rig: PlayerModelRig, left: bool) -> void:
-	root.add_child(rig)
-	await process_frame
+	add_child(rig)
+	await get_tree().process_frame
 	if rig is PlayerModelRigGLB:
 		if not rig.is_glb:
 			ck(false, "Не загрузилась модель игрока")
@@ -48,7 +48,7 @@ func _check_action(rig: PlayerModelRig, left: bool) -> void:
 		rig.set_action_anim(PlayerModelRig.ActionAnim.PATCH_SUIT, i / 100.0)
 		rig.set_equipped_tool(PlayerModelRig.EquippedTool.PICKAXE)
 		rig.update_animation_v2(0.04, Vector3.ZERO, Vector3.FORWARD, false, true, 0.0)
-		await process_frame
+		await get_tree().process_frame
 		ck(rig._held_item_node.visible and not rig._pickaxe_node.visible, "Комплект виден весь ремонт")
 		ck(not applied or rig._patch_stuck.visible, "Заплатка остаётся до завершения")
 		applied = rig._patch_stuck.visible
@@ -70,6 +70,13 @@ func _check_action(rig: PlayerModelRig, left: bool) -> void:
 	rig.set_action_anim(PlayerModelRig.ActionAnim.NONE)
 	ck(rig._pickaxe_node.visible and not rig._held_item_node.visible, "Инструмент возвращён")
 	ck(not rig._patch_stuck.visible, "Заплатка скрыта после ремонта")
+	rig.set_action_anim(PlayerModelRig.ActionAnim.PATCH_TEAMMATE, 0.64)
+	for i in 12:
+		rig.update_animation_v2(0.05, Vector3.ZERO, Vector3.FORWARD, false, true, 0.0)
+		await get_tree().process_frame
+	var reach_z: float = _free_palm(rig, left).z
+	ck(reach_z < -0.35, "Рука вытянута к напарнику, z=%.3f" % reach_z)
+	ck(not rig._patch_stuck.visible, "При помощи заплатка не появляется на своей груди")
 	rig.set_action_anim(PlayerModelRig.ActionAnim.PATCH_SUIT, 0.7)
 	rig.update_animation_v2(0.05, Vector3.ZERO, Vector3.FORWARD, false, true, 0.0)
 	rig.set_action_anim(PlayerModelRig.ActionAnim.NONE)

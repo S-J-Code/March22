@@ -60,6 +60,8 @@ func show_world_hint(title: String, sub_text: String, icon_symbol: String) -> vo
 	_icon_lbl.text = icon_symbol
 	_icon_lbl.visible = not icon_symbol.is_empty()
 	_hover_panel.visible = true
+	# PanelContainer сохраняет прежний размер при смене текста.
+	_hover_panel.reset_size()
 	_hover_panel.global_position = get_global_mouse_position() + Vector2(18, -12)
 
 

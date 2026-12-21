@@ -23,6 +23,7 @@ signal return_to_base_requested(player: Node3D)
 
 var world_seed: int = 0
 var resonance: int = 0
+var generation_resonance: int = 0
 var return_gate: PerimeterGate = null
 var chunk_manager: SurfaceChunkManager = null
 var anomaly_spawner: SurfaceAnomalySpawner = null
@@ -46,9 +47,10 @@ static func fall_impact(drop: float) -> Dictionary:
 	return {"damage": dmg, "breach_chance": chance}
 
 
-func configure(p_seed: int, p_resonance: int = 0) -> void:
+func configure(p_seed: int, p_resonance: int = 0, p_generation_resonance: int = -1) -> void:
 	world_seed = p_seed
 	resonance = p_resonance
+	generation_resonance = p_resonance if p_generation_resonance < 0 else p_generation_resonance
 
 
 func _ready() -> void:
@@ -126,13 +128,13 @@ func ground_height_at(x: float, z: float) -> float:
 func _build_terrain() -> void:
 	chunk_manager = SurfaceChunkManager.new()
 	chunk_manager.name = "SurfaceChunks"
-	chunk_manager.configure(world_seed, resonance)
+	chunk_manager.configure(world_seed, generation_resonance)
 	add_child(chunk_manager)
 
 	# Фаза 4: аномалии и обломки капсул живут строго в активных чанках.
 	anomaly_spawner = SurfaceAnomalySpawner.new()
 	anomaly_spawner.name = "SurfaceAnomalies"
-	anomaly_spawner.configure(world_seed, resonance, chunk_manager.params, save_manager)
+	anomaly_spawner.configure(world_seed, generation_resonance, chunk_manager.params, save_manager)
 	add_child(anomaly_spawner)
 
 

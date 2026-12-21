@@ -57,6 +57,29 @@ var _slot_meta_labels: Array[Label] = []
 var _slot_key_labels: Array[Label] = []
 var _slot_frames: Array[Panel] = []
 var _root: Control
+var _bottom_hotbar_zone: Control
+var _stamina_zone: Control
+var _entity_gauges: EntityGauges
+var _canister_zone: Control
+var _bottom_layout_pending: bool = false
+
+func _queue_bottom_layout() -> void:
+	if _bottom_layout_pending:
+		return
+	_bottom_layout_pending = true
+	call_deferred("_layout_bottom_zones")
+
+func _layout_bottom_zones() -> void:
+	_bottom_layout_pending = false
+	if not is_instance_valid(_root) or not is_instance_valid(_bottom_hotbar_zone) \
+			or not is_instance_valid(_stamina_zone) or not is_instance_valid(_canister_zone):
+		return
+	var bar_left: float = _bottom_hotbar_zone.position.x
+	var bar_right: float = bar_left + _bottom_hotbar_zone.size.x
+	var left_pos: float = (bar_left - _stamina_zone.size.x) * 0.5
+	var right_pos: float = (bar_right + _root.size.x - _canister_zone.size.x) * 0.5
+	_stamina_zone.position.x = clampf(left_pos, 0.0, maxf(0.0, _root.size.x - _stamina_zone.size.x))
+	_canister_zone.position.x = clampf(right_pos, 0.0, maxf(0.0, _root.size.x - _canister_zone.size.x))
 
 var _o2_bar: ProgressBar
 var _integrity_bar: ProgressBar
@@ -332,6 +355,7 @@ func _ready() -> void:
 	zone_b.add_theme_constant_override("margin_bottom", 16)
 	zone_b.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(zone_b)
+	_bottom_hotbar_zone = zone_b
 
 	var vb_b := VBoxContainer.new()
 	vb_b.alignment = BoxContainer.ALIGNMENT_END
@@ -356,15 +380,15 @@ func _ready() -> void:
 	_cast_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vb_b.add_child(_cast_bar)
 
-	# Выносливость — отдельная зона в левом нижнем углу.
+	# Выносливость размещается между левым краем и хотбаром.
 	var zone_stamina := MarginContainer.new()
 	zone_stamina.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
 	zone_stamina.grow_horizontal = Control.GROW_DIRECTION_END
 	zone_stamina.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	zone_stamina.add_theme_constant_override("margin_left", 16)
 	zone_stamina.add_theme_constant_override("margin_bottom", 16)
 	zone_stamina.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(zone_stamina)
+	_stamina_zone = zone_stamina
 
 	var sta_row := VBoxContainer.new()
 	sta_row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -393,6 +417,9 @@ func _ready() -> void:
 	sta_row.add_child(_sta_bar)
 	_sta_bar.add_child(_sta_label)
 	_sta_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_entity_gauges = EntityGauges.new()
+	_entity_gauges.custom_minimum_size.x = STAMINA_BAR_WIDTH
+	sta_row.add_child(_entity_gauges)
 
 	# Бейдж скрытности: виден, пока игрок крадётся на Ctrl («(ТЬМА)» — с погашенным фонарём).
 	_sneak_badge = Label.new()
@@ -527,10 +554,10 @@ func _ready() -> void:
 	zone_c.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	zone_c.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	zone_c.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	zone_c.add_theme_constant_override("margin_right", 16)
 	zone_c.add_theme_constant_override("margin_bottom", 16)
 	zone_c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(zone_c)
+	_canister_zone = zone_c
 
 	var panel_c := PanelContainer.new()
 	panel_c.custom_minimum_size = Vector2(225, 0)
@@ -558,10 +585,21 @@ func _ready() -> void:
 	var slag_row: Array = _make_canister_row(vb_c, "slag_canister", Color("f5a04c"))
 	_slag_bar = slag_row[0] as ProgressBar
 	_slag_label = slag_row[1] as Label
+	_root.resized.connect(_queue_bottom_layout)
+	zone_b.resized.connect(_queue_bottom_layout)
+	zone_stamina.resized.connect(_queue_bottom_layout)
+	zone_c.resized.connect(_queue_bottom_layout)
+	_queue_bottom_layout()
 
 
 # Один кадр настоящей модели игрока, затем только статическая 2D-текстура.
 static var _portrait_cache: ImageTexture
+
+
+func update_entity_gauges(power: int, stage: int, attention: int, paused: bool) -> void:
+	if _entity_gauges != null:
+		var animate := survival == null or survival.oxygen > 0.0
+		_entity_gauges.update_values(power, stage, attention, paused, animate)
 
 
 func _bake_player_portrait(target: TextureRect) -> void:
@@ -1039,6 +1077,8 @@ func _flush_survival_hud() -> void:
 
 
 func _do_refresh_survival_hud() -> void:
+	if _entity_gauges != null and survival != null:
+		_entity_gauges.set_suffocating(survival.oxygen <= 0.0 and not survival.safe_zone)
 	if not _gameplay_active or not survival:
 		return
 	var o2_pct: float = survival.oxygen / maxf(survival.max_oxygen, 1.0)

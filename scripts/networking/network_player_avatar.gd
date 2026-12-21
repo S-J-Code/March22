@@ -1,14 +1,13 @@
 extends Node3D
 ## Визуальный сетевой персонаж без локального управления и игровой симуляции.
 
-# Центр сетевой позиции совпадает с центром капсулы player.tscn высотой 1,6 м.
-const CAPSULE_HALF_HEIGHT: float = 0.8
-
 @onready var visuals: Node3D = $Visuals
 @onready var flashlight: SpotLight3D = $Visuals/Flashlight
 @onready var flashlight_spill: SpotLight3D = $Visuals/FlashlightSpill
+@onready var model_rig: PlayerModelRig = $Visuals/RemoteModelRig
+# Сетевая позиция задаёт центр капсулы. Смещение к подошвам задано в сцене.
+@onready var _rig_rest_position: Vector3 = model_rig.position
 
-var model_rig: PlayerModelRig
 var _remote_patch_item: ItemData
 var _leak_particles: GPUParticles3D
 var peer_id: int = 0
@@ -23,6 +22,7 @@ var target_sneaking: bool = false
 var target_pistol_battery_present: bool = false
 var has_network_pose: bool = false
 var is_network_dead: bool = false
+var has_open_breach: bool = false
 var _network_audio_loops: Dictionary = {}
 var _flashlight_reference_energy: float = 1.0
 
@@ -95,11 +95,6 @@ func _ready() -> void:
 	_hide_until_mine_cull()
 	_leak_particles = preload("res://scripts/player/suit_leak_vfx.gd").create()
 	visuals.add_child(_leak_particles)
-	model_rig = PlayerModelRigGLB.new()
-	model_rig.name = "RemoteModelRig"
-	# Match the local PlayerModelRig origin: CharacterBody3D is centered on its capsule.
-	model_rig.position = Vector3(0.0, -CAPSULE_HALF_HEIGHT, 0.0)
-	visuals.add_child(model_rig)
 	_flashlight_reference_energy = flashlight.light_energy
 	model_rig.set_suit_powered(target_suit_powered)
 	model_rig.sync_headlamp(flashlight, _flashlight_reference_energy)
@@ -107,7 +102,7 @@ func _ready() -> void:
 var _motion := preload("res://scripts/networking/net_motion_buffer.gd").new()
 
 
-func apply_network_pose(world_position: Vector3, yaw: float, flashlight_on: bool = true, moving: bool = false, equipped_tool: int = PlayerModelRig.EquippedTool.NONE, sneaking: bool = false, pistol_battery_present: bool = false, has_ore_canister: bool = false, ore_fill_ratio: float = 0.0, has_slag_canister: bool = false, slag_fill_ratio: float = 0.0, has_backpack: bool = false, stamp: int = -1, suit_powered: bool = false, patch_progress: float = -1.0, suit_leaking: bool = false) -> void:
+func apply_network_pose(world_position: Vector3, yaw: float, flashlight_on: bool = true, moving: bool = false, equipped_tool: int = PlayerModelRig.EquippedTool.NONE, sneaking: bool = false, pistol_battery_present: bool = false, has_ore_canister: bool = false, ore_fill_ratio: float = 0.0, has_slag_canister: bool = false, slag_fill_ratio: float = 0.0, has_backpack: bool = false, stamp: int = -1, suit_powered: bool = false, patch_progress: float = -1.0, suit_leaking: bool = false, helping: bool = false) -> void:
 	if is_network_dead:
 		return
 	if stamp < 0:
@@ -122,6 +117,7 @@ func apply_network_pose(world_position: Vector3, yaw: float, flashlight_on: bool
 	target_flashlight_on = flashlight_on
 	target_equipped_tool = equipped_tool
 	target_sneaking = sneaking
+	has_open_breach = suit_leaking
 	target_pistol_battery_present = pistol_battery_present
 	if _leak_particles != null and _leak_particles.emitting != suit_leaking:
 		_leak_particles.emitting = suit_leaking
@@ -134,7 +130,7 @@ func apply_network_pose(world_position: Vector3, yaw: float, flashlight_on: bool
 		if is_finite(patch_progress) and patch_progress >= 0.0 and patch_progress <= 1.0:
 			if _remote_patch_item == null:
 				_remote_patch_item = GameDB.make_item_data("patch_kit")
-			model_rig.set_action_anim(PlayerModelRig.ActionAnim.PATCH_SUIT, patch_progress)
+			model_rig.set_action_anim(PlayerModelRig.ActionAnim.PATCH_TEAMMATE if helping else PlayerModelRig.ActionAnim.PATCH_SUIT, patch_progress)
 			model_rig.set_held_item(_remote_patch_item)
 		else:
 			model_rig.set_held_item(null)
@@ -190,6 +186,7 @@ func apply_network_death(death_position: Vector3) -> void:
 		_leak_particles.emitting = false
 	_motion.clear()
 	is_network_dead = true
+	has_open_breach = false
 	velocity = Vector3.ZERO
 	target_position = death_position
 	global_position = death_position
@@ -218,7 +215,7 @@ func apply_network_revive(world_position: Vector3, yaw: float = 0.0) -> void:
 	visuals.rotation = Vector3(0.0, yaw, 0.0)
 	if model_rig != null:
 		model_rig.reset_death_pose()
-		model_rig.position = Vector3(0.0, -CAPSULE_HALF_HEIGHT, 0.0)
+		model_rig.position = _rig_rest_position
 		model_rig.set_suit_powered(target_suit_powered)
 		model_rig.set_equipped_tool(target_equipped_tool as PlayerModelRig.EquippedTool)
 		model_rig.set_pistol_battery_visible(target_pistol_battery_present)

@@ -386,6 +386,9 @@ func _get_drag_data(_at_position: Vector2) -> Variant:
 static func make_item_drag_preview(item: ItemData) -> Control:
 	var preview := Control.new()
 	preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Превью должно оставаться поверх окон при изменении порядка их отрисовки.
+	preview.z_as_relative = false
+	preview.z_index = RenderingServer.CANVAS_ITEM_Z_MAX
 	var baked: Texture2D = ItemIconBaker.get_icon(item.id)
 	if baked != null:
 		var image := TextureRect.new()

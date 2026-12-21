@@ -34,8 +34,10 @@ func _run() -> void:
 		oxygen.reservoir_o2 = 0.0
 		game.base_world.spawn_built_entry({"bp_id": "bp_ration_fab", "x": 2.0, "z": -2.0, "rot_steps": 0})
 		game.base_world.spawn_built_entry({"bp_id": "bp_chest", "x": 3.0, "z": -2.0, "rot_steps": 0})
+		game.base_world.chest.set_loot_slot(15, {"item": GameDB.make_item_data("ore_korit"), "count": 4, "meta": {}})
+		game.base_world.chest.set_loot_slot(16, {"item": GameDB.make_item_data("ore_korit"), "count": 2, "meta": {}})
 		game.base_world.chest.set_loot_slot(17, {"item": GameDB.make_item_data("ore_korit"), "count": 1, "meta": {}})
-		game.base_world.chest.set_loot_slot(18, {"item": GameDB.make_item_data("ore_lumit"), "count": 1, "meta": {}})
+		game.base_world.chest.set_loot_slot(18, {"item": GameDB.make_item_data("ore_lumit"), "count": 2, "meta": {}})
 		game.save_manager.capture_base_stations(game.base_world)
 		print("CHEST HOST READY")
 		await get_tree().create_timer(25.0).timeout
@@ -153,8 +155,11 @@ func _run() -> void:
 		for index in range(slots.size()):
 			slots[index] = inventory._empty_slot()
 	var ore: ItemData = GameDB.make_item_data("ore_vyaznik")
-	game.player.global_position = game.base_world.workbench.global_position
-	await get_tree().create_timer(0.4).timeout
+	for frame in range(180):
+		if not game._is_transitioning:
+			break
+		await get_tree().process_frame
+	await _approach(game.base_world.workbench.global_position + Vector3(1.5, 0.8, 0.0))
 	for outcome in ["accepted", "stale", "missing_resources"]:
 		var craft_accepted: bool = outcome == "accepted"
 		inventory.consume_item_id("ore_vyaznik", inventory.count_item_id("ore_vyaznik"))
@@ -164,7 +169,7 @@ func _run() -> void:
 			"type": "workbench_craft", "recipe_id": "craft_flares",
 			"station_key": game.base_world.workbench.network_station_key,
 			"revision": -1 if outcome == "stale" else Net.base_chest_revision,
-			"personal": {"ore_vyaznik": 1 if outcome == "missing_resources" else 2},
+			"personal": {"ore_vyaznik": 1},
 		})
 		if craft_id <= 0:
 			_fail("craft request")
@@ -175,7 +180,7 @@ func _run() -> void:
 			await get_tree().create_timer(0.025).timeout
 		if not Net.get_unresolved_base_chest_transactions().is_empty() \
 				or inventory.count_item_id("flare") != before_flares + (4 if craft_accepted else 0) \
-				or inventory.count_item_id("ore_vyaznik") != (0 if craft_accepted else 2) \
+				or inventory.count_item_id("ore_vyaznik") != (1 if craft_accepted else 2) \
 				or int(chest.get_loot_slot(18).get("count", 0)) != 0:
 			_fail("craft %s (pending %d, flares %d, vyaznik %d, shared lumit %d)" % [
 				outcome, Net.get_unresolved_base_chest_transactions().size(),
@@ -184,6 +189,8 @@ func _run() -> void:
 			])
 			return
 	var bench: BaseStationsImpl.WorkbenchStation = game.base_world.workbench
+	if not await _check_suit_repair(bench, inventory, chest):
+		return
 	var queue_before: int = bench.dew_queue
 	Net.request_base_station_action(bench.network_station_key, "collect_dew")
 	for frame in range(120):
@@ -194,8 +201,7 @@ func _run() -> void:
 		_fail("host dew queue and replicated progress")
 		return
 	var oxygen: BaseStationsImpl.OxygenGeneratorStation = game.base_world.o2_gen
-	game.player.global_position = oxygen.global_position
-	await get_tree().create_timer(0.4).timeout
+	await _approach(oxygen.global_position + Vector3(0.0, 0.8, 1.5))
 	var tank: ItemData = GameDB.make_item_data("o2_tank")
 	inventory.set_slot_direct("belt", 0, {"item": tank, "count": 1, "meta": {}})
 	var deposit: int = Net.request_base_chest_transaction({
@@ -246,8 +252,7 @@ func _run() -> void:
 		_fail("equipped tank refill")
 		return
 	var ration: BaseStationsImpl.RationFabricatorStation = game.base_world.ration_fab
-	game.player.global_position = ration.global_position
-	await get_tree().create_timer(0.4).timeout
+	await _approach(ration.global_position + Vector3(0.0, 0.8, 1.5))
 	var ration_id: int = Net.request_base_chest_transaction({
 		"type": "station_ration", "station_key": ration.network_station_key,
 		"revision": Net.base_chest_revision, "recipe_id": "water_condense",
@@ -296,8 +301,7 @@ func _run() -> void:
 		return
 	var build_pos := Vector3(12.0, 0.0, -2.0)
 	var before_build: int = game.base_world.built_entries.size()
-	game.player.global_position = build_pos + Vector3(0.0, 1.0, 2.0)
-	await get_tree().create_timer(0.4).timeout
+	await _approach(build_pos + Vector3(0.0, 0.8, 2.0))
 	Net.request_base_construction("bp_solar_array", build_pos, 0)
 	for frame in range(180):
 		if game.base_world.built_entries.size() == before_build + 1:
@@ -310,6 +314,77 @@ func _run() -> void:
 		return
 	print("NETWORK CHEST, CRAFT AND STATIONS PASS")
 	get_tree().quit()
+
+
+# Телепорт между станками отбрасывается проверкой скорости гостя на хосте.
+func _approach(target: Vector3) -> void:
+	var start: Vector3 = game.player.global_position
+	var steps: int = maxi(1, ceili(start.distance_to(target) / 0.5))
+	for i in range(1, steps + 1):
+		game.player.global_position = start.lerp(target, float(i) / steps)
+		await get_tree().create_timer(0.08).timeout
+	await get_tree().create_timer(0.2).timeout
+
+
+func _press_service(window: WorkbenchWindowUI, key: String) -> bool:
+	for button: Button in window._repair_list.find_children("*", "Button", true, false):
+		if button.text == GameDB.t(key) and not button.disabled:
+			button.pressed.emit()
+			return true
+	return false
+
+
+func _check_suit_repair(bench: BaseStationsImpl.WorkbenchStation, inventory: InventoryComponent, chest: BaseStationsImpl.BaseChest) -> bool:
+	var suit: SuitSurvivalComponent = game.player.survival
+	var window: WorkbenchWindowUI = game.workbench_window
+	for slots in [inventory.backpack_slots, inventory.belt_slots, inventory.chest_slots]:
+		for index in range(slots.size()):
+			slots[index] = inventory._empty_slot()
+	suit.integrity = 0.0
+	suit.breaches = 2
+	suit.patch_breach()
+	bench.interact(game.player)
+	if not window.visible or window._survival != suit:
+		_fail("client workbench interaction")
+		return false
+	if not _press_service(window, "WB_SEAL"):
+		_fail("client seal button")
+		return false
+	if suit.breaches != 0 or not suit.patch_seconds_left.is_empty() or suit.integrity != 0.0 or not Net.get_unresolved_base_chest_transactions().is_empty():
+		_fail("free client sealing")
+		return false
+	suit.breaches = 1
+	suit.patch_breach()
+	inventory.add_item(GameDB.make_item_data("mite_chitin"), 1)
+	inventory.add_item(GameDB.make_item_data("ore_vyaznik"), 1)
+	for stale in [true, false]:
+		var revision: int = Net.base_chest_revision
+		if stale:
+			Net.base_chest_revision = -1
+		window.refresh()
+		await get_tree().process_frame
+		if not _press_service(window, "WB_SUIT_REPAIR"):
+			_fail("client repair button")
+			return false
+		Net.base_chest_revision = revision
+		window._on_repair_suit()
+		if not window._repair_pending() or inventory.count_item_id("mite_chitin") != 0 or suit.integrity != 0.0:
+			_fail("repair reservation")
+			return false
+		for frame in range(240):
+			if not window._repair_pending():
+				break
+			await get_tree().create_timer(0.025).timeout
+		var expected: float = 0.0 if stale else suit.max_integrity * CraftRecipes.get_suit_repair_ratio_per_step()
+		if window._repair_pending() or not is_equal_approx(suit.integrity, expected) or suit.patch_seconds_left.size() != 1 \
+				or inventory.count_item_id("mite_chitin") != (1 if stale else 0) or inventory.count_item_id("ore_vyaznik") != (1 if stale else 0) \
+				or int(chest.get_loot_slot(16).get("count", 0)) != (2 if stale else 0):
+			_fail("repair result stale=%s integrity=%s" % [stale, suit.integrity])
+			return false
+	window.close_window()
+	game.character_window.close_window()
+	print("CLIENT SUIT REPAIR PASS")
+	return true
 
 
 func _fail(reason: String) -> void:

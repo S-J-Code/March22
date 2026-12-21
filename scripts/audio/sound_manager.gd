@@ -223,6 +223,23 @@ func _preload_sfx() -> void:
 					_streams[sid] = st
 					break
 	_scan_sfx_tree()
+	var wake := AudioStreamRandomizer.new()
+	for path: String in GameDB.entity_db.get("wake_sounds", []):
+		if ResourceLoader.exists(path, "AudioStream"):
+			var stream := load(path) as AudioStream
+			if stream != null:
+				wake.add_stream(-1, stream)
+	if wake.streams_count > 0:
+		_streams["ent_pod_wake"] = wake
+	var entity_series := _collect_series(SFX_DIR + "/entity_events")
+	for id: String in ["ent_wall_reply", "ent_gravel_flow", "ent_backfill_stop"]:
+		var variants := AudioStreamRandomizer.new()
+		variants.playback_mode = AudioStreamRandomizer.PLAYBACK_RANDOM_NO_REPEATS
+		for path: String in entity_series.get(id, []):
+			if ResourceLoader.exists(path, "AudioStream"):
+				variants.add_stream(-1, load(path) as AudioStream)
+		if variants.streams_count > 0:
+			_streams[id] = variants
 
 
 # Рекурсивный обход res://assets/sfx: серии <id>_01.wav .. <id>_NN.wav собираются
@@ -301,7 +318,8 @@ func _scan_dir(dir_path: String, acc: Dictionary) -> void:
 		entry = dir.get_next()
 	dir.list_dir_end()
 	for sub in subdirs:
-		_scan_dir(dir_path + "/" + str(sub), acc)
+		if dir_path != SFX_DIR or str(sub) != "entity_events":
+			_scan_dir(dir_path + "/" + str(sub), acc)
 	for file_entry in files:
 		var name: String = str(file_entry)
 		if not name.ends_with(".wav") or name.ends_with(".import"):

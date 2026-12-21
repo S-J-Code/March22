@@ -24,6 +24,7 @@ const LOOT_SLOT_COUNT: int = 8
 @export var center_offset: float = 0.35
 @export var spawn_height: float = 0.1
 @export var xp_reward: int = 25
+var mine_ring_multiplier := 1.0
 @export var death_sound_id: String = ""
 
 @export var leash_range: float = 22.0
@@ -208,6 +209,12 @@ func _ready() -> void:
 		return
 
 	_apply_db_config()
+	health.max_health *= mine_ring_multiplier
+	health.health = health.max_health
+	if attack is MeleeAttackComponent:
+		var melee := attack as MeleeAttackComponent
+		melee.integrity_damage *= mine_ring_multiplier
+		melee.breach_chance = clampf(melee.breach_chance * mine_ring_multiplier, 0.0, 1.0)
 	_wire_components()
 	_attach_audio_components()
 

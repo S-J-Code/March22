@@ -109,7 +109,13 @@ var _is_player_dead: bool = false
 var _death_report_pending: bool = false
 var _network_death_owner_ready: bool = false
 var _pending_death_pos: Vector3 = Vector3.ZERO
+var _death_respawn_with_tank: bool = true
 var _pending_wake_fx: bool = false
+var _pending_entity_wake: bool = false
+const ENTITY_DIRECTOR = preload("res://scripts/world/entity_director.gd")
+var _entity_director := ENTITY_DIRECTOR.new()
+var _entity_gravel_voice: AudioStreamPlayer3D
+var _entity_gravel_serial: int = 0
 
 # ── Активная локация ──
 enum Location { BASE, SURFACE, MINE }
@@ -135,6 +141,8 @@ var talents := preload("res://scripts/player/talent_session.gd").new()
 
 
 func _ready() -> void:
+	add_to_group("entity_noise_listener")
+	Net.entity_episode_received.connect(_play_entity_episode)
 	GraphicsSettings.apply_viewport(get_viewport())
 	if player == null:
 		return
@@ -182,6 +190,7 @@ func _ready() -> void:
 	Net.player_death_report_received.connect(_on_network_player_death_report_received)
 	Net.player_death_confirmed.connect(_on_network_player_death_confirmed)
 	Net.player_death_owner_committed.connect(_on_network_player_death_owner_committed)
+	Net.entity_state_received.connect(_apply_entity_view)
 	Net.player_death_report_rejected.connect(_on_network_player_death_report_rejected)
 	Net.enemy_spawn_received.connect(_on_network_enemy_spawn_received)
 	Net.enemy_despawn_received.connect(_on_network_enemy_despawn_received)
@@ -587,6 +596,8 @@ func _set_gameplay_active(active: bool) -> void:
 		player.visible = active
 	if hotbar != null:
 		hotbar.set_gameplay_active(active)
+		if active:
+			_refresh_entity_hud()
 	if top_buff_bar != null:
 		top_buff_bar.visible = active
 		top_buff_bar.process_mode = Node.PROCESS_MODE_INHERIT if active else Node.PROCESS_MODE_DISABLED
@@ -605,7 +616,7 @@ func _on_personal_effects_changed(_effects: Dictionary) -> void:
 
 
 func _submit_guest_profile() -> void:
-	if not _session_active or not Net.is_client() or player == null or player.inventory == null \
+	if not _session_active or not Net.is_client() or _death_report_pending or player == null or player.inventory == null \
 			or player.stats == null or player.survival == null or (_is_player_dead and not _network_death_owner_ready):
 		return
 	var world_id: String = Net.client_chest_world_id
@@ -621,13 +632,16 @@ func _submit_guest_profile() -> void:
 	var profile: Dictionary = {}
 	for field: String in SaveManager.PROFILE_FIELDS:
 		profile[field] = save_manager.player_profile[field]
-	Net.submit_guest_profile(profile)
+	Net.submit_guest_profile(profile, str(save_manager.player_profile.get("entity_death_id", "")))
 
 
 func _on_guest_profile_received(world_id: String, uuid: String, profile: Dictionary) -> void:
 	if not _session_active or Net.mode != Net.MODE_HOST or save_manager.data.get("world_id", "") != world_id:
 		return
 	var previous: Dictionary = save_manager.guest_profiles.get(uuid, {})
+	var death_receipt := str(previous.get("entity_death_id", ""))
+	if str(profile.get("entity_death_id", "")) != death_receipt:
+		return
 	var confirmed: Dictionary = previous.get("player_stats", {})
 	var receipt := str(confirmed.get("last_craft", ""))
 	if not receipt.is_empty() and str(profile.get("player_stats", {}).get("last_craft", "")) != receipt:
@@ -646,6 +660,8 @@ func _on_guest_profile_received(world_id: String, uuid: String, profile: Diction
 func _checkpoint_client_inventory_at_safe_point() -> void:
 	if Net.mode != Net.MODE_CLIENT or _applying_client_chest_recovery or save_manager == null or player == null or player.inventory == null:
 		return
+	if _death_report_pending or (_is_player_dead and not _network_death_owner_ready):
+		return
 	var journal: Dictionary = Net.get_unresolved_base_chest_transactions()
 	for record_value in journal.values():
 		var record: Dictionary = record_value as Dictionary
@@ -659,9 +675,9 @@ func _checkpoint_client_inventory_at_safe_point() -> void:
 		push_warning("Client chest recovery: guest inventory safe-point checkpoint save failed")
 
 
-func _save_all_state() -> void:
+func _save_all_state() -> bool:
 	if save_manager == null or save_manager.data.is_empty():
-		return
+		return false
 	if player and player.inventory:
 		save_manager.capture_player_inventory(player.inventory)
 		_checkpoint_client_inventory_at_safe_point()
@@ -690,13 +706,15 @@ func _save_all_state() -> void:
 	if current_level > 0 and world_manager and is_instance_valid(world_manager):
 		save_manager.capture_level_flares(current_level, world_manager)
 		save_manager.capture_level_entities(current_level, world_manager)
-	save_manager.save_game()
+	return save_manager.save_game()
 
 
 func _on_terrain_modified(pos: Vector3, radius: float, strength: float, mat_id: int, op_seed: int) -> void:
 	if current_level <= 0 or Net.mode == Net.MODE_CLIENT:
 		return
 	save_manager.record_dig_event(current_level, pos, radius, strength, mat_id, op_seed)
+	if strength < 0.0 and current_level == 1:
+		_entity_director.cut(pos)
 	if world_manager != null and is_instance_valid(world_manager):
 		save_manager.capture_level_chunk_versions(current_level, world_manager)
 
@@ -751,6 +769,10 @@ func _reset_to_main_menu(save_current_session: bool) -> void:
 	if chest_window != null:
 		chest_window.reset_client_requests()
 	_session_active = false
+	_death_report_pending = false
+	_network_death_owner_ready = false
+	_pending_entity_wake = false
+	_pending_wake_fx = false
 	# После выхода из экспедиции сетевые события больше не должны менять мир.
 	if save_current_session and Net.mode != Net.MODE_OFFLINE:
 		Net.leave_session()
@@ -885,6 +907,9 @@ func _on_load_game(slot: String) -> void:
 
 
 func _start_loaded_game(restore_player_profile: bool) -> void:
+	_death_report_pending = false
+	_network_death_owner_ready = false
+	_pending_entity_wake = false
 	var in_raid: bool = int(save_manager.data.get("current_level", 0)) > 0 or save_manager.data.get("current_location", "") == "surface"
 	if restore_player_profile:
 		if player and player.inventory:
@@ -897,8 +922,11 @@ func _start_loaded_game(restore_player_profile: bool) -> void:
 			var checkpoint := CLIENT_CHEST_RECOVERY.load_checkpoint(Net.client_chest_world_id)
 			var saved_inventory: Dictionary = checkpoint.get("player_inventory", {})
 			var receipt := str(save_manager.player_profile.get("player_stats", {}).get("last_craft", ""))
+			var death_receipt := str(save_manager.player_profile.get("entity_death_id", ""))
 			if not receipt.is_empty() and not CLIENT_CHEST_RECOVERY.has_applied(checkpoint, receipt):
 				# The host committed a craft before the client received its result.
+				saved_inventory = {}
+			if not death_receipt.is_empty() and not CLIENT_CHEST_RECOVERY.has_applied(checkpoint, death_receipt):
 				saved_inventory = {}
 			if not saved_inventory.is_empty():
 				save_manager.player_profile["player_inventory"] = saved_inventory.duplicate(true)
@@ -921,6 +949,13 @@ func _start_loaded_game(restore_player_profile: bool) -> void:
 			save_manager.restore_player_survival(player.survival)
 		else:
 			player.survival.reset_suit()
+	if Net.is_client() and player != null:
+		var death_receipt := str(save_manager.player_profile.get("entity_death_id", ""))
+		if not death_receipt.is_empty():
+			var checkpoint := CLIENT_CHEST_RECOVERY.load_checkpoint(Net.client_chest_world_id)
+			if not CLIENT_CHEST_RECOVERY.has_applied(checkpoint, death_receipt):
+				CLIENT_CHEST_RECOVERY.commit_inventory(save_manager, player.inventory, death_receipt,
+					Net.client_chest_world_id, 0, player.survival)
 	_live_doppelgangers.clear()
 	_session_active = true
 	save_menu.visible = false
@@ -957,6 +992,8 @@ func _enter_location_session(target_loc: Location, target_mine_level: int = 0, s
 	if _is_transitioning:
 		return
 	if Net.mode == Net.MODE_CLIENT and not _applying_network_transition and not initial_session_load:
+		return
+	if Net.mode == Net.MODE_HOST and not _applying_network_transition and not Net.pending_death_peers.is_empty():
 		return
 	if Net.mode == Net.MODE_HOST and Net.handshake_complete and not _applying_network_transition and not initial_session_load:
 		if _session_active:
@@ -1053,6 +1090,8 @@ func _enter_location_session(target_loc: Location, target_mine_level: int = 0, s
 		loading_screen.set_progress("Локация загружена. Ожидание команды...", 98.0)
 		return
 	loading_screen.hide_loading()
+	_commit_entity_location()
+	_play_entity_wake()
 	_set_gameplay_active(true)
 	_is_transitioning = false
 
@@ -1085,6 +1124,7 @@ func _build_network_location_snapshot(target_loc: Location, target_level: int, s
 		"level": target_level,
 		"seed": seed,
 		"version": 1,
+		"entity": _entity_view(),
 	}
 	if target_loc == Location.MINE:
 		var level_key: String = str(clampi(target_level, 1, SaveManager.MAX_MINE_LEVEL))
@@ -1098,7 +1138,6 @@ func _build_network_location_snapshot(target_loc: Location, target_level: int, s
 		snapshot["surface_explored"] = (save_manager.data.get("surface_explored", {}) as Dictionary).duplicate(true)
 		snapshot["surface_beacons"] = (save_manager.data.get("surface_beacons", []) as Array).duplicate(true)
 		snapshot["surface_corpses"] = (save_manager.data.get("surface_corpses", []) as Array).duplicate(true)
-		snapshot["entity_resonance"] = int(save_manager.data.get("entity_resonance", 0))
 	return snapshot
 
 
@@ -1109,6 +1148,10 @@ func _apply_network_location_snapshot(snapshot: Dictionary, target_loc: int, tar
 		return false
 	if int(snapshot.get("seed", 0)) != seed:
 		return false
+	var entity_view: Dictionary = snapshot.get("entity", {})
+	if entity_view.is_empty():
+		return false
+	_apply_entity_view(str(save_manager.data.get("world_id", "")), entity_view)
 	if target_loc == Location.MINE:
 		var level_key: String = str(clampi(target_level, 1, SaveManager.MAX_MINE_LEVEL))
 		var seeds: Dictionary = save_manager.data.get("level_seeds", {})
@@ -1127,7 +1170,6 @@ func _apply_network_location_snapshot(snapshot: Dictionary, target_loc: int, tar
 		save_manager.data["surface_explored"] = (snapshot.get("surface_explored", {}) as Dictionary).duplicate(true)
 		save_manager.data["surface_beacons"] = (snapshot.get("surface_beacons", []) as Array).duplicate(true)
 		save_manager.data["surface_corpses"] = (snapshot.get("surface_corpses", []) as Array).duplicate(true)
-		save_manager.data["entity_resonance"] = int(snapshot.get("entity_resonance", 0))
 	else:
 		return true # Состояние базы синхронизируется отдельным этапом T-21.
 	return true
@@ -1205,6 +1247,7 @@ func _on_network_raid_commit_received(token: int, spawn_points: Dictionary, _ser
 	_network_transition_token = 0
 	_raid_pending_token = 0
 	_is_transitioning = false
+	_commit_entity_location()
 	if Net.mode == Net.MODE_CLIENT and current_location == Location.MINE:
 		# Events received while this peer was still loading are covered by this snapshot.
 		Net.request_enemy_snapshot()
@@ -1222,6 +1265,7 @@ func _on_network_raid_commit_received(token: int, spawn_points: Dictionary, _ser
 				if player.survival:
 					player.survival.safe_zone = true
 					player.survival.reset_suit()
+			_play_entity_wake()
 	_set_gameplay_active(not _is_player_dead and not _death_report_pending)
 	_sync_elevator_ui()
 
@@ -1251,6 +1295,8 @@ func _on_network_raid_transition_aborted(token: int, reason: String, restore_loc
 
 
 func _unload_current_location() -> void:
+	_entity_director = ENTITY_DIRECTOR.new()
+	_entity_gravel_voice = null
 	_live_doppelgangers.clear()
 	if loot_window != null and loot_window.visible:
 		loot_window.close_window()
@@ -1522,7 +1568,9 @@ func _report_enemy_warmup_progress(load_generation: int) -> void:
 func _load_surface_world() -> void:
 	surface_world = SurfaceWorld.new()
 	surface_world.name = "SurfaceWorld"
-	surface_world.configure(save_manager.get_surface_seed(), save_manager.get_resonance())
+	var entity := EntityState.migrate(save_manager.data)
+	surface_world.configure(save_manager.get_surface_seed(), save_manager.get_resonance(),
+		int(entity.surface_generation_resonance))
 	surface_world.save_manager = save_manager
 	current_scene_root = surface_world
 	add_child(surface_world)
@@ -1809,6 +1857,8 @@ func _process(_delta: float) -> void:
 	# them while a client has already granted inventory can duplicate the stack.
 	if _is_transitioning:
 		return
+	if not get_tree().paused:
+		_tick_entity_raid(_delta)
 	if Net.mode == Net.MODE_HOST and Net.handshake_complete and base_world != null:
 		_base_station_snapshot_delay -= _delta
 		if _base_station_snapshot_delay <= 0.0:
@@ -1821,7 +1871,7 @@ func _process(_delta: float) -> void:
 			var inv = player.inventory
 			var ore_fill: Vector2 = inv.get_ore_fill() if inv != null else Vector2.ZERO
 			var slag_fill: Vector2 = inv.get_slag_fill() if inv != null else Vector2.ZERO
-			Net.send_player_pose(player.global_position, player.get_visual_yaw(), player.is_flashlight_on and (player.survival == null or player.survival.battery > 0.0), player.velocity.length() > 0.15, int(player.call("_resolve_equipped_tool")), player.is_sneaking and not (player.survival != null and player.survival.is_sprinting), player.has_selected_pistol_battery(), inv != null and inv.ore_canister_slot.get("item") != null, ore_fill.x / maxf(ore_fill.y, 1.0), inv != null and inv.slag_canister_slot.get("item") != null, slag_fill.x / maxf(slag_fill.y, 1.0), inv != null and inv.backpack_equip_slot.get("item") != null, inv != null and inv.get_battery_fill().x > 0.0, player.get_network_patch_progress(), player.survival != null and player.survival.breaches > 0)
+			Net.send_player_pose(player.global_position, player.get_visual_yaw(), player.is_flashlight_on and (player.survival == null or player.survival.battery > 0.0), player.velocity.length() > 0.15, int(player.call("_resolve_equipped_tool")), player.is_sneaking and not (player.survival != null and player.survival.is_sprinting), player.has_selected_pistol_battery(), inv != null and inv.ore_canister_slot.get("item") != null, ore_fill.x / maxf(ore_fill.y, 1.0), inv != null and inv.slag_canister_slot.get("item") != null, slag_fill.x / maxf(slag_fill.y, 1.0), inv != null and inv.backpack_equip_slot.get("item") != null, inv != null and inv.get_battery_fill().x > 0.0, player.get_network_patch_progress(), player.survival != null and player.survival.breaches > 0, player.is_patching_teammate())
 
 	if player and world_manager and current_level > 0:
 		var world_focus_positions: Array[Vector3] = [player.global_position]
@@ -1969,10 +2019,10 @@ func _base_chest_ref() -> BaseStationsImpl.BaseChest:
 	return null
 
 
-func _on_enemy_killed(enemy_id: String, xp_reward: int) -> void:
+func _on_enemy_killed(enemy_id: String, xp_reward: int, reward_multiplier: float = 1.0) -> void:
 	if player == null or player.stats == null:
 		return
-	talents.kill(1, enemy_id, xp_reward)
+	talents.kill(1, enemy_id, xp_reward, reward_multiplier)
 
 
 # ── Цена смерти: потеря снаряжения, двойники, Резонанс Сущности ──
@@ -1981,16 +2031,34 @@ func _on_player_died_in_mine(death_pos: Vector3) -> void:
 	if _is_transitioning or _is_player_dead or _death_report_pending or player == null:
 		return
 	_pending_death_pos = death_pos
+	_death_respawn_with_tank = _should_grant_respawn_tank(player.inventory, current_location)
 	if Net.mode != Net.MODE_OFFLINE:
 		# The owner sends serializable source inventory data, never a prebuilt loot result.
 		_death_report_pending = true
 		var inventory_snapshot: Dictionary = _make_network_death_inventory_snapshot()
-		if inventory_snapshot.is_empty() or not Net.report_player_death(death_pos, int(current_location), current_level, inventory_snapshot):
+		var local_peer_id := multiplayer.get_unique_id()
+		var event := _entity_death_event(local_peer_id, current_location, current_level)
+		if inventory_snapshot.is_empty() or not Net.report_player_death(death_pos, int(current_location),
+				current_level, inventory_snapshot, str(event.id)):
 			_death_report_pending = false
 		return
 
-	talents.death(1)
 	_is_player_dead = true
+	var event := _entity_death_event(1, current_location, current_level)
+	if _apply_death_world_consequences(death_pos, current_location, current_level, player.inventory, event):
+		event.lost_free = talents.death(1, false)
+		_commit_entity_deaths([event])
+		save_manager.player_profile["entity_death_id"] = str(event.id)
+		player.inventory.clear_all_slots()
+		_grant_respawn_kit(player.inventory, _death_respawn_with_tank)
+		player.survival.reset_suit()
+		_pending_entity_wake = bool(event.first_mine_death)
+		# A reload after a committed solo death must return to the recovery room.
+		save_manager.data["current_level"] = 0
+		save_manager.data["current_location"] = "base"
+		_commit_entity_location(Location.BASE, false)
+		_save_all_state()
+	_set_gameplay_active(false)
 	for win in [character_window, loot_window, humanoid_loot_window, chest_window, sorter_window, workbench_window, o2_window, ration_window]:
 		if win != null and win.visible:
 			win.close_window()
@@ -2003,6 +2071,225 @@ func _on_player_died_in_mine(death_pos: Vector3) -> void:
 		death_screen.show_death(current_level, false, player.stats.death_summary())
 
 
+func _entity_actor(peer_id: int) -> String:
+	if Net.is_client() and peer_id == multiplayer.get_unique_id():
+		return Net.local_uuid
+	if peer_id == 1:
+		return str(save_manager.player_profile.get("uuid", Net.local_uuid))
+	return Net.talent_uuid(peer_id)
+
+
+func _entity_death_event(peer_id: int, location: int, depth: int) -> Dictionary:
+	var state := EntityState.migrate(save_manager.data)
+	var actor := _entity_actor(peer_id)
+	var participant: Dictionary = state.participants.get(actor, {})
+	var life := int(participant.get("life", 1))
+	var kind := "mine" if location == Location.MINE else ("surface" if location == Location.SURFACE else "base")
+	return {"actor": actor, "life": life, "kind": kind, "depth": depth, "lost_free": 0,
+		"id": "%s:%s:%d" % [str(save_manager.data.get("world_id", "")), actor, life]}
+
+
+func _commit_entity_deaths(events: Array[Dictionary]) -> void:
+	var state := EntityState.migrate(save_manager.data)
+	for event in events:
+		if event.kind != "base":
+			EntityState.enter_raid(state)
+			break
+	EntityState.death_batch(state, events)
+	for event in events:
+		event.erase("lost_free")
+
+
+func _commit_entity_location(location: int = -1, persist: bool = true) -> void:
+	if Net.mode == Net.MODE_CLIENT:
+		_refresh_entity_hud()
+		return
+	var state := EntityState.migrate(save_manager.data)
+	var revision := int(state.revision)
+	var target := int(current_location) if location < 0 else location
+	if target == Location.BASE:
+		var raid: Dictionary = state.raid
+		if not raid.is_empty():
+			var present := [_entity_actor(1)]
+			for peer_id: int in Net.handshake_peers:
+				present.append(_entity_actor(peer_id))
+			for actor: String in raid.active_seconds.keys():
+				if not present.has(actor):
+					raid.active_seconds.erase(actor)
+		EntityState.return_to_base(state)
+	else:
+		EntityState.enter_raid(state)
+		if target == Location.MINE and not bool(state.raid.entered_mine):
+			state.raid.entered_mine = true
+			state.revision = int(state.revision) + 1
+	if persist and revision != int(state.revision):
+		save_manager.save_game()
+	_publish_entity_view()
+
+
+func _tick_entity_raid(delta: float) -> void:
+	if Net.mode == Net.MODE_CLIENT or current_location != Location.MINE or mine_return_pad == null:
+		return
+	var state: Dictionary = save_manager.data.get("entity", {})
+	var raid: Dictionary = state.get("raid", {})
+	if raid.is_empty():
+		return
+	if bool(state.get("first_reply_seen", false)):
+		raid.first_reply_seen = true
+	if not GameDB.entity_db.get("attention", {}).is_empty() and _entity_director.tick(self, raid, delta):
+		state.revision = int(state.revision) + 1
+		_publish_entity_view()
+	var pad := mine_return_pad.global_position
+	var radius := float(GameDB.get_world_global().get("lift_safe_radius", 5.8))
+	var positions: Dictionary = {}
+	if _gameplay_active and not player.is_dead and (pause_menu == null or not pause_menu.visible):
+		positions[1] = player.global_position
+	if Net.mode == Net.MODE_HOST and network_player_spawner != null:
+		var avatars: Dictionary = network_player_spawner.get("avatars_by_peer")
+		for peer_id: int in avatars:
+			var avatar: Node3D = avatars[peer_id]
+			if is_instance_valid(avatar) and not bool(avatar.get("is_network_dead")) and not Net.pending_death_peers.has(peer_id):
+				positions[peer_id] = avatar.get("target_position")
+	var active: bool = false
+	for peer_id: int in positions:
+		var position: Vector3 = positions[peer_id]
+		if Vector2(position.x - pad.x, position.z - pad.z).length_squared() <= radius * radius:
+			continue
+		var actor := _entity_actor(peer_id)
+		if actor.is_empty() or raid.dead.has(actor):
+			continue
+		raid.active_seconds[actor] = float(raid.active_seconds.get(actor, 0.0)) + delta
+		active = true
+	if active:
+		raid.grace = maxf(0.0, float(raid.grace) - delta)
+
+
+func _entity_view() -> Dictionary:
+	var state := EntityState.migrate(save_manager.data)
+	var raid: Dictionary = state.raid
+	return {"revision": int(state.revision), "power": int(state.power), "stage": int(state.stage),
+		"attention": int(raid.get("attention", 0)), "raid": int(raid.get("number", 0)),
+		"entered_mine": bool(raid.get("entered_mine", false)),
+		"surface_generation_resonance": int(state.surface_generation_resonance)}
+
+
+func on_entity_noise(position: Vector3, noise_id: String, multiplier: float, peer_id: int) -> void:
+	if not _session_active or _is_transitioning or Net.is_client() or world_manager == null \
+			or current_location != Location.MINE or not position.is_finite() or not is_finite(multiplier) \
+			or GameDB.entity_db.get("attention", {}).is_empty():
+		return
+	_entity_director.hear(position, noise_id, multiplier, peer_id)
+
+
+func _entity_can_show_reply(position: Vector3, distance: float) -> bool:
+	var safe_radius := float(GameDB.get_world_global().get("lift_safe_radius", 5.8))
+	if Vector2(position.x - mine_return_pad.global_position.x, position.z - mine_return_pad.global_position.z).length() <= safe_radius + 2.0:
+		return false
+	for enemy in get_tree().get_nodes_in_group("enemies"):
+		if enemy is EnemyBase and enemy.state in [EnemyBase.State.CHASE, EnemyBase.State.ATTACK] \
+				and enemy.global_position.distance_squared_to(position) <= distance * distance:
+			return false
+	if not player.is_dead and player.global_position.distance_squared_to(position) <= distance * distance \
+			and (player.survival == null or player.survival.oxygen > 0.0):
+		return true
+	if Net.mode == Net.MODE_HOST and network_player_spawner != null:
+		var avatars: Dictionary = network_player_spawner.get("avatars_by_peer")
+		for avatar in avatars.values():
+			if is_instance_valid(avatar) and bool(avatar.call("is_network_target_valid")) \
+					and Vector3(avatar.get("target_position")).distance_squared_to(position) <= distance * distance:
+				return true
+	return false
+
+
+func _entity_flare_near(position: Vector3, distance: float) -> bool:
+	for flare in world_manager.active_flares:
+		if is_instance_valid(flare) and flare.is_burning \
+				and flare.global_position.distance_squared_to(position) <= distance * distance:
+			var target: Vector3 = position.move_toward(flare.global_position, 0.7)
+			if world_manager.has_grid_los(flare.global_position, target):
+				return true
+	return false
+
+
+func _emit_entity_episode(sound_id: String, position: Vector3) -> void:
+	_play_entity_episode(sound_id, position)
+	Net.broadcast_entity_episode(sound_id, position)
+
+
+func _entity_record_reply() -> void:
+	EntityState.migrate(save_manager.data)["first_reply_seen"] = true
+	save_manager.save_game()
+
+
+func _play_entity_episode(sound_id: String, position: Vector3) -> void:
+	if current_level != 1 or _is_transitioning or not is_instance_valid(world_manager) or sound_manager == null:
+		return
+	if sound_id == "ent_backfill_stop":
+		_entity_gravel_serial += 1
+		if is_instance_valid(_entity_gravel_voice) and _entity_gravel_voice.stream == sound_manager.get_stream("ent_gravel_flow"):
+			_entity_gravel_voice.stop()
+		_entity_gravel_voice = null
+	var volume := -9.0
+	if player != null and not world_manager.has_grid_los(player.global_position, position.move_toward(player.global_position, 0.7)):
+		volume -= 8.0
+	var voice := sound_manager.play_3d_ex(sound_id, position, {
+		"bus": SoundManager.BUS_CAVE, "max_distance": 24.0, "unit_size": 4.0,
+		"priority": SoundManager.PRIO_PHANTOM, "volume_db": volume})
+	if sound_id == "ent_gravel_flow":
+		_entity_gravel_voice = voice
+		_entity_gravel_serial += 1
+		var serial := _entity_gravel_serial
+		var generation := _location_load_generation
+		var duration := float(GameDB.entity_db.first_reply.gravel_seconds)
+		for i in ceili(duration * 2.0):
+			if generation != _location_load_generation or not is_instance_valid(world_manager) \
+					or _entity_gravel_serial != serial:
+				break
+			world_manager.emit_rock_impact_dust(position, 3)
+			await get_tree().create_timer(0.5, false).timeout
+
+
+func _publish_entity_view() -> void:
+	_refresh_entity_hud()
+	if Net.mode == Net.MODE_HOST:
+		Net.broadcast_entity_state(str(save_manager.data.get("world_id", "")), _entity_view())
+
+
+func _apply_entity_view(world_id: String, view: Dictionary) -> void:
+	if not Net.is_client() or save_manager == null or save_manager.data.is_empty() \
+			or world_id != str(save_manager.data.get("world_id", "")):
+		return
+	var state := EntityState.migrate(save_manager.data)
+	if int(view.get("revision", -1)) < int(state.revision):
+		return
+	for key in ["revision", "power", "stage", "surface_generation_resonance"]:
+		state[key] = int(view.get(key, state[key]))
+	state.raid = {} if int(view.get("raid", 0)) == 0 else {
+		"number": int(view.raid), "attention": int(view.get("attention", 0)),
+		"entered_mine": bool(view.get("entered_mine", false)),
+	}
+	_refresh_entity_hud()
+
+
+func _refresh_entity_hud() -> void:
+	if hotbar == null or save_manager == null or save_manager.data.is_empty():
+		return
+	var view := _entity_view()
+	var paused := current_location == Location.SURFACE and bool(view.entered_mine)
+	var attention := int(view.attention) if current_location == Location.MINE or paused else -1
+	hotbar.update_entity_gauges(int(view.power), int(view.stage), attention, paused)
+
+
+func _play_entity_wake() -> void:
+	if not _pending_entity_wake or current_location != Location.BASE or base_world == null:
+		return
+	_pending_entity_wake = false
+	if Net.mode != Net.MODE_OFFLINE and base_world.resurrection_pod != null:
+		base_world.resurrection_pod.play_wake_anim()
+	if sound_manager != null:
+		sound_manager.play_2d("ent_pod_wake", -9.0, 0.0)
+
+
 func _make_network_death_inventory_snapshot() -> Dictionary:
 	if save_manager == null or player == null or player.inventory == null:
 		return {}
@@ -2013,8 +2300,9 @@ func _make_network_death_inventory_snapshot() -> Dictionary:
 	return (snapshot as Dictionary).duplicate(true)
 
 
-func _on_network_player_death_report_received(peer_id: int, death_pos: Vector3, location: int, level: int, inventory_snapshot: Dictionary) -> void:
-	_network_player_death_events.report_received(self, peer_id, death_pos, location, level, inventory_snapshot)
+func _on_network_player_death_report_received(peer_id: int, death_pos: Vector3, location: int,
+		level: int, inventory_snapshot: Dictionary, death_id: String) -> void:
+	_network_player_death_events.report_received(self, peer_id, death_pos, location, level, inventory_snapshot, death_id)
 
 
 func _deserialize_network_death_inventory(snapshot: Dictionary) -> InventoryComponent:
@@ -2130,7 +2418,8 @@ func _is_valid_network_death_slot(raw_slot: Variant, db: Node, depth: int = 0) -
 	return true
 
 
-func _apply_network_death_world_consequences(death_pos: Vector3, location: int, level: int, inv: InventoryComponent) -> bool:
+func _apply_death_world_consequences(death_pos: Vector3, location: int, level: int,
+		inv: InventoryComponent, event: Dictionary) -> bool:
 	if inv == null or save_manager == null:
 		return false
 
@@ -2148,7 +2437,6 @@ func _apply_network_death_world_consequences(death_pos: Vector3, location: int, 
 		surface_corpse.corpse_display_name = "Твой труп"
 		surface_world.add_child(surface_corpse)
 		surface_corpse.restore_as_corpse(death_pos, 0.0, surface_slots)
-		save_manager.add_resonance(1)
 		return true
 
 	if location == Location.BASE and level == 0:
@@ -2182,8 +2470,7 @@ func _apply_network_death_world_consequences(death_pos: Vector3, location: int, 
 			spawn_pos = Vector3(dir2.x * 4.5, spawn_pos.y, dir2.y * 4.5)
 		if world_manager.has_method("get_floor_height_at"):
 			spawn_pos.y = float(world_manager.call("get_floor_height_at", spawn_pos))
-		save_manager.add_doppelganger(level, spawn_pos, zombie_slots)
-		save_manager.add_resonance(1)
+		save_manager.add_doppelganger(level, spawn_pos, zombie_slots, event)
 		save_manager.capture_level_entities(level, world_manager)
 		return true
 
@@ -2380,96 +2667,22 @@ func _on_network_player_death_confirmed(peer_id: int, death_pos: Vector3, locati
 	_network_player_death_events.death_confirmed(self, peer_id, death_pos, location, level)
 
 
-func _on_network_player_death_owner_committed(peer_id: int) -> void:
-	_network_player_death_events.death_owner_committed(self, peer_id)
+func _on_network_player_death_owner_committed(peer_id: int, first_mine_death: bool, death_id: String) -> void:
+	_pending_entity_wake = first_mine_death
+	_network_player_death_events.death_owner_committed(self, peer_id, death_id)
 
 
 func _on_network_player_death_report_rejected(peer_id: int, reason: String) -> void:
 	_network_player_death_events.report_rejected(self, peer_id, reason)
 
 
-func _finalize_mine_death(death_pos: Vector3) -> void:
-	if player == null or player.inventory == null:
-		return
-	var lvl: int = current_level
-	var inv: InventoryComponent = player.inventory
-
-	if current_location == Location.SURFACE:
-		var surf_slots: Array[Dictionary] = _build_zombie_loot(inv, 0.75, false)
-		var corpse_key: String = SaveManager.make_corpse_uid()
-		save_manager.add_surface_corpse(death_pos, surf_slots)
-		var surf_list: Array = save_manager.get_surface_corpses()
-		if not surf_list.is_empty() and surf_list.back() is Dictionary:
-			corpse_key = str((surf_list.back() as Dictionary).get("spawn_key", corpse_key))
-		if surface_world and is_instance_valid(surface_world):
-			var surf_corpse := PlayerZombie.new()
-			surf_corpse.spawn_key = corpse_key
-			surf_corpse.corpse_display_name = "Твой труп"
-			surface_world.add_child(surf_corpse)
-			surf_corpse.restore_as_corpse(death_pos, 0.0, surf_slots)
-		save_manager.add_resonance(1)
-		inv.clear_all_slots()
-		_grant_respawn_kit(inv)
-		player.revive_player()
-		if player.survival:
-			player.survival.set_environment(SuitSurvivalComponent.EnvKind.BASE_HUB, 0.0)
-			player.survival.reset_suit()
-		return
-
-	if lvl == 0:
-		var base_slots: Array[Dictionary] = _build_zombie_loot(inv, 1.0, false)
-		var base_key: String = SaveManager.make_corpse_uid()
-		save_manager.add_base_corpse(death_pos, base_slots)
-		var base_list: Array = save_manager.get_base_corpses()
-		if not base_list.is_empty() and base_list.back() is Dictionary:
-			base_key = str((base_list.back() as Dictionary).get("spawn_key", base_key))
-		if base_world and is_instance_valid(base_world):
-			var base_corpse := PlayerZombie.new()
-			base_corpse.spawn_key = base_key
-			base_corpse.corpse_display_name = "Твой труп"
-			base_world.add_child(base_corpse)
-			base_corpse.restore_as_corpse(death_pos, 0.0, base_slots)
-		inv.clear_all_slots()
-		_grant_respawn_kit(inv)
-		player.revive_player()
-		if player.survival:
-			player.survival.safe_zone = true
-			player.survival.reset_suit()
-		return
-
-	# Смерть в шахте (lvl > 0):
-	# 1. Предметы из рук падают на землю рядом с точкой смерти.
-	_spawn_hand_drops(inv, death_pos)
-
-	# 2. Собираем лут для нового двойника. Старых двойников не удаляем и не архивируем — их может быть много.
-	var keep_ratio: float = randf_range(0.50, 0.75)
-	var zombie_slots: Array[Dictionary] = _build_zombie_loot(inv, keep_ratio, false)
-
-	# 3. Очищаем инвентарь, выдаём аварийный минимум и воскрешаем костюм.
-	inv.clear_all_slots()
-	_grant_respawn_kit(inv)
-	player.revive_player()
-	if player.survival:
-		player.survival.safe_zone = true
-		player.survival.reset_suit()
-
-	# Если умер прямо на лифте (< 4 м от центра), смещаем спавн на 4.5 м от центра.
-	var spawn_pos: Vector3 = death_pos
-	var xz := Vector2(spawn_pos.x, spawn_pos.z)
-	if xz.length() < 4.0:
-		var dir2: Vector2 = xz.normalized() if xz.length() > 0.05 else Vector2(1.0, 0.0)
-		spawn_pos = Vector3(dir2.x * 4.5, spawn_pos.y, dir2.y * 4.5)
-	if world_manager and is_instance_valid(world_manager) and world_manager.has_method("get_floor_height_at"):
-		spawn_pos.y = float(world_manager.call("get_floor_height_at", spawn_pos))
-
-	# 4. Добавляем нового двойника к списку живых двойников на уровне и сохраняем сущности уровня.
-	save_manager.add_doppelganger(lvl, spawn_pos, zombie_slots)
-	save_manager.add_resonance(1)
-	if world_manager and is_instance_valid(world_manager):
-		save_manager.capture_level_entities(lvl, world_manager)
+func _should_grant_respawn_tank(inv: InventoryComponent, location: int) -> bool:
+	if location != Location.MINE and location != Location.SURFACE:
+		return true
+	return inv != null and inv.o2_tank_slot.get("item") != null
 
 
-func _grant_respawn_kit(inv: InventoryComponent) -> void:
+func _grant_respawn_kit(inv: InventoryComponent, grant_tank: bool) -> void:
 	if inv == null:
 		return
 	var db: Node = get_node_or_null("/root/GameDB")
@@ -2486,7 +2699,7 @@ func _grant_respawn_kit(inv: InventoryComponent) -> void:
 		inv.set_hotbar_link_ref(0, "hand_right", 0)
 		inv.selected_index = 0
 
-	var tank: ItemData = db.call("make_item_data", "o2_tank") as ItemData
+	var tank: ItemData = db.call("make_item_data", "o2_tank") as ItemData if grant_tank else null
 	if tank != null:
 		inv.set_slot_direct("o2_tank", 0, {
 			"item": tank,
@@ -2503,7 +2716,7 @@ func _on_death_respawn_requested() -> void:
 	_is_player_dead = false
 	if death_screen:
 		death_screen.hide_all()
-	_finalize_mine_death(_pending_death_pos)
+	player.revive_player()
 	_pending_wake_fx = true
 	_enter_level_session(0)
 
@@ -2521,7 +2734,7 @@ func _on_death_main_menu_requested() -> void:
 	_is_player_dead = false
 	if death_screen:
 		death_screen.hide_all()
-	_finalize_mine_death(_pending_death_pos)
+	player.revive_player()
 	save_manager.data["current_level"] = 0
 	_reset_to_main_menu(true)
 
@@ -2702,6 +2915,8 @@ func _spawn_doppelgangers(level_num: int, load_generation: int) -> void:
 		if world_manager.has_method("is_spawn_killed") and bool(world_manager.call("is_spawn_killed", key)):
 			continue
 		var pos := Vector3(float(rec.get("x", 0.0)), float(rec.get("y", 0.0)), float(rec.get("z", 0.0)))
+		if bool(rec.get("legacy_floor", false)):
+			pos.y = world_manager.get_floor_height_at(pos)
 		var z: PlayerZombie = world_manager.spawn_enemy_at(pos, key, "player_zombie") as PlayerZombie
 		if z == null:
 			continue
@@ -2731,16 +2946,23 @@ func _spawn_doppelgangers(level_num: int, load_generation: int) -> void:
 
 
 func _on_doppelganger_killed(zombie_node: PlayerZombie, spawn_key: String) -> void:
+	if Net.mode == Net.MODE_CLIENT or save_manager == null:
+		return
 	if zombie_node != null:
 		_live_doppelgangers.erase(zombie_node)
-	if save_manager:
-		save_manager.remove_doppelganger_by_key(spawn_key)
-		save_manager.add_resonance(-1)
-		if current_level > 0 and world_manager and is_instance_valid(world_manager):
-			save_manager.capture_level_entities(current_level, world_manager)
-		save_manager.save_game()
+	var record := save_manager.remove_doppelganger_by_key(spawn_key)
+	if record.is_empty():
+		return
+	var death: Dictionary = record.get("entity_death", {})
+	var saved_gain := int(death.get("gain", 0))
+	var refund := EntityState.refund(EntityState.migrate(save_manager.data), saved_gain, current_level)
+	if current_level > 0 and is_instance_valid(world_manager):
+		save_manager.capture_level_entities(current_level, world_manager)
+	save_manager.save_game()
+	_publish_entity_view()
 	if player:
-		player.status_message.emit("Двойник уничтожен. Резонанс Сущности ослаб.", 3.0)
+		var message := GameDB.t("ENTITY_DOPPEL_REFUND") % refund if refund > 0 else GameDB.t("ENTITY_DOPPEL_KILLED")
+		player.status_message.emit(message, 3.0)
 
 
 func _nearest_doppel_position(origin: Vector3) -> Vector3:
@@ -2822,7 +3044,9 @@ func _on_elevator_unlock_requested() -> void:
 		player.status_message.emit("Недостаточно ресурсов для пробития бур-лифта.", 2.5)
 		return
 	save_manager.data["max_unlocked_level"] = progression.max_unlocked_level
+	EntityState.unlock(EntityState.migrate(save_manager.data), progression.max_unlocked_level)
 	save_manager.save_game()
+	_publish_entity_view()
 	selected_mine_level = progression.max_unlocked_level
 	player.status_message.emit("Бур-лифт пробит! Открыт уровень -%d." % progression.max_unlocked_level, 3.0)
 	_sync_elevator_ui()
@@ -3534,7 +3758,11 @@ func _reconcile_workbench_craft(operation_id: String, operation: Dictionary, acc
 		return not accepted
 	var inventory: InventoryComponent = player.inventory
 	var items: Array[Dictionary] = []
-	if accepted:
+	var is_repair: bool = operation.get("recipe_id", "") == CraftRecipes.SUIT_REPAIR_ID
+	if accepted and is_repair:
+		if player.survival == null:
+			return false
+	elif accepted:
 		var recipe: Dictionary = CraftRecipes.get_recipe(str(operation.get("recipe_id", "")))
 		if recipe.is_empty():
 			return false
@@ -3547,6 +3775,12 @@ func _reconcile_workbench_craft(operation_id: String, operation: Dictionary, acc
 	save_manager.capture_player_inventory(inventory)
 	var previous: Dictionary = save_manager.player_profile["player_inventory"].duplicate(true)
 	_applying_client_chest_recovery = true
+	var previous_integrity: float = 0.0
+	var previous_elapsed: float = 0.0
+	if accepted and is_repair:
+		previous_integrity = player.survival.integrity
+		previous_elapsed = player.survival.zero_integrity_elapsed
+		player.survival.repair_suit_step()
 	var granted: bool = true
 	for entry in items:
 		var item: ItemData = entry["item"] as ItemData
@@ -3560,8 +3794,18 @@ func _reconcile_workbench_craft(operation_id: String, operation: Dictionary, acc
 	if not saved:
 		save_manager.player_profile["player_inventory"] = previous
 		save_manager.restore_player_inventory(inventory)
+		if accepted and is_repair:
+			player.survival.integrity = previous_integrity
+			player.survival.zero_integrity_elapsed = previous_elapsed
+			save_manager.capture_player_survival(player.survival)
+			player.survival.stats_changed.emit()
 	_applying_client_chest_recovery = false
-	if saved:
+	if saved and is_repair:
+		if workbench_window != null:
+			workbench_window.show_repair_result.call_deferred(accepted)
+		var pct: int = roundi(player.survival.integrity / maxf(player.survival.max_integrity, 0.01) * 100.0)
+		player.status_message.emit(GameDB.t("WB_SUIT_DONE") % pct if accepted else GameDB.t("WB_REPAIR_REJECTED"), 4.0)
+	elif saved:
 		player.status_message.emit("Предметы созданы." if accepted else "Крафт отменён. Ресурсы возвращены.", 4.0)
 	return saved
 
@@ -3790,8 +4034,8 @@ func _on_base_chest_changed() -> void:
 	elif Net.mode == Net.MODE_CLIENT:
 		Net.request_base_chest_change(snapshot, _base_chest_revision)
 
-func _on_network_player_pose_received(peer_id: int, stamp: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool, pistol_battery_present: bool, has_ore_canister: bool, ore_fill_ratio: float, has_slag_canister: bool, slag_fill_ratio: float, has_backpack: bool, suit_powered: bool, patch_progress: float, suit_leaking: bool) -> void:
-	_network_session_events.player_pose_received(self, peer_id, stamp, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered, patch_progress, suit_leaking)
+func _on_network_player_pose_received(peer_id: int, stamp: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool, pistol_battery_present: bool, has_ore_canister: bool, ore_fill_ratio: float, has_slag_canister: bool, slag_fill_ratio: float, has_backpack: bool, suit_powered: bool, patch_progress: float, suit_leaking: bool, helping: bool) -> void:
+	_network_session_events.player_pose_received(self, peer_id, stamp, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered, patch_progress, suit_leaking, helping)
 
 func _on_network_peer_left(peer_id: int) -> void:
 	# Chest request IDs are scoped to a connected peer. Drop that peer's

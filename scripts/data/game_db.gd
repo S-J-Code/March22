@@ -19,6 +19,7 @@ const FILES: Dictionary = {
 	"noise": "res://data/noise.json",
 	"dread": "res://data/dread.json",
 	"surface": "res://data/surface.json",
+	"entity": "res://data/entity.json",
 }
 
 var player_rpg: Dictionary = {}
@@ -33,6 +34,7 @@ var loc_db: Dictionary = {}
 var noise_db: Dictionary = {}
 var dread_db: Dictionary = {}
 var surface_db: Dictionary = {}
+var entity_db: Dictionary = {}
 
 var current_locale: String = "ru"
 var _ore_by_mat_id: Dictionary = {}
@@ -61,6 +63,11 @@ func reload_all() -> void:
 	noise_db = _load_json(FILES["noise"])
 	dread_db = _load_json(FILES["dread"])
 	surface_db = _load_json(FILES["surface"])
+	entity_db = _load_json(FILES["entity"])
+	var entity_error := EntityState.validate(entity_db)
+	if not entity_error.is_empty():
+		push_error("entity.json: " + entity_error)
+		entity_db = {}
 
 	_ore_by_mat_id.clear()
 	var ores: Dictionary = ores_db.get("ores", {})

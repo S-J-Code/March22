@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/player/player_model_rig_glb.gd" id="1_rig"]
+
+[node name="PlayerModelRig" type="Node3D"]
+script = ExtResource("1_rig")

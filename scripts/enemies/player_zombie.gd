@@ -19,6 +19,7 @@ const SLOT_BELT_START: int = 9    # 4 слота: 9..12
 const SLOT_BP_START: int = 13     # динамически: 13 .. 13 + bp_cap - 1
 
 const INFECTED_SHADER: Shader = preload("res://shaders/infected_zone.gdshader")
+const PLAYER_MODEL_SCENE: PackedScene = preload("res://scenes/player_model_rig.tscn")
 
 var infected_radius: float = INFECTED_RADIUS
 var infected_o2_drain: float = 3.5
@@ -28,10 +29,11 @@ var _base_speed_factor: float = 0.42
 var _sprint_speed_mult: float = 2.15
 var _sprint_stamina: float = 100.0
 var _sprint_stamina_max: float = 100.0
-var _sprint_drain: float = 34.0
-var _sprint_regen: float = 14.0
+var _sprint_drain: float = 40.0
+var _sprint_regen: float = 20.0
 var _is_sprinting: bool = false
 var _sprint_exhausted: bool = false
+var _sprint_blend: float = 0.0
 var _strike_anim_t: float = 0.0
 
 var _rig: PlayerModelRig
@@ -82,11 +84,12 @@ func _apply_db_config() -> void:
 	_base_speed_factor = float(d.get("move_speed_factor", move_speed_factor))
 	_sprint_speed_mult = float(d.get("sprint_speed_mult", 2.15))
 	_sprint_stamina_max = maxf(1.0, float(d.get("sprint_stamina_max", 100.0)))
-	_sprint_drain = float(d.get("sprint_drain_per_sec", 34.0))
-	_sprint_regen = float(d.get("sprint_regen_per_sec", 14.0))
+	_sprint_drain = float(d.get("sprint_drain_per_sec", 40.0))
+	_sprint_regen = float(d.get("sprint_regen_per_sec", 20.0))
 	_sprint_stamina = _sprint_stamina_max
 	_sprint_exhausted = false
 	_is_sprinting = false
+	_sprint_blend = 0.0
 	move_speed_factor = _base_speed_factor
 
 	if _zone_decal and _zone_decal.mesh is QuadMesh:
@@ -107,9 +110,10 @@ func _build_collision() -> void:
 
 func _build_model(root: Node3D) -> void:
 	var rig_started: int = NpcTrace.start()
-	_rig = PlayerModelRigGLB.new()
-	(_rig as PlayerModelRigGLB).use_custom_idle = false
-	(_rig as PlayerModelRigGLB).use_custom_walk = false
+	var rig := PLAYER_MODEL_SCENE.instantiate() as PlayerModelRigGLB
+	rig.use_custom_idle = false
+	rig.use_custom_walk = false
+	_rig = rig
 	root.add_child(_rig)
 	if rig_started >= 0:
 		NpcTrace.span(&"npc_zombie_rig", rig_started, {"key": spawn_key})
@@ -501,8 +505,11 @@ func _physics_process(delta: float) -> void:
 func _update_sprint_state(delta: float) -> void:
 	var dist: float = perception.distance if perception != null else 999.0
 	var winding: bool = attack != null and attack.is_winding_up
+	# Разные границы входа и выхода удерживают режим при колебаниях дистанции.
+	var in_range: bool = dist >= (2.4 if _is_sprinting else 3.5) \
+		and dist <= (12.0 if _is_sprinting else 10.5)
 	var can_sprint: bool = state == State.CHASE \
-		and dist >= 2.4 and dist <= 10.5 \
+		and in_range \
 		and not _sprint_exhausted \
 		and not winding
 
@@ -516,10 +523,11 @@ func _update_sprint_state(delta: float) -> void:
 		_is_sprinting = false
 		_sprint_stamina = minf(_sprint_stamina_max, _sprint_stamina + _sprint_regen * delta)
 
-	if _sprint_exhausted and _sprint_stamina >= _sprint_stamina_max * 0.42:
+	if _sprint_exhausted and _sprint_stamina >= _sprint_stamina_max * 0.80:
 		_sprint_exhausted = false
 
-	move_speed_factor = _base_speed_factor * (_sprint_speed_mult if _is_sprinting else 1.0)
+	_sprint_blend = move_toward(_sprint_blend, 1.0 if _is_sprinting else 0.0, delta * 3.0)
+	move_speed_factor = _base_speed_factor * lerpf(1.0, _sprint_speed_mult, _sprint_blend)
 
 
 func _play_strike_fx(hit: bool) -> void:

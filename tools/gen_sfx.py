@@ -99,18 +99,39 @@ def gen_footsteps() -> None:
     print(f"Generated 6 footsteps in {os.path.join(OUT_DIR, folder)}")
 
 
+def gen_drill(rng: random.Random) -> None:
+    """Мягкий гул дезинтегратора, бесшовная петля длиной 6 секунд."""
+    duration = 6
+    n = SR * duration
+    # Растягиваем секунду шума, сохраняя последовательность RNG остальных эффектов.
+    noise = [rng.uniform(-1.0, 1.0) for _ in range(SR)]
+    texture = [value for value in noise for _ in range(duration)]
+    # Прогреваем фильтры концом петли, чтобы на стыке не было скачка.
+    texture = highpass(texture[-SR // 10:] + texture, 90)
+    for _ in range(3):
+        texture = lowpass(texture, 360)
+    texture = texture[-n:]
+
+    samples = []
+    for i, air in enumerate(texture):
+        t = i / SR
+        cycle = math.tau * t / duration
+        phase = math.tau * 63 * t + 0.42 * math.sin(2 * cycle) + 0.10 * math.sin(5 * cycle)
+        pulse = math.sin(27 * cycle + 0.9 * math.sin(3 * cycle))
+        body = math.sin(phase) + 0.22 * math.sin(1.5 * phase + 0.3 * math.sin(cycle))
+        warmth = 0.55 * math.sin(2 * phase) + 0.24 * math.sin(3 * phase) + 0.09 * math.sin(4 * phase)
+        hum = body + (1.0 + 0.12 * pulse + 0.08 * math.sin(cycle)) * warmth
+        samples.append((1.0 + 0.045 * pulse) * hum + 0.85 * air)
+
+    # Половина RMS исходного drill_loop (-10.24 dBFS) для локального и 3D-звука.
+    rms = math.sqrt(sum(s * s for s in samples) / n)
+    gain = 0.5 * 10 ** (-10.24 / 20) / rms
+    write_wav("drill_loop", [s * gain for s in samples])
+
+
 def gen_all() -> None:
     rng = random.Random(42)
-
-    # 1. Гул дезинтегратора (луп 1.0 с: низкий мотор + вакуумное шипение)
-    n = SR
-    s = []
-    for i in range(n):
-        t = i / SR
-        hum = 0.35 * math.sin(2 * math.pi * 68 * t) + 0.22 * math.sin(2 * math.pi * 136 * t)
-        whine = 0.12 * math.sin(2 * math.pi * (420 + 25 * math.sin(2 * math.pi * 6 * t)) * t)
-        s.append(hum + whine + rng.uniform(-0.28, 0.28))
-    write_wav("drill_loop", lowpass(s, 1400))
+    gen_drill(rng)
 
     # 2. Струя огнемёта (луп 1.0 с: плотный рёв пламени)
     s = [rng.uniform(-0.85, 0.85) * (0.7 + 0.3 * math.sin(2 * math.pi * 9 * i / SR)) for i in range(SR)]
@@ -384,8 +405,13 @@ def gen_all() -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--footsteps", action="store_true", help="Создать только варианты шагов")
-    if parser.parse_args().footsteps:
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--footsteps", action="store_true", help="Создать только варианты шагов")
+    group.add_argument("--drill", action="store_true", help="Создать только гул дезинтегратора")
+    args = parser.parse_args()
+    if args.drill:
+        gen_drill(random.Random(42))
+    elif args.footsteps:
         gen_footsteps()
     else:
         gen_all()
