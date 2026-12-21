@@ -23,11 +23,12 @@ func _physics_process(delta: float) -> void:
 	if host == null or host.state != EnemyBase.State.CHASE or _brave_left > 0.0:
 		_exposure = 0.0
 		return
-	if is_lit():
+	var multiplier := _light_fear_mult()
+	if multiplier > 0.0:
 		_exposure += delta
 		if _exposure >= exposure_needed:
 			_exposure = 0.0
-			if randf() < fear_chance:
+			if randf() < clampf(fear_chance * multiplier, 0.0, 1.0):
 				scared.emit()
 			else:
 				make_brave()   # не испугался — какое-то время не боится
@@ -36,9 +37,13 @@ func _physics_process(delta: float) -> void:
 
 
 func is_lit() -> bool:
+	return _light_fear_mult() > 0.0
+
+
+func _light_fear_mult() -> float:
 	var target: Node3D = host.perception.target
 	if target == null or not is_instance_valid(target):
-		return false
+		return 0.0
 	var center: Vector3 = host.global_position + Vector3(0.0, host.center_offset, 0.0)
 
 	# Фонарь игрока (конус)
@@ -49,12 +54,14 @@ func is_lit() -> bool:
 		if d > 0.1 and d <= flash.spot_range:
 			var fwd: Vector3 = -flash.global_transform.basis.z
 			if rad_to_deg(fwd.angle_to(to_me)) <= flash.spot_angle:
-				if host.has_los_between(flash.global_position, center):
-					return true
+				if host.world_manager != null and host.world_manager.has_grid_los(flash.global_position, center):
+					if target.has_method("get_flashlight_fear_mult"):
+						return float(target.call("get_flashlight_fear_mult"))
+					return 1.0
 
 	# Файеры рядом
 	if host.world_manager:
 		for f in host.world_manager.active_flares:
 			if is_instance_valid(f) and (f as Node3D).global_position.distance_to(host.global_position) < flare_radius:
-				return true
-	return false
+				return 1.0
+	return 0.0

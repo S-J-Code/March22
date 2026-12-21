@@ -8,11 +8,19 @@ var _spill_energy: float
 var _ranges: Vector2
 var _angles: Vector2
 var _drain: float
-var _threshold: float
-var _interval: float
-var _duration: float
-var _dim: float
-var _elapsed: float
+var _low: Dictionary
+var _low_color: Color
+var _main_color: Color
+var _spill_color: Color
+var _low_elapsed: float
+var _emitters: Dictionary
+var _emitter: Dictionary
+var _on_time: float
+var _off_time: float
+var _beam_mult: float = 1.0
+var emitter_id: String = ""
+var fear_mult: float = 1.0
+var overheated: bool = false
 var _lenses: Dictionary
 var _limits: Array = []
 var _pitch: float
@@ -30,6 +38,17 @@ func select_lens(id: String) -> void:
 		main.rotation.x = deg_to_rad(lens.pitch_deg) if lens.has("pitch_deg") else _pitch
 
 
+func select_emitter(id: String) -> void:
+	var next := id if _emitters.has(id) else ""
+	if emitter_id != next:
+		_on_time = 0.0
+		_off_time = 0.0
+		overheated = false
+	emitter_id = next
+	_emitter = _emitters.get(emitter_id, {})
+	fear_mult = _emitter.get("fear_mult", 1.0)
+
+
 func cycle_lens() -> void:
 	var ids := _lenses.keys()
 	var next := ids.find(lens_id) + 1
@@ -37,13 +56,13 @@ func cycle_lens() -> void:
 
 
 func beam(width: float, reach: float, energy: float) -> Vector3:
-	var angle := _angles.x * width * float(lens.get("angle", 1.0))
+	var angle := _angles.x * width * _beam_mult * float(lens.get("angle", 1.0))
 	if _limits.size() == 2:
 		angle = clampf(angle, _limits[0], _limits[1])
 	return Vector3(
 		angle,
-		_ranges.x * reach * float(lens.get("range", 1.0)),
-		base_energy * energy * float(lens.get("energy", 1.0))
+		_ranges.x * reach * _beam_mult * float(lens.get("range", 1.0)),
+		base_energy * energy * float(lens.get("energy", 1.0)) * float(_emitter.get("energy", 1.0))
 	)
 
 
@@ -54,6 +73,8 @@ func bind_lights(primary: SpotLight3D, secondary: SpotLight3D) -> void:
 		_attenuation = main.spot_attenuation
 	spill = secondary
 	if main and spill:
+		_main_color = main.light_color
+		_spill_color = spill.light_color
 		base_energy = main.light_energy
 		_spill_energy = spill.light_energy
 		_ranges = Vector2(main.spot_range, spill.spot_range)
@@ -70,53 +91,79 @@ func configure(data: Dictionary, upgrades: ProgressionManager = null) -> void:
 	_ranges = Vector2(data.get("spot_range", _ranges.x), data.get("spill_range", _ranges.y))
 	_angles = Vector2(data.get("spot_angle_deg", _angles.x), data.get("spill_angle_deg", _angles.y))
 	_drain = data.get("battery_drain_per_sec", 0.0)
-	_threshold = data.get("low_battery_threshold", 0.0)
-	_interval = data.get("low_battery_flicker_interval_sec", 0.0)
-	_duration = data.get("low_battery_flicker_duration_sec", 0.0)
-	_dim = data.get("low_battery_flicker_energy_mult", 1.0)
-	if main and spill:
-		_apply_geometry(upgrades)
-		main.light_energy = base_energy
-		spill.light_energy = _spill_energy
+	_emitters = data.get("emitters", {})
+	select_emitter(emitter_id)
+	_low = data.get("low_battery", {})
+	_low_color = Color.from_string(str(_low.get("color", "")), _main_color)
+	_apply_light(upgrades, false, 1.0)
 
 
-func _apply_geometry(upgrades: ProgressionManager) -> void:
+func _apply_light(upgrades: ProgressionManager, low: bool, flicker: float) -> void:
+	_beam_mult = float(_low.get("beam_mult", 1.0)) if low else 1.0
+	if not main or not spill:
+		return
 	var reach := upgrades.get_flashlight_range_mult() if upgrades else 1.0
 	var width := upgrades.get_flashlight_width_mult() if upgrades else 1.0
-	var params := beam(width, reach, 1.0)
+	var energy := upgrades.get_flashlight_energy_mult() if upgrades else 1.0
+	var params := beam(width, reach, energy * flicker)
 	main.spot_range = params.y
-	spill.spot_range = _ranges.y * reach
 	main.spot_angle = params.x
-	spill.spot_angle = clampf(_angles.y * width, 1.0, 85.0)
+	main.light_energy = params.z
+	main.light_color = _low_color if low else _main_color
+	spill.spot_range = _ranges.y * reach * _beam_mult
+	spill.spot_angle = clampf(_angles.y * width * _beam_mult, 1.0, 85.0)
+	spill.light_energy = _spill_energy * energy * flicker * float(_emitter.get("energy", 1.0))
+	spill.light_color = _low_color if low else _spill_color
+
+
+static func _flicker(settings: Dictionary, elapsed: float) -> float:
+	var period := float(settings.get("flicker_interval_sec", 0.0))
+	if period > 0.0 and fposmod(elapsed, period) < float(settings.get("flicker_duration_sec", 0.0)):
+		return float(settings.get("flicker_energy_mult", 1.0))
+	return 1.0
+
+
+func _tick_heat(delta: float, lit: bool) -> float:
+	var limit := float(_emitter.get("overheat_sec", 0.0))
+	if limit <= 0.0:
+		return 1.0
+	if not lit:
+		_off_time += delta
+		_on_time = 0.0
+		if _off_time >= float(_emitter.get("cooldown_sec", 0.0)):
+			overheated = false
+		return 1.0
+	_off_time = 0.0
+	_on_time += delta
+	if not overheated and _on_time >= limit:
+		overheated = true
+		_on_time -= limit
+	return _flicker(_emitter, _on_time) if overheated else 1.0
 
 
 func tick(delta: float, enabled: bool, suit: SuitSurvivalComponent,
 		upgrades: ProgressionManager, cost_mult: float) -> void:
-	if not enabled:
-		_elapsed = 0.0
-		if main:
-			main.visible = false
-		if spill:
-			spill.visible = false
-		return
-	if main and spill:
-		_apply_geometry(upgrades)
-	if not suit:
-		return
-	if _drain > 0.0:
-		suit.consume_battery(_drain * cost_mult * delta)
-	var charge := suit.battery
-	var energy := upgrades.get_flashlight_energy_mult() if upgrades else 1.0
-	if charge > 0.0 and charge < _threshold:
-		energy *= charge / _threshold
-		if _interval > 0.0:
-			_elapsed = fposmod(_elapsed + delta, _interval)
-			if _elapsed >= _interval - _duration:
-				energy *= _dim
+	var ratio := 0.0
+	if enabled and suit:
+		var cost := _drain * cost_mult * float(_emitter.get("drain", 1.0)) * delta
+		if cost > 0.0:
+			suit.consume_battery(cost)
+		# The suit mirrors its inventory on a separate tick. Read the actual cell after drain.
+		if suit.inventory:
+			var fill := suit.inventory.get_battery_fill()
+			ratio = fill.x / fill.y if fill.y > 0.0 else 0.0
+		elif suit.max_battery > 0.0:
+			ratio = suit.battery / suit.max_battery
+	var lit := ratio > 0.0
+	if main:
+		main.visible = lit
+	if spill:
+		spill.visible = lit
+	var flicker := _tick_heat(delta, lit)
+	if lit and ratio < float(_low.get("flicker_ratio", 0.0)):
+		_low_elapsed += delta
+		flicker = minf(flicker, _flicker(_low, _low_elapsed))
 	else:
-		_elapsed = 0.0
-	if main and spill:
-		main.visible = charge > 0.0
-		spill.visible = main.visible
-		main.light_energy = beam(1.0, 1.0, energy).z
-		spill.light_energy = _spill_energy * energy
+		_low_elapsed = 0.0
+	if lit:
+		_apply_light(upgrades, ratio < float(_low.get("threshold_ratio", 0.0)), flicker)

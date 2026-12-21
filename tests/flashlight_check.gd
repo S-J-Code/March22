@@ -43,9 +43,8 @@ func _run() -> void:
 	var remaining: float = suit.battery
 	lamp.tick(1.0, false, suit, null, 1.0)
 	ok = ok and not main.visible and not spill.visible and suit.battery == remaining
-	suit.battery = data.low_battery_threshold / 2.0
-	lamp.tick(0.0, true, suit, null, 1.0)
-	ok = ok and main.visible and is_equal_approx(main.light_energy, data.main_energy / 2.0)
+	ok = _power_check(lamp, suit, data) and ok
+	ok = _cell_check(lamp, suit, db, data) and ok
 	suit.battery = 0.0
 	lamp.tick(1.0, true, suit, null, 1.0)
 	ok = ok and not main.visible and not spill.visible
@@ -54,6 +53,111 @@ func _run() -> void:
 	ok = await _workbench_check(db) and ok
 	print("flashlight_check: ", ok)
 	quit(0 if ok else 1)
+
+
+func _power_check(lamp: Node, suit: Node, data: Dictionary) -> bool:
+	var main: SpotLight3D = lamp.main
+	var spill: SpotLight3D = lamp.spill
+	var original := main.light_color
+	var spill_color := spill.light_color
+	var ok := true
+	lamp.select_lens("lens_spot")
+	for id: String in data.emitters:
+		var spec: Dictionary = data.emitters[id]
+		lamp.select_emitter(id)
+		var before: float = suit.battery
+		lamp.tick(2.0, true, suit, null, 0.75)
+		ok = ok and is_equal_approx(suit.battery, before - data.battery_drain_per_sec * spec.drain * 1.5)
+		ok = ok and is_equal_approx(main.light_energy, data.main_energy * data.lenses.lens_spot.energy * spec.energy)
+		ok = ok and is_equal_approx(spill.light_energy, data.spill_energy * spec.energy)
+		ok = ok and is_equal_approx(lamp.fear_mult, spec.get("fear_mult", 1.0))
+	lamp.select_lens("")
+	lamp.select_emitter("unknown")
+	ok = ok and lamp.emitter_id.is_empty()
+	var low: Dictionary = data.low_battery
+	suit.max_battery = 250.0
+	suit.battery = low.threshold_ratio * suit.max_battery
+	lamp.tick(0.0, true, suit, null, 1.0)
+	ok = ok and main.light_color == original and is_equal_approx(main.spot_range, data.spot_range)
+	suit.battery = low.flicker_ratio * suit.max_battery
+	lamp.tick(0.0, true, suit, null, 1.0)
+	ok = ok and main.light_color == Color(low.color) and spill.light_color == main.light_color
+	ok = ok and is_equal_approx(main.spot_range, data.spot_range * low.beam_mult)
+	ok = ok and is_equal_approx(main.spot_angle, data.spot_angle_deg * low.beam_mult)
+	ok = ok and is_equal_approx(main.light_energy, data.main_energy)
+	suit.battery -= 1.0
+	lamp.tick(0.0, true, suit, null, 1.0)
+	ok = ok and is_equal_approx(main.light_energy, data.main_energy * low.flicker_energy_mult)
+	lamp.tick(low.flicker_duration_sec, true, suit, null, 1.0)
+	ok = ok and is_equal_approx(main.light_energy, data.main_energy)
+	suit.battery = suit.max_battery
+	lamp.select_emitter("emitter_pyro")
+	var pyro: Dictionary = data.emitters.emitter_pyro
+	lamp.tick(pyro.overheat_sec - 1.0, true, suit, null, 1.0)
+	ok = ok and not lamp.overheated and main.light_color == original and spill.light_color == spill_color
+	lamp.tick(1.0, true, suit, null, 1.0)
+	ok = ok and lamp.overheated and is_equal_approx(main.light_energy, data.main_energy * pyro.energy * pyro.flicker_energy_mult)
+	lamp.tick(pyro.cooldown_sec - 1.0, false, suit, null, 1.0)
+	lamp.tick(1.0, true, suit, null, 1.0)
+	ok = ok and lamp.overheated
+	lamp.tick(pyro.cooldown_sec, false, suit, null, 1.0)
+	ok = ok and not lamp.overheated
+	lamp.select_emitter("")
+	if not ok:
+		printerr("Emitter, charge or heat regression")
+	return ok
+
+
+func _cell_check(lamp: Node, suit: Node, db: Node, data: Dictionary) -> bool:
+	var inv: Node = load("res://scripts/inventory/inventory_component.gd").new()
+	suit.bind_inventory(inv)
+	inv.battery_slot = {"item": db.make_item_data("battery"), "count": 1,
+		"meta": {"charge": 40.0, "max_charge": 200.0}}
+	lamp.select_emitter("emitter_eco")
+	var loss: float = inv.get_equipped_battery_loss_multiplier()
+	lamp.tick(1.0, true, suit, null, 1.0)
+	var expected: float = 40.0 - data.battery_drain_per_sec * data.emitters.emitter_eco.drain * loss
+	var ok := is_equal_approx(inv.battery_slot.meta.charge, expected)
+	ok = ok and is_equal_approx(lamp.main.spot_range, data.spot_range * data.low_battery.beam_mult)
+	inv.battery_slot.meta.charge = 0.001
+	lamp.tick(1.0, true, suit, null, 1.0)
+	ok = ok and not lamp.main.visible and inv.battery_slot.meta.charge == 0.0
+	suit.bind_inventory(null)
+	inv.free()
+	lamp.select_emitter("")
+	return ok
+
+
+func _fear_check(player: Node, spec: Dictionary) -> bool:
+	var mite: Node3D = load("res://scripts/enemies/cave_mite.gd").new()
+	var world: Node = load("res://scripts/world/world_manager.gd").new()
+	var chunk: RefCounted = load("res://scripts/world/chunk_data.gd").new(Vector2i.ZERO)
+	world.chunk_data_map[Vector2i.ZERO] = chunk
+	root.add_child(mite)
+	mite.world_manager = world
+	mite.perception.target = player
+	var light: SpotLight3D = player.flashlight.main
+	var original := light.global_transform
+	var was_visible := light.visible
+	light.visible = true
+	light.global_transform = Transform3D(Basis.IDENTITY, Vector3(5, 1, 10))
+	mite.global_position = Vector3(5, 1, 5)
+	var ok := is_equal_approx(mite.light_fear._light_fear_mult(), spec.fear_mult)
+	chunk.set_density(5, 7, 255)
+	ok = ok and not mite.light_fear.is_lit()
+	var flare := Node3D.new()
+	root.add_child(flare)
+	flare.global_position = mite.global_position
+	world.active_flares.append(flare)
+	ok = ok and is_equal_approx(mite.light_fear._light_fear_mult(), 1.0)
+	light.global_transform = original
+	light.visible = was_visible
+	flare.free()
+	mite.free()
+	world.free()
+	if not ok:
+		printerr("Light fear regression")
+	return ok
 
 
 func _workbench_check(db: Node) -> bool:
@@ -99,11 +203,24 @@ func _workbench_check(db: Node) -> bool:
 				cells[index] = inv._empty_slot()
 	ok = ok and inv.count_item_id("lens_spot") == 1 and is_equal_approx(weight, inv.get_total_weight())
 	ok = ok and game.player.flashlight.lens_id == "lens_wide"
+	for id: String in ["emitter_eco", "emitter_pyro", "emitter_lumite"]:
+		var emitter_recipe: Dictionary = recipes.get_recipe("craft_" + id)
+		for ingredient: Dictionary in emitter_recipe.ingredients:
+			inv.add_item(db.make_item_data(ingredient.item_id), ingredient.count)
+		bench._craft_recipe(emitter_recipe)
+		ok = ok and inv.count_item_id(id) == 1
+		ok = ok and not inv.change_flashlight_module("emitter", id, prog.flashlight_tier)
+		if id != "emitter_lumite":
+			inv.consume_item_id(id, 1)
 	for tier in [2, 3]:
 		for ing: Dictionary in prog.get_upgrade_recipe("flashlight"):
 			inv.add_item(db.make_item_data(ing.item_id), ing.count)
 		var bought: bool = prog.buy_upgrade("flashlight", inv, null)
 		ok = ok and bought and prog.flashlight_tier == tier
+		if tier == 2:
+			bench._change_flashlight_module("emitter", "emitter_lumite")
+			ok = ok and game.player.flashlight.emitter_id == "emitter_lumite"
+	ok = _fear_check(game.player, db.get_weapon("flashlight").emitters.emitter_lumite) and ok
 	saves.data.progression = prog.get_save_data()
 	saves.capture_player_inventory(inv)
 	var written: bool = saves.save_game()
@@ -115,6 +232,7 @@ func _workbench_check(db: Node) -> bool:
 		return false
 	prog.load_save_data(saves.data.progression)
 	saves.restore_player_inventory(inv)
+	ok = ok and game.player.flashlight.emitter_id == "emitter_lumite"
 	ok = ok and prog.flashlight_tier == 3 and game.player.flashlight.lens_id == "lens_wide"
 	ok = ok and inv.count_item_id("lens_spot") == 1 and inv.count_item_id("lens_wide") == 0
 	bench._change_flashlight_module("lens", "")
@@ -123,7 +241,7 @@ func _workbench_check(db: Node) -> bool:
 	var saved: Dictionary = saves.player_profile.player_inventory
 	saved.flashlight_modules.lens.item.id = "unknown_module"
 	saves.restore_player_inventory(inv)
-	ok = ok and inv.flashlight_modules.is_empty()
+	ok = ok and inv.flashlight_id("lens").is_empty() and inv.flashlight_id("emitter") == "emitter_lumite"
 	saved.erase("flashlight_modules")
 	var legacy_written: bool = saves.save_game()
 	inv.change_flashlight_module("lens", "lens_spot", 3)

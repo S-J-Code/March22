@@ -499,6 +499,11 @@ func _ready() -> void:
 
 func _sync_flashlight() -> void:
 	flashlight.select_lens(inventory.flashlight_id("lens") if inventory else "")
+	flashlight.select_emitter(inventory.flashlight_id("emitter") if inventory else "")
+
+
+func get_flashlight_fear_mult() -> float:
+	return flashlight.fear_mult
 
 
 func _apply_db_config() -> void:
