@@ -426,8 +426,29 @@ var _leap_speed: float = 14.0
 var _leap_hit_done: bool = false
 
 
+var _blind_left: float
+
+
+func blind_by_flashlight(duration: float) -> void:
+	if not NetUtil.is_authority() or is_network_puppet or state == State.DEAD:
+		return
+	_blind_left = maxf(_blind_left, duration)
+	_leap_phase = LeapPhase.NONE
+	if attack:
+		attack.cancel()
+	state = State.IDLE
+
+
 func _physics_process(delta: float) -> void:
 	if is_network_puppet or state == State.DEAD:
+		return
+	if _blind_left > 0.0:
+		_blind_left = maxf(_blind_left - delta, 0.0)
+		velocity.x = 0.0
+		velocity.z = 0.0
+		if not is_on_floor():
+			velocity.y -= get_gravity().length() * delta
+		move_and_slide()
 		return
 	if _leap_cd > 0.0:
 		_leap_cd -= delta

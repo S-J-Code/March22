@@ -54,6 +54,14 @@
 			"flicker_duration_sec": 0.12,
 			"flicker_energy_mult": 0.45
 		},
+		"flash": {
+			"cost_ratio": 0.08,
+			"cooldown_sec": 8.0,
+			"blind_sec": 2.5,
+			"visual_sec": 0.18,
+			"visual_energy_mult": 3.0,
+			"blocked_filters": ["filter_red", "filter_uv"]
+		},
 		"emitters": {
 			"emitter_eco": {"energy": 0.75, "drain": 0.6},
 			"emitter_lumite": {"energy": 1.35, "drain": 1.5, "fear_mult": 1.3},

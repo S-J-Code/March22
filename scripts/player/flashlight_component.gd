@@ -21,6 +21,44 @@ var _beam_mult: float = 1.0
 var emitter_id: String = ""
 var fear_mult: float = 1.0
 var overheated: bool = false
+var _flash: Dictionary
+var _flash_cooldown: float
+var _flash_visual: float
+var _output: Vector3
+var _lit: bool
+
+
+func get_light_exposure(point: Vector3, origin: Vector3, forward: Vector3, world: WorldManager) -> float:
+	if not _lit or _output.y <= 0.0 or base_energy <= 0.0:
+		return 0.0
+	var offset := Vector2(point.x - origin.x, point.z - origin.z)
+	var distance := offset.length()
+	if distance >= _output.y:
+		return 0.0
+	# At the lamp itself the owner benefits from its own light.
+	if is_zero_approx(distance):
+		return clampf(_output.z / base_energy, 0.0, 1.0)
+	var direction := Vector2(forward.x, forward.z).normalized()
+	if direction.dot(offset / distance) < cos(deg_to_rad(_output.x)):
+		return 0.0
+	if world == null or not world.has_grid_los(origin, point):
+		return 0.0
+	return clampf((1.0 - distance / _output.y) * _output.z / base_energy, 0.0, 1.0)
+
+
+func try_flash(suit: SuitSurvivalComponent, enabled: bool, filter_id: String) -> float:
+	if not enabled or not suit or _flash_cooldown > 0.0 or filter_id in _flash.get("blocked_filters", []):
+		return 0.0
+	var fill := suit.inventory.get_battery_fill() if suit.inventory else Vector2(suit.battery, suit.max_battery)
+	var cost := fill.y * float(_flash.get("cost_ratio", 0.0))
+	if cost <= 0.0 or fill.x < cost:
+		return 0.0
+	var loss := suit.inventory.get_equipped_battery_loss_multiplier() if suit.inventory else 1.0
+	if not suit.consume_battery(cost / loss):
+		return 0.0
+	_flash_cooldown = _flash.get("cooldown_sec", 0.0)
+	_flash_visual = _flash.get("visual_sec", 0.0)
+	return float(_flash.get("blind_sec", 0.0))
 var _lenses: Dictionary
 var _limits: Array = []
 var _pitch: float
@@ -94,21 +132,24 @@ func configure(data: Dictionary, upgrades: ProgressionManager = null) -> void:
 	_emitters = data.get("emitters", {})
 	select_emitter(emitter_id)
 	_low = data.get("low_battery", {})
+	_flash = data.get("flash", {})
 	_low_color = Color.from_string(str(_low.get("color", "")), _main_color)
 	_apply_light(upgrades, false, 1.0)
 
 
 func _apply_light(upgrades: ProgressionManager, low: bool, flicker: float) -> void:
 	_beam_mult = float(_low.get("beam_mult", 1.0)) if low else 1.0
-	if not main or not spill:
-		return
 	var reach := upgrades.get_flashlight_range_mult() if upgrades else 1.0
 	var width := upgrades.get_flashlight_width_mult() if upgrades else 1.0
 	var energy := upgrades.get_flashlight_energy_mult() if upgrades else 1.0
-	var params := beam(width, reach, energy * flicker)
+	_output = beam(width, reach, energy * flicker)
+	if not main or not spill:
+		return
+	var params := _output
+	var flash_mult := float(_flash.get("visual_energy_mult", 1.0)) if _flash_visual > 0.0 else 1.0
 	main.spot_range = params.y
 	main.spot_angle = params.x
-	main.light_energy = params.z
+	main.light_energy = params.z * flash_mult
 	main.light_color = _low_color if low else _main_color
 	spill.spot_range = _ranges.y * reach * _beam_mult
 	spill.spot_angle = clampf(_angles.y * width * _beam_mult, 1.0, 85.0)
@@ -143,6 +184,8 @@ func _tick_heat(delta: float, lit: bool) -> float:
 
 func tick(delta: float, enabled: bool, suit: SuitSurvivalComponent,
 		upgrades: ProgressionManager, cost_mult: float) -> void:
+	_flash_cooldown = maxf(_flash_cooldown - delta, 0.0)
+	_flash_visual = maxf(_flash_visual - delta, 0.0)
 	var ratio := 0.0
 	if enabled and suit:
 		var cost := _drain * cost_mult * float(_emitter.get("drain", 1.0)) * delta
@@ -155,6 +198,7 @@ func tick(delta: float, enabled: bool, suit: SuitSurvivalComponent,
 		elif suit.max_battery > 0.0:
 			ratio = suit.battery / suit.max_battery
 	var lit := ratio > 0.0
+	_lit = lit
 	if main:
 		main.visible = lit
 	if spill:

@@ -502,6 +502,28 @@ func _sync_flashlight() -> void:
 	flashlight.select_emitter(inventory.flashlight_id("emitter") if inventory else "")
 
 
+func get_light_exposure(point: Vector3) -> float:
+	if not is_flashlight_on or is_dead:
+		return 0.0
+	var origin := flashlight.main.global_position if flashlight.main else global_position
+	var forward := -flashlight.main.global_basis.z if flashlight.main else -global_basis.z
+	var sample := origin if point.is_equal_approx(global_position) else point
+	return flashlight.get_light_exposure(sample, origin, forward, world_manager)
+
+
+func _try_flashlight_flash() -> void:
+	if not NetUtil.is_authority() or world_manager == null or is_inventory_open:
+		return
+	var duration := flashlight.try_flash(survival, is_flashlight_on,
+		inventory.flashlight_id("filter") if inventory else "")
+	if duration <= 0.0:
+		return
+	for enemy: Node in get_tree().get_nodes_in_group("enemies"):
+		if enemy is CaveMite and enemy.world_manager == world_manager:
+			if get_light_exposure(enemy.global_position) > 0.0:
+				enemy.blind_by_flashlight(duration)
+
+
 func get_flashlight_fear_mult() -> float:
 	return flashlight.fear_mult
 
@@ -1109,6 +1131,9 @@ func _unhandled_input(event: InputEvent) -> void:
 					flashlight.cycle_lens()
 					print("Flashlight: ", flashlight.lens_id if flashlight.lens_id else "stock")
 					get_viewport().set_input_as_handled()
+			KEY_G:
+				_try_flashlight_flash()
+				get_viewport().set_input_as_handled()
 			KEY_F:
 				is_flashlight_on = not is_flashlight_on
 				status_message.emit("Фонарь включён" if is_flashlight_on else "Фонарь выключен", 1.2)

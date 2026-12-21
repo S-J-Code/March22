@@ -48,7 +48,10 @@ func _light_fear_mult() -> float:
 
 	# Фонарь игрока (конус)
 	var flash := target.get_node_or_null("Visuals/Flashlight") as SpotLight3D
-	if flash != null and flash.visible:
+	if target.has_method("get_light_exposure"):
+		if float(target.call("get_light_exposure", center)) > 0.0:
+			return float(target.call("get_flashlight_fear_mult"))
+	elif flash != null and flash.visible:
 		var to_me: Vector3 = center - flash.global_position
 		var d: float = to_me.length()
 		if d > 0.1 and d <= flash.spot_range:

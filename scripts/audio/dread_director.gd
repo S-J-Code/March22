@@ -95,6 +95,8 @@ func evaluate_tension() -> float:
 
 	var flashlight_on: bool = bool(player.get("is_flashlight_on")) if "is_flashlight_on" in player else false
 	var lit: bool = flashlight_on and (surv == null or surv.battery > 0.0)
+	if player.has_method("get_light_exposure"):
+		lit = float(player.call("get_light_exposure", player.global_position)) > 0.0
 	var flare_lit: bool = _near_flare(player.global_position, 10.0)
 	if not lit and not flare_lit:
 		dark_t = 1.0

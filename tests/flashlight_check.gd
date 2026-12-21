@@ -44,6 +44,7 @@ func _run() -> void:
 	lamp.tick(1.0, false, suit, null, 1.0)
 	ok = ok and not main.visible and not spill.visible and suit.battery == remaining
 	ok = _power_check(lamp, suit, data) and ok
+	ok = _flash_check(lamp, suit, data) and ok
 	ok = _cell_check(lamp, suit, db, data) and ok
 	suit.battery = 0.0
 	lamp.tick(1.0, true, suit, null, 1.0)
@@ -108,6 +109,23 @@ func _power_check(lamp: Node, suit: Node, data: Dictionary) -> bool:
 	return ok
 
 
+func _flash_check(lamp: Node, suit: Node, data: Dictionary) -> bool:
+	var spec: Dictionary = data.flash
+	suit.battery = suit.max_battery
+	var before: float = suit.battery
+	var ok: bool = lamp.try_flash(suit, true, "filter_red") == 0.0
+	ok = ok and lamp.try_flash(suit, true, "filter_uv") == 0.0
+	ok = ok and lamp.try_flash(suit, false, "") == 0.0
+	var duration: float = lamp.try_flash(suit, true, "")
+	ok = ok and is_equal_approx(duration, spec.blind_sec)
+	ok = ok and is_equal_approx(suit.battery, before - suit.max_battery * spec.cost_ratio)
+	ok = ok and lamp.try_flash(suit, true, "") == 0.0
+	lamp.tick(spec.cooldown_sec, false, suit, null, 1.0)
+	suit.battery = suit.max_battery * spec.cost_ratio - 0.01
+	ok = ok and lamp.try_flash(suit, true, "") == 0.0
+	return ok
+
+
 func _cell_check(lamp: Node, suit: Node, db: Node, data: Dictionary) -> bool:
 	var inv: Node = load("res://scripts/inventory/inventory_component.gd").new()
 	suit.bind_inventory(inv)
@@ -135,6 +153,10 @@ func _fear_check(player: Node, spec: Dictionary) -> bool:
 	world.chunk_data_map[Vector2i.ZERO] = chunk
 	root.add_child(mite)
 	mite.world_manager = world
+	var previous_world: Node = player.world_manager
+	player.world_manager = world
+	var suit: Node = load("res://scripts/player/suit_survival_component.gd").new()
+	player.flashlight.tick(0.0, true, suit, null, 1.0)
 	mite.perception.target = player
 	var light: SpotLight3D = player.flashlight.main
 	var original := light.global_transform
@@ -143,8 +165,26 @@ func _fear_check(player: Node, spec: Dictionary) -> bool:
 	light.global_transform = Transform3D(Basis.IDENTITY, Vector3(5, 1, 10))
 	mite.global_position = Vector3(5, 1, 5)
 	var ok := is_equal_approx(mite.light_fear._light_fear_mult(), spec.fear_mult)
+	ok = ok and player.get_light_exposure(Vector3(5, 1, 12)) == 0.0
+	var previous_battery: Dictionary = player.inventory.battery_slot
+	player.inventory.battery_slot = {"item": root.get_node("GameDB").make_item_data("battery"),
+		"count": 1, "meta": {"charge": 100.0, "max_charge": 100.0}}
+	var bat_node: Node3D = load("res://scripts/enemies/cave_bat.gd").new()
+	root.add_child(bat_node)
+	bat_node.global_position = mite.global_position
+	var bat_state: int = bat_node.state
+	player._try_flashlight_flash()
+	ok = ok and mite._blind_left > 0.0 and bat_node.state == bat_state
+	bat_node.free()
+
 	chunk.set_density(5, 7, 255)
 	ok = ok and not mite.light_fear.is_lit()
+	mite._blind_left = 0.0
+	player.flashlight.tick(8.0, false, suit, null, 1.0)
+	player.flashlight.tick(0.0, true, suit, null, 1.0)
+	player._try_flashlight_flash()
+	ok = ok and mite._blind_left == 0.0
+	player.inventory.battery_slot = previous_battery
 	var flare := Node3D.new()
 	root.add_child(flare)
 	flare.global_position = mite.global_position
@@ -152,6 +192,10 @@ func _fear_check(player: Node, spec: Dictionary) -> bool:
 	ok = ok and is_equal_approx(mite.light_fear._light_fear_mult(), 1.0)
 	light.global_transform = original
 	light.visible = was_visible
+	player.flashlight.tick(0.0, false, suit, null, 1.0)
+	ok = ok and player.get_light_exposure(player.global_position) == 0.0
+	player.world_manager = previous_world
+	suit.free()
 	flare.free()
 	mite.free()
 	world.free()
