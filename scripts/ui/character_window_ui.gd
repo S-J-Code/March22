@@ -29,9 +29,11 @@ var _refresh_pending: bool = false
 var _refresh_queued: bool = false
 
 # Параметры и статус
-var _int_lbl: Label
-var _sta_lbl: Label
-var _food_water_lbl: Label
+var _suit_row: Dictionary
+var _breach_row: Dictionary
+var _food_row: Dictionary
+var _water_row: Dictionary
+var _breach_pips: Array[Panel] = []
 var _weight_card: PanelContainer
 var _weight_lbl: Label
 var _weight_bar: ProgressBar
@@ -53,6 +55,9 @@ func _init() -> void:
 
 func open_window() -> void:
 	talent_panel.reset()
+	# При каждом открытии начинаем с вкладки «Инвентарь», не запоминая последнюю.
+	if tabs != null:
+		tabs.current_tab = 0
 	super.open_window()
 	call_deferred("_fit_compact")
 	# Полное обновление, отложенное пока окно было скрыто, делаем один раз
@@ -190,9 +195,14 @@ func _build_inventory_tab(host: MarginContainer) -> void:
 	var vitals_card := _make_card("СОСТОЯНИЕ ДИГГЕРА")
 	col_left.add_child(vitals_card["panel"])
 	var vb: VBoxContainer = vitals_card["box"]
-	_int_lbl = _add_info_line(vb, "Костюм: 100 / 100%  •  Пробоины: 0")
-	_sta_lbl = _add_info_line(vb, "Энергия бега: 100 / 100")
-	_food_water_lbl = _add_info_line(vb, "Еда: 100%  •  Вода: 100%")
+	vb.add_theme_constant_override("separation", 6)
+	_suit_row = _make_stat_row(vb, "🛡", "Костюм", Color("7be6a0"), 100.0,
+		"Целостность костюма. Ниже 35% резко растёт риск пробоин.")
+	_breach_row = _make_breach_row(vb)
+	_food_row = _make_stat_row(vb, "🍖", "Еда", Color(0.95, 0.65, 0.25), 100.0,
+		"Сытость. Ниже порога — штраф к скорости и повышенный расход O₂.")
+	_water_row = _make_stat_row(vb, "💧", "Вода", Color("54d7ff"), 100.0,
+		"Гидратация. Ниже порога — штраф к скорости и повышенный расход O₂.")
 
 	_weight_card = PanelContainer.new()
 	_weight_card.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -204,11 +214,23 @@ func _build_inventory_tab(host: MarginContainer) -> void:
 	wbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_weight_card.add_child(wbox)
 
+	var wrow := HBoxContainer.new()
+	wrow.add_theme_constant_override("separation", 6)
+	wrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wbox.add_child(wrow)
+
+	var wicon := Label.new()
+	wicon.text = "⚖"
+	wicon.add_theme_font_size_override("font_size", 15)
+	wicon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wrow.add_child(wicon)
+
 	_weight_lbl = Label.new()
 	_weight_lbl.text = "Вес: 0.0 / 20.0 кг — Норма"
 	_weight_lbl.add_theme_font_size_override("font_size", 13)
+	_weight_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_weight_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	wbox.add_child(_weight_lbl)
+	wrow.add_child(_weight_lbl)
 
 	_weight_bar = ProgressBar.new()
 	_weight_bar.custom_minimum_size = Vector2(0, 10)
@@ -381,12 +403,197 @@ func _make_card(title_text: String) -> Dictionary:
 	return {"panel": panel, "box": box, "title": lbl}
 
 
-func _add_info_line(parent: VBoxContainer, text: String) -> Label:
-	var lbl := Label.new()
-	lbl.text = text
-	lbl.add_theme_font_size_override("font_size", 13)
-	parent.add_child(lbl)
-	return lbl
+func _make_fill_style(color: Color) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = color
+	s.set_corner_radius_all(3)
+	return s
+
+
+func _make_stat_row(parent: VBoxContainer, icon_text: String, title_text: String, accent: Color, default_max: float, tip: String = "") -> Dictionary:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	row.mouse_filter = Control.MOUSE_FILTER_STOP
+	row.tooltip_text = tip
+	parent.add_child(row)
+
+	var icon := Label.new()
+	icon.text = icon_text
+	icon.add_theme_font_size_override("font_size", 16)
+	icon.custom_minimum_size = Vector2(22, 0)
+	icon.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	icon.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(icon)
+
+	var info := VBoxContainer.new()
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.add_theme_constant_override("separation", 3)
+	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(info)
+
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 6)
+	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info.add_child(head)
+
+	var title := Label.new()
+	title.text = title_text
+	title.add_theme_font_size_override("font_size", 13)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	head.add_child(title)
+
+	var value := Label.new()
+	value.text = "%d / %d" % [roundi(default_max), roundi(default_max)]
+	value.add_theme_font_size_override("font_size", 13)
+	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	value.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	head.add_child(value)
+
+	var bar := ProgressBar.new()
+	bar.custom_minimum_size = Vector2(0, 8)
+	bar.max_value = default_max
+	bar.value = default_max
+	bar.show_percentage = false
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.add_theme_stylebox_override("background", UITheme.make_box(Color(0.06, 0.07, 0.09, 0.95), Color(0.24, 0.28, 0.36, 0.8), 1, 3, 0, 0))
+	bar.add_theme_stylebox_override("fill", _make_fill_style(accent))
+	info.add_child(bar)
+
+	return {
+		"root": row,
+		"icon": icon,
+		"title": title,
+		"value": value,
+		"bar": bar,
+		"accent": accent,
+		"fill_styles": [_make_fill_style(accent), _make_fill_style(UITheme.COL_WARN), _make_fill_style(UITheme.COL_DANGER)],
+	}
+
+
+func _make_breach_row(parent: VBoxContainer) -> Dictionary:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	row.mouse_filter = Control.MOUSE_FILTER_STOP
+	row.tooltip_text = "Открытые пробоины костюма: каждая усиливает утечку O₂. Закрываются заплатками."
+	parent.add_child(row)
+
+	var icon := Label.new()
+	icon.text = "⚠"
+	icon.add_theme_font_size_override("font_size", 16)
+	icon.custom_minimum_size = Vector2(22, 0)
+	icon.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	icon.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(icon)
+
+	var info := VBoxContainer.new()
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.add_theme_constant_override("separation", 3)
+	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(info)
+
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 6)
+	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info.add_child(head)
+
+	var title := Label.new()
+	title.text = "Пробоины"
+	title.add_theme_font_size_override("font_size", 13)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	head.add_child(title)
+
+	var value := Label.new()
+	value.text = "0 / %d" % SuitSurvivalComponent.MAX_BREACHES
+	value.add_theme_font_size_override("font_size", 13)
+	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	value.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	head.add_child(value)
+
+	var pips_box := HBoxContainer.new()
+	pips_box.add_theme_constant_override("separation", 4)
+	pips_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info.add_child(pips_box)
+
+	var pip_off := _make_fill_style(Color(0.16, 0.18, 0.22, 0.95))
+	pip_off.border_color = Color(0.28, 0.32, 0.40, 0.8)
+	pip_off.set_border_width_all(1)
+	pip_off.set_corner_radius_all(2)
+	var pip_on := _make_fill_style(UITheme.COL_DANGER)
+	pip_on.set_corner_radius_all(2)
+
+	return {
+		"root": row,
+		"icon": icon,
+		"title": title,
+		"value": value,
+		"pips_box": pips_box,
+		"pip_on": pip_on,
+		"pip_off": pip_off,
+	}
+
+
+func _ensure_breach_pips(limit: int) -> void:
+	limit = maxi(1, limit)
+	if _breach_pips.size() == limit:
+		return
+	var pips_box: HBoxContainer = _breach_row["pips_box"] as HBoxContainer
+	for pip in _breach_pips:
+		pips_box.remove_child(pip)
+		pip.queue_free()
+	_breach_pips.clear()
+	var pip_off: StyleBox = _breach_row["pip_off"] as StyleBox
+	for i in range(limit):
+		var pip := Panel.new()
+		pip.custom_minimum_size = Vector2(0, 6)
+		pip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pip.add_theme_stylebox_override("panel", pip_off)
+		pips_box.add_child(pip)
+		_breach_pips.append(pip)
+
+
+func _update_stat_row(row: Dictionary, value: float, max_value: float, warn_ratio: float, danger_ratio: float, force_danger: bool = false) -> void:
+	var bar: ProgressBar = row["bar"] as ProgressBar
+	var m: float = maxf(max_value, 1.0)
+	var v: float = clampf(value, 0.0, m)
+	var ratio: float = v / m
+	var state: int = 0
+	if force_danger or ratio <= danger_ratio:
+		state = 2
+	elif ratio <= warn_ratio:
+		state = 1
+	var styles: Array = row["fill_styles"] as Array
+	bar.max_value = m
+	bar.value = v
+	bar.add_theme_stylebox_override("fill", styles[state] as StyleBox)
+	var value_lbl: Label = row["value"] as Label
+	value_lbl.text = "%d / %d" % [roundi(v), roundi(m)]
+	if state == 2:
+		value_lbl.modulate = UITheme.COL_DANGER
+	elif state == 1:
+		value_lbl.modulate = UITheme.COL_WARN
+	else:
+		value_lbl.modulate = UITheme.COL_TEXT
+
+
+func _update_breach_row(count: int, limit: int) -> void:
+	_ensure_breach_pips(limit)
+	var max_b: int = maxi(1, limit)
+	var b: int = clampi(count, 0, max_b)
+	var active: bool = b > 0
+	var value_lbl: Label = _breach_row["value"] as Label
+	value_lbl.text = "%d / %d" % [b, max_b]
+	value_lbl.modulate = UITheme.COL_DANGER if active else UITheme.COL_TEXT_MUTED
+	(_breach_row["title"] as Label).modulate = UITheme.COL_TEXT if active else UITheme.COL_TEXT_MUTED
+	(_breach_row["icon"] as Label).modulate = Color.WHITE if active else Color(1.0, 1.0, 1.0, 0.35)
+	var pip_on: StyleBox = _breach_row["pip_on"] as StyleBox
+	var pip_off: StyleBox = _breach_row["pip_off"] as StyleBox
+	for i in range(_breach_pips.size()):
+		_breach_pips[i].add_theme_stylebox_override("panel", pip_on if i < b else pip_off)
 
 
 func _add_equip_tile(parent: VBoxContainer, container_id: String, caption: String) -> void:
@@ -519,10 +726,14 @@ func _do_refresh_all() -> void:
 		s.refresh()
 
 	if survival:
-		_int_lbl.text = "Костюм: %.0f / %.0f%%  •  Пробоины: %d" % [survival.integrity, survival.max_integrity, survival.breaches]
-		_int_lbl.modulate = UITheme.COL_DANGER if survival.breaches > 0 or survival.integrity < 35.0 else UITheme.COL_TEXT
-		_sta_lbl.text = "Энергия бега: %.0f / %.0f" % [survival.stamina, survival.max_stamina]
-		_food_water_lbl.text = "Еда: %.0f%%  •  Вода: %.0f%%" % [survival.food, survival.water]
+		_update_stat_row(_suit_row, survival.integrity, survival.max_integrity, 0.60, 0.35)
+		_update_breach_row(survival.breaches, survival.get_breach_limit())
+		var fw_max: float = maxf(survival.max_stamina_food, 1.0)
+		var fw_threshold: float = float(survival._surv_cfg().get("food_water_penalty_threshold", SuitSurvivalComponent.FOOD_WATER_PENALTY_THRESHOLD))
+		var fw_danger: float = clampf(fw_threshold / fw_max, 0.0, 1.0)
+		var fw_warn: float = clampf(fw_threshold * 2.0 / fw_max, 0.0, 1.0)
+		_update_stat_row(_food_row, survival.food, fw_max, fw_warn, fw_danger)
+		_update_stat_row(_water_row, survival.water, fw_max, fw_warn, fw_danger)
 
 	var total_w: float = inventory.get_total_weight() if inventory else 0.0
 	var enc: Dictionary = stats.get_encumbrance_info(total_w) if stats else {

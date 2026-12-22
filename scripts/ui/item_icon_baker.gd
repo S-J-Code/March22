@@ -293,11 +293,22 @@ static func build_item_model(item_id: String, meta: Dictionary = {}) -> Node3D:
 			_cyl(r, 0.08, 0.13, 0.26, Vector3(0.0, 0.0, 0.0), venom_mat, Vector3(18.0, 0.0, 8.0))
 			_cyl(r, 0.035, 0.05, 0.08, Vector3(0.0, 0.15, 0.02), dark, Vector3(18.0, 0.0, 8.0))
 		"bat_wing":
-			# Сложенная перепонка крыла нетопыря с костяными лучами
 			var wing_mat := _mat(Color(0.36, 0.22, 0.44), 0.65, 0.05)
-			_box(r, Vector3(0.34, 0.02, 0.22), Vector3(0.0, 0.0, 0.0), wing_mat, Vector3(0.0, 12.0, -10.0))
-			for k in range(-1, 2):
-				_cyl(r, 0.012, 0.016, 0.32, Vector3(0.0, 0.02, float(k) * 0.06), _mat(Color(0.75, 0.70, 0.80), 0.5, 0.1), Vector3(0.0, 0.0, 78.0))
+			wing_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+			var rim: Array[Vector3] = [Vector3(-0.17, 0, -0.08), Vector3(0.13, 0.01, -0.12),
+				Vector3(0.17, 0, -0.01), Vector3(0.10, 0.01, 0.03), Vector3(0.11, 0, 0.12),
+				Vector3(0.01, 0.02, 0.09), Vector3(-0.07, 0, 0.14), Vector3(-0.17, 0, 0.06)]
+			var membrane := SurfaceTool.new()
+			membrane.begin(Mesh.PRIMITIVE_TRIANGLES)
+			for index in rim.size():
+				membrane.add_vertex(Vector3(0, 0.035, 0))
+				membrane.add_vertex(rim[index])
+				membrane.add_vertex(rim[(index + 1) % rim.size()])
+			membrane.generate_normals()
+			var skin := MeshInstance3D.new()
+			skin.mesh = membrane.commit()
+			skin.material_override = wing_mat
+			r.add_child(skin)
 		"bat_echo_gland":
 			# Резонирующая эхо-железа нетопыря (голубовато-фиолетовое свечение)
 			var echo_mat := _mat(Color(0.34, 0.76, 1.0), 0.20, 0.1, 2.0)

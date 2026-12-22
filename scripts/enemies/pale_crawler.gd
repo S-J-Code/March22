@@ -563,10 +563,25 @@ func _physics_process(delta: float) -> void:
 
 
 func _set_state(new_state: State) -> void:
+	var previous := state
 	super._set_state(new_state)
+	if previous != new_state and new_state == State.ATTACK and entity_possessed and not is_network_puppet:
+		_entity_second_click()
 	if new_state == State.ATTACK and voice != null and is_instance_valid(voice):
 		# Тишина за 0.8 с до прыжка (LeapAttackComponent тоже обрывает голос).
 		voice.cut_voice()
+
+
+func _entity_second_click() -> void:
+	if attack == null or not is_inside_tree():
+		return
+	await get_tree().create_timer(attack.windup_time * 0.55, false).timeout
+	if not is_inside_tree() or not entity_possessed or attack == null or not attack.is_winding_up:
+		return
+	var sound := SoundManager.instance
+	if sound != null:
+		sound.play_3d("crawler_leap_click", global_position, -5.0, 0.0, 24)
+	Net.broadcast_entity_episode("crawler_leap_click", global_position)
 
 
 func _state_attack(delta: float) -> void:

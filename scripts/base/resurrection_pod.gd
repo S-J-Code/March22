@@ -5,6 +5,7 @@ class_name ResurrectionPod extends BaseStation
 const ENTITY_COLOR: Color = Color(0.9, 0.2, 0.35)
 var _lid_pivot: Node3D
 var _core_mat: StandardMaterial3D
+var entity_altar: BaseStation
 
 
 func _init() -> void:
@@ -43,6 +44,10 @@ func _build_placeholder_visuals() -> void:
 	add_child(_lid_pivot)
 	BaseGfx.add_box(_lid_pivot, Vector3(0.86, 0.14, 1.46), Vector3(0.0, 0.08, 0.73), bark)
 	BaseGfx.add_box(_lid_pivot, Vector3(0.28, 0.05, 0.96), Vector3(0.0, 0.17, 0.73), _core_mat)
+	entity_altar = preload("res://scripts/base/entity_altar.gd").new()
+	entity_altar.position = Vector3(0.0, 0.15, -0.94)
+	entity_altar.rotation.y = PI
+	add_child(entity_altar)
 
 
 func _process(_delta: float) -> void:

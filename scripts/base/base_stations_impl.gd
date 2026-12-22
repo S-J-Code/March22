@@ -922,6 +922,7 @@ class WorkbenchStation extends BaseStation:
 	const BAT_SLOTS: int = 2
 	const BAT_BOOST_IDX: int = 10
 	const TOTAL_SLOTS: int = 11
+	var quick_transfer_tab: String = ""
 
 	var slots: Array[Dictionary] = []
 	var boost_o2_left: float = 0.0
@@ -1257,6 +1258,25 @@ class WorkbenchStation extends BaseStation:
 			return allowed_b.has(item.id)
 		return false  # выходной лоток только на выдачу
 
+	func get_quick_transfer_slot(item: ItemData) -> int:
+		var candidates: Array[int] = []
+		match quick_transfer_tab:
+			"O2Tab":
+				if item.item_type == ItemData.ItemType.O2_TANK:
+					candidates.assign(range(O2_SLOTS))
+				elif item.item_type == ItemData.ItemType.BATTERY:
+					candidates.assign(range(BAT_SLOTS_START, BAT_SLOTS_START + BAT_SLOTS))
+				else:
+					candidates.assign([BOOST_SLOT_IDX, BAT_BOOST_IDX])
+			"RepairTab": candidates.assign([REPAIR_SLOT_IDX])
+		for idx in candidates:
+			if can_accept_loot_slot(idx, item):
+				var slot: Dictionary = slots[idx]
+				var existing := slot.get("item") as ItemData
+				if existing == null or (existing.id == item.id and item.max_stack > int(slot.get("count", 0))):
+					return idx
+		return -1
+
 	# Ремонт предмета из ячейки REPAIR_SLOT_IDX: цена из InventoryComponent.get_repair_cost,
 	# ресурсы списываются из инвентаря игрока и сундука базы.
 	func repair_item_in_repair_slot(inv: InventoryComponent, chest: BaseStationsImpl.BaseChest) -> String:
@@ -1319,3 +1339,215 @@ class WorkbenchStation extends BaseStation:
 					break
 				elapsed -= dt
 		state_changed.emit()
+
+class SuitBenchStation extends WorkbenchStation:
+	const MODEL := "res://assets/models/base/suit_bench/suit_bench.glb"
+	const MODULES := "res://assets/models/base/suit_bench/suit_modules.glb"
+	const PLAYER_MODEL := "res://assets/models/player/player.glb"
+	const RING_SHADER = preload("res://shaders/suit_bench_ring.gdshader")
+	const MODULE_NAMES := ["helmet_wide", "helmet_filter", "chest_sealant", "chest_plate",
+		"back_recycler", "back_harness", "legs_soft", "legs_thermal"]
+	var _animations: AnimationPlayer
+	var _player: PlayerController
+	var _hologram: Node3D
+	var _ring: ShaderMaterial
+	var _status: StandardMaterial3D
+	var _sparks: GPUParticles3D
+	var _steam: GPUParticles3D
+	var _effect_fired := false
+	var _pending_clip: StringName
+
+	func bind_player(player: PlayerController) -> void:
+		_player = player
+
+	func _init() -> void:
+		super()
+		station_id = "suit_bench"
+		display_name = GameDB.t("WB_SUIT_BENCH", "Стенд обслуживания")
+		box_size = Vector3(2.37, 2.38, 1.45)
+		box_color = Color(0.85, 0.38, 0.12)
+
+	func _build_placeholder_visuals() -> void:
+		var scene: PackedScene
+		if DisplayServer.get_name() != "headless" and ResourceLoader.exists(MODEL):
+			scene = load(MODEL) as PackedScene
+		if scene == null:
+			super._build_placeholder_visuals()
+			return
+		var shape := BoxShape3D.new()
+		shape.size = box_size
+		var collider := CollisionShape3D.new()
+		collider.shape = shape
+		collider.position.y = box_size.y * 0.5
+		add_child(collider)
+		var model := scene.instantiate()
+		add_child(model)
+		_animations = model.find_child("AnimationPlayer", true, false) as AnimationPlayer
+		if _animations != null:
+			_animations.animation_finished.connect(_on_animation_finished)
+			_play_idle()
+		_build_service_effects(model)
+		if not ResourceLoader.exists(MODULES):
+			return
+		var modules := load(MODULES) as PackedScene
+		if modules == null:
+			return
+		var props := modules.instantiate()
+		for i in range(MODULE_NAMES.size()):
+			var slot := model.find_child("RackSlot_%02d" % (i + 1), true, false) as Node3D
+			var part := props.find_child("Mod_" + MODULE_NAMES[i], true, false) as Node3D
+			if slot != null and part != null and model.find_child("Mod_" + MODULE_NAMES[i], true, false) == null:
+				part.reparent(slot, false)
+		props.free()
+
+	func play_repair() -> void:
+		_play_service(&"repair")
+
+	func play_upgrade() -> void:
+		_play_service(&"upgrade")
+
+	func play_module(module_id: String) -> void:
+		var index := MODULE_NAMES.find(module_id)
+		if index < 0:
+			return
+		var clip := &"module_install" if index == 2 else StringName("module_install_%02d" % (index + 1))
+		if _animations != null and not _animations.has_animation(clip):
+			clip = &"module_install"
+		_play_service(clip)
+
+	func _play_service(clip: StringName) -> void:
+		if _animations == null or not _animations.has_animation(clip):
+			return
+		if _service_active():
+			_pending_clip = clip
+			return
+		_effect_fired = false
+		_animations.play(clip)
+		_animations.advance(0.0)
+
+	func _service_active() -> bool:
+		return _animations != null and _animations.is_playing() and _animations.current_animation != &"idle"
+
+	func _play_idle() -> void:
+		if _animations.has_animation(&"idle"):
+			_animations.play(&"idle")
+
+	func _on_animation_finished(clip: StringName) -> void:
+		if clip == &"idle":
+			_play_idle()
+			return
+		if _sparks != null:
+			_sparks.emitting = false
+		var next := _pending_clip
+		_pending_clip = &""
+		_play_idle()
+		if not next.is_empty():
+			_play_service(next)
+
+	func _process(delta: float) -> void:
+		super._process(delta)
+		if _hologram == null and _ring == null and _status == null:
+			return
+		var active := _service_active()
+		var nearby := is_instance_valid(_player) and _player.global_position.distance_squared_to(global_position) <= interact_range * interact_range
+		if _hologram != null:
+			_hologram.visible = nearby or active
+		var color := Color(0.12, 0.95, 0.52)
+		var pulse := false
+		if active:
+			color = Color(0.10, 0.65, 1.0)
+		elif nearby and _player.survival:
+			var suit := _player.survival
+			if suit.breaches > 0 or suit.integrity < suit.max_integrity * 0.4:
+				color = Color(1.0, 0.09, 0.04)
+				pulse = true
+			elif suit.integrity < suit.max_integrity:
+				color = Color(1.0, 0.62, 0.11)
+		if _ring != null:
+			_ring.set_shader_parameter("status_color", color)
+			_ring.set_shader_parameter("busy", active)
+			_ring.set_shader_parameter("pulse", pulse)
+		if _status != null:
+			_status.emission = color
+			_status.albedo_color = color
+			_status.emission_energy_multiplier = 1.5 + 0.55 * sin(Time.get_ticks_msec() * 0.004) if pulse else 1.5
+		if active and _animations.current_animation == &"repair":
+			var phase := _animations.current_animation_position / maxf(_animations.current_animation_length, 0.01)
+			if _sparks != null:
+				_sparks.emitting = phase > 0.22 and phase < 0.65
+			if phase > 0.62 and not _effect_fired:
+				_effect_fired = true
+				if _steam != null:
+					_steam.restart()
+					_steam.emitting = true
+
+	func _build_service_effects(model: Node) -> void:
+		var ring_mesh := model.find_child("PlatformRing", true, false) as MeshInstance3D
+		if ring_mesh != null:
+			_ring = ShaderMaterial.new()
+			_ring.shader = RING_SHADER
+			ring_mesh.material_override = _ring
+		var lamp := model.find_child("Light_Status", true, false) as MeshInstance3D
+		if lamp != null:
+			_status = StandardMaterial3D.new()
+			_status.emission_enabled = true
+			lamp.material_override = _status
+		var spark_point := model.find_child("Marker_SparkL", true, false) as Node3D
+		if spark_point != null:
+			_sparks = _make_service_particles(spark_point, Color(1.0, 0.53, 0.14), 0.009, false)
+		var anchor := model.find_child("Marker_Hologram", true, false) as Node3D
+		if anchor == null:
+			return
+		_steam = _make_service_particles(anchor, Color(0.68, 0.83, 0.9, 0.25), 0.04, true)
+		_steam.position = Vector3(0.0, 1.15, -0.24)
+		if not ResourceLoader.exists(PLAYER_MODEL):
+			return
+		var source := load(PLAYER_MODEL) as PackedScene
+		if source == null:
+			return
+		_hologram = source.instantiate() as Node3D
+		if _hologram == null:
+			return
+		anchor.add_child(_hologram)
+		_hologram.rotation.y = PI
+		_hologram.visible = false
+		var material := StandardMaterial3D.new()
+		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		material.albedo_color = Color(0.08, 0.76, 1.0, 0.42)
+		for mesh in _hologram.find_children("*", "MeshInstance3D", true, false):
+			var instance := mesh as MeshInstance3D
+			instance.material_override = material
+			instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for node in _hologram.find_children("*", "AnimationPlayer", true, false):
+			var animation := node as AnimationPlayer
+			animation.stop()
+			animation.active = false
+
+	func _make_service_particles(parent: Node3D, color: Color, radius: float, steam: bool) -> GPUParticles3D:
+		var particles := GPUParticles3D.new()
+		particles.emitting = false
+		particles.one_shot = steam
+		particles.amount = 12 if steam else 24
+		particles.lifetime = 0.42 if steam else 0.24
+		var motion := ParticleProcessMaterial.new()
+		motion.direction = Vector3.UP
+		motion.spread = 32.0 if steam else 75.0
+		motion.initial_velocity_min = 0.18 if steam else 0.75
+		motion.initial_velocity_max = 0.55 if steam else 1.8
+		motion.gravity = Vector3(0.0, 0.28 if steam else -4.0, 0.0)
+		particles.process_material = motion
+		var mesh := SphereMesh.new()
+		mesh.radius = radius
+		mesh.height = radius * 2.0
+		mesh.radial_segments = 6
+		mesh.rings = 3
+		var material := StandardMaterial3D.new()
+		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		if steam:
+			material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		material.albedo_color = color
+		mesh.material = material
+		particles.draw_pass_1 = mesh
+		parent.add_child(particles)
+		return particles

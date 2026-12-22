@@ -24,6 +24,15 @@ func _ready() -> void:
 	for id: String in ["step_rock", "step_dirt", "step_water"]:
 		var steps := sm.get_stream(id) as AudioStreamRandomizer
 		check(steps != null and steps.streams_count == 2, "%s has two step samples" % id)
+	var entity_samples := 0
+	for id: String in GameDB.entity_db.sounds:
+		var stream := sm.get_stream(id)
+		var expected: int = GameDB.entity_db.sounds[id].size()
+		var loaded := (stream as AudioStreamRandomizer).streams_count if stream is AudioStreamRandomizer else int(stream != null)
+		check(loaded == expected, "%s loads %d samples" % [id, expected])
+		entity_samples += loaded
+	var wake := sm.get_stream("ent_pod_wake") as AudioStreamRandomizer
+	check(wake != null and entity_samples + wake.streams_count == 52, "52 Entity WAVs are registered")
 	varscape_check(sm)
 	sm.play_3d_ex("pickup", Vector3.ZERO, {"max_distance": 44.0, "unit_size": 12.0})
 	sm.stop_all_3d()
@@ -35,10 +44,27 @@ func _ready() -> void:
 	check(button.pressed.is_connected(sm._on_button_pressed), "button connection")
 	sm.bind_context(null, listener)
 	check(not bool(sm._soundscape.get("_wind").get("playing")), "wind stops outside mine")
+	sm.stop_all_3d()
+	# Дать микшеру обработать остановку до завершения тестовой сцены.
+	await get_tree().create_timer(0.2).timeout
 	print("AUDIO_INTEGRATION failures=", failures)
 	get_tree().quit(1 if failures > 0 else 0)
 
 func varscape_check(sm: SoundManager) -> void:
 	var wind := sm._soundscape.get("_wind") as AudioStreamPlayer
-	check(wind != null and wind.stream != null, "wind stream")
+	var variants := wind.stream as AudioStreamRandomizer
+	check(variants != null and variants.streams_count == 4, "four gusts")
+	if variants != null:
+		for i in range(variants.streams_count):
+			var wav := variants.get_stream(i) as AudioStreamWAV
+			check(wav != null and wav.loop_mode == AudioStreamWAV.LOOP_DISABLED, "gust ends")
+	var wait := float(sm._soundscape.get("_wind_wait"))
+	check(wait > 0.0 and not wind.playing, "quiet entry")
+	sm._soundscape.call("_update_wind", wait + 0.1)
+	check(wind.playing and wind.volume_db < -23.0, "quiet gust starts")
+	wind.stop()
+	sm._soundscape.call("_update_wind", 0.1)
+	check(not wind.playing, "pause between gusts")
+	sm._soundscape.call("_update_wind", float(sm._soundscape.get("_wind_wait")) + 0.1)
+	check(wind.playing, "next gust starts")
 	check(sm._soundscape.get("_timers").size() == 4, "ambient timers")

@@ -38,11 +38,13 @@ static func save_inventory_snapshot(save_manager: SaveManager, inventory: Invent
 	var checkpoint := load_checkpoint(world_id)
 	var saved_inventory: Dictionary = save_manager.player_profile.get("player_inventory", {})
 	var saved_survival: Dictionary = save_manager.player_profile.get("player_survival", {})
-	if checkpoint.get("player_inventory") == saved_inventory and (survival == null or checkpoint.get("player_survival") == saved_survival):
+	var optics := _flashlight_profile(save_manager)
+	if checkpoint.get("flashlight_profile") == optics and checkpoint.get("player_inventory") == saved_inventory and (survival == null or checkpoint.get("player_survival") == saved_survival):
 		return true
 	return _write_checkpoint({
 		"schema": 1,
 		"world_id": world_id,
+		"flashlight_profile": _flashlight_profile(save_manager),
 		"player_inventory": saved_inventory.duplicate(true),
 		"player_survival": (saved_survival if survival != null else checkpoint.get("player_survival", {})).duplicate(true),
 		"applied_operations": checkpoint.get("applied_operations", []).duplicate(),
@@ -68,6 +70,7 @@ static func commit_inventory(save_manager: SaveManager, inventory: InventoryComp
 	checkpoint = {
 		"schema": 1,
 		"world_id": world_id,
+		"flashlight_profile": _flashlight_profile(save_manager),
 		"player_inventory": (save_manager.player_profile.get("player_inventory", {}) as Dictionary).duplicate(true),
 		"player_survival": (save_manager.player_profile.get("player_survival", {}) if survival != null else checkpoint.get("player_survival", {})).duplicate(true),
 		"applied_operations": applied,
@@ -135,3 +138,9 @@ static func _write_checkpoint(data: Dictionary) -> bool:
 		push_error("Client chest recovery: replace failed (%d)" % replace_err)
 		return false
 	return true
+
+static func _flashlight_profile(save_manager: SaveManager) -> Dictionary:
+	return {
+		"flashlight_equipped": save_manager.player_profile.get("flashlight_equipped", {}),
+		"flashlight_owned": save_manager.player_profile.get("flashlight_owned", []),
+	}

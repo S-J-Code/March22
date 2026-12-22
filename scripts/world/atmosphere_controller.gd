@@ -2,6 +2,7 @@ class_name AtmosphereController extends Node3D
 const GraphicsSettings = preload("res://scripts/ui/graphics_settings.gd")
 const RenderQuality = preload("res://scripts/world/mine_render_quality.gd")
 const VisualAdaptation = preload("res://scripts/world/visual_adaptation.gd")
+const PhosphorTrace = preload("res://scripts/world/wall_phosphor_trace.gd")
 # ПК-атмосфера (Forward+): тонмаппинг AgX, SSAO, SSIL, объёмный туман по биомам,
 # процедурная линза-проектор для фонарика и биомная взвесь в воздухе вокруг игрока.
 
@@ -21,6 +22,7 @@ var _env: Environment = null
 var _player: Node3D = null
 var _wall_lamp: SpotLight3D
 var _wall_lamp_active: bool = false
+var _phosphor_trace: PhosphorTrace
 var _air_particles: GPUParticles3D = null
 var _air_proc: ParticleProcessMaterial = null
 var _air_mat: ShaderMaterial = null
@@ -123,6 +125,11 @@ func _configure_base_postprocess() -> void:
 
 func apply_level(level_num: int) -> void:
 	_current_level = level_num
+	_clear_phosphor_trace()
+	if level_num > 0 and DisplayServer.get_name() != "headless":
+		var phosphor: Dictionary = GameDB.get_level_def(level_num).get("wall_phosphor", {})
+		if not phosphor.is_empty():
+			_phosphor_trace = PhosphorTrace.new(phosphor)
 	_grade_target = _biome_grade(level_num)
 	if _env != null:
 		if level_num <= 0:
@@ -174,6 +181,7 @@ func refresh_graphics() -> void:
 
 func apply_surface(resonance: int = 0) -> void:
 	_current_level = -2
+	_clear_phosphor_trace()
 	_grade_target = _surface_grade(resonance, 0)
 	if _env != null:
 		var r_t: float = clampf(float(resonance) / 5.0, 0.0, 1.0)
@@ -582,23 +590,23 @@ func _update_wall_lamp() -> void:
 	if _current_level <= 0 or not is_instance_valid(_wall_lamp) \
 			or not _wall_lamp.is_visible_in_tree() or _wall_lamp.light_energy <= 0.01:
 		if _wall_lamp_active:
+			RenderingServer.global_shader_parameter_set("flashlight_uv", 0.0)
 			RenderingServer.global_shader_parameter_set("wall_lamp_position_range", Vector4.ZERO)
 			RenderingServer.global_shader_parameter_set("lens_fog_cone", Vector4.ZERO)
 			_wall_lamp_active = false
 		return
-	var pos := _wall_lamp.global_position
-	var direction := -_wall_lamp.global_basis.z.normalized()
-	RenderingServer.global_shader_parameter_set("wall_lamp_position_range",
-		Vector4(pos.x, pos.y, pos.z, _wall_lamp.spot_range))
-			RenderingServer.global_shader_parameter_set("flashlight_uv", 0.0)
-	RenderingServer.global_shader_parameter_set("wall_lamp_direction_cone",
-		Vector4(direction.x, direction.y, direction.z, cos(deg_to_rad(_wall_lamp.spot_angle))))
-	var cone := Vector4.ZERO
-	if _player is PlayerController:
 	var uv := 0.0
 	if _player is PlayerController:
 		uv = 1.0 if (_player as PlayerController).flashlight.filter_id == "filter_uv" else 0.0
 	RenderingServer.global_shader_parameter_set("flashlight_uv", uv)
+	var pos := _wall_lamp.global_position
+	var direction := -_wall_lamp.global_basis.z.normalized()
+	RenderingServer.global_shader_parameter_set("wall_lamp_position_range",
+		Vector4(pos.x, pos.y, pos.z, _wall_lamp.spot_range))
+	RenderingServer.global_shader_parameter_set("wall_lamp_direction_cone",
+		Vector4(direction.x, direction.y, direction.z, cos(deg_to_rad(_wall_lamp.spot_angle))))
+	var cone := Vector4.ZERO
+	if _player is PlayerController:
 		var lamp := (_player as PlayerController).flashlight
 		if _projected_lens != lamp.lens_id:
 			_projected_lens = lamp.lens_id
@@ -632,9 +640,14 @@ func _physics_process(delta: float) -> void:
 		_adaptation_target = VisualAdaptation.surface_response(origin.distance_to(position),
 			normal.dot(-direction), _wall_lamp.light_energy,
 			float(_adaptation_settings.get("response_distance", 4.0)))
+		if _phosphor_trace != null and absf(normal.y) < 0.65 and normal.dot(-direction) > 0.2 \
+				and _wall_lamp.light_energy > 0.01:
+			_phosphor_trace.add_hit(position, normal)
 
 
 func _process(delta: float) -> void:
+	if _phosphor_trace != null:
+		_phosphor_trace.advance(delta)
 	_adaptation = VisualAdaptation.advance(_adaptation, _adaptation_target, delta,
 		float(_adaptation_settings.get("attack_seconds", 0.7)),
 		float(_adaptation_settings.get("recovery_seconds", 3.5)))
@@ -657,3 +670,13 @@ func _process(delta: float) -> void:
 		if not wake.is_equal_approx(_air_wake_velocity):
 			_air_wake_velocity = wake
 			_air_mat.set_shader_parameter("wake_velocity", wake)
+
+
+func _clear_phosphor_trace() -> void:
+	if _phosphor_trace != null:
+		_phosphor_trace.clear()
+		_phosphor_trace = null
+
+
+func _exit_tree() -> void:
+	_clear_phosphor_trace()

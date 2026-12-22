@@ -9,7 +9,10 @@ const BELT_SIZE: int = 4
 const MAX_BACKPACK_BONUS_SLOTS: int = 5
 const MAX_COMFORTABLE_WEIGHT: float = 25.0
 const CANISTER_FULL_EXTRA_WEIGHT: float = 5.0
+const CONTAINER_MAX_UPGRADES: int = 5
 const DEFAULT_MAX_DURABILITY: float = 100.0
+# Окно усреднения реально списанного заряда аккумулятора для прогноза таймера HUD.
+const BATTERY_DRAIN_WINDOW_SEC: float = 5.0
 
 signal inventory_changed()
 signal flashlight_changed()
@@ -17,6 +20,7 @@ signal flashlight_changed()
 # Installed parts stay with the suit until the corpse transfer is implemented.
 # Empty entries represent factory parts and never create inventory items.
 var flashlight_modules: Dictionary = {}
+var flashlight_owned: Dictionary = {}
 
 var oxygen_slot_action: Callable
 signal selected_slot_changed(index: int)
@@ -43,6 +47,14 @@ var battery_slot: Dictionary = {"item": null, "count": 0, "meta": {}}
 var backpack_equip_slot: Dictionary = {"item": null, "count": 0, "meta": {}}
 var hand_right_slot: Dictionary = {"item": null, "count": 0, "meta": {}}
 var hand_left_slot: Dictionary = {"item": null, "count": 0, "meta": {}}
+
+# История реально списанного заряда аккумулятора (игровые секунды + списания).
+# Используется только прогнозом таймера HUD: замена и зарядка сбрасывают окно.
+var _inventory_time: float = 0.0
+var _battery_drain_times: PackedFloat64Array = PackedFloat64Array()
+var _battery_drain_values: PackedFloat64Array = PackedFloat64Array()
+var _battery_seen_item: ItemData = null
+var _battery_seen_charge: float = -1.0
 
 const LINKABLE_CONTAINERS: PackedStringArray = ["hand_right", "hand_left", "chest", "belt", "backpack"]
 const SINGLE_EQUIP_CONTAINERS: PackedStringArray = [
@@ -71,6 +83,14 @@ func _init() -> void:
 
 func _ready() -> void:
 	reset_to_starter()
+
+
+# Игровое время нужно для скользящего окна расхода аккумулятора. На паузе
+# _process не вызывается, поэтому окно не стареет во время реальной паузы.
+func _process(delta: float) -> void:
+	_inventory_time += maxf(delta, 0.0)
+	_prune_battery_drain_history()
+	_sync_battery_tracking()
 
 
 func _empty_slot() -> Dictionary:
@@ -424,6 +444,7 @@ func clear_all_slots() -> void:
 	backpack_equip_slot = _empty_slot()
 	hand_right_slot = _empty_slot()
 	hand_left_slot = _empty_slot()
+	reset_battery_drain_history()
 
 	hotbar_links.resize(HOTBAR_SIZE)
 	for i in range(HOTBAR_SIZE):
@@ -534,6 +555,7 @@ func set_slot_direct(container_id: String, idx: int, sd: Dictionary) -> void:
 			o2_tank_slot = sd
 		"battery":
 			battery_slot = sd
+			reset_battery_drain_history()
 		"backpack_equip":
 			backpack_equip_slot = sd
 			_load_backpack_from_equip_slot()
@@ -618,28 +640,17 @@ func change_flashlight_module(slot: String, id: String, tier: int) -> bool:
 	if not id.is_empty() and db.get_item_def(id).get("flashlight_slot", "") != slot:
 		return false
 
-	# Exchange in place. Removing a part needs a free cell, swapping does not.
-	for container: String in ["backpack", "belt", "chest"]:
-		var cells := _get_array_for_container(container)
-		for index in cells.size():
-			var cell := cells[index]
-			var item: ItemData = cell.get("item")
-			if id.is_empty():
-				if item != null:
-					continue
-			elif item == null or item.id != id or int(cell.get("count", 0)) != 1:
-				continue
-			cells[index] = flashlight_modules.get(slot, _empty_slot())
-			if id.is_empty():
-				flashlight_modules.erase(slot)
-			else:
-				flashlight_modules[slot] = cell
-				_relink_or_clear_empty_ref(container, index, id)
-			sync_backpack_meta()
-			flashlight_changed.emit()
-			inventory_changed.emit()
-			return true
-	return false
+	if id.is_empty():
+		flashlight_modules.erase(slot)
+	else:
+		if not flashlight_owned.has(id):
+			if consume_item_id(id, 1) != 0:
+				return false
+			flashlight_owned[id] = true
+		flashlight_modules[slot] = {"item": db.make_item_data(id), "count": 1, "meta": {}}
+	flashlight_changed.emit()
+	inventory_changed.emit()
+	return true
 
 
 func _get_array_for_container(c_id: String) -> Array[Dictionary]:
@@ -875,11 +886,22 @@ static func compute_item_weight(item, count: int = 1, meta: Dictionary = {}) -> 
 	if db != null:
 		extra_w = float(db.get_rpg_section("throw_ballistics").get("canister_full_extra_weight_kg", extra_w))
 	var w: float = item.weight * float(maxi(1, count))
-	var cap: float = maxf(float(meta.get("capacity", 100.0)), 1.0)
+	# Встроенная батарея учитывается и при нулевом заряде, пока она установлена.
+	if item.item_type in [ItemData.ItemType.LASER_PISTOL, ItemData.ItemType.FLAMETHROWER]:
+		if has_weapon_battery({"meta": meta}) and db != null:
+			var battery: ItemData = db.make_item_data("battery") as ItemData
+			if battery != null:
+				w += battery.weight * float(maxi(1, count))
+	if item.item_type in [ItemData.ItemType.O2_TANK, ItemData.ItemType.ORE_CANISTER, ItemData.ItemType.SLAG_CANISTER]:
+		var level: int = clampi(int(meta.get("upgrade_lvl", 0)), 0, CONTAINER_MAX_UPGRADES)
+		var cfg: Dictionary = db.recipes_db.get("container_upgrades", {}) if db != null else {}
+		var reduction: float = float(cfg.get("weight_reduction_per_upgrade", 0.10))
+		w *= maxf(0.0, 1.0 - float(level) * reduction)
+	var cap: float = maxf(float(meta.get("capacity", item.max_capacity)), 1.0)
 	if item.item_type == ItemData.ItemType.ORE_CANISTER:
-		w += (float(meta.get("total", 0.0)) / cap) * extra_w
+		w += clampf(float(meta.get("total", 0.0)) / cap, 0.0, 1.0) * extra_w
 	elif item.item_type == ItemData.ItemType.SLAG_CANISTER:
-		w += (float(meta.get("slag", 0.0)) / cap) * extra_w
+		w += clampf(float(meta.get("slag", 0.0)) / cap, 0.0, 1.0) * extra_w
 	elif item.item_type == ItemData.ItemType.BACKPACK:
 		var inner: Variant = meta.get("slots", [])
 		if inner is Array:
@@ -894,6 +916,29 @@ static func compute_item_weight(item, count: int = 1, meta: Dictionary = {}) -> 
 			red = float(cfg.get("weight_reduction_per_upgrade", red))
 		w = maxf(0.4, w - float(lvl) * red)
 	return maxf(0.05, w)
+
+# Разбивка использует тот же расчёт, что и общий вес инвентаря.
+static func get_weight_breakdown(item: ItemData, meta: Dictionary = {}) -> Dictionary:
+	if item == null:
+		return {}
+	var empty_meta: Dictionary = meta.duplicate()
+	var component: String = ""
+	match item.item_type:
+		ItemData.ItemType.ORE_CANISTER:
+			empty_meta["total"] = 0.0
+			component = "Руда"
+		ItemData.ItemType.SLAG_CANISTER:
+			empty_meta["slag"] = 0.0
+			component = "Шлак"
+		ItemData.ItemType.BACKPACK:
+			empty_meta["slots"] = []
+			component = "Содержимое"
+		ItemData.ItemType.LASER_PISTOL, ItemData.ItemType.FLAMETHROWER:
+			empty_meta["has_battery"] = false
+			component = "Батарея"
+	var total: float = compute_item_weight(item, 1, meta)
+	var base: float = compute_item_weight(item, 1, empty_meta)
+	return {"total": total, "base": base, "component": component, "extra": maxf(0.0, total - base)}
 
 
 # Материалы, которые кирка-топорик может копать на данном уровне улучшения.
@@ -954,9 +999,8 @@ static func get_pickaxe_stats(item: ItemData, meta: Dictionary = {}) -> Dictiona
 
 
 func get_total_weight() -> float:
-	var total: float = 0.0
-	for part: Dictionary in flashlight_modules.values():
-		total += compute_item_weight(part.item, 1, part.get("meta", {}))
+	var player := get_parent() as PlayerController
+	var total: float = player.survival.suit_module_mass() if player and player.survival else 0.0
 	for c_id in ["backpack", "belt", "chest"]:
 		for s in _get_array_for_container(c_id):
 			if s.get("item") != null:
@@ -1111,10 +1155,79 @@ func drain_equipped_battery(amount: float) -> bool:
 	if charge <= 0.0:
 		return false
 	var real_drain: float = amount * get_equipped_battery_loss_multiplier()
+	var drained: float = minf(real_drain, charge)
 	battery_slot.meta["charge"] = maxf(charge - real_drain, 0.0)
+	# В историю прогноза попадает только реально списанный заряд (с учётом износа).
+	_record_battery_drain(drained)
 	damage_item_durability("battery", 0, amount * 0.05)
+	_sync_battery_tracking()
 	inventory_changed.emit()
 	return true
+
+
+# Средний реально списанный заряд за последние 5 игровых секунд.
+# При нулевом расходе возвращает 0 — HUD показывает «—» вместо деления на ноль.
+func get_battery_drain_average_5s() -> float:
+	_prune_battery_drain_history()
+	var total: float = 0.0
+	for value: float in _battery_drain_values:
+		total += value
+	return total / BATTERY_DRAIN_WINDOW_SEC
+
+
+func reset_battery_drain_history() -> void:
+	_battery_drain_times.clear()
+	_battery_drain_values.clear()
+	var item: ItemData = battery_slot.get("item") as ItemData
+	_battery_seen_item = item
+	_battery_seen_charge = _equipped_battery_charge() if item != null else -1.0
+
+
+func _equipped_battery_charge() -> float:
+	if battery_slot.get("item") == null:
+		return 0.0
+	return float((battery_slot.get("meta", {}) as Dictionary).get("charge", 0.0))
+
+
+func _record_battery_drain(amount: float) -> void:
+	if amount <= 0.0:
+		return
+	var last: int = _battery_drain_times.size() - 1
+	if last >= 0 and absf(_battery_drain_times[last] - _inventory_time) < 0.0001:
+		# Несколько списаний за один игровой кадр — одна точка окна.
+		_battery_drain_values[last] += amount
+		return
+	_battery_drain_times.append(_inventory_time)
+	_battery_drain_values.append(amount)
+
+
+func _prune_battery_drain_history() -> void:
+	var cutoff: float = _inventory_time - BATTERY_DRAIN_WINDOW_SEC
+	var drop: int = 0
+	while drop < _battery_drain_times.size() and _battery_drain_times[drop] < cutoff:
+		drop += 1
+	if drop > 0:
+		_battery_drain_times = _battery_drain_times.slice(drop)
+		_battery_drain_values = _battery_drain_values.slice(drop)
+
+
+# Замена аккумулятора (другой предмет) и зарядка (рост заряда) обнуляют окно.
+func _sync_battery_tracking() -> void:
+	var item: ItemData = battery_slot.get("item") as ItemData
+	if item != _battery_seen_item:
+		reset_battery_drain_history()
+		return
+	if item == null:
+		if not _battery_drain_times.is_empty():
+			_battery_drain_times.clear()
+			_battery_drain_values.clear()
+		_battery_seen_charge = -1.0
+		return
+	var charge: float = _equipped_battery_charge()
+	if charge > _battery_seen_charge + 0.0001:
+		reset_battery_drain_history()
+		return
+	_battery_seen_charge = charge
 
 
 func refill_equipped_o2_full() -> void:
@@ -1128,6 +1241,7 @@ func refill_equipped_battery_full() -> void:
 	if not battery_slot.item:
 		return
 	battery_slot.meta["charge"] = float(battery_slot.meta.get("max_charge", 100.0))
+	reset_battery_drain_history()
 	inventory_changed.emit()
 
 
@@ -1312,6 +1426,36 @@ func _is_equip_type_item(it_type: int) -> bool:
 
 
 # ─── Кирка-топорик: поиск и апгрейд уровня ────────────────────
+
+func find_container_upgrade_target(item_id: String) -> Dictionary:
+	var maxed: Dictionary = {}
+	for c_id: String in ["o2_tank", "ore_canister", "slag_canister", "hand_right", "hand_left", "belt", "chest", "backpack"]:
+		var slots_to_check: Array = [get_slot(c_id, 0)] if c_id in SINGLE_EQUIP_CONTAINERS else _get_array_for_container(c_id)
+		for i in slots_to_check.size():
+			var sd: Dictionary = slots_to_check[i]
+			var item := sd.get("item") as ItemData
+			var level: int = int((sd.get("meta", {}) as Dictionary).get("upgrade_lvl", 0))
+			if item != null and item.id == item_id:
+				var target := {"container": c_id, "index": i, "level": level}
+				if level < CONTAINER_MAX_UPGRADES:
+					return target
+				maxed = target
+	return maxed
+
+
+func upgrade_container_in_slot(container_id: String, idx: int, expected_id: String) -> bool:
+	var sd: Dictionary = get_slot(container_id, idx)
+	var item := sd.get("item") as ItemData
+	if item == null or item.id != expected_id or item.item_type not in [ItemData.ItemType.O2_TANK, ItemData.ItemType.ORE_CANISTER, ItemData.ItemType.SLAG_CANISTER]:
+		return false
+	var meta: Dictionary = (sd.get("meta", {}) as Dictionary).duplicate(true)
+	var level: int = int(meta.get("upgrade_lvl", 0))
+	if level >= CONTAINER_MAX_UPGRADES:
+		return false
+	meta["upgrade_lvl"] = level + 1
+	sd["meta"] = meta
+	inventory_changed.emit()
+	return true
 
 func find_upgradable_pickaxe() -> Dictionary:
 	var max_tier: int = 4
@@ -1582,7 +1726,7 @@ func unequip_to_backpack(container_id: String) -> bool:
 
 
 # ─── Быстрый перенос <-> внешний контейнер (Shift+ЛКМ) ────────
-func move_slot_to_loot(owner: Node, container_id: String, idx: int, requested_count: int = -1) -> bool:
+func move_slot_to_loot(owner: Node, container_id: String, idx: int, requested_count: int = -1, target_slot: int = -1) -> bool:
 	if owner == null or not is_instance_valid(owner) or not owner.has_method("get_loot_slot_count"):
 		return false
 	var slot: Dictionary = get_slot(container_id, idx)
@@ -1603,7 +1747,7 @@ func move_slot_to_loot(owner: Node, container_id: String, idx: int, requested_co
 		"count": count,
 		"meta": meta.duplicate(true),
 	}
-	if not _deposit_into_loot(owner, src):
+	if not _deposit_into_loot(owner, src, target_slot):
 		return false
 	var old_id: String = item.id
 	var norm_idx: int = 0 if container_id in SINGLE_EQUIP_CONTAINERS else idx
@@ -1635,7 +1779,7 @@ func move_backpack_slot_to_loot(owner: Node, bp_idx: int) -> bool:
 	return move_slot_to_loot(owner, "backpack", bp_idx)
 
 
-func _deposit_into_loot(owner: Node, src: Dictionary) -> bool:
+func _deposit_into_loot(owner: Node, src: Dictionary, target_slot: int = -1) -> bool:
 	var item: ItemData = src.get("item") as ItemData
 	if item == null:
 		return false
@@ -1645,6 +1789,8 @@ func _deposit_into_loot(owner: Node, src: Dictionary) -> bool:
 
 	if item.max_stack > 1 and meta.is_empty():
 		for i in range(owner.get_loot_slot_count()):
+			if target_slot >= 0 and i != target_slot:
+				continue
 			if count <= 0:
 				break
 			var s: Dictionary = owner.get_loot_slot(i)
@@ -1664,7 +1810,7 @@ func _deposit_into_loot(owner: Node, src: Dictionary) -> bool:
 			moved_any = true
 
 	while count > 0:
-		var idx: int = _find_loot_accept_empty(owner, item)
+		var idx: int = _find_loot_accept_empty(owner, item, target_slot)
 		if idx == -1:
 			break
 		var put_n: int = mini(item.max_stack, count)
@@ -1676,8 +1822,10 @@ func _deposit_into_loot(owner: Node, src: Dictionary) -> bool:
 	return moved_any
 
 
-func _find_loot_accept_empty(owner: Node, item: ItemData) -> int:
+func _find_loot_accept_empty(owner: Node, item: ItemData, target_slot: int = -1) -> int:
 	for i in range(owner.get_loot_slot_count()):
+		if target_slot >= 0 and i != target_slot:
+			continue
 		var s: Dictionary = owner.get_loot_slot(i)
 		if s.get("item") != null:
 			continue
@@ -1692,6 +1840,8 @@ func move_loot_slot_to_backpack(owner: Node, loot_idx: int) -> bool:
 	if owner == null or not is_instance_valid(owner) or not owner.has_method("get_loot_slot"):
 		return false
 	var sd: Dictionary = owner.get_loot_slot(loot_idx)
+	if sd.get("meta", {}).has("suit_loss_token"):
+		return false
 	var item: ItemData = sd.get("item") as ItemData
 	if item == null:
 		return false
@@ -1733,6 +1883,7 @@ static func make_loot_item(
 # ─── Стартовый набор (строго из GameDB res://data/items.json) ─
 func reset_to_starter() -> void:
 	flashlight_modules.clear()
+	flashlight_owned.clear()
 	flashlight_changed.emit()
 	chest_slots.resize(CHEST_SIZE)
 	for i in range(CHEST_SIZE):
@@ -1752,6 +1903,7 @@ func reset_to_starter() -> void:
 	backpack_equip_slot = _empty_slot()
 	hand_right_slot = _empty_slot()
 	hand_left_slot = _empty_slot()
+	reset_battery_drain_history()
 	backpack_slots.clear()
 
 	var db: Variant = _db()

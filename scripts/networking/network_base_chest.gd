@@ -1,5 +1,6 @@
 # Authoritative shared base chest transaction handlers.
 extends RefCounted
+const NETWORK_SUIT_PROGRESS = preload("res://scripts/networking/network_suit_progress.gd")
 
 const RESOURCE_PAYMENT = preload("res://scripts/base/resource_payment.gd")
 
@@ -52,6 +53,7 @@ func transaction_requested(main, peer_id: int, operation: Dictionary, request_id
 		push_error("Net chest: durable processing intent failed; refusing transaction")
 		return
 	var accepted := false
+	var guest_suit: Dictionary = {}
 	var reason := "invalid_operation"
 	var changed_station: BaseStation = null
 	var previous_station: Dictionary = {}
@@ -88,14 +90,27 @@ func transaction_requested(main, peer_id: int, operation: Dictionary, request_id
 			previous_station = changed_station.call("get_save_data")
 			accepted = bool(changed_station.call("reload_filter", null, main.base_world.chest))
 			reason = "filter_full_or_missing"
+	elif operation.get("type", "") == "workbench_craft" and operation.get("recipe_id", "") == "suit_progress":
+		guest_suit = _prepare_guest_suit(main, peer_id, operation)
+		accepted = not guest_suit.is_empty()
+		reason = "suit_progress_rejected"
 	elif operation.get("type", "") == "workbench_craft":
 		var recipe_id: String = str(operation.get("recipe_id", ""))
-		var recipe: Dictionary = {"ingredients": CraftRecipes.get_suit_repair_ingredients()} if recipe_id == CraftRecipes.SUIT_REPAIR_ID else CraftRecipes.get_recipe(recipe_id)
+		var recipe: Dictionary
+		if recipe_id == CraftRecipes.SUIT_REPAIR_ID:
+			var steps := CraftRecipes.suit_repair_steps_from_operation(operation)
+			recipe = {"ingredients": CraftRecipes.get_suit_repair_batch(steps)}
+		else:
+			recipe = CraftRecipes.get_recipe(recipe_id)
+		var choices: Variant = operation.get("ingredient_choices", {})
+		recipe = CraftRecipes.resolve_ingredients(recipe, choices) if choices is Dictionary else {}
 		var cost: Dictionary = RESOURCE_PAYMENT.cost(recipe)
 		var personal: Variant = operation.get("personal", null)
 		var station: BaseStation = null
 		for candidate in main.base_world.get_all_stations():
-			if candidate is BaseStationsImpl.WorkbenchStation and candidate.network_station_key == operation.get("station_key", ""):
+			if (candidate is BaseStationsImpl.WorkbenchStation
+					and (candidate is BaseStationsImpl.SuitBenchStation) == (recipe_id == CraftRecipes.SUIT_REPAIR_ID)
+					and candidate.network_station_key == operation.get("station_key", "")):
 				station = candidate
 				break
 		var actor: Vector3 = main._get_network_actor_position(peer_id)
@@ -311,6 +326,8 @@ func transaction_requested(main, peer_id: int, operation: Dictionary, request_id
 		"created_unix": int(previous_intent.get("created_unix", Time.get_unix_time_from_system()))
 	}
 	durable_journal[owner_id] = durable_owner_ops
+	if not guest_suit.is_empty():
+		durable_owner_ops[operation_id]["guest_suit"] = guest_suit
 	if not BaseChestTransactionStore.save_state(world_id, main._base_chest_revision, snapshot, durable_journal):
 		# Store failure must not leave an unjournaled in-memory chest mutation.
 		main._applying_network_chest_snapshot = true
@@ -338,7 +355,7 @@ func transaction_requested(main, peer_id: int, operation: Dictionary, request_id
 		Net.broadcast_base_chest_snapshot(snapshot, main._base_chest_revision)
 	# Legacy host journal is kept in sync for status RPC compatibility.
 	# Its write is secondary: startup recovery will prefer the committed A/B store.
-	if not Net.record_base_chest_operation_status(owner_id, operation_id, accepted, "ok" if accepted else reason, main._base_chest_revision):
+	if not Net.record_base_chest_operation_status(owner_id, operation_id, accepted, "ok" if accepted else reason, main._base_chest_revision, guest_suit):
 		# The A/B generation already committed chest + terminal outcome together.
 		# The legacy CFG is only a compatibility mirror, so its failure must not
 		# turn a durable transaction into an unnecessary missing-ACK ambiguity.
@@ -346,7 +363,43 @@ func transaction_requested(main, peer_id: int, operation: Dictionary, request_id
 		push_error("Net chest: legacy CFG status mirror failed; authoritative A/B result retained")
 	# A/B store is the commit boundary; publish the result even if the legacy
 	# compatibility journal could not be updated.
+	if operation.get("recipe_id", "") == "suit_progress":
+		var uuid := Net.talent_uuid(peer_id)
+		if not guest_suit.is_empty():
+			NETWORK_SUIT_PROGRESS.store(main, uuid, guest_suit["state"])
+			main.save_manager.save_game()
+		if not uuid.is_empty():
+			Net.send_guest_suit_state(peer_id, world_id, NETWORK_SUIT_PROGRESS.host_state(main, uuid))
 	Net.send_base_chest_transaction_result(peer_id, request_id, accepted, snapshot, main._base_chest_revision, "ok" if accepted else reason)
+
+
+func _prepare_guest_suit(main, peer_id: int, operation: Dictionary) -> Dictionary:
+	var uuid := Net.talent_uuid(peer_id)
+	var actor: Vector3 = main._get_network_actor_position(peer_id)
+	var bench: BaseStation = main.base_world.suit_bench
+	if uuid.is_empty() or main.current_level != 0 or Net.pending_death_peers.has(peer_id) or not is_instance_valid(bench) or not actor.is_finite():
+		return {}
+	if operation.get("station_key", "") != bench.network_station_key or actor.distance_squared_to(bench.global_position) > pow(bench.interact_range + 1.0, 2) or operation.get("revision", -1) != main._base_chest_revision:
+		return {}
+	var state := NETWORK_SUIT_PROGRESS.host_state(main, uuid)
+	var id := str(operation.get("suit_id", ""))
+	var action := str(operation.get("suit_action", ""))
+	var previous_rank := int(state["suit_ranks"].get(id, 0))
+	if not NETWORK_SUIT_PROGRESS.apply_action(state, operation):
+		return {}
+	var cost: Dictionary = {}
+	if action == "rank":
+		cost = GameDB.suit_db["prices"][previous_rank]
+	elif action == "craft":
+		cost = GameDB.suit_db["modules"][id]["cost"]
+	var personal: Variant = operation.get("personal")
+	var share: Variant = RESOURCE_PAYMENT.shared_share(cost, personal) if personal is Dictionary else null
+	var payment: Variant = RESOURCE_PAYMENT.plan(share, null, main.base_world.chest) if share is Dictionary else null
+	if not payment is Array:
+		return {}
+	RESOURCE_PAYMENT.apply(payment, null, main.base_world.chest)
+	main.base_world.chest._update_label()
+	return {"uuid": uuid, "state": state}
 
 
 func legacy_change_requested(main, _peer_id: int, _snapshot: Dictionary, _expected_revision: int, request_id: int) -> void:
@@ -406,8 +459,24 @@ func _apply_station_operation(station: BaseStation, operation: Dictionary, chest
 			return false
 		var source: Dictionary = container.get_loot_slot(source_index)
 		var target: Dictionary = container.get_loot_slot(target_index)
-		if source.get("item") == null:
+		var source_item: ItemData = source.get("item") as ItemData
+		var target_item: ItemData = target.get("item") as ItemData
+		var source_count := int(source.get("count", 0))
+		if source_item == null or source_count <= 0:
 			return false
+		# Merge plain matching stacks as in the primary chest; retain overflow.
+		if target_item != null and source_item.id == target_item.id and source_item.max_stack > 1 and source.get("meta", {}).is_empty() and target.get("meta", {}).is_empty():
+			var target_count := int(target.get("count", 0))
+			var moved := mini(source_count, source_item.max_stack - target_count)
+			if target_count <= 0 or moved <= 0:
+				return false
+			var next_source := source.duplicate(true)
+			var next_target := target.duplicate(true)
+			next_source["count"] = source_count - moved
+			next_target["count"] = target_count + moved
+			container.set_loot_slot(source_index, {"item": null, "count": 0, "meta": {}} if int(next_source["count"]) <= 0 else next_source)
+			container.set_loot_slot(target_index, next_target)
+			return true
 		container.set_loot_slot(source_index, target)
 		container.set_loot_slot(target_index, source)
 		return true
@@ -426,7 +495,21 @@ func _apply_station_operation(station: BaseStation, operation: Dictionary, chest
 		station.call("set_loot_slot", index, slot if int(slot["count"]) > 0 else {"item": null, "count": 0, "meta": {}})
 		return true
 	var item: ItemData = GameDB.make_item_data(str(operation.get("item_id", "")))
-	if existing != null or item == null or count > item.max_stack or not bool(station.call("can_accept_loot_slot", index, item)):
+	if item == null or count > item.max_stack or not bool(station.call("can_accept_loot_slot", index, item)):
 		return false
-	station.call("set_loot_slot", index, {"item": item, "count": count, "meta": meta.duplicate(true)})
+	# Preserve exclusive equipment slots; constructed chests accept bounded
+	# stack deposits with the same item and metadata as the primary chest.
+	if station is BaseStationsImpl.BaseChest and not meta.is_empty() and count != 1:
+		return false
+	if existing == null:
+		station.call("set_loot_slot", index, {"item": item, "count": count, "meta": meta.duplicate(true)})
+		return true
+	if not station is BaseStationsImpl.BaseChest or existing.id != item.id or item.max_stack <= 1 or slot.get("meta", {}) != meta:
+		return false
+	var existing_count := int(slot.get("count", 0))
+	if existing_count <= 0 or existing_count + count > item.max_stack:
+		return false
+	var merged := slot.duplicate(true)
+	merged["count"] = existing_count + count
+	station.call("set_loot_slot", index, merged)
 	return true

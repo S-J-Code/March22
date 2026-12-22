@@ -1,4 +1,5 @@
 extends RefCounted
+const NETWORK_SUIT_PROGRESS = preload("res://scripts/networking/network_suit_progress.gd")
 
 var _pending: Dictionary = {}
 var _flush_scheduled: bool = false
@@ -51,6 +52,9 @@ func _flush(main) -> void:
 	main._publish_entity_view()
 	for peer_id: int in accepted:
 		var report: Dictionary = reports[peer_id]
+		if peer_id != 1:
+			var uuid := Net.talent_uuid(peer_id)
+			Net.send_guest_suit_state(peer_id, world, NETWORK_SUIT_PROGRESS.host_state(main, uuid))
 		Net.resolve_player_death(peer_id, report.position, report.location, report.level,
 			bool(accepted[peer_id].first_mine_death), str(accepted[peer_id].id))
 
@@ -68,7 +72,8 @@ func _apply_report(main, peer_id: int, report: Dictionary) -> Dictionary:
 	if source_inventory == null:
 		Net.reject_player_death_report(peer_id, "invalid_inventory_snapshot")
 		return {}
-	if not main._apply_death_world_consequences(report.position, report.location, report.level, source_inventory, event):
+	var guest_uuid := str(event.actor) if peer_id != 1 else ""
+	if not main._apply_death_world_consequences(report.position, report.location, report.level, source_inventory, event, guest_uuid):
 		if peer_id != 1:
 			source_inventory.free()
 		Net.reject_player_death_report(peer_id, "death_consequences_failed")
@@ -83,7 +88,7 @@ func _apply_report(main, peer_id: int, report: Dictionary) -> Dictionary:
 	else:
 		var profile: Dictionary = main.save_manager.guest_profiles.get_or_add(event.actor, {})
 		profile.player_inventory = SaveManager.inventory_snapshot(source_inventory)
-		profile.player_survival = {}
+		profile.player_survival = NETWORK_SUIT_PROGRESS.host_state(main, guest_uuid)
 		profile.entity_death_id = event.id
 		source_inventory.free()
 	return event

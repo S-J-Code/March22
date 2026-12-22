@@ -2,6 +2,8 @@ class_name HotbarUI extends CanvasLayer
 
 # Ширина полоски выносливости под 9 слотов хотбара.
 const STAMINA_BAR_WIDTH: float = 260.0
+# Частота обновления прогнозов O2 и аккумулятора (4 раза в секунду).
+const FORECAST_INTERVAL_SEC: float = 0.25
 
 
 class HotbarSlotButton extends Button:
@@ -87,13 +89,19 @@ var _battery_bar: ProgressBar
 var _sta_bar: ProgressBar
 var _sta_label: Label
 var _enc_label: Label
-var _beacon_label: Label
 var _food_bar: ProgressBar
 var _water_bar: ProgressBar
 var _breach_label: Label
 var _buffs_label: Label
 var _o2_no_tank: Label
 var _battery_no_tank: Label
+var _o2_forecast_label: Label
+var _battery_forecast_label: Label
+var _forecast_accum: float = 0.0
+var _forecast_tank_item: ItemData = null
+var _forecast_tank_charge: float = -1.0
+var _forecast_battery_item: ItemData = null
+var _forecast_battery_charge: float = -1.0
 var _sneak_badge: Label
 var _sneak_state: bool = false
 var _sneak_dark: bool = false
@@ -170,9 +178,13 @@ func bind_inventory(inv: InventoryComponent) -> void:
 		inventory.selected_slot_changed.connect(_highlight_slot)
 	if not inventory.canisters_changed.is_connected(_update_canisters):
 		inventory.canisters_changed.connect(_update_canisters)
+	if not inventory.inventory_changed.is_connected(_on_inventory_changed_forecast):
+		inventory.inventory_changed.connect(_on_inventory_changed_forecast)
+	_sync_forecast_equipment_tracking()
 	_refresh()
 	_highlight_slot(inventory.selected_index)
 	_update_canisters(inventory.get_ore_fill(), inventory.get_slag_fill())
+	_refresh_forecasts()
 
 
 func bind_stats(st: PlayerStatsComponent) -> void:
@@ -183,8 +195,11 @@ func bind_stats(st: PlayerStatsComponent) -> void:
 
 
 func bind_survival(surv: SuitSurvivalComponent) -> void:
-	if is_instance_valid(survival) and survival != surv and survival.suit_hit.is_connected(_on_suit_hit):
-		survival.suit_hit.disconnect(_on_suit_hit)
+	if is_instance_valid(survival) and survival != surv:
+		if survival.suit_hit.is_connected(_on_suit_hit):
+			survival.suit_hit.disconnect(_on_suit_hit)
+		if survival.environment_changed.is_connected(_on_environment_changed_forecast):
+			survival.environment_changed.disconnect(_on_environment_changed_forecast)
 	survival = surv
 	_visor_feedback = GameDB.get_rpg_section("visor_feedback")
 	_visor_hit = 0.0
@@ -197,9 +212,13 @@ func bind_survival(surv: SuitSurvivalComponent) -> void:
 		survival.breaches_changed.connect(_update_breaches)
 	if not survival.buffs_changed.is_connected(_update_buffs):
 		survival.buffs_changed.connect(_update_buffs)
+	if not survival.environment_changed.is_connected(_on_environment_changed_forecast):
+		survival.environment_changed.connect(_on_environment_changed_forecast)
+	_forecast_accum = 0.0
 	_refresh_survival_hud()
 	_update_breaches(survival.breaches)
 	_update_buffs(survival.active_buffs.duplicate())
+	_refresh_forecasts()
 
 
 func _on_suit_hit(integrity_lost: float, new_breach: bool) -> void:
@@ -218,7 +237,9 @@ func set_gameplay_active(active: bool) -> void:
 	visible = active
 	process_mode = Node.PROCESS_MODE_INHERIT if active else Node.PROCESS_MODE_DISABLED
 	if active:
+		_forecast_accum = 0.0
 		_refresh_survival_hud()
+		_refresh_forecasts()
 	else:
 		_visor_hit = 0.0
 		_visor_suffocation = 0.0
@@ -316,15 +337,20 @@ func _ready() -> void:
 	gauges.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	gauges.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	status_row.add_child(gauges)
-	_o2_bar = _make_suit_gauge(gauges, "HUD_SUIT_OXYGEN", "O₂  Кислород", Color("54d7ff"))
+	var o2_gauge: Array = _make_suit_gauge(gauges, "HUD_SUIT_OXYGEN", "O₂  Кислород", Color("54d7ff"), true)
+	_o2_bar = o2_gauge[0] as ProgressBar
+	_o2_forecast_label = o2_gauge[1] as Label
 	_o2_no_tank = Label.new()
 	_o2_no_tank.text = GameDB.t("HUD_NO_TANK", "Нет баллона")
 	_o2_no_tank.modulate = Color("ff786e")
 	_o2_no_tank.visible = false
 	_o2_no_tank.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	gauges.add_child(_o2_no_tank)
-	_integrity_bar = _make_suit_gauge(gauges, "HUD_SUIT_INTEGRITY", "◇  Целостность костюма", Color("7be6a0"))
-	_battery_bar = _make_suit_gauge(gauges, "HUD_SUIT_BATTERY", "ϟ  Заряд аккумулятора", Color("ffcf65"))
+	var integrity_gauge: Array = _make_suit_gauge(gauges, "HUD_SUIT_INTEGRITY", "◇  Целостность костюма", Color("7be6a0"))
+	_integrity_bar = integrity_gauge[0] as ProgressBar
+	var battery_gauge: Array = _make_suit_gauge(gauges, "HUD_SUIT_BATTERY", "ϟ  Заряд аккумулятора", Color("ffcf65"), true)
+	_battery_bar = battery_gauge[0] as ProgressBar
+	_battery_forecast_label = battery_gauge[1] as Label
 	_battery_no_tank = Label.new()
 	_battery_no_tank.text = GameDB.t("HUD_NO_BATTERY", "Нет аккумулятора")
 	_battery_no_tank.modulate = Color("ff786e")
@@ -332,17 +358,10 @@ func _ready() -> void:
 	_battery_no_tank.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	gauges.add_child(_battery_no_tank)
 
-	_beacon_label = Label.new()
-	_beacon_label.add_theme_font_size_override("font_size", 13)
-	_beacon_label.modulate = Color(0.55, 1.0, 0.75)
-	_beacon_label.visible = false
-	_beacon_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vb_a.add_child(_beacon_label)
-
 	_enc_label = Label.new()
 	_enc_label.add_theme_font_size_override("font_size", 13)
 	_enc_label.visible = false
-	_enc_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_enc_label.mouse_filter = Control.MOUSE_FILTER_PASS
 	vb_a.add_child(_enc_label)
 
 	# ═══════════════════════════════════════════
@@ -590,6 +609,9 @@ func _ready() -> void:
 	zone_stamina.resized.connect(_queue_bottom_layout)
 	zone_c.resized.connect(_queue_bottom_layout)
 	_queue_bottom_layout()
+	if not GameDB.locale_changed.is_connected(_on_forecast_locale_changed):
+		GameDB.locale_changed.connect(_on_forecast_locale_changed)
+	_refresh_forecasts()
 
 
 # Один кадр настоящей модели игрока, затем только статическая 2D-текстура.
@@ -675,7 +697,9 @@ func _bake_player_portrait(target: TextureRect) -> void:
 	viewport.queue_free()
 
 
-func _make_suit_gauge(parent: VBoxContainer, key: String, fallback: String, accent: Color) -> ProgressBar:
+# All suit gauges share the same row geometry: bar + fixed percent column.
+# Only O2 and battery have an overlaid forecast label.
+func _make_suit_gauge(parent: VBoxContainer, key: String, fallback: String, accent: Color, with_forecast: bool = false) -> Array:
 	var title := Label.new()
 	title.text = GameDB.t(key, fallback)
 	title.add_theme_font_size_override("font_size", 14)
@@ -683,21 +707,54 @@ func _make_suit_gauge(parent: VBoxContainer, key: String, fallback: String, acce
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(title)
 	GameDB.locale_changed.connect(func(_locale: String): title.text = GameDB.t(key, fallback))
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(row)
 	var bar := ProgressBar.new()
 	bar.custom_minimum_size = Vector2(180, 20)
 	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bar.max_value = 100.0
 	bar.value = 100.0
+	bar.show_percentage = false
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bar.add_theme_font_size_override("font_size", 14)
-	bar.add_theme_color_override("font_color", Color.WHITE)
-	bar.add_theme_color_override("font_outline_color", Color("10151c"))
-	bar.add_theme_constant_override("outline_size", 3)
 	bar.add_theme_stylebox_override("background", UITheme.make_box(Color("15212b"), Color("40515c"), 1, 3, 0, 0))
 	bar.add_theme_stylebox_override("fill", UITheme.make_box(Color("b9c5cc"), Color("e3edf2"), 1, 3, 0, 0))
-	bar.modulate = accent
-	parent.add_child(bar)
-	return bar
+	# Tint the gauge itself, not the white timer on top of it.
+	bar.self_modulate = accent
+	row.add_child(bar)
+
+	var percent := Label.new()
+	percent.name = "Percent"
+	percent.custom_minimum_size = Vector2(46, 0)
+	percent.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	percent.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	percent.add_theme_font_size_override("font_size", 14)
+	percent.add_theme_color_override("font_color", Color.WHITE)
+	percent.add_theme_color_override("font_outline_color", Color("10151c"))
+	percent.add_theme_constant_override("outline_size", 2)
+	percent.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(percent)
+	var refresh_percent := func(): percent.text = "%d%%" % roundi(bar.value * 100.0 / maxf(bar.max_value, 1.0))
+	bar.changed.connect(refresh_percent)
+	bar.value_changed.connect(func(_value: float): refresh_percent.call())
+	refresh_percent.call()
+
+	var forecast: Label = null
+	if with_forecast:
+		forecast = Label.new()
+		forecast.text = GameDB.t("HUD_ETA_NONE", "—")
+		forecast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		forecast.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		forecast.add_theme_font_size_override("font_size", 14)
+		forecast.add_theme_color_override("font_color", Color.WHITE)
+		forecast.add_theme_color_override("font_outline_color", Color("10151c"))
+		forecast.add_theme_constant_override("outline_size", 3)
+		forecast.mouse_filter = Control.MOUSE_FILTER_PASS
+		bar.add_child(forecast)
+		forecast.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	return [bar, forecast]
 
 
 func _make_canister_row(parent: VBoxContainer, item_id: String, accent: Color) -> Array:
@@ -763,6 +820,14 @@ func _make_canister_row(parent: VBoxContainer, item_id: String, accent: Color) -
 func _process(delta: float) -> void:
 	_anim_t += delta
 
+	# Прогнозы таймеров обновляются 4 раза в секунду по игровому времени.
+	# На паузе _process не вызывается, поэтому остаток не «сгорает».
+	if _gameplay_active and survival != null:
+		_forecast_accum += delta
+		if _forecast_accum >= FORECAST_INTERVAL_SEC:
+			_forecast_accum = fmod(_forecast_accum, FORECAST_INTERVAL_SEC)
+			_refresh_forecasts()
+
 	if _sneak_badge != null and is_inside_tree():
 		# Ищем игрока один раз и запоминаем: get_first_node_in_group каждый
 		# кадр обходит группу и аллоцирует.
@@ -775,12 +840,12 @@ func _process(delta: float) -> void:
 	if _o2_bar:
 		if _o2_alert_tier == 2:
 			var p: float = 0.5 + 0.5 * sin(_anim_t * 11.0)
-			_o2_bar.modulate = Color(1.0, 0.20, 0.18).lerp(Color(1.0, 0.58, 0.48), p)
+			_o2_bar.self_modulate = Color(1.0, 0.20, 0.18).lerp(Color(1.0, 0.58, 0.48), p)
 		elif _o2_alert_tier == 1:
 			var p: float = 0.5 + 0.5 * sin(_anim_t * 4.5)
-			_o2_bar.modulate = Color(1.0, 0.72, 0.18).lerp(Color(1.0, 0.90, 0.48), p)
+			_o2_bar.self_modulate = Color(1.0, 0.72, 0.18).lerp(Color(1.0, 0.90, 0.48), p)
 		else:
-			_o2_bar.modulate = Color(0.3, 0.85, 1.0)
+			_o2_bar.self_modulate = Color(0.3, 0.85, 1.0)
 
 	if _alert_o2_pill and _alert_o2_pill.visible:
 		_alert_o2_pill.modulate.a = 0.72 + 0.28 * sin(_anim_t * 8.0)
@@ -829,28 +894,6 @@ func _on_drop_pressed() -> void:
 	var p = Net.local_player as PlayerController
 	if p:
 		p.drop_selected_item()
-
-
-const BEACON_ARROWS: PackedStringArray = ["↑", "↗", "→", "↘", "↓", "↙", "←", "↖"]
-
-
-func update_beacon(target: Vector3, player: PlayerController) -> void:
-	if _beacon_label == null:
-		return
-	if not target.is_finite() or player == null:
-		_beacon_label.visible = false
-		return
-	var to: Vector3 = target - player.global_position
-	var dist: float = Vector2(to.x, to.z).length()
-	var bearing: float = atan2(to.x, -to.z)
-	var rel: float = wrapf(bearing - player.get_camera_yaw(), -PI, PI)
-	var idx: int = int(round(rel / (PI / 4.0)))
-	if idx < 0:
-		idx += 8
-	idx = idx % 8
-	_beacon_label.text = "МАЯЧОК %s  %.0f м" % [BEACON_ARROWS[idx], dist]
-	_beacon_label.modulate.a = 1.0 if int(Time.get_ticks_msec() / 420) % 2 == 0 else 0.45
-	_beacon_label.visible = true
 
 
 func show_status_message(text: String, duration: float = 2.0) -> void:
@@ -1060,6 +1103,119 @@ func update_sneak_state(sneaking: bool, dark: bool) -> void:
 		_sneak_badge.modulate = Color(0.55, 0.78, 0.92)
 
 
+# ─── Прогнозы таймеров O2 и аккумулятора ──────────────────────
+# HUD только показывает результат: расход O2 берётся из SuitSurvivalComponent,
+# средний расход аккумулятора — из InventoryComponent.
+
+func _refresh_forecasts() -> void:
+	if _o2_forecast_label != null:
+		_o2_forecast_label.text = _format_o2_forecast()
+		_o2_forecast_label.tooltip_text = GameDB.t("HUD_ETA_O2_TIP",
+			"Прогноз времени до исчерпания кислорода при текущем расходе")
+	if _battery_forecast_label != null:
+		_battery_forecast_label.text = _format_battery_forecast()
+		_battery_forecast_label.tooltip_text = GameDB.t("HUD_ETA_BATTERY_TIP",
+			"Прогноз времени до разрядки аккумулятора при среднем расходе за последние 5 секунд")
+
+
+func _format_o2_forecast() -> String:
+	if survival == null:
+		return GameDB.t("HUD_ETA_NONE", "—")
+	if inventory == null or inventory.o2_tank_slot.get("item") == null:
+		return GameDB.t("HUD_ETA_NONE", "—")
+	if survival.safe_zone or survival.is_dead:
+		return GameDB.t("HUD_ETA_NONE", "—")
+	var charge: float = inventory.get_o2_fill().x
+	if charge <= 0.0:
+		return GameDB.t("HUD_ETA_DEPLETED", "00:00")
+	var drain: float = survival.get_o2_drain_per_second()
+	if not is_finite(drain) or drain <= 0.000001:
+		return GameDB.t("HUD_ETA_NONE", "—")
+	return _format_eta(charge / drain)
+
+
+func _format_battery_forecast() -> String:
+	if survival == null or inventory == null:
+		return GameDB.t("HUD_ETA_NONE", "—")
+	if inventory.battery_slot.get("item") == null:
+		return GameDB.t("HUD_ETA_NONE", "—")
+	if survival.is_dead:
+		return GameDB.t("HUD_ETA_NONE", "—")
+	var charge: float = inventory.get_battery_fill().x
+	if charge <= 0.0:
+		return GameDB.t("HUD_ETA_DEPLETED", "00:00")
+	var average: float = inventory.get_battery_drain_average_5s()
+	if not is_finite(average) or average <= 0.000001:
+		return GameDB.t("HUD_ETA_NONE", "—")
+	return _format_eta(charge / average)
+
+
+func _format_eta(seconds: float) -> String:
+	if not is_finite(seconds) or seconds <= 0.0:
+		return GameDB.t("HUD_ETA_DEPLETED", "00:00")
+	return GameDB.t("HUD_ETA_FORMAT", "~%s") % format_forecast_time(seconds)
+
+
+# ММ:СС, а при времени более часа — Ч:ММ:СС.
+static func format_forecast_time(seconds: float) -> String:
+	var total: int = maxi(1, ceili(seconds))
+	var hours: int = total / 3600
+	var minutes: int = (total % 3600) / 60
+	var secs: int = total % 60
+	if total >= 3600:
+		return "%d:%02d:%02d" % [hours, minutes, secs]
+	return "%02d:%02d" % [minutes, secs]
+
+
+# Замена баллона/аккумулятора и их зарядка меняют прогноз сразу; обычный
+# расход (заряд падает каждый кадр) перерисовку не провоцирует.
+func _on_inventory_changed_forecast() -> void:
+	if inventory == null or not is_instance_valid(inventory):
+		return
+	var changed: bool = false
+	var tank_item: ItemData = inventory.o2_tank_slot.get("item") as ItemData
+	var tank_charge: float = _slot_charge(inventory.o2_tank_slot, tank_item)
+	if tank_item != _forecast_tank_item or tank_charge > _forecast_tank_charge + 0.0001:
+		changed = true
+	_forecast_tank_item = tank_item
+	_forecast_tank_charge = tank_charge
+	var battery_item: ItemData = inventory.battery_slot.get("item") as ItemData
+	var battery_charge: float = _slot_charge(inventory.battery_slot, battery_item)
+	if battery_item != _forecast_battery_item or battery_charge > _forecast_battery_charge + 0.0001:
+		changed = true
+	_forecast_battery_item = battery_item
+	_forecast_battery_charge = battery_charge
+	if changed:
+		_refresh_forecasts()
+
+
+func _slot_charge(slot: Dictionary, item: ItemData) -> float:
+	if item == null:
+		return 0.0
+	return float((slot.get("meta", {}) as Dictionary).get("charge", 0.0))
+
+
+func _sync_forecast_equipment_tracking() -> void:
+	if inventory == null or not is_instance_valid(inventory):
+		_forecast_tank_item = null
+		_forecast_tank_charge = -1.0
+		_forecast_battery_item = null
+		_forecast_battery_charge = -1.0
+		return
+	_forecast_tank_item = inventory.o2_tank_slot.get("item") as ItemData
+	_forecast_tank_charge = _slot_charge(inventory.o2_tank_slot, _forecast_tank_item)
+	_forecast_battery_item = inventory.battery_slot.get("item") as ItemData
+	_forecast_battery_charge = _slot_charge(inventory.battery_slot, _forecast_battery_item)
+
+
+func _on_environment_changed_forecast(_kind: int, _drain_mult: float) -> void:
+	_refresh_forecasts()
+
+
+func _on_forecast_locale_changed(_locale: String) -> void:
+	_refresh_forecasts()
+
+
 func _refresh_survival_hud() -> void:
 	if not survival:
 		return
@@ -1100,15 +1256,15 @@ func _do_refresh_survival_hud() -> void:
 		_integrity_bar.max_value = maxf(survival.max_integrity, 1.0)
 		_integrity_bar.value = survival.integrity
 		if r > 0.6:
-			_integrity_bar.modulate = Color(0.3, 0.9, 0.3)
+			_integrity_bar.self_modulate = Color(0.3, 0.9, 0.3)
 		elif r > 0.3:
-			_integrity_bar.modulate = Color(0.95, 0.75, 0.15)
+			_integrity_bar.self_modulate = Color(0.95, 0.75, 0.15)
 		else:
-			_integrity_bar.modulate = Color(0.95, 0.2, 0.2)
+			_integrity_bar.self_modulate = Color(0.95, 0.2, 0.2)
 	if _battery_bar:
 		_battery_bar.max_value = maxf(survival.max_battery, 1.0)
 		_battery_bar.value = survival.battery
-		_battery_bar.modulate = Color("ff786e") if survival.battery / maxf(survival.max_battery, 1.0) <= 0.15 else Color("ffcf65")
+		_battery_bar.self_modulate = Color("ff786e") if survival.battery / maxf(survival.max_battery, 1.0) <= 0.15 else Color("ffcf65")
 	if _battery_no_tank:
 		_battery_no_tank.visible = (inventory != null and inventory.battery_slot.get("item") == null)
 	if _sta_bar:
@@ -1295,6 +1451,8 @@ func _update_breaches(count: int) -> void:
 	if _breach_label:
 		_breach_label.text = "ПРОБОИН: " + str(count) if count > 0 else ""
 		_breach_label.visible = false
+	# Пробоина или заплатка сразу меняют расход O2 — пересчитываем прогноз.
+	_refresh_forecasts()
 
 
 func _update_buffs(buffs: Dictionary) -> void:

@@ -12,6 +12,8 @@ func _run() -> void:
 		quit(1)
 		return
 	var data: Dictionary = db.get_weapon("flashlight")
+	assert(is_equal_approx(float(data.lenses.lens_spot.energy), 1.1))
+	assert(is_equal_approx(float(data.lenses.lens_wide.energy), 0.9))
 	var lamp: Node = load("res://scripts/player/flashlight_component.gd").new()
 	var suit: Node = load("res://scripts/player/suit_survival_component.gd").new()
 	var main := SpotLight3D.new()
@@ -216,7 +218,10 @@ func _workbench_check(db: Node) -> bool:
 	var test_slot := "__flashlight_%s" % saves.make_world_id()
 	saves.create_new_game(test_slot, 424242)
 	inv.clear_all_slots()
-	bench.open_workbench(inv, game.player.survival, null, prog)
+	var suit_station: Node = load("res://scripts/base/base_stations_impl.gd").SuitBenchStation.new()
+	suit_station.process_mode = Node.PROCESS_MODE_DISABLED
+	game.add_child(suit_station)
+	bench.open_workbench(inv, game.player.survival, null, prog, suit_station)
 	bench._on_filter_pressed("Фонарь")
 	var ok: bool = recipes.get_recipe("craft_filter_amber").is_empty()
 	for id: String in ["lens_spot", "lens_wide"]:
@@ -226,7 +231,7 @@ func _workbench_check(db: Node) -> bool:
 		for ingredient: Dictionary in recipe.ingredients:
 			inv.add_item(db.make_item_data(ingredient.item_id), ingredient.count)
 		bench._craft_recipe(recipe)
-		ok = ok and inv.count_item_id(id) == 1
+		ok = ok and inv.flashlight_owned.has(id) and inv.count_item_id(id) == 0
 		for ingredient: Dictionary in recipe.ingredients:
 			ok = ok and inv.count_item_id(ingredient.item_id) == 0
 	var weight: float = inv.get_total_weight()
@@ -239,20 +244,20 @@ func _workbench_check(db: Node) -> bool:
 		for index in cells.size():
 			if cells[index].get("item") == null:
 				cells[index] = {"item": filler, "count": 1, "meta": {"test": true}}
-	ok = ok and not inv.change_flashlight_module("lens", "", 1)
+	ok = ok and inv.change_flashlight_module("lens", "", 1)
 	bench._change_flashlight_module("lens", "lens_wide")
 	for cells: Array in [inv.belt_slots, inv.chest_slots]:
 		for index in cells.size():
 			if cells[index].get("meta", {}).get("test", false):
 				cells[index] = inv._empty_slot()
-	ok = ok and inv.count_item_id("lens_spot") == 1 and is_equal_approx(weight, inv.get_total_weight())
+	ok = ok and inv.flashlight_owned.has("lens_spot") and is_equal_approx(weight, inv.get_total_weight())
 	ok = ok and game.player.flashlight.lens_id == "lens_wide"
 	for id: String in ["emitter_eco", "emitter_pyro", "emitter_lumite"]:
 		var emitter_recipe: Dictionary = recipes.get_recipe("craft_" + id)
 		for ingredient: Dictionary in emitter_recipe.ingredients:
 			inv.add_item(db.make_item_data(ingredient.item_id), ingredient.count)
 		bench._craft_recipe(emitter_recipe)
-		ok = ok and inv.count_item_id(id) == 1
+		ok = ok and inv.flashlight_owned.has(id) and inv.count_item_id(id) == 0
 		ok = ok and not inv.change_flashlight_module("emitter", id, prog.flashlight_tier)
 		if id != "emitter_lumite":
 			inv.consume_item_id(id, 1)
@@ -270,15 +275,46 @@ func _workbench_check(db: Node) -> bool:
 		for ing: Dictionary in recipe.ingredients:
 			inv.add_item(db.make_item_data(ing.item_id), ing.count)
 		bench._craft_recipe(recipe)
-		ok = ok and inv.count_item_id(id) == 1
+		ok = ok and inv.flashlight_owned.has(id) and inv.count_item_id(id) == 0
 	ok = ok and inv.change_flashlight_module("filter", "filter_red", prog.flashlight_tier)
 	ok = ok and game.player.flashlight.fear_mult == 0.0
 	ok = ok and game.player.flashlight.try_flash(game.player.survival, true, "filter_red") == 0.0
 	ok = ok and inv.change_flashlight_module("filter", "filter_uv", prog.flashlight_tier)
 	ok = ok and game.player.flashlight.try_flash(game.player.survival, true, "filter_uv") == 0.0
 	ok = ok and inv.change_flashlight_module("filter", "", prog.flashlight_tier)
+	var mine: Node = load("res://scripts/world/world_manager.gd").new()
+	game.player.world_manager = mine
+	game.player.is_flashlight_on = true
+	game.player._start_filter_change()
+	game.player._tick_filter_change(1.0)
+	ok = ok and not game.player.is_flashlight_on and game.player.flashlight.filter_id.is_empty()
+	game.player._tick_filter_change(0.5)
+	ok = ok and game.player.is_flashlight_on and game.player.flashlight.filter_id == "filter_uv"
+	ok = ok and inv.flashlight_id("filter").is_empty()
+	game.player._start_filter_change()
+	game.player._tick_filter_change(1.5)
+	ok = ok and game.player.flashlight.filter_id == "filter_red"
+	game.player.world_manager = null
+	mine.free()
+	var avatar: Node = load("res://scenes/network_player_avatar.tscn").instantiate()
+	game.add_child(avatar)
+	avatar.apply_flashlight_optics(["lens_wide", "emitter_eco", "filter_red"])
+	ok = ok and avatar.flashlight_filter_id() == "filter_red"
+	ok = ok and avatar.get_flashlight_fear_mult() == 0.0
+	var energy: float = avatar.flashlight.light_energy
+	avatar.play_flashlight_flash()
+	avatar.apply_flashlight_optics(["lens_wide", "emitter_eco", "filter_red"])
+	ok = ok and avatar.flashlight.light_energy > energy
+	avatar.free()
+
+
 	saves.data.progression = prog.get_save_data()
 	saves.capture_player_inventory(inv)
+	inv.clear_all_slots()
+	game._grant_respawn_kit(inv, false)
+	ok = ok and inv.flashlight_id("lens") == "lens_wide"
+	ok = ok and inv.flashlight_id("emitter") == "emitter_lumite"
+	saves.restore_player_inventory(inv)
 	var written: bool = saves.save_game()
 	inv.reset_to_starter()
 	prog.load_save_data({})
@@ -290,21 +326,26 @@ func _workbench_check(db: Node) -> bool:
 	saves.restore_player_inventory(inv)
 	ok = ok and game.player.flashlight.emitter_id == "emitter_lumite"
 	ok = ok and prog.flashlight_tier == 3 and game.player.flashlight.lens_id == "lens_wide"
-	ok = ok and inv.count_item_id("lens_spot") == 1 and inv.count_item_id("lens_wide") == 0
+	ok = ok and inv.flashlight_owned.has("lens_spot") and inv.count_item_id("lens_wide") == 0
 	bench._change_flashlight_module("lens", "")
-	ok = ok and inv.count_item_id("lens_wide") == 1 and game.player.flashlight.lens_id.is_empty()
+	ok = ok and inv.flashlight_owned.has("lens_wide") and game.player.flashlight.lens_id.is_empty()
 	ok = ok and not inv.change_flashlight_module("lens", "", 3)
 	var saved: Dictionary = saves.player_profile.player_inventory
-	saved.flashlight_modules.lens.item.id = "unknown_module"
+	ok = ok and not saved.has("flashlight_modules")
+	saves.player_profile.flashlight_equipped.lens = "unknown_module"
 	saves.restore_player_inventory(inv)
 	ok = ok and inv.flashlight_id("lens").is_empty() and inv.flashlight_id("emitter") == "emitter_lumite"
-	saved.erase("flashlight_modules")
+	saves.player_profile.erase("flashlight_equipped")
+	var legacy: Script = load("res://scripts/save/save_manager.gd")
+	saved["flashlight_modules"] = {"lens": legacy.serialize_slot({
+		"item": db.make_item_data("lens_wide"), "count": 1, "meta": {}
+	})}
 	var legacy_written: bool = saves.save_game()
 	inv.change_flashlight_module("lens", "lens_spot", 3)
 	var legacy_loaded: bool = saves.load_game(test_slot)
 	ok = ok and legacy_written and legacy_loaded
 	saves.restore_player_inventory(inv)
-	ok = ok and game.player.flashlight.lens_id.is_empty() and inv.count_item_id("lens_spot") == 1
+	ok = ok and game.player.flashlight.lens_id == "lens_wide" and inv.flashlight_owned.has("lens_spot")
 	for suffix: String in ["", ".bak"]:
 		var path: String = saves.get_slot_path(test_slot) + suffix
 		if FileAccess.file_exists(path):

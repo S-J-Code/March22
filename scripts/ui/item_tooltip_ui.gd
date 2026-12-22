@@ -3,8 +3,14 @@ class_name ItemTooltipUI extends PanelContainer
 var _name_label: Label
 var _type_label: Label
 var _desc_label: Label
+var _effect_label: Label
 var _stats_label: Label
 var _hint_label: Label
+var _body: VBoxContainer
+var _fit_serial: int = 0
+var _fit_viewport_width: float = 0.0
+const MAX_TEXT_WIDTH: float = 360.0
+const MIN_TEXT_WIDTH: float = 140.0
 
 
 func _init() -> void:
@@ -12,7 +18,7 @@ func _init() -> void:
 	top_level = true
 	z_index = 200
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	custom_minimum_size = Vector2(230, 0)
+	custom_minimum_size = Vector2.ZERO
 
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.06, 0.07, 0.10, 0.96)
@@ -23,6 +29,7 @@ func _init() -> void:
 	add_theme_stylebox_override("panel", style)
 
 	var vbox := VBoxContainer.new()
+	_body = vbox
 	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vbox.add_theme_constant_override("separation", 4)
 	add_child(vbox)
@@ -44,10 +51,17 @@ func _init() -> void:
 
 	_desc_label = Label.new()
 	_desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_desc_label.custom_minimum_size = Vector2(220, 0)
 	_desc_label.add_theme_font_size_override("font_size", 12)
 	_desc_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vbox.add_child(_desc_label)
+
+	_effect_label = Label.new()
+	_effect_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_effect_label.add_theme_font_size_override("font_size", 12)
+	_effect_label.modulate = Color(0.72, 0.9, 0.68)
+	_effect_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_effect_label.visible = false
+	vbox.add_child(_effect_label)
 
 	_stats_label = Label.new()
 	_stats_label.add_theme_font_size_override("font_size", 11)
@@ -77,17 +91,33 @@ func show_for_slot(slot_data: Dictionary, is_loot_slot: bool = false) -> void:
 	_type_label.text = item.get_type_display_name()
 	_desc_label.text = item.short_description if not item.short_description.is_empty() else "Нет описания."
 
+	# Что предмет даёт: подробное описание (эффекты еды/воды, баффы) из GameDB.
+	var detail: String = item.detailed_description.strip_edges()
+	if detail.is_empty() or detail == item.short_description.strip_edges():
+		_effect_label.visible = false
+	else:
+		_effect_label.text = detail
+		_effect_label.visible = true
+
 	# Кирка-топорик: уровень улучшения в заголовке, урон и заниженный вес
 	var pickaxe: Dictionary = {}
-	var shown_weight: float = item.weight
+	var weight_parts: Dictionary = InventoryComponent.get_weight_breakdown(item, meta)
+	var shown_weight: float = float(weight_parts.get("total", item.weight))
 	if item.item_type == ItemData.ItemType.MELEE_PICKAXE:
 		pickaxe = InventoryComponent.get_pickaxe_stats(item, meta)
-		shown_weight = float(pickaxe.get("weight", shown_weight))
 		if int(pickaxe.get("level", 0)) > 0:
 			_name_label.text += " +%d" % int(pickaxe["level"])
+	elif item.item_type in [ItemData.ItemType.O2_TANK, ItemData.ItemType.ORE_CANISTER, ItemData.ItemType.SLAG_CANISTER]:
+		var level: int = clampi(int(meta.get("upgrade_lvl", 0)), 0, InventoryComponent.CONTAINER_MAX_UPGRADES)
+		if level > 0:
+			_name_label.text += " +%d" % level
 
 	var lines: PackedStringArray = []
 	lines.append("Вес: %.2f кг (всего: %.2f кг)" % [shown_weight, shown_weight * count])
+	var extra_weight: float = float(weight_parts.get("extra", 0.0))
+	if extra_weight > 0.0001:
+		lines.append("  Сам предмет: %.2f кг" % float(weight_parts.get("base", 0.0)))
+		lines.append("  %s: %.2f кг" % [str(weight_parts.get("component", "Содержимое")), extra_weight])
 	if not pickaxe.is_empty():
 		lines.append("Урон: %.1f  |  Вес: %.2f кг  (Ур. %d/%d)" % [
 			float(pickaxe["damage"]), float(pickaxe["weight"]),
@@ -124,6 +154,51 @@ func show_for_slot(slot_data: Dictionary, is_loot_slot: bool = false) -> void:
 	_hint_label.text = "2x ЛКМ — забрать | ПКМ — меню" if is_loot_slot else "ПКМ — действия | За экран — выбросить"
 
 	visible = true
+	_fit_to_text()
+
+
+# Containers grow automatically, but do not shrink on a shorter text assignment.
+# Choose a bounded width from the actual font metrics, wrap long text, then reset
+# the panel after the child containers have finished recalculating their height.
+func _fit_to_text() -> void:
+	var natural_width: float = 0.0
+	var labels: Array[Label] = [_name_label, _type_label, _desc_label, _effect_label, _stats_label, _hint_label]
+	for label in labels:
+		if not label.visible:
+			continue
+		var font: Font = label.get_theme_font("font")
+		var font_size: int = label.get_theme_font_size("font_size")
+		for line in label.text.split("\n"):
+			var line_width := font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+			# Prose is more readable as a short paragraph; one long sentence should
+			# not force a wide tooltip when the other fields are compact.
+			if label == _desc_label or label == _effect_label or label == _hint_label:
+				line_width = minf(line_width, 260.0)
+			natural_width = maxf(natural_width, line_width)
+	_fit_viewport_width = get_viewport_rect().size.x
+	var max_width := maxf(1.0, minf(MAX_TEXT_WIDTH, _fit_viewport_width - 36.0))
+	var width := clampf(ceilf(natural_width) + 2.0, minf(MIN_TEXT_WIDTH, max_width), max_width)
+	for label in labels:
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		label.custom_minimum_size = Vector2(width, 0.0)
+		label.size = Vector2(width, 0.0)
+	_body.custom_minimum_size = Vector2(width, 0.0)
+	_body.reset_size()
+	reset_size()
+	_update_position()
+	_fit_serial += 1
+	if is_inside_tree():
+		_finish_fit.call_deferred(_fit_serial)
+
+
+func _finish_fit(serial: int) -> void:
+	if not is_inside_tree():
+		return
+	await get_tree().process_frame
+	if serial != _fit_serial or not is_inside_tree() or not visible:
+		return
+	_body.reset_size()
+	reset_size()
 	_update_position()
 
 
@@ -133,7 +208,10 @@ func hide_tooltip() -> void:
 
 func _process(_delta: float) -> void:
 	if visible:
-		_update_position()
+		if not is_equal_approx(_fit_viewport_width, get_viewport_rect().size.x):
+			_fit_to_text()
+		else:
+			_update_position()
 
 
 func _update_position() -> void:

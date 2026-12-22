@@ -1,5 +1,22 @@
 {
+	"container_upgrades": {
+		"weight_reduction_per_upgrade": 0.10,
+		"levels": {
+			"1": [{"item_id": "ore_korit", "count": 4}, {"item_id": "ore_lumit", "count": 2}],
+			"2": [{"item_id": "ore_valf", "count": 6}, {"item_id": "ore_lumit", "count": 4}],
+			"3": [{"item_id": "ore_piroklast", "count": 6}, {"item_id": "ore_aurit", "count": 3}],
+			"4": [{"item_id": "ore_kriolit", "count": 6}, {"item_id": "ore_aurit", "count": 5}],
+			"5": [{"item_id": "ore_nekrit", "count": 8}, {"item_id": "ore_kriolit", "count": 6}]
+		}
+	},
 	"base_upgrades": {
+		"flare": {
+			"1": [{"item_id": "ore_lumit", "count": 4}, {"item_id": "ore_vyaznik", "count": 3}],
+			"2": [{"item_id": "ore_lumit", "count": 8}, {"item_id": "ore_korit", "count": 5}],
+			"3": [{"item_id": "ore_valf", "count": 8}, {"item_id": "ore_aurit", "count": 3}],
+			"4": [{"item_id": "ore_piroklast", "count": 10}, {"item_id": "ore_kriolit", "count": 4}],
+			"5": [{"item_id": "ore_nekrit", "count": 8}, {"item_id": "ore_singulit", "count": 2}]
+		},
 		"armor": {
 			"1": [
 				{
@@ -340,6 +357,7 @@
 			"id": "craft_patch",
 			"ingredients": [
 				{
+					"alternatives": ["bat_wing"],
 					"count": 1.0,
 					"item_id": "mite_chitin"
 				},

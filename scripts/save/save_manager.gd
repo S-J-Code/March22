@@ -446,15 +446,18 @@ func capture_player_inventory(inv: InventoryComponent) -> void:
 	if inv == null:
 		return
 	player_profile["player_inventory"] = inventory_snapshot(inv)
+	var equipped: Dictionary = {}
+	for slot: String in inv.flashlight_modules:
+		var id := inv.flashlight_id(slot)
+		if not id.is_empty():
+			equipped[slot] = id
+	player_profile["flashlight_equipped"] = equipped
+	player_profile["flashlight_owned"] = inv.flashlight_owned.keys()
 
 
 static func inventory_snapshot(inv: InventoryComponent) -> Dictionary:
 	inv.sync_backpack_meta()
-	var modules: Dictionary = {}
-	for slot: String in inv.flashlight_modules:
-		modules[slot] = serialize_slot(inv.flashlight_modules[slot])
 	return {
-		"flashlight_modules": modules,
 		"backpack_equip": serialize_slot(inv.backpack_equip_slot),
 		"backpack": serialize_slot_array(inv.backpack_slots),
 		"chest": serialize_slot_array(inv.chest_slots),
@@ -469,27 +472,47 @@ static func inventory_snapshot(inv: InventoryComponent) -> Dictionary:
 	}
 
 
+func _restore_flashlight_equipped(inv: InventoryComponent, saved: Dictionary) -> void:
+	var db: Variant = _db()
+	if db == null:
+		return
+	var equipped: Variant = player_profile.get("flashlight_equipped")
+	var legacy: Variant = saved.get("flashlight_modules", {})
+	inv.flashlight_modules.clear()
+	inv.flashlight_owned.clear()
+	var owned: Variant = player_profile.get("flashlight_owned")
+	if owned is Array:
+		for value: Variant in owned:
+			var id := str(value)
+			var slot := str(db.get_item_def(id).get("flashlight_slot", ""))
+			if db.get_weapon("flashlight").get("module_slots", {}).has(slot):
+				inv.flashlight_owned[id] = true
+	for slot: String in db.get_weapon("flashlight").get("module_slots", {}):
+		var id := ""
+		if equipped is Dictionary:
+			id = str(equipped.get(slot, ""))
+		elif legacy is Dictionary:
+			var entry: Variant = legacy.get(slot)
+			if entry is Dictionary and entry.get("item") is Dictionary and int(entry.get("count", 0)) == 1:
+				id = str(entry.item.get("id", ""))
+		if db.get_item_def(id).get("flashlight_slot", "") == slot:
+			var item: ItemData = db.make_item_data(id)
+			if item != null:
+				inv.flashlight_modules[slot] = {"item": item, "count": 1, "meta": {}}
+				inv.flashlight_owned[id] = true
+	inv.flashlight_changed.emit()
+
+
 func restore_player_inventory(inv: InventoryComponent) -> void:
 	if inv == null:
 		return
 	var saved: Dictionary = player_profile.get("player_inventory", {})
 	if saved.is_empty():
 		inv.reset_to_starter()
+		_restore_flashlight_equipped(inv, saved)
 		return
 
-	inv.flashlight_modules.clear()
-	var raw_modules: Variant = saved.get("flashlight_modules", {})
-	var db: Variant = _db()
-	if db != null and raw_modules is Dictionary:
-		for slot: String in db.get_weapon("flashlight").get("module_slots", {}):
-			var raw: Variant = raw_modules.get(slot)
-			if raw is not Dictionary or raw.get("item") is not Dictionary:
-				continue
-			var id := str(raw.item.get("id", ""))
-			if db.get_item_def(id).get("flashlight_slot", "") != slot or int(raw.get("count", 0)) != 1:
-				continue
-			inv.flashlight_modules[slot] = deserialize_slot(raw)
-	inv.flashlight_changed.emit()
+	_restore_flashlight_equipped(inv, saved)
 	inv.ore_canister_slot = deserialize_slot(saved.get("ore_canister", {}))
 	inv.slag_canister_slot = deserialize_slot(saved.get("slag_canister", {}))
 	inv.o2_tank_slot = deserialize_slot(saved.get("o2_tank", {}))
@@ -505,6 +528,22 @@ func restore_player_inventory(inv: InventoryComponent) -> void:
 		inv.backpack_slots = deserialize_slot_array(saved.get("backpack", []), bp_cap)
 	else:
 		inv.backpack_slots.clear()
+
+	# Older saves stored modules as loose items. Move them into the suit once.
+	var db: Variant = _db()
+	if db != null:
+		for cells: Array in [inv.backpack_slots, inv.belt_slots, inv.chest_slots]:
+			for index in cells.size():
+				var item: ItemData = cells[index].get("item")
+				if item and db.get_item_def(item.id).has("flashlight_slot"):
+					inv.flashlight_owned[item.id] = true
+					cells[index] = inv._empty_slot()
+		for container: String in ["hand_left", "hand_right"]:
+			var item: ItemData = inv.get_slot(container, 0).get("item")
+			if item and db.get_item_def(item.id).has("flashlight_slot"):
+				inv.flashlight_owned[item.id] = true
+				inv.set_slot_direct(container, 0, inv._empty_slot())
+		inv.sync_backpack_meta()
 
 	inv.hotbar_links.resize(InventoryComponent.HOTBAR_SIZE)
 	for i in range(InventoryComponent.HOTBAR_SIZE):
@@ -537,6 +576,7 @@ func restore_player_inventory(inv: InventoryComponent) -> void:
 				inv.hotbar_links[i] = InventoryComponent._empty_link()
 
 	inv.selected_index = 0
+	inv.reset_battery_drain_history()
 	inv.inventory_changed.emit()
 	inv.canisters_changed.emit(inv.get_ore_fill(), inv.get_slag_fill())
 
@@ -561,6 +601,12 @@ func capture_player_survival(surv: SuitSurvivalComponent) -> void:
 		"active_buffs": buffs_copy,
 		"effects_schema": 1,
 		"suffocation_timer": surv.suffocation_timer,
+		"suit_ranks": surv.suit_ranks.duplicate(),
+		"suit_owned": surv.suit_owned.duplicate(),
+		"suit_lost": surv.suit_lost.duplicate(true),
+		"suit_revision": surv.suit_revision,
+		"suit_equipped": surv.suit_equipped.duplicate(),
+		"suit_plate_used": surv.suit_plate_used,
 		"spore_contamination": snappedf(surv.spore_contamination, 0.01),
 	}
 
@@ -570,6 +616,12 @@ func restore_player_survival(surv: SuitSurvivalComponent) -> void:
 		return
 	var saved: Dictionary = player_profile.get("player_survival", {})
 	surv.zero_integrity_elapsed = 0.0
+	surv.suit_ranks = (saved.get("suit_ranks", {}) as Dictionary).duplicate()
+	surv.suit_owned = (saved.get("suit_owned", {}) as Dictionary).duplicate()
+	surv.suit_lost = (saved.get("suit_lost", {}) as Dictionary).duplicate(true)
+	surv.suit_revision = int(saved.get("suit_revision", 0))
+	surv.suit_equipped = (saved.get("suit_equipped", {}) as Dictionary).duplicate()
+	surv.suit_plate_used = bool(saved.get("suit_plate_used", false))
 	if saved.is_empty():
 		surv.integrity = surv.max_integrity
 		surv.breaches = 0
@@ -897,6 +949,13 @@ func capture_base_stations(base_world: BaseWorld) -> void:
 	st["built_entries"] = base_world.built_entries.duplicate(true)
 	if base_world.chest:
 		st["base_chest"] = base_world.chest.get_save_data()
+	# Keep the primary chest field for compatibility; each constructed chest
+	# has its own state under the same station key used by network snapshots.
+	var extra_chests: Dictionary = {}
+	for station in base_world.get_all_stations():
+		if is_instance_valid(station) and station is BaseStationsImpl.BaseChest and station != base_world.chest:
+			extra_chests[station.network_station_key] = station.get_save_data()
+	st["extra_chests"] = extra_chests
 	if base_world.ore_sorter:
 		st["ore_sorter"] = base_world.ore_sorter.get_save_data()
 	# Верстаков на базе может быть несколько (стартовый + построенные игроком):
@@ -927,8 +986,23 @@ func restore_base_stations(base_world: BaseWorld) -> void:
 			if raw is Dictionary:
 				base_world.spawn_built_entry((raw as Dictionary).duplicate(true))
 	# 2. Затем — состояние каждого станка.
-	if base_world.chest and st.has("base_chest"):
-		base_world.chest.load_save_data(st["base_chest"])
+	var extra_chests: Variant = st.get("extra_chests")
+	if extra_chests is Dictionary:
+		if base_world.chest and st.get("base_chest") is Dictionary:
+			base_world.chest.load_save_data(st["base_chest"])
+		for station in base_world.get_all_stations():
+			if station is BaseStationsImpl.BaseChest and station != base_world.chest and extra_chests.get(station.network_station_key) is Dictionary:
+				station.load_save_data(extra_chests[station.network_station_key])
+	elif base_world.chest and st.get("base_chest") is Dictionary:
+		# Old solo saves recorded ONLY the last constructed chest, not the
+		# starter. Recover that surviving data once, at its original location.
+		# Old host saves used the true primary and have a durable host journal.
+		var legacy_target := base_world.chest
+		if not Net.is_client() and not BaseChestTransactionStore.has_valid_state(str(data.get("world_id", ""))):
+			for station in base_world.get_all_stations():
+				if station is BaseStationsImpl.BaseChest:
+					legacy_target = station
+		legacy_target.load_save_data(st["base_chest"])
 	if base_world.ore_sorter and st.has("ore_sorter"):
 		base_world.ore_sorter.load_save_data(st["ore_sorter"])
 	var bench_data: Variant = st.get("workbenches", [])

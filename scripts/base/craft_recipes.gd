@@ -15,6 +15,30 @@ const MAX_SUIT_REPAIR_RATIO_PER_STEP: float = 0.25
 
 const SUIT_REPAIR_ID: String = "suit_repair"
 
+static func suit_repair_steps_for(missing_ratio: float) -> int:
+	var step := get_suit_repair_ratio_per_step()
+	return ceili(clampf(missing_ratio, 0.0, 1.0) / step) if step > 0.0 else 0
+
+
+# Older saved transactions carry an implicit single step.
+static func suit_repair_steps_from_operation(operation: Dictionary) -> int:
+	var raw: Variant = operation.get("repair_steps", 1)
+	if not (raw is int or raw is float):
+		return 0
+	var steps := float(raw)
+	if not is_finite(steps) or steps != floorf(steps) or steps < 1.0 or steps > suit_repair_steps_for(1.0):
+		return 0
+	return int(steps)
+
+
+static func get_suit_repair_batch(steps: int) -> Array[Dictionary]:
+	if steps <= 0:
+		return []
+	var ingredients := get_suit_repair_ingredients()
+	for ingredient in ingredients:
+		ingredient["count"] = int(ingredient["count"]) * steps
+	return ingredients
+
 
 static func get_suit_repair_ratio_per_step() -> float:
 	var db: Variant = _db()
@@ -73,11 +97,14 @@ static func get_all_recipes() -> Array[Dictionary]:
 				for ing in rec.get("ingredients", []):
 					if ing is Dictionary:
 						var iid: String = str(ing.get("item_id", ""))
-						ings.append({
+						var ingredient := {
 							"item_id": iid,
 							"name": db.get_item_display_name(iid),
 							"count": int(ing.get("count", 1)),
-						})
+						}
+						if ing.has("alternatives"):
+							ingredient["alternatives"] = ing["alternatives"]
+						ings.append(ingredient)
 
 				var entry: Dictionary = {
 					"id": rid,
@@ -139,6 +166,22 @@ static func get_recipe(recipe_id: String) -> Dictionary:
 		if recipe.get("id", "") == recipe_id:
 			return recipe
 	return {}
+
+static func resolve_ingredients(recipe: Dictionary, choices: Dictionary) -> Dictionary:
+	var resolved := recipe.duplicate()
+	var ingredients: Array = []
+	var index := 0
+	for raw: Dictionary in recipe.get("ingredients", []):
+		var ingredient := raw.duplicate()
+		var selected := str(choices.get(str(index), raw.get("item_id", "")))
+		if selected != str(raw.get("item_id", "")) and not (raw.get("alternatives", []) as Array).has(selected):
+			return {}
+		ingredient["item_id"] = selected
+		ingredient["name"] = _db().get_item_display_name(selected) if _db() != null else selected
+		ingredients.append(ingredient)
+		index += 1
+	resolved["ingredients"] = ingredients
+	return resolved
 
 
 static func get_categories() -> PackedStringArray:

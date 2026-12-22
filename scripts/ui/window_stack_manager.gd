@@ -23,6 +23,22 @@ func register_opened(win: Control) -> void:
 		_place_after_layout(weakref(win), _placement_serial)
 
 
+# Raise the window that actually owns the hovered control (including buttons,
+# slots and nested containers). This is not reopening: no placement or open signal.
+func raise_from_control(control: Control) -> void:
+	_prune_invalid()
+	var node: Node = control
+	while is_instance_valid(node):
+		if node is Control and _open_order.has(node):
+			var win := node as Control
+			if win.is_visible_in_tree() and _open_order.back() != win:
+				_open_order.erase(win)
+				_open_order.append(win)
+				win.move_to_front()
+			return
+		node = node.get_parent()
+
+
 func register_closed(win: Control) -> void:
 	if win == null:
 		return
@@ -43,7 +59,7 @@ func open_count() -> int:
 	return _open_order.size()
 
 
-# Закрывает самое свежее окно. true — окно было закрыто, false — открытых нет.
+# Закрывает окно переднего плана (последнее открытое или активированное).
 func pop_top_window() -> bool:
 	_prune_invalid()
 	while not _open_order.is_empty():

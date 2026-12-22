@@ -333,6 +333,10 @@ func get_zombie_backpack_capacity() -> int:
 func _looks_like_humanoid_layout(items: Array[Dictionary]) -> bool:
 	if items.size() < SLOT_BP_START:
 		return false
+	for slot in items:
+		var module_item := slot.get("item") as ItemData
+		if module_item != null and module_item.id.begins_with("suit_module_"):
+			return true
 	if is_trapped_miner():
 		return true
 	var expected := {
@@ -426,7 +430,7 @@ func _drop_orphan_backpack_items() -> void:
 		return
 	var WorldPickupCls = load("res://scripts/items/world_pickup.gd")
 	var any: bool = false
-	for i in range(SLOT_BP_START, loot_slots.size()):
+	for i in range(SLOT_BP_START, mini(loot_slots.size(), SLOT_BP_START + get_zombie_backpack_capacity())):
 		var sd: Dictionary = loot_slots[i]
 		var item: ItemData = sd.get("item") as ItemData
 		if item == null:

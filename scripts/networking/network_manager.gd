@@ -42,7 +42,17 @@ var authoritative_level: int = -1
 var pending_death_peers: Dictionary = {}
 var confirmed_death_peers: Dictionary = {}
 
-const PROTOCOL_VERSION: int = 47
+const PROTOCOL_VERSION: int = 57
+signal guest_suit_state_received(state: Dictionary)
+
+func send_guest_suit_state(peer_id: int, world_id: String, state: Dictionary) -> void:
+	if mode == MODE_HOST and connected_peers.has(peer_id):
+		_rpc_guest_suit_state.rpc_id(peer_id, world_id, state)
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_guest_suit_state(world_id: String, state: Dictionary) -> void:
+	if mode == MODE_CLIENT and world_id == client_chest_world_id:
+		guest_suit_state_received.emit(state)
 const LiquidPacket = preload("res://scripts/networking/liquid_packet.gd")
 const GuestMotionBudget = preload("res://scripts/networking/net_guest_motion_budget.gd")
 var _guest_motion_by_peer: Dictionary = {}
@@ -144,6 +154,14 @@ signal player_death_confirmed(peer_id: int, death_position: Vector3, location: i
 signal player_death_owner_committed(peer_id: int, first_mine_death: bool, death_id: String)
 signal entity_state_received(world_id: String, view: Dictionary)
 signal entity_episode_received(sound_id: String, position: Vector3)
+signal entity_fill_received(position: Vector3, seed_value: int, versions: Dictionary)
+signal entity_node_action_requested(peer_id: int, node_key: String, action: String)
+signal entity_node_vote_requested(vote_id: int, node_key: String, action: String)
+signal entity_node_vote_answered(peer_id: int, vote_id: int, accepted: bool)
+signal entity_node_vote_closed(vote_id: int, accepted: bool)
+signal entity_cargo_burned(node_key: String)
+signal entity_state_requested(peer_id: int)
+signal entity_final_action_requested(peer_id: int, action: String, expected: int)
 signal player_death_report_rejected(peer_id: int, reason: String)
 
 signal elevator_action_requested(peer_id: int, action: String, value: int)
@@ -699,11 +717,13 @@ func _rpc_guest_profile_checkpoint(world_id: String, profile: Dictionary, death_
 	if now - int(_guest_profile_received_at.get(peer_id, -1000)) < 500:
 		return
 	_guest_profile_received_at[peer_id] = now
-	if profile.size() != SaveManager.PROFILE_FIELDS.size() or var_to_bytes(profile).size() > MAX_GUEST_PROFILE_BYTES:
+	if profile.size() > SaveManager.PROFILE_FIELDS.size() + 2 or var_to_bytes(profile).size() > MAX_GUEST_PROFILE_BYTES:
 		return
 	for field: String in SaveManager.PROFILE_FIELDS:
 		if not (profile.get(field) is Dictionary):
 			return
+	if not profile.get("flashlight_equipped", {}) is Dictionary or not profile.get("flashlight_owned", []) is Array:
+		return
 	var uuid: String = _peer_uuid_by_id[peer_id]
 	profile["uuid"] = uuid
 	profile["name"] = _peer_name_by_id[peer_id]
@@ -745,16 +765,16 @@ func _accept_guest_motion(peer_id: int, position: Vector3, stamp: int) -> bool:
 	return budget.accept(position, stamp)
 
 
-func send_player_pose(world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool = false, pistol_battery_present: bool = false, has_ore_canister: bool = false, ore_fill_ratio: float = 0.0, has_slag_canister: bool = false, slag_fill_ratio: float = 0.0, has_backpack: bool = false, suit_powered: bool = false, patch_progress: float = -1.0, suit_leaking: bool = false, helping: bool = false) -> void:
+func send_player_pose(world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool = false, pistol_battery_present: bool = false, has_ore_canister: bool = false, ore_fill_ratio: float = 0.0, has_slag_canister: bool = false, slag_fill_ratio: float = 0.0, has_backpack: bool = false, suit_powered: bool = false, patch_progress: float = -1.0, suit_leaking: bool = false, helping: bool = false, optics: Array = []) -> void:
 	if mode == MODE_OFFLINE or not handshake_complete:
 		return
 	if mode == MODE_HOST:
-		_send_to_ready_peers(_rpc_replicate_player_pose, [1, raid.motion_epoch, Time.get_ticks_msec(), world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered, patch_progress, suit_leaking, helping])
+		_send_to_ready_peers(_rpc_replicate_player_pose, [1, raid.motion_epoch, Time.get_ticks_msec(), world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered, patch_progress, suit_leaking, helping, optics])
 	elif mode == MODE_CLIENT:
-		_rpc_submit_player_pose.rpc_id(1, raid.motion_epoch, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered, patch_progress, suit_leaking, helping)
+		_rpc_submit_player_pose.rpc_id(1, raid.motion_epoch, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered, patch_progress, suit_leaking, helping, optics)
 
 @rpc("any_peer", "call_remote", "unreliable_ordered", 4)
-func _rpc_submit_player_pose(epoch: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool, pistol_battery_present: bool, has_ore_canister: bool, ore_fill_ratio: float, has_slag_canister: bool, slag_fill_ratio: float, has_backpack: bool, suit_powered: bool = false, patch_progress: float = -1.0, suit_leaking: bool = false, helping: bool = false) -> void:
+func _rpc_submit_player_pose(epoch: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool, pistol_battery_present: bool, has_ore_canister: bool, ore_fill_ratio: float, has_slag_canister: bool, slag_fill_ratio: float, has_backpack: bool, suit_powered: bool = false, patch_progress: float = -1.0, suit_leaking: bool = false, helping: bool = false, optics: Array = []) -> void:
 	if mode != MODE_HOST:
 		return
 	var sender_id: int = multiplayer.get_remote_sender_id()
@@ -766,16 +786,19 @@ func _rpc_submit_player_pose(epoch: int, world_position: Vector3, yaw: float, fl
 		return
 	if confirmed_death_peers.has(sender_id) or not _accept_guest_motion(sender_id, world_position, stamp):
 		return
+	optics = flashlight_validate.call(sender_id, optics) if flashlight_validate.is_valid() else []
 	# Host also needs to apply the client pose locally; rpc() only sends to remote peers.
 	player_pose_received.emit(sender_id, stamp, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered, patch_progress, suit_leaking, helping)
-	_send_to_ready_peers(_rpc_replicate_player_pose, [sender_id, epoch, stamp, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered, patch_progress, suit_leaking, helping])
+	flashlight_pose_received.emit(sender_id, optics)
+	_send_to_ready_peers(_rpc_replicate_player_pose, [sender_id, epoch, stamp, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered, patch_progress, suit_leaking, helping, optics])
 
 @rpc("authority", "call_remote", "unreliable_ordered", 4)
-func _rpc_replicate_player_pose(peer_id: int, epoch: int, stamp: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool, pistol_battery_present: bool, has_ore_canister: bool, ore_fill_ratio: float, has_slag_canister: bool, slag_fill_ratio: float, has_backpack: bool, suit_powered: bool = false, patch_progress: float = -1.0, suit_leaking: bool = false, helping: bool = false) -> void:
+func _rpc_replicate_player_pose(peer_id: int, epoch: int, stamp: int, world_position: Vector3, yaw: float, flashlight_on: bool, moving: bool, equipped_tool: int, sneaking: bool, pistol_battery_present: bool, has_ore_canister: bool, ore_fill_ratio: float, has_slag_canister: bool, slag_fill_ratio: float, has_backpack: bool, suit_powered: bool = false, patch_progress: float = -1.0, suit_leaking: bool = false, helping: bool = false, optics: Array = []) -> void:
 	if mode != MODE_CLIENT or epoch != raid.motion_epoch or raid.in_barrier() \
 			or not is_finite(patch_progress) or patch_progress < -1.0 or patch_progress > 1.0:
 		return
 	player_pose_received.emit(peer_id, stamp, world_position, yaw, flashlight_on, moving, equipped_tool, sneaking, pistol_battery_present, has_ore_canister, ore_fill_ratio, has_slag_canister, slag_fill_ratio, has_backpack, suit_powered, patch_progress, suit_leaking, helping)
+	flashlight_pose_received.emit(peer_id, optics)
 
 
 
@@ -1115,7 +1138,7 @@ func prepare_base_chest_operation_status(owner_id: String, operation_id: String)
 		return false
 	return true
 
-func record_base_chest_operation_status(owner_id: String, operation_id: String, accepted: bool, reason: String, revision: int) -> bool:
+func record_base_chest_operation_status(owner_id: String, operation_id: String, accepted: bool, reason: String, revision: int, guest_suit: Dictionary = {}) -> bool:
 	if mode != MODE_HOST or not _is_valid_uuid(owner_id) or not _is_valid_uuid(operation_id):
 		return false
 	var owner_ops: Dictionary = _base_chest_host_operation_status.get(owner_id, {})
@@ -1125,6 +1148,8 @@ func record_base_chest_operation_status(owner_id: String, operation_id: String, 
 	if bool(previous.get("resolved", false)):
 		return bool(previous.get("accepted", false)) == accepted and str(previous.get("reason", "")) == reason
 	owner_ops[operation_id] = {"accepted": accepted, "reason": reason.substr(0, 64), "revision": revision, "resolved": true, "state": "committed" if accepted else "rejected", "created_unix": int(previous.get("created_unix", Time.get_unix_time_from_system()))}
+	if not guest_suit.is_empty():
+		owner_ops[operation_id]["guest_suit"] = guest_suit
 	_base_chest_host_operation_status[owner_id] = owner_ops
 	if not _save_base_chest_host_operation_status():
 		owner_ops[operation_id] = previous
@@ -2376,6 +2401,93 @@ func broadcast_entity_state(world_id: String, view: Dictionary) -> void:
 		_send_to_ready_peers(_rpc_entity_state, [world_id, view])
 
 
+func request_entity_state() -> void:
+	if mode == MODE_CLIENT and handshake_complete:
+		_rpc_request_entity_state.rpc_id(1)
+
+
+func request_entity_final_action(action: String, expected: int) -> void:
+	if mode == MODE_CLIENT and handshake_complete and action in ["begin", "retreat"]:
+		_rpc_request_entity_final_action.rpc_id(1, action, expected)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_entity_final_action(action: String, expected: int) -> void:
+	var sender := multiplayer.get_remote_sender_id()
+	if mode == MODE_HOST and handshake_peers.has(sender) and action in ["begin", "retreat"]:
+		entity_final_action_requested.emit(sender, action, expected)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_entity_state() -> void:
+	var sender := multiplayer.get_remote_sender_id()
+	if mode == MODE_HOST and connected_peers.has(sender):
+		entity_state_requested.emit(sender)
+
+
+func send_entity_state(peer_id: int, world_id: String, view: Dictionary) -> void:
+	if mode == MODE_HOST and connected_peers.has(peer_id):
+		_rpc_entity_state.rpc_id(peer_id, world_id, view)
+
+
+func request_entity_node_action(node_key: String, action: String) -> void:
+	if mode == MODE_CLIENT and handshake_complete:
+		_rpc_request_entity_node_action.rpc_id(1, node_key, action)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_entity_node_action(node_key: String, action: String) -> void:
+	var sender := multiplayer.get_remote_sender_id()
+	if _is_ready_sender(sender) and node_key.length() <= 64 \
+			and action in ["destroy", "extract", "burn", "trial"]:
+		entity_node_action_requested.emit(sender, node_key, action)
+
+
+func send_entity_node_vote(peer_id: int, vote_id: int, node_key: String, action: String) -> void:
+	if _is_ready_sender(peer_id):
+		_rpc_entity_node_vote.rpc_id(peer_id, vote_id, node_key, action)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_entity_node_vote(vote_id: int, node_key: String, action: String) -> void:
+	if mode == MODE_CLIENT and handshake_complete:
+		entity_node_vote_requested.emit(vote_id, node_key, action)
+
+
+func answer_entity_node_vote(vote_id: int, accepted: bool) -> void:
+	if mode == MODE_CLIENT and handshake_complete:
+		_rpc_answer_entity_node_vote.rpc_id(1, vote_id, accepted)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_answer_entity_node_vote(vote_id: int, accepted: bool) -> void:
+	var sender := multiplayer.get_remote_sender_id()
+	if _is_ready_sender(sender):
+		entity_node_vote_answered.emit(sender, vote_id, accepted)
+
+
+func close_entity_node_vote(vote_id: int, accepted: bool) -> void:
+	if mode == MODE_HOST:
+		_send_to_ready_peers(_rpc_entity_node_vote_closed, [vote_id, accepted])
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_entity_node_vote_closed(vote_id: int, accepted: bool) -> void:
+	if mode == MODE_CLIENT:
+		entity_node_vote_closed.emit(vote_id, accepted)
+
+
+func confirm_entity_cargo_burn(peer_id: int, node_key: String) -> void:
+	if mode == MODE_HOST and connected_peers.has(peer_id):
+		_rpc_entity_cargo_burned.rpc_id(peer_id, node_key)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_entity_cargo_burned(node_key: String) -> void:
+	if mode == MODE_CLIENT:
+		entity_cargo_burned.emit(node_key)
+
+
 func broadcast_entity_episode(sound_id: String, position: Vector3) -> void:
 	if mode == MODE_HOST and handshake_complete and not raid.in_barrier():
 		_send_to_ready_peers(_rpc_entity_episode, [raid.motion_epoch, sound_id, position])
@@ -2384,8 +2496,22 @@ func broadcast_entity_episode(sound_id: String, position: Vector3) -> void:
 @rpc("authority", "call_remote", "reliable")
 func _rpc_entity_episode(epoch: int, sound_id: String, position: Vector3) -> void:
 	if mode == MODE_CLIENT and handshake_complete and epoch == raid.motion_epoch and not raid.in_barrier() \
-			and position.is_finite() and sound_id in ["ent_wall_reply", "ent_gravel_flow", "ent_backfill_stop"]:
+			and position.is_finite() and (GameDB.entity_db.get("sounds", {}).has(sound_id)
+				or sound_id == "crawler_leap_click"):
 		entity_episode_received.emit(sound_id, position)
+
+
+func broadcast_entity_fill(position: Vector3, seed_value: int, versions: Dictionary) -> void:
+	if mode == MODE_HOST and handshake_complete and not raid.in_barrier():
+		_send_to_ready_peers(_rpc_entity_fill, [raid.motion_epoch, position, seed_value, versions])
+
+
+@rpc("authority", "call_remote", "reliable", 2)
+func _rpc_entity_fill(epoch: int, position: Vector3, seed_value: int, versions: Dictionary) -> void:
+	if mode == MODE_CLIENT and handshake_complete and epoch == raid.motion_epoch \
+			and not raid.in_barrier() and position.is_finite() and seed_value >= 0 \
+			and versions.size() > 0 and versions.size() <= 4:
+		entity_fill_received.emit(position, seed_value, versions)
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -2520,3 +2646,30 @@ func _rpc_chunk_snapshot(snapshot: Dictionary) -> void:
 	if MineTrace.enabled:
 		MineTrace.mark(&"snapshot_receive", MineTrace.snapshot_fields(snapshot))
 	chunk_snapshot_received.emit(snapshot)
+
+signal flashlight_pose_received(peer_id: int, optics: Array)
+signal flashlight_flash_requested(peer_id: int)
+signal flashlight_flash_played(peer_id: int)
+var flashlight_validate: Callable
+
+
+func request_flashlight_flash() -> void:
+	if mode == MODE_CLIENT and handshake_complete:
+		_rpc_request_flashlight_flash.rpc_id(1, raid.motion_epoch)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_flashlight_flash(epoch: int) -> void:
+	var sender := multiplayer.get_remote_sender_id()
+	if mode == MODE_HOST and epoch == raid.motion_epoch and not raid.in_barrier() and _is_ready_sender(sender) and not confirmed_death_peers.has(sender):
+		flashlight_flash_requested.emit(sender)
+
+
+func broadcast_flashlight_flash(peer: int) -> void:
+	_send_to_ready_peers(_rpc_flashlight_flash, [raid.motion_epoch, peer])
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_flashlight_flash(epoch: int, peer: int) -> void:
+	if mode == MODE_CLIENT and epoch == raid.motion_epoch and not raid.in_barrier():
+		flashlight_flash_played.emit(peer)

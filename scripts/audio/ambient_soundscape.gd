@@ -13,6 +13,8 @@ var _manager: Node
 var _world: Node
 var _listener: Node3D
 var _wind: AudioStreamPlayer
+var _wind_cfg: Dictionary = {}
+var _wind_wait: float = 0.0
 var _timers: Array[float] = []
 
 func _ready() -> void:
@@ -28,36 +30,45 @@ func bind_context(manager: Node, world: Node, listener: Node3D) -> void:
 	_listener = listener
 	if _wind == null:
 		return
-	if _world == null:
-		_wind.stop()
-		_wind.volume_db = -60.0
-		_timers.clear()
-		return
-	if _wind.stream == null:
-		var stream := _manager.call("get_stream", "amb_tunnel_air") as AudioStream
-		if stream is AudioStreamWAV:
-			var wav := stream.duplicate() as AudioStreamWAV
-			wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
-			wav.loop_end = int(wav.get_length() * float(wav.mix_rate))
-			_wind.stream = wav
-		elif stream is AudioStreamOggVorbis:
-			var ogg := stream.duplicate() as AudioStreamOggVorbis
-			ogg.loop = true
-			_wind.stream = ogg
-	if _wind.stream != null and not _wind.playing:
-		_wind.play()
+	_wind.stop()
 	_timers.clear()
+	if _world == null:
+		return
+	var db := get_node_or_null("/root/GameDB")
+	_wind_cfg = db.call("get_dread_config").get("tunnel_wind", {}) if db != null else {}
+	_wind.stream = _manager.call("get_stream", "amb_tunnel_air") as AudioStream
+	if _wind.stream is AudioStreamRandomizer:
+		(_wind.stream as AudioStreamRandomizer).playback_mode = AudioStreamRandomizer.PLAYBACK_RANDOM_NO_REPEATS
+	_schedule_wind()
 	for event in EVENTS:
 		_timers.append(randf_range(1.5, float(event["min"])))
+
+func _schedule_wind() -> void:
+	if not _wind_cfg.is_empty():
+		_wind_wait = randf_range(float(_wind_cfg.pause_min_sec), float(_wind_cfg.pause_max_sec))
+
+func _update_wind(delta: float) -> void:
+	if _wind.stream == null or _wind_cfg.is_empty():
+		return
+	var ducked := bool(_manager.call("is_ambient_ducked"))
+	var volume := float(_wind_cfg.volume_db)
+	if _wind.playing:
+		var target := volume - float(_wind_cfg.duck_db) if ducked else volume
+		_wind.volume_db = lerpf(_wind.volume_db, target, clampf(delta * 2.0, 0.0, 1.0))
+		return
+	# Пауза отсчитывается только после окончания порыва.
+	_wind_wait -= delta
+	if _wind_wait <= 0.0 and not ducked:
+		_wind.volume_db = volume
+		_wind.play()
+		_schedule_wind()
 
 func _process(delta: float) -> void:
 	if not is_instance_valid(_world) or not is_instance_valid(_listener) or _manager == null:
 		return
 	if not _listener.is_inside_tree():
 		return
-	if _wind != null and _wind.playing:
-		var target: float = -29.0 if bool(_manager.call("is_ambient_ducked")) else -23.0
-		_wind.volume_db = lerpf(_wind.volume_db, target, clampf(delta * 2.0, 0.0, 1.0))
+	_update_wind(delta)
 	if _timers.size() != EVENTS.size():
 		return
 	for i in range(EVENTS.size()):

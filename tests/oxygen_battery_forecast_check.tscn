@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://tests/oxygen_battery_forecast_check.gd" id="1"]
+
+[node name="OxygenBatteryForecastCheck" type="Node"]
+script = ExtResource("1")

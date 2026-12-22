@@ -201,7 +201,7 @@ func _build_pools() -> void:
 
 func _preload_sfx() -> void:
 	var ids: Array[String] = [
-		"drill_loop", "flamer_loop", "suit_hiss_loop", "o2_breath_loop", "cave_ambient_loop",
+		"drill_loop", "flamer_loop", "suit_hiss_loop", "o2_breath_loop",
 		"laser_shot", "dynamite_fuse", "dynamite_boom", "flare_ignite",
 		"step_rock", "step_water",
 		"pickaxe_swing", "pickaxe_hit_flesh", "pickaxe_hit_rock", "pickaxe_clang",
@@ -231,14 +231,16 @@ func _preload_sfx() -> void:
 				wake.add_stream(-1, stream)
 	if wake.streams_count > 0:
 		_streams["ent_pod_wake"] = wake
-	var entity_series := _collect_series(SFX_DIR + "/entity_events")
-	for id: String in ["ent_wall_reply", "ent_gravel_flow", "ent_backfill_stop"]:
+	for id: String in GameDB.entity_db.get("sounds", {}):
 		var variants := AudioStreamRandomizer.new()
 		variants.playback_mode = AudioStreamRandomizer.PLAYBACK_RANDOM_NO_REPEATS
-		for path: String in entity_series.get(id, []):
-			if ResourceLoader.exists(path, "AudioStream"):
-				variants.add_stream(-1, load(path) as AudioStream)
-		if variants.streams_count > 0:
+		for filename: String in GameDB.entity_db.sounds[id]:
+			var stream := load(SFX_DIR + "/entity_events/" + filename + ".wav") as AudioStream
+			if stream != null:
+				variants.add_stream(-1, stream)
+		if variants.streams_count == 1:
+			_streams[id] = variants.get_stream(0)
+		elif variants.streams_count > 1:
 			_streams[id] = variants
 
 
@@ -356,7 +358,6 @@ func _split_variant(base: String) -> Variant:
 
 
 func _setup_loops() -> void:
-	_create_loop("ambient", "cave_ambient_loop", BUS_AMBIENT, -14.0)
 	_create_loop("drill", "drill_loop", BUS_CAVE, -8.0)
 	_create_loop("flamer", "flamer_loop", BUS_CAVE, -7.0)
 	_create_loop("hiss", "suit_hiss_loop", BUS_UI, -10.0)
@@ -501,14 +502,7 @@ func _reserve_slot(prio: int) -> int:
 
 # Тишина перед атакой и фантомное молчание: уводим Ambient в минус и обратно.
 func duck_ambient(duration: float, target_db: float = -18.0) -> void:
-	if not _loops.has("ambient"):
-		return
-	var entry: Dictionary = _loops["ambient"]
-	var p: AudioStreamPlayer = entry["player"] as AudioStreamPlayer
-	if p == null or not p.playing:
-		return
 	_ambient_duck_until = Time.get_ticks_msec() + int(maxf(0.05, duration) * 1000.0)
-	p.volume_db = minf(p.volume_db, target_db)
 
 
 func is_ambient_ducked() -> bool:

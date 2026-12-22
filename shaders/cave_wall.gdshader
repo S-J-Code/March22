@@ -5,6 +5,8 @@ render_mode diffuse_burley, specular_schlick_ggx;
 
 global uniform vec4 wall_lamp_position_range;
 global uniform vec4 wall_lamp_direction_cone;
+global uniform sampler2D wall_phosphor_stamps;
+global uniform vec2 wall_phosphor_clock;
 uniform float fracture_self_shadow : hint_range(0.0, 1.0) = 0.38;
 
 global uniform vec4 blast_0;
@@ -28,6 +30,17 @@ uniform float natural_dampness : hint_range(0.0, 1.0) = 0.28;
 uniform float wall_bump_strength : hint_range(0.0, 1.5) = 0.75;
 uniform float fracture_strength : hint_range(0.0, 1.0) = 1.0;
 uniform float mineral_strength : hint_range(0.0, 1.0) = 1.0;
+uniform float moss_coverage : hint_range(0.0, 1.0) = 0.0;
+uniform float moss_emission = 0.0;
+uniform vec4 moss_color : source_color = vec4(1.0);
+uniform float moss_lift_clearance = 0.0;
+uniform vec2 moss_seed_offset = vec2(0.0);
+uniform float cilia_coverage = 0.0;
+uniform vec4 cilia_color : source_color = vec4(1.0);
+uniform float cilia_emission = 0.0;
+uniform vec4 phosphor_color : source_color = vec4(1.0);
+uniform float phosphor_emission = 0.0;
+uniform float phosphor_radius = 0.5;
 uniform sampler2D wall_liquid : hint_default_black, repeat_disable, filter_linear;
 uniform vec2 water_height_range = vec2(0.07, 1.18);
 uniform float caustic_strength : hint_range(0.0, 2.0) = 1.0;
@@ -134,7 +147,7 @@ void fragment() {
 	vec3 cam_to_frag = world_pos - cam_pos;
 	float proj = dot(cam_to_frag, ray_dir);
 
-	if (proj > 0.0 && proj < player_dist - 0.35) {
+	if (!IN_SHADOW_PASS && proj > 0.0 && proj < player_dist - 0.35) {
 		vec3 closest = cam_pos + ray_dir * proj;
 		float radial_dist = length(world_pos - closest);
 		if (radial_dist < cutout_radius) {
@@ -355,6 +368,66 @@ void fragment() {
 	ALBEDO = col;
 	EMISSION = vec3(0.0);
 
+	float moss = 0.0;
+	if (moss_coverage > 0.0 && is_cap < 0.5 && UV2.y > 0.5
+			&& height_above_floor > 0.01 && height_above_floor < 0.45
+			&& fog_vis > 0.0 && blackout < 1.0
+			&& length(world_pos.xz) > moss_lift_clearance
+			&& max(liquid.r, liquid.g) < 0.025) {
+		vec2 site = (world_pos.xz + moss_seed_offset) * 0.48;
+		float colonies = _wnoise3(vec3(site.x, 37.4, site.y));
+		float edge = 1.0 - moss_coverage * 1.45;
+		float patches = smoothstep(edge, edge + 0.16, colonies + chips * 0.15);
+		float spots = smoothstep(-0.08, 0.14, grain + chips * 0.35);
+		float skirt = smoothstep(0.01, 0.09, height_above_floor)
+			* (1.0 - smoothstep(0.19 + chips * 0.16, 0.45, height_above_floor));
+		moss = patches * spots * skirt;
+		float visible_moss = moss * fog_vis * (1.0 - blackout);
+		ALBEDO = mix(col, moss_color.rgb * 0.26 * fog_vis * (1.0 - blackout), moss * 0.42);
+		EMISSION += moss_color.rgb * moss_emission * visible_moss;
+	}
+
+	bool glowing_after_light = phosphor_emission > 0.0 && wall_phosphor_clock.y > 0.0;
+	if ((cilia_coverage > 0.0 || glowing_after_light)
+			&& UV2.y > 0.5 && blackout < 1.0 && fog_vis > 0.0 && max(liquid.r, liquid.g) < 0.025) {
+		if (cilia_coverage > 0.0 && height_above_floor > 0.02 && height_above_floor < 0.58) {
+			vec2 site = (world_pos.xz + moss_seed_offset) * 0.82;
+			float edges = 1.0 - cilia_coverage * 1.55;
+			float colony = smoothstep(edges, edges + 0.15, _wnoise3(vec3(site.x, 53.0, site.y)));
+			bool along_z = abs(world_normal.x) > 0.65;
+			float axis = along_z ? world_pos.z : world_pos.x;
+			float player_axis = along_z ? player_world_pos.z : player_world_pos.x;
+			float root = 0.05 + chips * 0.12;
+			float height = height_above_floor - root;
+			float sway = sin(TIME * 1.2 + axis * 3.8) * 0.15;
+			float lean = clamp((player_axis - axis) * 0.5, -0.65, 0.65) + sway;
+			float tufts = axis * 13.0 - height * height * 14.0 * lean;
+			float strand_dist = abs(fract(tufts) - 0.5);
+			float aa = max(fwidth(tufts) * 0.5, 0.035);
+			float strands = 1.0 - smoothstep(0.10, 0.10 + aa, strand_dist);
+			float tip = 0.26 + chips * 0.21 + grain * 0.07;
+			float fibers = strands * smoothstep(0.0, 0.06, height) * (1.0 - smoothstep(tip - 0.09, tip, height));
+			EMISSION += cilia_color.rgb * cilia_emission * colony * fibers * fog_vis * (1.0 - blackout);
+		}
+		if (glowing_after_light) {
+			float trace = 0.0;
+			for (int i = 0; i < 8; i++) {
+				vec4 stamp = texelFetch(wall_phosphor_stamps, ivec2(i, 0), 0);
+				float life = clamp((stamp.w - wall_phosphor_clock.x) / wall_phosphor_clock.y, 0.0, 1.0);
+				vec3 offset = world_pos - stamp.xyz;
+				float footprint = 1.0 - smoothstep(phosphor_radius * 0.14, phosphor_radius, length(offset));
+				if (life > 0.0 && footprint > 0.0) {
+					vec3 face = texelFetch(wall_phosphor_stamps, ivec2(i, 1), 0).xyz;
+					float same_face = smoothstep(0.48, 0.82, dot(normalize(world_normal), face));
+					trace = max(trace, life * life * footprint * same_face);
+				}
+			}
+			float direct_visibility = fog_sample(world_pos.xz).r;
+			EMISSION += phosphor_color.rgb * phosphor_emission * trace * direct_visibility * fog_vis
+				* (1.0 - blackout) * (0.76 + grain * 0.3);
+		}
+	}
+
 	// 7. Раскалённые края стен после взрыва динамита (blast_0/blast_1 из ExplosionFX).
 	float blast_heat = 0.0;
 	if (blast_0.w > 0.001 && blast_0.z > 0.01) {
@@ -380,6 +453,7 @@ void fragment() {
 	wall_rough = mix(wall_rough, mix(0.78, 0.34, mineral_facet), vein);
 	wall_rough = mix(wall_rough, 0.92, cavity * coverage * 0.45);
 	wall_rough = mix(wall_rough, min(wall_rough, 0.21), wetness);
+	wall_rough = mix(wall_rough, 0.94, moss);
 	wall_metal *= 1.0 - wetness;
 
 	ROUGHNESS = mix(mix(wall_rough, 0.98, is_cap), 1.0, blackout);

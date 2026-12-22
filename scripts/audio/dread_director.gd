@@ -12,6 +12,7 @@ const DEFAULT_EVENTS: Array[String] = [
 	"phantom_step_behind", "phantom_wall_scratch", "phantom_whisper_count",
 	"phantom_drag", "distant_rockfall", "phantom_echo_answer",
 ]
+const DistantLamp = preload("res://scripts/world/distant_lamp.gd")
 
 var world_manager: WorldManager = null
 var enabled: bool = true
@@ -26,6 +27,7 @@ var real_triggers: int = 0
 var spawned_enemies: int = 0
 var deep_elapsed: float = 0.0
 var rng := RandomNumberGenerator.new()
+var _distant_lamp: DistantLamp
 
 
 func _ready() -> void:
@@ -222,10 +224,21 @@ func fire_event(event_id: Variant = null) -> String:
 	var events: Dictionary = cfg.get("events", {})
 	if events.is_empty():
 		return ""
+	if event_id == null and events.has(DistantLamp.EVENT_ID) \
+			and not _can_select_lamp(player as PlayerController, events[DistantLamp.EVENT_ID]):
+		events = events.duplicate()
+		events.erase(DistantLamp.EVENT_ID)
 	var id: String = str(event_id) if event_id != null else _pick_event(events)
-	if id.is_empty():
+	if not events.has(id):
 		return ""
 	var spec: Dictionary = events.get(id, {})
+	match String(spec.get("type", "audio")):
+		"distant_lamp":
+			return _fire_distant_lamp(player as PlayerController, spec, int(cfg.get("point_tries", 26)))
+		"audio":
+			pass
+		_:
+			return ""
 	var point_cfg: Dictionary = cfg.duplicate()
 	if not _visited_events.has(id):
 		var distance_mult: float = clampf(float(spec.get("first_visit_distance_mult", 1.0)), 0.25, 1.0)
@@ -257,11 +270,7 @@ func fire_event(event_id: Variant = null) -> String:
 				"priority": SoundManager.PRIO_PHANTOM,
 				"cooldown_ms": 350,
 			})
-	_visited_events[id] = true
-	events_fired += 1
-	last_event_id = id
-	last_event_pos = pos
-	silence_elapsed = 0.0
+	_record_event(id, pos)
 
 	# «Реальная вспышка»: фантом иногда приманивает настоящего моба в эту точку.
 	# Only authority may affect AI or spawn world entities; client phantom audio stays local.
@@ -270,6 +279,35 @@ func fire_event(event_id: Variant = null) -> String:
 			_maybe_spawn(pos, cfg)
 		real_triggers += 1
 	return id
+
+
+func _can_select_lamp(player: PlayerController, spec: Dictionary) -> bool:
+	return DisplayServer.get_name() != "headless" and is_instance_valid(world_manager) \
+		and world_manager.current_level == int(spec["level"]) and _ring_of_player() == 2 \
+		and is_instance_valid(player) and not player.is_dead and player.survival != null \
+		and player.survival.oxygen >= player.survival.max_oxygen * float(spec["min_oxygen_fraction"]) \
+		and not is_instance_valid(_distant_lamp)
+
+
+func _fire_distant_lamp(player: PlayerController, spec: Dictionary, tries: int) -> String:
+	if not _can_select_lamp(player, spec) or not can_fire_now():
+		return ""
+	var pos := DistantLamp.find_position(world_manager, player, spec, rng, tries)
+	if not pos.is_finite():
+		return ""
+	_distant_lamp = DistantLamp.new(float(spec["duration_sec"]))
+	add_child(_distant_lamp)
+	_distant_lamp.global_position = pos
+	_record_event(DistantLamp.EVENT_ID, pos)
+	return DistantLamp.EVENT_ID
+
+
+func _record_event(id: String, pos: Vector3) -> void:
+	_visited_events[id] = true
+	events_fired += 1
+	last_event_id = id
+	last_event_pos = pos
+	silence_elapsed = 0.0
 
 
 # Ищет ближайшего живого IDLE-врага в радиусе real_trigger_lure_radius и посылает
@@ -360,9 +398,12 @@ func _near_flare(pos: Vector3, radius: float) -> bool:
 	return false
 
 
-# Игрок локации. get_first_node_in_group() может вернуть мёртвую/чужую ноду
-# (смена сцены, тестовые фикстуры) — фильтруем живых узлов из группы player.
+# В кооперативе первым в группе player может оказаться аватар напарника.
+# Группу оставляем как запасной источник для сцен без зарегистрированного игрока.
 func _player_node() -> Node3D:
+	var local := NetUtil.local_player()
+	if is_instance_valid(local):
+		return local
 	var tree := Engine.get_main_loop() as SceneTree
 	if tree == null or tree.root == null:
 		return null

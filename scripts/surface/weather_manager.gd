@@ -260,7 +260,10 @@ func _process(delta: float) -> void:
 	cur_sun = lerpf(cur_sun, float(target.get("sun", 1.25)), k)
 	cur_wind = cur_wind.lerp(Vector2(float(target.get("wind_x", 1.5)), float(target.get("wind_z", 0.4))), k)
 	cur_o2 = lerpf(cur_o2, float(target.get("o2", 1.0)), k)
-	cur_breach = lerpf(cur_breach, float(target.get("breach_rate", 0.0)), k)
+	var target_breach := float(target.get("breach_rate", 0.0))
+	cur_breach = lerpf(cur_breach, target_breach, k)
+	if absf(cur_breach - target_breach) < 0.00001:
+		cur_breach = target_breach
 	cur_dust = lerpf(cur_dust, float(target.get("dust_amount", 180.0)), k)
 
 	_push_wind()

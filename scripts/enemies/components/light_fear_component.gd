@@ -53,6 +53,11 @@ func _light_fear_mult() -> float:
 			var multiplier := float(target.call("get_flashlight_fear_mult"))
 			if multiplier > 0.0:
 				return multiplier
+	elif target.has_method("flashlight_exposure"):
+		if float(target.call("flashlight_exposure", center, host.world_manager)) > 0.0:
+			var multiplier := float(target.call("get_flashlight_fear_mult"))
+			if multiplier > 0.0:
+				return multiplier
 	elif flash != null and flash.visible:
 		var to_me: Vector3 = center - flash.global_position
 		var d: float = to_me.length()

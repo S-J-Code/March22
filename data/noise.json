@@ -1,5 +1,6 @@
 {
 	"base_radii": {
+		"entity_cargo": 8.0,
 		"drill_idle": 5.0,
 		"drill_ore": 14.0,
 		"drill_rock": 12.0,

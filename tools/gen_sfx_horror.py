@@ -60,7 +60,7 @@ SPECS = [
 	("monsters", "crawler_hiss", 3, 0.40, 0.80, False, SR_HIGH),
 	("monsters", "crawler_death_rattle", 2, 1.50, 2.50, False, SR_HIGH),
 	# ── ambient (44100 Гц) ──
-	("ambient", "amb_tunnel_air", 1, 20.0, 20.0, True, SR_HIGH),
+	("ambient", "amb_tunnel_air", 4, 5.0, 10.0, False, SR_HIGH),
 	("ambient", "drip", 6, 0.30, 0.80, False, SR_HIGH),
 	("ambient", "rock_creak", 4, 1.00, 2.00, False, SR_HIGH),
 	("ambient", "rock_tick", 4, 0.10, 0.10, False, SR_HIGH),
@@ -371,22 +371,33 @@ def g_crawler_death_rattle(seed, dur, sr):
 
 
 def g_amb_tunnel_air(seed, dur, sr):
-	"""20 с бесшовного тоннельного воздуха: три слоя pink/brown + медленные вздохи."""
+	"""Тяга в проходе, с мягкими отражениями и меняющимся просветом щели."""
 	rng = S._rng(seed)
 	n = S.n_samples(dur, sr)
-	t = np.arange(n) / float(sr)
-	base = S.pink_noise(dur, sr, seed) * 0.55 + S.brown_noise(dur, sr, seed + 1) * 0.45
-	base = S.lowpass(base, sr, 1400.0, 2)
-	# Медленные «вздохи» с целым числом циклов на длине лупа (бесшовно).
-	swell = np.ones(n)
-	for k, cycles in enumerate([3, 5, 8]):
-		swell *= 1.0 - (0.10 - 0.02 * k) * (0.5 + 0.5 * np.cos(2.0 * np.pi * cycles * t / dur + rng.uniform(0, 6.28)))
-	# Очень тихий низкий гул (два тона с целым числом периодов в лупе).
-	hum = 0.05 * np.sin(2.0 * np.pi * (38.0 * round(dur / 2.0) / dur) * t)
-	hum += 0.03 * np.sin(2.0 * np.pi * (57.0 * round(dur / 3.0) / dur) * t + 1.1)
-	whisper = S.bandpass_band(S.white_noise(dur, sr, seed + 7), sr, 1800.0, 4200.0) * 0.05
-	whisper *= 0.5 + 0.5 * np.sin(2.0 * np.pi * 2.0 * t / dur)
-	return base * swell + hum + whisper
+	t = np.linspace(0, 1, n)
+	f = np.fft.rfftfreq(n, 1 / sr)
+
+	def band(center, width):
+		# Независимые полосы турбулентности, ширина в октавах.
+		shape = np.exp(-0.5 * (np.log2(np.maximum(f, 1) / center) / width) ** 2)
+		noise = np.fft.irfft(np.fft.rfft(rng.standard_normal(n)) * shape, n)
+		return noise / noise.std()
+
+	def drift(points):
+		x = t * (points - 1)
+		return np.interp(x - np.sin(2 * np.pi * x) / (2 * np.pi),
+			np.arange(points), rng.uniform(0.4, 1, points))
+
+	throat = rng.uniform(320, 570)
+	swell = drift(5)
+	air = 0.68 * band(rng.uniform(130, 215), 0.65) + 0.44 * band(410, 0.75)
+	air += 0.36 * ((1 - swell) * band(throat, 0.12) + swell * band(throat * 1.25, 0.15))
+	air += drift(13) * (0.22 * band(1050, 0.58) + 0.065 * band(2450, 0.42))
+	air *= np.sin(np.pi * t) ** 2 * swell * (0.65 + 0.35 * drift(24))
+	for delay, gain in [(0.053, 0.23), (0.117, 0.14), (0.193, 0.08)]:
+		k = int(delay * sr)
+		air[k:] += air[:-k] * gain
+	return S.normalize_peak(air * np.minimum(1, (1 - t) * 12) ** 2, -3.0)
 
 
 def g_drip(seed, dur, sr):
@@ -650,7 +661,7 @@ def render_one(group, sound_id, variant, dur_min, dur_max, loop, sr, attempt=0, 
 	want = float(want_dur) if want_dur > 0.0 else _jitter(seed, dur_min, dur_max)
 	gen = GENERATORS[sound_id]
 	# Генерируем с запасом 8%, чтобы фильтры не «съели» край огибающей.
-	raw = gen(seed, want if loop else want * 1.08, sr)
+	raw = gen(seed, want if loop or sound_id == "amb_tunnel_air" else want * 1.08, sr)
 	audio = S.finalize(raw, sr, loop=loop)
 	# Для лупов держим точное число сэмплов до кроссфейда (иначе длина плывёт).
 	def loop_render(n_samples: int) -> np.ndarray:

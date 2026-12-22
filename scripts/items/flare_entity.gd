@@ -16,6 +16,7 @@ var _time_left: float = 45.0
 var start_burn_left: float = -1.0
 var _base_energy: float = 3.5
 var start_extinguished: bool = false
+var upgrade_tier: int = 0
 
 var _light: OmniLight3D
 var _body_mesh: MeshInstance3D
@@ -47,9 +48,33 @@ func _init() -> void:
 
 
 var _flare_rig: Dictionary = {}
+var _entity_warning_tween: Tween
+var _entity_glow: float = 1.0
+
+
+func set_entity_warning(seconds: float) -> void:
+	if _entity_warning_tween != null:
+		_entity_warning_tween.kill()
+	_set_entity_glow(1.0)
+	if seconds <= 0.0 or not is_burning or DisplayServer.get_name() == "headless":
+		return
+	_entity_warning_tween = create_tween().set_trans(Tween.TRANS_SINE)
+	_entity_warning_tween.tween_method(_set_entity_glow, 1.0, 0.48, seconds * 0.25)
+	_entity_warning_tween.tween_method(_set_entity_glow, 0.48, 0.72, seconds * 0.19)
+	_entity_warning_tween.tween_method(_set_entity_glow, 0.72, 0.27, seconds * 0.24)
+	_entity_warning_tween.tween_method(_set_entity_glow, 0.27, 0.52, seconds * 0.15)
+	_entity_warning_tween.tween_method(_set_entity_glow, 0.52, 1.0, seconds * 0.17)
+
+
+func _set_entity_glow(value: float) -> void:
+	_entity_glow = value
+	if is_burning:
+		_update_flicker(true)
+
 
 func _ready() -> void:
-	_time_left = start_burn_left if start_burn_left > 0.0 else randf_range(min_lifetime, max_lifetime)
+	_time_left = start_burn_left if start_burn_left > 0.0 else randf_range(min_lifetime, max_lifetime) * ProgressionManager.flare_multiplier("burn_time", upgrade_tier)
+	_base_energy = 3.5 * ProgressionManager.flare_multiplier("light_energy", upgrade_tier)
 	add_to_group("flares")
 
 	contact_monitor = true
@@ -71,6 +96,8 @@ func _ready() -> void:
 	_marker_ring = _flare_rig.get("marker_ring")
 	_marker_mat = _flare_rig.get("marker_mat")
 	_light = _flare_rig.get("light")
+	if _light != null:
+		_light.omni_range = FlareVisual.LIGHT_RANGE * ProgressionManager.flare_multiplier("light_range", upgrade_tier)
 
 	var initial_lit: bool = is_burning and start_lit and not start_extinguished
 	FlareVisual.apply_state(_flare_rig, initial_lit, start_extinguished or not start_lit, _time_left, fade_duration)
@@ -120,19 +147,24 @@ func _process(delta: float) -> void:
 	_update_flicker()
 
 
-func _update_flicker() -> void:
+func _update_flicker(force: bool = false) -> void:
+	if not force and _time_left >= fade_duration and is_equal_approx(_entity_glow, 1.0):
+		return
+	var energy := _entity_glow
 	if _time_left < fade_duration:
-		var t: float = clampf(_time_left / fade_duration, 0.0, 1.0)
+		var t := clampf(_time_left / fade_duration, 0.0, 1.0)
 		# Flicker phase is derived from the host-synchronized remaining burn time.
-		var flicker: float = 0.8 + 0.2 * sin(_time_left * 4.0)
-		if _light:
-			LightBudget.request_energy(_light, _base_energy * t * flicker)
-		if _body_mat:
-			_body_mat.emission_energy_multiplier = 4.0 * t * flicker
+		energy *= t * (0.8 + 0.2 * sin(_time_left * 4.0))
+	if _light:
+		LightBudget.request_energy(_light, _base_energy * energy)
+	if _body_mat:
+		_body_mat.emission_energy_multiplier = 4.0 * energy
 
 
 func _become_spent_marker(emit_sig: bool = true) -> void:
 	is_burning = false
+	if _entity_warning_tween != null:
+		_entity_warning_tween.kill()
 	if Net.mode == Net.MODE_HOST and net_id > 0:
 		Net.broadcast_prop_state({"net_id": net_id, "position": global_position, "rotation": global_rotation, "velocity": Vector3.ZERO, "burn_left": 0.0, "lit": false})
 	freeze = true
@@ -168,4 +200,9 @@ func get_marker_save_data() -> Dictionary:
 func extinguish_fast() -> void:
 	if is_burning and _time_left > 1.5:
 		_time_left = 1.5
+
+
+func extinguish_by_entity() -> void:
+	if is_burning and not Net.is_client():
+		_become_spent_marker()
 		fade_duration = 1.5

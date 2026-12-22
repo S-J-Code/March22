@@ -6,15 +6,18 @@ signal progression_changed()
 
 const MAX_LEVEL: int = 5
 const MAX_UPGRADE_TIER: int = 4
+const MAX_FLARE_UPGRADES: int = 5
 
 var max_unlocked_level: int = 1
 var drill_tier: int = 1
 var suit_tier: int = 1 # Legacy alias for armor_tier.
+var suit_migrated: bool = false
 var armor_tier: int = 1
 var flashlight_tier: int = 1
 var boots_tier: int = 1
 var sorter_tier: int = 1
 var lift_beacon_tier: int = 1
+var flare_upgrade: int = 0
 
 const ELEVATOR_UNLOCK_RECIPES: Dictionary = {
 	2: [
@@ -112,19 +115,20 @@ func get_upgrade_tier(upgrade_id: String) -> int:
 		"boots": return boots_tier
 		"sorter": return sorter_tier
 		"lift_beacon": return lift_beacon_tier
+		"flare": return flare_upgrade
 		_: return 1
 
 
 func get_upgrade_recipe(upgrade_id: String) -> Array[Dictionary]:
 	var cur: int = get_upgrade_tier(upgrade_id)
-	if cur >= _max_tier():
+	if cur >= (MAX_FLARE_UPGRADES if upgrade_id == "flare" else _max_tier()):
 		return []
 
 	var db: Variant = _db()
 	if db != null:
 		var upg: Dictionary = db.recipes_db.get("base_upgrades", {})
 		var by_id: Dictionary = upg.get(upgrade_id, {})
-		var raw: Variant = by_id.get(str(cur), [])
+		var raw: Variant = by_id.get(str(cur + 1 if upgrade_id == "flare" else cur), [])
 		if raw is Array and not (raw as Array).is_empty():
 			var out: Array[Dictionary] = []
 			for ing in (raw as Array):
@@ -177,7 +181,7 @@ func can_buy_upgrade(upgrade_id: String, inv: InventoryComponent, chest: BaseSta
 
 
 func buy_upgrade(upgrade_id: String, inv: InventoryComponent, chest: BaseStationsImpl.BaseChest) -> bool:
-	if not ["drill", "suit", "armor", "flashlight", "boots", "sorter"].has(upgrade_id):
+	if not ["drill", "flashlight", "sorter", "flare"].has(upgrade_id):
 		return false
 	if not can_buy_upgrade(upgrade_id, inv, chest):
 		return false
@@ -191,12 +195,19 @@ func buy_upgrade(upgrade_id: String, inv: InventoryComponent, chest: BaseStation
 		"flashlight": flashlight_tier += 1
 		"boots": boots_tier += 1
 		"sorter": sorter_tier += 1
+		"flare": flare_upgrade += 1
 		_: return false
 	progression_changed.emit()
 	return true
 
 
 # ── Бонусы от тиров (из player_rpg.json -> xp_and_tiers) ──────
+
+static func flare_multiplier(stat: String, tier: int) -> float:
+	var db: Variant = _db()
+	var cfg: Dictionary = db.get_weapon("flare") if db != null else {}
+	var step: float = float(cfg.get(stat + "_per_upgrade", 0.0))
+	return 1.0 + clampi(tier, 0, MAX_FLARE_UPGRADES) * step
 
 func get_drill_speed_mult() -> float:
 	var per_t: float = float(_tier_cfg().get("drill_speed_per_tier", 0.22))
@@ -253,6 +264,7 @@ func get_sorter_speed() -> float:
 
 func get_save_data() -> Dictionary:
 	return {
+		"suit_migrated": suit_migrated,
 		"max_unlocked_level": max_unlocked_level,
 		"drill_tier": drill_tier,
 		"suit_tier": armor_tier,
@@ -261,10 +273,12 @@ func get_save_data() -> Dictionary:
 		"boots_tier": boots_tier,
 		"sorter_tier": sorter_tier,
 		"lift_beacon_tier": lift_beacon_tier,
+		"flare_upgrade": flare_upgrade,
 	}
 
 
 func load_save_data(d: Dictionary) -> void:
+	suit_migrated = bool(d.get("suit_migrated", false))
 	var mt: int = _max_tier()
 	max_unlocked_level = clampi(int(d.get("max_unlocked_level", 1)), 1, MAX_LEVEL)
 	drill_tier = clampi(int(d.get("drill_tier", 1)), 1, mt)
@@ -274,4 +288,5 @@ func load_save_data(d: Dictionary) -> void:
 	boots_tier = clampi(int(d.get("boots_tier", 1)), 1, mt)
 	sorter_tier = clampi(int(d.get("sorter_tier", 1)), 1, mt)
 	lift_beacon_tier = clampi(int(d.get("lift_beacon_tier", 1)), 1, 3)
+	flare_upgrade = clampi(int(d.get("flare_upgrade", 0)), 0, MAX_FLARE_UPGRADES)
 	progression_changed.emit()

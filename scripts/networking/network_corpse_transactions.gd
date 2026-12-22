@@ -1,5 +1,6 @@
 # T-54.9: Host-authoritative corpse loot transactions and snapshots.
 extends RefCounted
+const NETWORK_SUIT_PROGRESS = preload("res://scripts/networking/network_suit_progress.gd")
 
 func track_revision(main, corpse: Node, corpse_key: String) -> void:
 	if corpse == null or not is_instance_valid(corpse) or corpse_key.is_empty() or not corpse.has_signal("loot_changed"):
@@ -86,6 +87,9 @@ func handle_transaction_request(main, peer_id: int, corpse_key: String, operatio
 		Net.send_corpse_transaction_result(peer_id, corpse_key, request_id, false, serialize_loot(main, corpse), revision, "Invalid slot/count.")
 		return
 	var slot: Dictionary = corpse.call("get_loot_slot", slot_idx).duplicate(true)
+	if slot.get("meta", {}).has("suit_loss_token"):
+		_recover_guest_module(main, peer_id, corpse_key, request_id, corpse, slot_idx, slot, revision)
+		return
 	var item: ItemData = slot.get("item") as ItemData
 	var available: int = int(slot.get("count", 0))
 	if item == null or available <= 0 or requested_count > available:
@@ -248,3 +252,31 @@ func apply_transaction_result(main, corpse_key: String, request_id: int, accepte
 		main.network_corpse_loot_window.apply_transaction_result(corpse_key, snapshot, revision, reason)
 	if main.player != null and not reason.is_empty():
 		main.player.status_message.emit("Лут: " + reason, 2.5)
+
+func _recover_guest_module(main, peer_id: int, corpse_key: String, request_id: int, corpse: Node, index: int, slot: Dictionary, revision: int) -> void:
+	var uuid := Net.talent_uuid(peer_id)
+	var item := slot.get("item") as ItemData
+	if uuid.is_empty() or Net.pending_death_peers.has(peer_id) or item == null or not item.id.begins_with("suit_module_"):
+		Net.send_corpse_transaction_result(peer_id, corpse_key, request_id, false, serialize_loot(main, corpse), revision, "Модуль недоступен.")
+		return
+	var id := item.id.trim_prefix("suit_module_")
+	var state := NETWORK_SUIT_PROGRESS.host_state(main, uuid)
+	var lost: Dictionary = state["suit_lost"].get(id, {})
+	if lost.is_empty() or lost.get("token", "") != slot["meta"]["suit_loss_token"] or state["suit_owned"].has(id):
+		Net.send_corpse_transaction_result(peer_id, corpse_key, request_id, false, serialize_loot(main, corpse), revision, "Модуль недоступен.")
+		return
+	var previous := state.duplicate(true)
+	state["suit_lost"].erase(id)
+	state["suit_owned"][id] = true
+	state["suit_revision"] += 1
+	NETWORK_SUIT_PROGRESS.store(main, uuid, state)
+	corpse.call("set_loot_slot", index, {"item": null, "count": 0, "meta": {}})
+	var saved: bool = main._save_all_state()
+	if saved:
+		Net.send_guest_suit_state(peer_id, str(main.save_manager.data.get("world_id", "")), state)
+	else:
+		NETWORK_SUIT_PROGRESS.store(main, uuid, previous)
+		corpse.call("set_loot_slot", index, slot)
+		main.save_manager.capture_level_entities(main.current_level, main.world_manager)
+	var latest := int(main._network_corpse_revisions.get(corpse_key, revision))
+	Net.send_corpse_transaction_result(peer_id, corpse_key, request_id, saved, serialize_loot(main, corpse), latest, "ok" if saved else "Не удалось сохранить возврат модуля.")

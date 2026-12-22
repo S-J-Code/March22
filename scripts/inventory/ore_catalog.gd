@@ -62,7 +62,7 @@ static func make_ore_item(mat_id: int) -> ItemData:
 	it.id = str(d.get("id", "ore_unknown_%d" % mat_id))
 	it.display_name = str(d.get("name", "Неизвестная руда"))
 	it.item_type = ItemData.ItemType.ORE_CHUNK
-	it.max_stack = 50
+	it.max_stack = ItemData.ORE_MAX_STACK
 	it.can_drop = true
 	it.icon_color = d.get("color", Color.WHITE) as Color
 	it.short_label = str(d.get("short", "ORE"))

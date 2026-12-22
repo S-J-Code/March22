@@ -142,7 +142,48 @@ func apply_network_pose(world_position: Vector3, yaw: float, flashlight_on: bool
 		visuals.rotation.y = yaw
 		has_network_pose = true
 
+var _optics: Node
+var next_flash_msec: int
+var _flashlight_progression: ProgressionManager
+
+
+func apply_flashlight_optics(optics: Array, progression: ProgressionManager = null) -> void:
+	_flashlight_progression = progression
+	if not _optics:
+		_optics = load("res://scripts/player/flashlight_component.gd").new()
+		add_child(_optics)
+		_optics.bind_lights(flashlight, flashlight_spill)
+		_optics.configure(GameDB.get_weapon("flashlight"))
+	_optics.select_lens(str(optics[0]) if optics.size() == 3 else "")
+	_optics.select_emitter(str(optics[1]) if optics.size() == 3 else "")
+	_optics.select_filter(str(optics[2]) if optics.size() == 3 else "")
+	_optics.apply_remote_light(target_flashlight_on, 0.0, _flashlight_progression)
+
+
+func play_flashlight_flash() -> void:
+	if _optics:
+		_optics.play_flash_visual()
+
+
+func get_flashlight_fear_mult() -> float:
+	return _optics.fear_mult if _optics else 1.0
+
+
+func flashlight_filter_id() -> String:
+	return _optics.filter_id if _optics else ""
+
+
+func flashlight_exposure(point: Vector3, world: WorldManager) -> float:
+	if not _optics:
+		return 0.0
+	var forward := -Vector3.BACK.rotated(Vector3.UP, target_yaw)
+	var origin := target_position + (flashlight.global_position - global_position)
+	return _optics.get_light_exposure(point, origin, forward, world)
+
+
 func _process(delta: float) -> void:
+	if _optics:
+		_optics.apply_remote_light(target_flashlight_on and is_network_target_valid(), delta, _flashlight_progression)
 	if not has_network_pose or is_network_dead:
 		return
 	var old_position: Vector3 = global_position

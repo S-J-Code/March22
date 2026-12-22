@@ -2,6 +2,9 @@ class_name MineLevel extends Node3D
 # Отдельная сцена подземного уровня: своя генерация, свой сид, своя площадка возврата.
 # Всё, что здесь создано, удаляется вместе с этой сценой при возврате на базу.
 
+const FireflySwarm = preload("res://scripts/world/mine_firefly_swarm.gd")
+const FishShoal = preload("res://scripts/world/mine_fish_shoal.gd")
+
 @export var wall_material: ShaderMaterial
 
 var level_num: int = 1
@@ -10,6 +13,8 @@ var level_seed: int = 12345
 var world_manager: WorldManager
 var return_pad: MineReturnPad
 var spawn_marker: Marker3D
+var _fireflies: FireflySwarm
+var _fish: FishShoal
 
 signal return_to_base_requested()
 
@@ -61,6 +66,24 @@ func _apply_seed_and_reset() -> void:
 		if is_instance_valid(c_node):
 			c_node.queue_free()
 	world_manager.active_chunks.clear()
+	if is_instance_valid(_fireflies):
+		remove_child(_fireflies)
+		_fireflies.queue_free()
+		_fireflies = null
+	if is_instance_valid(_fish):
+		remove_child(_fish)
+		_fish.queue_free()
+		_fish = null
+	if DisplayServer.get_name() != "headless":
+		var profile := GameDB.get_level_def(level_num)
+		var density := clampf(float(profile.get("firefly_density", 0.0)), 0.0, 1.0)
+		if density > 0.0:
+			_fireflies = FireflySwarm.new(world_manager, density)
+			add_child(_fireflies)
+		var fish_profile: Dictionary = profile.get("fish_shoal", {})
+		if float(fish_profile.get("chance", 0.0)) > 0.0:
+			_fish = FishShoal.new(world_manager, fish_profile)
+			add_child(_fish)
 
 
 func _apply_floor_material() -> void:

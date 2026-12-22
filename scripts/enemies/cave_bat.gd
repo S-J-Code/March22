@@ -364,6 +364,9 @@ func _process(delta: float) -> void:
 	var a_tip: float = sin(_flap_t - 0.75) * 0.58 - 0.12
 	_wing_l.rotation.z = -a_shoulder
 	_wing_r.rotation.z = a_shoulder
+	if entity_possessed and state == State.ATTACK:
+		_wing_l.rotation.z = -0.9
+		_wing_r.rotation.z = 0.15
 	if _wing_l_tip and _wing_r_tip:
 		_wing_l_tip.rotation.z = -a_tip
 		_wing_r_tip.rotation.z = a_tip

@@ -1,5 +1,7 @@
 class_name WorldManager extends Node3D
 
+var flare_progression: ProgressionManager
+
 const MineTrace = preload("res://scripts/world/mine_s0_trace.gd")
 const ChunkMeshJob = preload("res://scripts/world/chunk_mesh_job.gd")
 const WALL_JOB_MAX_AGE_US: int = 100000
@@ -181,11 +183,14 @@ var _enemy_state_snapshot_sequence: int = 0
 var _dead_spawns: Dictionary = {}
 var _corpse_records: Dictionary = {}
 var _delta_cells: Dictionary = {}
+var _returned_rock: Dictionary = {}
 
 const MAX_ACTIVE_FLARES: int = 6
 const MAX_SPENT_FLARES: int = 100
+signal terrain_opened(pos: Vector3, cells: Array[Vector2i])
 signal terrain_modified(pos: Vector3, radius: float, strength: float, mat_id: int, op_seed: int)
 signal enemy_killed(enemy_id: String, xp_reward: int, reward_multiplier: float)
+signal ordinary_mine_enemy_killed
 
 var active_flares: Array = []
 var _spent_flares: Array = []
@@ -380,6 +385,27 @@ func _configure_noise() -> void:
 		wall_material.set_shader_parameter("strata_strength", biome.strata_strength)
 		wall_material.set_shader_parameter("fracture_strength", biome.fracture_strength)
 		wall_material.set_shader_parameter("rock_roughness_offset", biome.roughness_offset)
+		var db: Variant = BiomeConfig._db()
+		var level: Dictionary = db.get_level_def(current_level) if db != null else {}
+		var moss: Dictionary = level.get("wall_moss", {})
+		var coverage := clampf(float(moss.get("coverage", 0.0)), 0.0, 1.0)
+		if DisplayServer.get_name() == "headless" or OS.get_cmdline_user_args().has("--mine-moss-off"):
+			coverage = 0.0
+		wall_material.set_shader_parameter("moss_coverage", coverage)
+		wall_material.set_shader_parameter("moss_emission", maxf(0.0, float(moss.get("emission", 0.0))))
+		wall_material.set_shader_parameter("moss_color", Color.from_string(str(moss.get("color", "")), Color.WHITE))
+		wall_material.set_shader_parameter("moss_lift_clearance", maxf(0.0, float(moss.get("lift_clearance", 0.0))))
+		# Stable offset for this visual pattern, independent of terrain and enemy RNG.
+		wall_material.set_shader_parameter("moss_seed_offset", Vector2(
+			float(world_seed & 0xffff), float((world_seed >> 16) & 0xffff)) * 0.125)
+		var cilia: Dictionary = level.get("wall_cilia", {})
+		wall_material.set_shader_parameter("cilia_coverage", clampf(float(cilia.get("coverage", 0.0)), 0.0, 1.0))
+		wall_material.set_shader_parameter("cilia_color", Color.from_string(str(cilia.get("color", "")), Color.WHITE))
+		wall_material.set_shader_parameter("cilia_emission", maxf(0.0, float(cilia.get("emission", 0.0))))
+		var phosphor: Dictionary = level.get("wall_phosphor", {})
+		wall_material.set_shader_parameter("phosphor_color", Color.from_string(str(phosphor.get("color", "")), Color.WHITE))
+		wall_material.set_shader_parameter("phosphor_emission", maxf(0.0, float(phosphor.get("emission", 0.0))))
+		wall_material.set_shader_parameter("phosphor_radius", maxf(0.05, float(phosphor.get("radius", 0.5))))
 
 	var cfg: Dictionary = _world_cfg()
 	_terrain_generator = TerrainGenerator.new(current_level, world_seed, biome, cfg)
@@ -618,6 +644,7 @@ func get_network_enemy_states() -> Array:
 			"attack_winding_up": enemy.attack != null and enemy.attack.is_winding_up,
 			"health": enemy.health.health if enemy.health != null else 0.0,
 			"max_health": enemy.health.max_health if enemy.health != null else 1.0,
+			"entity_possessed": enemy.entity_possessed,
 		})
 	return result
 
@@ -1728,6 +1755,8 @@ func _cleanup_needles(
 					_set_global_density(gx, gz, 0)
 					_wake_liquid_area(gx, gz, 4)
 					var solid_removed: float = float(d - ChunkData.ISO_LEVEL)
+					if _returned_rock.erase(Vector2i(gx, gz)):
+						solid_removed = 0.0
 					if is_ore:
 						if solid_removed > 0.0:
 							ore_collected[mat] = ore_collected.get(mat, 0.0) \
@@ -1751,7 +1780,8 @@ func apply_brush(
 	material_whitelist: Array = [],
 	ore_strength_mult: float = 1.0,
 	op_seed: int = -1,
-	show_destruction_fx: bool = true
+	show_destruction_fx: bool = true,
+	heal_rock: bool = false
 ) -> Dictionary:
 	var s0_started: int = MineTrace.start()
 	_brush_changed_chunks.clear()
@@ -1786,6 +1816,7 @@ func apply_brush(
 	var blocked_rock: bool = false
 	var blocked_ore: bool = false
 	var changed_any: bool = false
+	var opened: Array[Vector2i] = []
 	var had_solid_unallowed: bool = false
 	var had_solid_allowed: bool = false
 	var hit_hard_rock: bool = false
@@ -1821,6 +1852,9 @@ func apply_brush(
 			var current_density: int = data.density[idx]
 			var current_mat: int = data.material_id[idx]
 			var new_density: int = current_density
+			# Tunnel healing fills openings with rock and leaves intact walls alone.
+			if heal_rock and current_density >= ChunkData.ISO_LEVEL:
+				continue
 
 			if delta_strength < 0.0:
 				if current_density <= 0:
@@ -1873,6 +1907,14 @@ func apply_brush(
 				var solid_removed: float = 0.0
 				if current_density >= ChunkData.ISO_LEVEL:
 					solid_removed = float(current_density - maxi(new_density, ChunkData.ISO_LEVEL))
+				var returned_key := Vector2i(gx, gz)
+				if record_delta and is_solid and new_density < ChunkData.ISO_LEVEL \
+						and current_mat != ChunkData.MaterialType.SLAG:
+					opened.append(returned_key)
+				if _returned_rock.has(returned_key):
+					solid_removed = 0.0
+					if new_density < ChunkData.ISO_LEVEL:
+						_returned_rock.erase(returned_key)
 
 				if is_ore:
 					if solid_removed > 0.0:
@@ -1889,6 +1931,8 @@ func apply_brush(
 				new_density = clampi(current_density + step, 0, 255)
 				if new_density == current_density:
 					continue
+				if mode_material == ChunkData.MaterialType.ROCK and current_density < ChunkData.ISO_LEVEL:
+					_returned_rock[Vector2i(gx, gz)] = true
 
 			_mark_brush_chunk_changed(coord)
 			data.density[idx] = new_density
@@ -1924,6 +1968,8 @@ func apply_brush(
 	if record_delta and changed_any:
 		_mark_delta_cells(world_pos, radius)
 		terrain_modified.emit(world_pos, radius, delta_strength, mode_material, op_seed)
+		if not opened.is_empty():
+			terrain_opened.emit(world_pos, opened)
 
 	var changed_chunk_versions: Dictionary = {}
 	for raw_coord in _brush_changed_chunks.keys():
@@ -2070,6 +2116,7 @@ func _register_chunk_data(coord: Vector2i, data: ChunkData) -> void:
 func set_level_deltas(deltas: Array) -> void:
 	_level_deltas = deltas
 	_deltas_by_chunk.clear()
+	_returned_rock.clear()
 	if _level_deltas.is_empty():
 		return
 	var pad: float = 3.0
@@ -2136,7 +2183,7 @@ func _apply_pending_deltas_for_chunk(coord: Vector2i) -> void:
 		var strength: float = float(d.get("s", -220.0))
 		var mat: int = int(d.get("mat", -1))
 		var op_seed: int = int(d.get("op_seed", -1))
-		apply_brush(pos, rad, strength, mat, true, true, false, -1.0, [], 1.0, op_seed, false)
+		apply_brush(pos, rad, strength, mat, true, true, false, -1.0, [], 1.0, op_seed, false, bool(d.get("heal_rock", false)))
 	if s0_started >= 0:
 		MineTrace.span(&"replay_deltas", s0_started, MineTrace.chunk_fields(coord, -1).merged({"operations": list.size()}))
 
@@ -2166,6 +2213,7 @@ func spawn_flare(spawn_pos: Vector3, throw_velocity: Vector3, burn_left: float =
 		if oldest and is_instance_valid(oldest):
 			oldest.extinguish_fast()
 	var flare = FlareScript.new()
+	flare.upgrade_tier = flare_progression.flare_upgrade if flare_progression != null else 0
 	flare.start_lit = lit
 	flare.start_burn_left = burn_left
 	flare.position = spawn_pos
@@ -2175,7 +2223,7 @@ func spawn_flare(spawn_pos: Vector3, throw_velocity: Vector3, burn_left: float =
 	add_child(flare)
 	if Net.mode == Net.MODE_HOST:
 		flare.net_id = Net.allocate_prop_net_id()
-		Net.broadcast_prop_spawn({"net_id": flare.net_id, "kind": "flare", "position": spawn_pos, "rotation": flare.global_rotation, "velocity": throw_velocity, "burn_left": flare._time_left, "lit": lit})
+		Net.broadcast_prop_spawn({"net_id": flare.net_id, "kind": "flare", "position": spawn_pos, "rotation": flare.global_rotation, "velocity": throw_velocity, "burn_left": flare._time_left, "lit": lit, "flare_upgrade": flare.upgrade_tier})
 	if lit:
 		active_flares.append(flare)
 	return flare
@@ -2687,7 +2735,7 @@ func spawn_enemy_at(pos: Vector3, key: String = "", enemy_id: String = "cave_mit
 			e.mine_ring_multiplier = clampf(float(multipliers[ring]), 1.0, 1.5)
 	e.rotation.y = rotation_y
 	e.set_home_position(spawn_pos)
-	e.died.connect(_on_enemy_died.bind(e))
+	e.died.connect(_on_enemy_died.bind(e), CONNECT_ONE_SHOT)
 	if not key.is_empty():
 		_active_spawn_keys[key] = e
 	add_child(e)
@@ -2862,11 +2910,15 @@ func _broadcast_enemy_despawn(enemy: EnemyBase, reason: String) -> void:
 
 
 func _on_enemy_died(key: String, enemy: Node = null) -> void:
+	var already_killed := is_spawn_killed(key)
 	register_enemy_killed(key)
 	if not key.is_empty():
 		_active_spawn_keys.erase(key)
 	if enemy != null and is_instance_valid(enemy):
 		var dead_enemy := enemy as EnemyBase
+		if NetUtil.is_authority() and not already_killed and dead_enemy != null \
+				and not dead_enemy.entity_possessed and not dead_enemy.is_debug_spawn and not dead_enemy is PlayerZombie:
+			ordinary_mine_enemy_killed.emit()
 		if dead_enemy != null and dead_enemy.net_id > 0 and NetUtil.is_authority() and not NetUtil.is_offline():
 			_broadcast_network_enemy_death.call_deferred(dead_enemy)
 			if dead_enemy.last_attacker_peer_id > 1:
@@ -3132,6 +3184,37 @@ func _add_snapshot_context(snapshot: Dictionary) -> Dictionary:
 	snapshot["seed"] = world_seed
 	snapshot["generator_version"] = GENERATOR_VERSION
 	return snapshot
+
+
+func apply_network_entity_fill(position: Vector3, seed_value: int, versions: Dictionary) -> void:
+	var coords: Array[Vector2i] = []
+	var can_apply := true
+	for key: String in versions:
+		var parts := key.split(",")
+		if parts.size() != 2 or not parts[0].is_valid_int() or not parts[1].is_valid_int():
+			return
+		var coord := Vector2i(int(parts[0]), int(parts[1]))
+		var data := chunk_data_map.get(coord) as ChunkData
+		if not active_chunks.has(coord) or data == null:
+			can_apply = false
+			continue
+		coords.append(coord)
+		if data.chunk_version + 1 != int(versions[key]):
+			can_apply = false
+	if can_apply:
+		for x in range(-1, 2):
+			for z in range(-1, 2):
+				var neighbor := Vector2i(floori((position.x + x) / ChunkData.CHUNK_SIZE),
+					floori((position.z + z) / ChunkData.CHUNK_SIZE))
+				if not active_chunks.has(neighbor):
+					can_apply = false
+	if can_apply:
+		var result := apply_brush(position, 0.49, 255.0, ChunkData.MaterialType.ROCK,
+			true, true, false, -1.0, [], 1.0, seed_value, false)
+		if result.get("chunk_versions", {}) == versions:
+			return
+	for coord in coords:
+		_request_conditional_chunk(coord)
 
 
 func _request_conditional_chunk(coord: Vector2i) -> void:

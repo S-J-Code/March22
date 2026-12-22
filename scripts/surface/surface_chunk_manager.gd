@@ -265,9 +265,12 @@ func _build_shared_assets(cfg: Dictionary) -> void:
 	var step: float = c_size / float(maxi(g_res - 1, 1))
 
 	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
 	var uvs := PackedVector2Array()
 	var indices := PackedInt32Array()
 	verts.resize(g_res * g_res)
+	normals.resize(g_res * g_res)
+	normals.fill(Vector3.UP)
 	uvs.resize(g_res * g_res)
 
 	for z in range(g_res):
@@ -282,17 +285,18 @@ func _build_shared_assets(cfg: Dictionary) -> void:
 			var i10: int = i00 + 1
 			var i01: int = (z + 1) * g_res + x
 			var i11: int = i01 + 1
-			# Обход CCW при взгляде сверху: иначе пол отсекается задней гранью.
+			# Godot: лицевая грань CW. Диагональ i10–i01 совпадает с HeightMapShape3D.
 			indices.append(i00)
-			indices.append(i01)
-			indices.append(i11)
-			indices.append(i00)
-			indices.append(i11)
 			indices.append(i10)
+			indices.append(i01)
+			indices.append(i10)
+			indices.append(i11)
+			indices.append(i01)
 
 	var arrays: Array = []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_TEX_UV] = uvs
 	arrays[Mesh.ARRAY_INDEX] = indices
 

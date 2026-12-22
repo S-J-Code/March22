@@ -130,10 +130,8 @@ var _model_rig: PlayerModelRig
 var _contact_shadow: Decal
 var _lava_damage_timer: float = 0.0
 var _camera_pivot: Node3D
-var _lens_offset := Vector3.ZERO
 var _camera: Camera3D
 var _visuals: Node3D
-var _mouse_rotation: float = 0.0
 var _last_warning_time: float = 0.0
 var _dig_particles: GPUParticles3D
 var _disintegrator_vfx: DisintegratorVFX
@@ -233,9 +231,10 @@ func _is_holdable_item(it: ItemData) -> bool:
 
 func _flare_burn_total() -> float:
 	var db: Variant = _db()
+	var base: float = 150.0
 	if db != null:
-		return float(db.get_weapon("flare").get("burn_time_sec", 150.0))
-	return 150.0
+		base = float(db.get_weapon("flare").get("burn_time_sec", base))
+	return base * ProgressionManager.flare_multiplier("burn_time", progression.flare_upgrade if progression != null else 0)
 
 
 func _slot_is_flare() -> bool:
@@ -330,6 +329,7 @@ func _sync_held_item_visual() -> void:
 	var use_action_item := _action_anim in [PlayerModelRig.ActionAnim.PATCH_SUIT, PlayerModelRig.ActionAnim.PATCH_TEAMMATE, PlayerModelRig.ActionAnim.INJECT]
 	var it := _timed_action_item() if use_action_item else _selected_item()
 	_model_rig.set_held_item(it if _is_holdable_item(it) else null, _flare_lit, _flare_time_left)
+	_model_rig.set_held_flare_upgrade(progression.flare_upgrade if progression != null else 0)
 
 func _ready() -> void:
 	_camera_pivot = $CameraPivot as Node3D
@@ -500,14 +500,20 @@ func _ready() -> void:
 func _sync_flashlight() -> void:
 	flashlight.select_lens(inventory.flashlight_id("lens") if inventory else "")
 	flashlight.select_emitter(inventory.flashlight_id("emitter") if inventory else "")
-
-
 	flashlight.select_filter(inventory.flashlight_id("filter") if inventory else "")
 
 
 var _filter_change_left: float = 0.0
 var _filter_target: String = ""
 var _filter_restore_light: bool = false
+
+
+func get_filter_change_left() -> float:
+	return maxf(_filter_change_left, 0.0)
+
+
+func get_filter_target() -> String:
+	return _filter_target
 
 
 func _start_filter_change() -> void:
@@ -517,21 +523,20 @@ func _start_filter_change() -> void:
 	if db == null:
 		return
 	var spec: Dictionary = db.get_weapon("flashlight").get("module_slots", {}).get("filter", {})
-	if not progression or progression.flashlight_tier < int(spec.get("tier", 999)):
-		return
 	var choices: Array[String] = [""]
-	for cell: Dictionary in inventory.backpack_slots:
-		var item: ItemData = cell.get("item")
-		if item and db.get_item_def(item.id).get("flashlight_slot") == "filter":
-			if not choices.has(item.id):
-				choices.append(item.id)
-	var current := inventory.flashlight_id("filter")
-	var next := choices.find(current) + 1
-	_filter_target = choices[next % choices.size()]
-	if _filter_target != current:
-		_filter_restore_light = is_flashlight_on
-		_filter_change_left = float(spec.get("change_sec", 1.5))
-		is_flashlight_on = false
+	var filters: Dictionary = db.get_weapon("flashlight").get("filters", {})
+	for id: String in filters:
+		if inventory.flashlight_owned.has(id):
+			choices.append(id)
+	if choices.size() < 2:
+		return
+	var required := int(spec.get("tier", 999))
+	if progression == null or progression.flashlight_tier < required:
+		return
+	_filter_target = choices[(choices.find(flashlight.filter_id) + 1) % choices.size()]
+	_filter_restore_light = is_flashlight_on
+	_filter_change_left = float(spec.get("change_sec", 1.5))
+	is_flashlight_on = false
 
 
 func _tick_filter_change(delta: float) -> void:
@@ -539,9 +544,10 @@ func _tick_filter_change(delta: float) -> void:
 		return
 	_filter_change_left -= delta
 	if _filter_change_left <= 0.0:
-		if inventory and progression:
-			inventory.change_flashlight_module("filter", _filter_target, progression.flashlight_tier)
+		flashlight.select_filter(_filter_target)
 		is_flashlight_on = _filter_restore_light
+
+
 func get_light_exposure(point: Vector3) -> float:
 	if not is_flashlight_on or is_dead:
 		return 0.0
@@ -552,12 +558,17 @@ func get_light_exposure(point: Vector3) -> float:
 
 
 func _try_flashlight_flash() -> void:
-	if not NetUtil.is_authority() or world_manager == null or is_inventory_open:
+	if world_manager == null or is_inventory_open or is_dead:
 		return
 	var duration := flashlight.try_flash(survival, is_flashlight_on,
-		inventory.flashlight_id("filter") if inventory else "")
+		flashlight.filter_id)
 	if duration <= 0.0:
 		return
+	if Net.is_client():
+		Net.request_flashlight_flash()
+		return
+	if Net.mode == Net.MODE_HOST:
+		Net.broadcast_flashlight_flash(1)
 	for enemy: Node in get_tree().get_nodes_in_group("enemies"):
 		if enemy is CaveMite and enemy.world_manager == world_manager:
 			if get_light_exposure(enemy.global_position) > 0.0:
@@ -675,8 +686,9 @@ func _apply_db_config() -> void:
 func _input(event: InputEvent) -> void:
 	if is_dead:
 		return
-	if event is InputEventMouseMotion and Input.is_action_pressed("cam_rotate_drag"):
-		_mouse_rotation += -event.relative.x * cam_mouse_sensitivity
+	# Apply drag directly to the camera so rendering, movement and aim use the same yaw.
+	if event is InputEventMouseMotion and _camera_pivot != null and Input.is_action_pressed("cam_rotate_drag"):
+		_camera_pivot.rotate_y(-event.relative.x * cam_mouse_sensitivity)
 
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_TAB:
@@ -1090,6 +1102,9 @@ func _open_pickup_amount_dialog(pickup: WorldPickup) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if is_dead:
 		return
+	# World mouse actions belong to BaseBuildController while building.
+	if build_mode_active and event is InputEventMouseButton:
+		return
 
 	# Файер: ЛКМ — бросок, ПКМ — зажечь в руке. Через unhandled_input клик, съеденный
 	# окном UI, сюда не приходит; плюс явно не бросаем, если курсор над предметом в мире.
@@ -1171,16 +1186,16 @@ func _unhandled_input(event: InputEvent) -> void:
 					flashlight.cycle_lens()
 					print("Flashlight: ", flashlight.lens_id if flashlight.lens_id else "stock")
 					get_viewport().set_input_as_handled()
-			KEY_G:
-				_try_flashlight_flash()
 			KEY_H:
 				_start_filter_change()
+			KEY_G:
+				_try_flashlight_flash()
 				get_viewport().set_input_as_handled()
 			KEY_F:
-				is_flashlight_on = not is_flashlight_on
-				status_message.emit("Фонарь включён" if is_flashlight_on else "Фонарь выключен", 1.2)
 				if _filter_change_left > 0.0:
 					return
+				is_flashlight_on = not is_flashlight_on
+				status_message.emit("Фонарь включён" if is_flashlight_on else "Фонарь выключен", 1.2)
 				get_viewport().set_input_as_handled()
 			KEY_J:
 				_debug_spawn_enemy("cave_mite")
@@ -1225,14 +1240,6 @@ func set_build_zoom(active: bool) -> void:
 func _process(delta: float) -> void:
 	RenderingServer.global_shader_parameter_set("player_world_pos", global_position)
 	_current_zoom = lerpf(_current_zoom, _target_zoom, clampf(zoom_smooth * delta, 0.0, 1.0))
-	var target_offset := Vector3.ZERO
-	if flashlight.main and flashlight.main.visible and not is_inventory_open and not is_dead:
-		var distance := float(flashlight.lens.get("camera_offset", 0.0))
-		if distance > 0.0:
-			var viewport := get_viewport()
-			var cursor := viewport.get_mouse_position() / viewport.get_visible_rect().size * 2.0 - Vector2.ONE
-			target_offset = Vector3(cursor.x, 0.0, cursor.y).limit_length() * distance
-	_lens_offset = _lens_offset.lerp(target_offset, 1.0 - exp(-flashlight.camera_response * delta))
 	_update_camera_transform()
 	if _camera:
 		if _cam_shake_trauma > 0.0:
@@ -1259,7 +1266,7 @@ func _update_camera_transform() -> void:
 
 	var horiz: float = cos(pitch_rad) * _current_zoom
 	var vert: float = sin(pitch_rad) * _current_zoom
-	_camera.position = Vector3(0.0, focus_y + vert, horiz) + _lens_offset
+	_camera.position = Vector3(0.0, focus_y + vert, horiz)
 	_camera.rotation = Vector3(-pitch_rad, 0.0, 0.0)
 
 
@@ -1331,6 +1338,8 @@ func _physics_process(delta: float) -> void:
 	var effective_speed: float = move_speed
 	if survival:
 		effective_speed *= survival.get_speed_multiplier(weight_ratio)
+		if is_sprinting:
+			effective_speed *= survival.suit_module("legs_soft", "sprint", 1.0)
 	elif sprint_intent:
 		effective_speed *= sprint_multiplier
 	if oxygen_starved:
@@ -1362,13 +1371,18 @@ func _physics_process(delta: float) -> void:
 					var l_dmg: float = float(surv_cfg.get("lava_integrity_damage", 9.0))
 					var l_br: float = float(surv_cfg.get("lava_breach_chance", 0.35))
 					if survival:
-						survival.take_suit_hit(l_dmg * survival.lava_damage_mult, survival.roll_breach(l_br))
+						var thermal_mult := (1.0 - survival.suit_bonus("thermal")) * survival.suit_module("legs_thermal", "lava", 1.0)
+						survival.take_suit_hit(l_dmg * survival.lava_damage_mult, survival.roll_breach(l_br), thermal_mult)
 					if Time.get_ticks_msec() - _last_warning_time > 1400:
 						status_message.emit("ОПАСНОСТЬ: Лава плавит костюм!", 1.5)
 						_last_warning_time = Time.get_ticks_msec()
 		else:
 			_lava_damage_timer = 0.0
 
+	# Keyboard rotation also precedes the camera-relative movement and aim calculation.
+	var key_rot: float = Input.get_axis("cam_rotate_left", "cam_rotate_right")
+	if abs(key_rot) > 0.01:
+		_camera_pivot.rotate_y(-key_rot * cam_rotate_speed * delta)
 	var cam_basis: Basis = _camera_pivot.global_transform.basis
 	var forward: Vector3 = -cam_basis.z
 	var right: Vector3 = cam_basis.x
@@ -1406,14 +1420,6 @@ func _physics_process(delta: float) -> void:
 
 	_update_footsteps(delta, not input_dir.is_zero_approx(), is_sprinting)
 
-	var key_rot: float = Input.get_axis("cam_rotate_left", "cam_rotate_right")
-	if abs(key_rot) > 0.01:
-		_camera_pivot.rotate_y(-key_rot * cam_rotate_speed * delta)
-
-	if abs(_mouse_rotation) > 0.0001:
-		_camera_pivot.rotate_y(_mouse_rotation)
-		_mouse_rotation = 0.0
-
 	var slot_changed: bool = false
 	if not is_inventory_open:
 		for i in range(InventoryComponent.HOTBAR_SIZE):
@@ -1425,9 +1431,9 @@ func _physics_process(delta: float) -> void:
 		_cancel_timed_action("Действие прервано!")
 
 	_tick_echolocator(delta)
+	_tick_filter_change(delta)
 	flashlight.tick(delta, is_flashlight_on, survival, progression, _battery_mult())
 	if _model_rig != null:
-	_tick_filter_change(delta)
 		_model_rig.sync_headlamp(flashlight.main, flashlight.base_energy)
 
 	_update_world_hover()
@@ -1773,7 +1779,8 @@ func _update_footsteps(delta: float, has_move_input: bool, sprinting: bool) -> v
 			noise_id,
 			int(surf),
 			_encumbrance_tier(),
-			self
+			self,
+			(survival.suit_module("legs_soft", "noise", 1.0) * survival.suit_module("back_harness", "noise", 1.0)) if survival else 1.0
 		)
 
 
@@ -2861,6 +2868,7 @@ func _debug_spawn_enemy(id: String) -> void:
 	d.y = 0.0
 	var spawned := world_manager.spawn_enemy_at(global_position + d.normalized() * 9.0, "", id)
 	if spawned:
+		spawned.is_debug_spawn = true
 		spawned.xp_reward = 0
 	status_message.emit("ТЕСТ: заспавнен " + id, 1.5)
 

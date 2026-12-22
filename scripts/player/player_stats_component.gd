@@ -241,7 +241,10 @@ func get_max_comfortable_weight() -> float:
 	var base_w: float = float(cfg.get("base_weight_limit", BASE_WEIGHT_LIMIT))
 	var per_str: float = float(cfg.get("weight_per_str", WEIGHT_PER_STR))
 	var frame_kg: float = float(GameDB.talents.exoframe.carry_kg) if frame_active() else 0.0
-	return base_w + float(get_effective_stat_level("strength") - 1) * per_str + frame_kg + _carry_bonus_kg
+	var player := get_parent() as PlayerController
+	var suit := player.survival if player else null
+	var suit_carry := suit.suit_bonus("frame") + suit.suit_module("back_harness", "carry", 0.0) if suit else 0.0
+	return suit_carry + base_w + float(get_effective_stat_level("strength") - 1) * per_str + frame_kg + _carry_bonus_kg
 
 
 # Баланс rpg_stats из GameDB для UI-подписей (статические подписи карточек не имеют экземпляра)
@@ -403,14 +406,26 @@ func get_encumbrance_info(current_weight: float) -> Dictionary:
 	var sta_mult: float = 1.0 + raw_sta_pen * penalty_mitigation
 	var surv_mult: float = 1.0 + raw_surv_pen * penalty_mitigation
 
+	var descriptions: Array[String] = [
+		"Вес не мешает передвижению.",
+		"Груз начинает замедлять движение и увеличивать расход выносливости.",
+		"Тяжёлый груз снижает скорость и ускоряет расход ресурсов.",
+		"Движение сильно замедлено. Бег недоступен.",
+		"Критическая нагрузка. Бег недоступен, расход ресурсов сильно повышен.",
+	]
 	var tip_lines: PackedStringArray = [
+		"Нагрузка — %s" % tier_name,
 		"Вес: %.1f / %.1f кг (%.0f%%)" % [current_weight, limit, ratio * 100.0],
-		"Состояние: %s" % tier_name,
-		"Скорость: %.0f%%" % (speed_mult * 100.0),
-		"Расход стамины: %.0f%%" % (sta_mult * 100.0),
-		"Расход еды/воды/O2: %.0f%%" % (surv_mult * 100.0),
-		"Бег: %s" % ("доступен" if can_sprint else "ЗАБЛОКИРОВАН"),
-		"Смягчение от Силы (%d): -%.0f%% к штрафам" % [get_effective_stat_level("strength"), (1.0 - penalty_mitigation) * 100.0],
+		descriptions[clampi(tier, 0, 4)],
+		"",
+		"Текущие штрафы",
+		"Скорость движения: −%.0f%%" % ((1.0 - speed_mult) * 100.0),
+		"Расход выносливости: +%.0f%%" % ((sta_mult - 1.0) * 100.0),
+		"Расход еды, воды и O₂: +%.0f%%" % ((surv_mult - 1.0) * 100.0),
+		"Бег: %s" % ("доступен" if can_sprint else "недоступен"),
+		"",
+		"Сила (%d) смягчает штрафы на %.0f%%." % [get_effective_stat_level("strength"), (1.0 - penalty_mitigation) * 100.0],
+		"Чтобы снизить нагрузку, разгрузите инвентарь.",
 	]
 
 	return {

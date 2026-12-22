@@ -9,10 +9,10 @@
 	"sounds": {
 		"amb_tunnel_air": {
 			"group": "ambient",
-			"variants": 1,
+			"variants": 4,
 			"sample_rate": 44100,
-			"loop": true,
-			"duration": 17.0
+			"loop": false,
+			"duration": 5.0917
 		},
 		"bat_dive": {
 			"group": "monsters",
@@ -245,9 +245,39 @@
 			"group": "ambient",
 			"variant": 1,
 			"file": "res://assets/sfx/ambient/amb_tunnel_air_01.wav",
-			"duration": 17.0,
+			"duration": 5.0917,
 			"sample_rate": 44100,
-			"loop": true,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "amb_tunnel_air",
+			"group": "ambient",
+			"variant": 2,
+			"file": "res://assets/sfx/ambient/amb_tunnel_air_02.wav",
+			"duration": 7.3691,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "amb_tunnel_air",
+			"group": "ambient",
+			"variant": 3,
+			"file": "res://assets/sfx/ambient/amb_tunnel_air_03.wav",
+			"duration": 9.8575,
+			"sample_rate": 44100,
+			"loop": false,
+			"peak_db": -3.0
+		},
+		{
+			"id": "amb_tunnel_air",
+			"group": "ambient",
+			"variant": 4,
+			"file": "res://assets/sfx/ambient/amb_tunnel_air_04.wav",
+			"duration": 9.5797,
+			"sample_rate": 44100,
+			"loop": false,
 			"peak_db": -3.0
 		},
 		{
@@ -1261,10 +1291,5 @@
 			"peak_db": -3.0
 		}
 	],
-	"regenerated": [
-		"amb_tunnel_air_01: dur=17.000 peak=-3.00 -> regen",
-		"amb_tunnel_air_01: dur=17.000 peak=-3.00 -> regen",
-		"amb_tunnel_air_01: dur=17.000 peak=-3.00 -> regen",
-		"amb_tunnel_air_01: dur=17.000 peak=-3.00 -> regen"
-	]
+	"regenerated": []
 }

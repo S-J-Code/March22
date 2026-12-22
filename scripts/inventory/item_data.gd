@@ -1,6 +1,8 @@
 class_name ItemData
 extends Resource
 
+const ORE_MAX_STACK: int = 50
+
 enum ItemType {
 	TOOL_DRILL,
 	FLARE,

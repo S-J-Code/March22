@@ -26,7 +26,7 @@ var _ghost_mesh: MeshInstance3D
 var _ghost_mat: StandardMaterial3D
 var _grid_plane: MeshInstance3D
 var _can_place: bool = false
-var _snapped_pos: Vector3 = Vector3.ZERO
+var _snapped_pos: Vector3 = Vector3.INF
 
 
 func _ready() -> void:
@@ -34,6 +34,7 @@ func _ready() -> void:
 	_create_ghost()
 	set_process(false)
 	set_process_input(false)
+	set_process_unhandled_input(false)
 
 
 # ─── Внешнее управление ──────────────────────────────────────
@@ -65,12 +66,15 @@ func set_build_mode(active: bool) -> void:
 	if is_active == active:
 		return
 	is_active = active
+	_snapped_pos = Vector3.INF
+	_can_place = false
 	if _grid_plane != null:
 		_grid_plane.visible = active
 	if _ghost_mesh != null:
-		_ghost_mesh.visible = active and not _selected_bp.is_empty()
+		_ghost_mesh.visible = false
 	set_process(active)
 	set_process_input(active)
+	set_process_unhandled_input(active)
 
 	if base_world != null:
 		base_world.set_modules_build_reveal(active)
@@ -86,10 +90,12 @@ func select_blueprint(bp_id: String) -> void:
 		if str(bp.get("id", "")) == bp_id:
 			_selected_bp = bp
 			_rot_steps = 0
+			_snapped_pos = Vector3.INF
+			_can_place = false
 			_update_ghost_shape()
 			if _ghost_mesh != null:
 				_ghost_mesh.rotation_degrees.y = 0.0
-				_ghost_mesh.visible = is_active
+				_ghost_mesh.visible = false
 			selection_changed.emit(bp_id)
 			var cost: String = _format_cost(bp)
 			build_feedback.emit("%s · %s" % [str(bp.get("title", bp_id)), cost], false)
@@ -100,6 +106,7 @@ func rotate_ghost_90() -> void:
 	_rot_steps = (_rot_steps + 1) % 4
 	if _ghost_mesh != null:
 		_ghost_mesh.rotation_degrees.y = float(_rot_steps) * 90.0
+	_refresh_ghost_validity()
 
 
 # Сколько ещё нужно докупить/накопать под чертёж (для панели строительства).
@@ -133,9 +140,17 @@ func _input(event: InputEvent) -> void:
 			set_build_mode(false)
 			get_viewport().set_input_as_handled()
 		return
+
+
+# GUI processes buttons and scroll containers first. Only a click in the world
+# reaches this stage. PlayerController also skips world mouse input in build mode.
+func _unhandled_input(event: InputEvent) -> void:
+	if not is_active or get_viewport().gui_get_hovered_control() != null:
+		return
 	if event is InputEventMouseButton and event.pressed:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT:
+			_update_placement_target(mb.position)
 			try_confirm_placement()
 			get_viewport().set_input_as_handled()
 		elif mb.button_index == MOUSE_BUTTON_RIGHT:
@@ -150,11 +165,23 @@ func _input(event: InputEvent) -> void:
 func _process(_delta: float) -> void:
 	if not is_active or camera == null or _selected_bp.is_empty():
 		return
-	var mouse_pos: Vector2 = get_viewport().get_mouse_position()
+	# Keep the last world cell when the pointer moves onto Rotate/Place/Exit.
+	if get_viewport().gui_get_hovered_control() != null:
+		return
+	_update_placement_target(get_viewport().get_mouse_position())
+
+
+func _update_placement_target(mouse_pos: Vector2) -> void:
+	if camera == null or _selected_bp.is_empty():
+		return
 	var ray_orig: Vector3 = camera.project_ray_origin(mouse_pos)
 	var ray_dir: Vector3 = camera.project_ray_normal(mouse_pos)
 	var hit: Variant = Plane(Vector3.UP, 0.0).intersects_ray(ray_orig, ray_dir)
 	if hit == null:
+		_snapped_pos = Vector3.INF
+		_can_place = false
+		if _ghost_mesh != null:
+			_ghost_mesh.visible = false
 		return
 
 	var raw_p: Vector3 = hit as Vector3
@@ -163,8 +190,12 @@ func _process(_delta: float) -> void:
 	_snapped_pos = Vector3(snappedf(raw_p.x, step), 0.0, snappedf(raw_p.z, step))
 	if _ghost_mesh != null:
 		_ghost_mesh.global_position = _snapped_pos + Vector3(0.0, _ghost_height() * 0.5, 0.0)
+		_ghost_mesh.visible = is_active
+	_refresh_ghost_validity()
 
-	_can_place = _validate_placement(_snapped_pos)
+
+func _refresh_ghost_validity() -> void:
+	_can_place = not _selected_bp.is_empty() and _snapped_pos.is_finite() and _validate_placement(_snapped_pos)
 	if _ghost_mat != null:
 		_ghost_mat.albedo_color = Color(0.22, 0.92, 0.45, 0.48) if _can_place else Color(0.95, 0.25, 0.22, 0.48)
 
@@ -175,8 +206,15 @@ func try_confirm_placement() -> bool:
 	if _selected_bp.is_empty():
 		build_feedback.emit("Сначала выберите чертёж", true)
 		return false
-	if not _can_place or not _validate_placement(_snapped_pos):
+	if not _snapped_pos.is_finite():
+		build_feedback.emit("Выберите место на земле", true)
+		return false
+	if not _validate_geometry(_snapped_pos, _selected_bp, _rot_steps):
 		build_feedback.emit("Здесь строить нельзя", true)
+		return false
+	var payment_inventory: InventoryComponent = null if Net.is_client() else _player_inventory()
+	if not RESOURCE_PAYMENT.plan(RESOURCE_PAYMENT.cost(_selected_bp), payment_inventory, _base_chest()) is Array:
+		build_feedback.emit("Не хватает ресурсов", true)
 		return false
 
 	if Net.is_client():

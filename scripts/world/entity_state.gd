@@ -20,7 +20,7 @@ static func validate(cfg: Dictionary) -> String:
 			return "invalid death streak multiplier"
 		previous = int(value)
 	for key in ["stage_step", "free_xp_per_bonus", "raid_death_cap", "qualified_raid_seconds",
-			"death_grace_seconds", "journal_limit"]:
+			"death_grace_seconds", "journal_limit", "kills_per_power", "raid_kill_power_cap"]:
 		if int(cfg.get(key, 0)) <= 0:
 			return "invalid " + key
 	for key in ["mine_death", "surface_death", "max_xp_bonus", "stage_hysteresis",
@@ -29,6 +29,24 @@ static func validate(cfg: Dictionary) -> String:
 			return "invalid " + key
 	if int(cfg.stage_step) > MAX_POWER or int(cfg.stage_hysteresis) >= int(cfg.stage_step):
 		return "invalid stage thresholds"
+	var finale: Variant = cfg.get("finale", {})
+	if not finale is Dictionary:
+		return "invalid finale settings"
+	var thresholds: Variant = finale.get("repeat_thresholds", [])
+	if not thresholds is Array or thresholds.size() != 3:
+		return "invalid finale repeat thresholds"
+	previous = 0
+	for threshold: Variant in thresholds:
+		if int(threshold) <= previous or int(threshold) > MAX_POWER:
+			return "invalid finale repeat thresholds"
+		previous = int(threshold)
+	if int(finale.get("required_depth", 0)) != 5 or int(finale.get("reaper_heal_power", -1)) < 0 \
+			or int(finale.reaper_heal_power) > MAX_POWER:
+		return "invalid finale entry or Reaper threshold"
+	var multiplier := float(finale.get("health_multiplier", 0.0))
+	var limit := float(finale.get("health_multiplier_limit", 0.0))
+	if not is_finite(multiplier) or not is_finite(limit) or multiplier < 1.0 or multiplier > limit or limit > 1.6:
+		return "invalid finale health multiplier"
 	var sounds: Variant = cfg.get("wake_sounds", [])
 	if not sounds is Array:
 		return "wake_sounds must be an array"
@@ -85,6 +103,13 @@ static func enter_raid(state: Dictionary) -> void:
 		"active_seconds": {}, "dead": {}, "entered_mine": false,
 		"grace": float(GameDB.entity_db.get("death_grace_seconds", 0)) if state.grace_pending else 0.0}
 	state.grace_pending = false
+	if not state.has("tide"):
+		state.tide = {"phase": "idle", "cooldown": 0, "warning_raid": 0}
+	var tide: Dictionary = state.tide
+	if str(tide.phase) == "warned" and int(state.raid_number) > int(tide.warning_raid):
+		tide.phase = "armed" if int(state.power) >= int(GameDB.entity_db.get("tide", {}).get("cancel_power", 85)) else "idle"
+	elif str(tide.phase) == "armed" and int(state.power) < int(GameDB.entity_db.get("tide", {}).get("cancel_power", 85)):
+		tide.phase = "idle"
 	state.revision = int(state.revision) + 1
 
 
@@ -98,7 +123,50 @@ static func return_to_base(state: Dictionary) -> void:
 				state.participants[actor].streak = 0
 	if not bool(raid.entered_mine) and float(raid.grace) > 0.0:
 		state.grace_pending = true
+	var qualified := false
+	for seconds: Variant in raid.active_seconds.values():
+		qualified = qualified or float(seconds) >= float(GameDB.entity_db.qualified_raid_seconds)
+	var tide: Dictionary = state.get_or_add("tide", {"phase": "idle", "cooldown": 0, "warning_raid": 0})
+	if qualified:
+		if str(tide.phase) == "idle" and int(tide.cooldown) > 0 and int(tide.get("discharged_raid", -1)) != int(raid.number):
+			tide.cooldown = int(tide.cooldown) - 1
+	elif str(tide.phase) == "warned":
+		tide.phase = "idle"
 	state.raid = {}
+	state.revision = int(state.revision) + 1
+
+
+static func tide_warning(state: Dictionary) -> bool:
+	var tide: Dictionary = state.get_or_add("tide", {"phase": "idle", "cooldown": 0, "warning_raid": 0})
+	var raid: Dictionary = state.raid
+	if raid.is_empty() or str(tide.phase) != "idle" or int(tide.cooldown) > 0 \
+			or (state.get("seals", {}) as Dictionary).has("strata") \
+			or int(state.power) < int(GameDB.entity_db.get("tide", {}).get("warning_power", 90)):
+		return false
+	tide.phase = "warned"
+	tide.warning_raid = int(raid.number)
+	state.revision = int(state.revision) + 1
+	return true
+
+
+static func tide_ready(state: Dictionary) -> bool:
+	var tide: Dictionary = state.get("tide", {})
+	if str(tide.get("phase", "")) != "armed":
+		return false
+	if int(state.power) < int(GameDB.entity_db.get("tide", {}).get("cancel_power", 85)):
+		tide.phase = "idle"
+		state.revision = int(state.revision) + 1
+		return false
+	return float(state.raid.get("grace", 0.0)) <= 0.0
+
+
+static func tide_discharge(state: Dictionary) -> void:
+	var tide: Dictionary = state.get("tide", {})
+	if str(tide.get("phase", "")) != "armed":
+		return
+	tide.phase = "idle"
+	tide.cooldown = int(GameDB.entity_db.get("tide", {}).get("cooldown_raids", 3))
+	tide.discharged_raid = int(state.raid_number)
 	state.revision = int(state.revision) + 1
 
 
@@ -152,6 +220,22 @@ static func death_batch(state: Dictionary, deaths: Array[Dictionary]) -> void:
 		_apply(state, int(death.gain), "death", int(death.depth))
 	if granted > 0:
 		raid.death_gain = int(raid.get("death_gain", 0)) + granted
+
+
+static func record_mine_kill(state: Dictionary, depth: int) -> bool:
+	var raid: Dictionary = state.raid
+	if raid.is_empty() or depth < 1:
+		return false
+	var cfg: Dictionary = GameDB.entity_db
+	var kills_per_power := int(cfg.kills_per_power)
+	var kills := int(raid.get("ordinary_kills", 0))
+	if kills >= kills_per_power * int(cfg.raid_kill_power_cap):
+		return false
+	kills += 1
+	raid.ordinary_kills = kills
+	if kills % kills_per_power != 0 or int(state.power) >= MAX_POWER:
+		return false
+	return _apply(state, 1, "mine_kills", depth) > 0
 
 
 static func refund(state: Dictionary, recorded_gain: int, depth: int) -> int:

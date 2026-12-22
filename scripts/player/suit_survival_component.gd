@@ -68,6 +68,64 @@ var is_dead: bool = false
 var suffocation_timer: float = 0.0
 var _was_suffocating: bool = false
 # На базе (current_level == 0) скафандр не тратит O2 и не задыхается даже без баллона.
+var suit_ranks: Dictionary = {}
+var suit_owned: Dictionary = {}
+var suit_lost: Dictionary = {}
+var suit_revision: int = 0
+
+func apply_network_suit_state(state: Dictionary) -> void:
+	suit_revision = state["suit_revision"]
+	suit_ranks = state["suit_ranks"].duplicate(true)
+	suit_owned = state["suit_owned"].duplicate(true)
+	suit_equipped = state["suit_equipped"].duplicate(true)
+	suit_lost = state["suit_lost"].duplicate(true)
+	stats_changed.emit()
+var suit_equipped: Dictionary = {}
+var suit_plate_used: bool = false
+var _seal_elapsed: float = 0.0
+
+func suit_rank(id: String) -> int:
+	return clampi(int(suit_ranks.get(id, 0)), 0, 4)
+
+func suit_rank_total() -> int:
+	var total := 0
+	for id: String in GameDB.suit_db.get("branches", {}):
+		total += suit_rank(id)
+	return total
+
+func suit_bonus(id: String) -> float:
+	var values: Array = GameDB.suit_db.get("branches", {}).get(id, {}).get("values", [])
+	var rank := suit_rank(id)
+	return float(values[rank - 1]) if rank > 0 and rank <= values.size() else 0.0
+
+func suit_module(id: String, stat: String, fallback: float) -> float:
+	var module: Dictionary = GameDB.suit_db.get("modules", {}).get(id, {})
+	var slot: String = module.get("slot", "")
+	if slot.is_empty() or suit_equipped.get(slot, "") != id or not suit_owned.has(id):
+		return fallback
+	return float(module.get("effects", {}).get(stat, fallback))
+
+func suit_module_mass() -> float:
+	var total := 0.0
+	for id: String in GameDB.suit_db.get("modules", {}):
+		total += suit_module(id, "mass", 0.0)
+	return total
+
+func _tick_suit_seal(delta: float) -> void:
+	var interval := suit_module("chest_sealant", "seconds", 0.0)
+	if interval <= 0.0 or safe_zone or breaches <= 0 or inventory == null:
+		_seal_elapsed = 0.0
+		return
+	_seal_elapsed = minf(_seal_elapsed + delta, interval)
+	if _seal_elapsed < interval:
+		return
+	for i in range(inventory.get_backpack_capacity()):
+		var item := inventory.get_slot("backpack", i).get("item") as ItemData
+		if item != null and item.id == "patch_kit" and inventory.consume_from_slot("backpack", i):
+			patch_breach()
+			_seal_elapsed = 0.0
+			break
+
 var safe_zone: bool = false
 
 var env_kind: int = EnvKind.BASE_HUB
@@ -159,11 +217,13 @@ func set_environment(kind: int, drain_mult: float, breach_rate: float = 0.0) -> 
 	env_o2_drain_mult = maxf(drain_mult, 0.0)
 	env_breach_chance_per_sec = maxf(breach_rate, 0.0)
 	safe_zone = (kind == EnvKind.BASE_HUB)
+	if safe_zone:
+		suit_plate_used = false
 	environment_changed.emit(env_kind, env_o2_drain_mult)
 
 
 func add_spore_contamination(amount: float) -> void:
-	var next_val: float = clampf(spore_contamination + amount, 0.0, 1.0)
+	var next_val: float = clampf(spore_contamination + amount * suit_module("helmet_filter", "spores", 1.0), 0.0, 1.0)
 	if not is_equal_approx(next_val, spore_contamination):
 		spore_contamination = next_val
 		contamination_changed.emit(spore_contamination)
@@ -189,6 +249,7 @@ func _process(delta: float) -> void:
 	var buffs_updated: bool = _tick_buffs(delta)
 	if not safe_zone and not patch_seconds_left.is_empty():
 		_tick_patches(delta)
+	_tick_suit_seal(delta)
 	_update_stamina(delta)
 
 	if safe_zone:
@@ -384,14 +445,14 @@ func restore_suffocation_timer(elapsed: float) -> void:
 	_was_suffocating = oxygen <= 0.0 and (suffocation_timer > 0.0 or has_buff("coagulant"))
 
 
-func take_suit_hit(integrity_damage: float, add_breach: bool = true) -> void:
+func take_suit_hit(integrity_damage: float, add_breach: bool = true, damage_mult: float = 1.0) -> void:
 	if integrity_damage > 0:
 		talent_hit.emit()
 	if is_dead:
 		return
 
 	var integrity_before := integrity
-	integrity = maxf(integrity - integrity_damage, 0.0)
+	integrity = maxf(integrity - integrity_damage * damage_mult * (1.0 - suit_bonus("armor")), 0.0)
 	_announce_hurt_noise()
 
 	# Износ экипированных канистр и рюкзака при ударах монстров / лавы
@@ -402,6 +463,10 @@ func take_suit_hit(integrity_damage: float, add_breach: bool = true) -> void:
 		inventory.damage_item_durability("backpack_equip", 0, gear_wear)
 
 	var new_breach: bool = false
+	if add_breach and can_add_breach():
+		if integrity_damage > 0.0 and not suit_plate_used and suit_module("chest_plate", "mass", 0.0) > 0.0:
+			suit_plate_used = true
+			add_breach = false
 	if add_breach and can_add_breach():
 		breaches += 1
 		new_breach = true
@@ -495,12 +560,19 @@ func seal_all_breaches() -> void:
 	stats_changed.emit()
 
 
-func repair_suit_step() -> void:
-	var heal_amount: float = max_integrity * CraftRecipes.get_suit_repair_ratio_per_step()
+func repair_suit_step(steps: int = 1) -> void:
+	var heal_amount: float = max_integrity * CraftRecipes.get_suit_repair_ratio_per_step() * steps
 	integrity = minf(integrity + heal_amount, max_integrity)
 	if integrity > 0.0:
 		zero_integrity_elapsed = 0.0
 	stats_changed.emit()
+
+
+func repair_suit_at_station(steps: int) -> void:
+	if steps <= 0:
+		return
+	repair_suit_step(steps)
+	seal_all_breaches()
 
 
 func refill_oxygen(amount: float) -> float:
@@ -530,6 +602,8 @@ func recharge_battery(amount: float) -> float:
 		if inventory.battery_slot.item:
 			var ch: float = inventory.battery_slot.meta.get("charge", 0.0)
 			inventory.battery_slot.meta["charge"] = minf(ch + used, inventory.battery_slot.meta.get("max_charge", 100.0))
+			# Зарядка — не расход: история для прогноза таймера начинается заново.
+			inventory.reset_battery_drain_history()
 			inventory.inventory_changed.emit()
 		battery = minf(battery + used, bf.y)
 		stats_changed.emit()
@@ -614,11 +688,28 @@ func _tick_buffs(delta: float) -> bool:
 	return changed
 
 
-func _compute_o2_drain(delta: float) -> float:
+# Расход O2 в секунду при текущих условиях. Нужен HUD для прогноза таймера:
+# запрашивает через _compute_o2_drain без побочного списания батареи ресайклером.
+func get_o2_drain_per_second() -> float:
+	return _compute_o2_drain(1.0, false)
+
+
+func _compute_o2_drain(delta: float, consume_recycler: bool = true) -> float:
 	var scfg: Dictionary = _surv_cfg()
 	var drain: float = float(scfg.get("base_o2_drain", BASE_O2_DRAIN)) * env_o2_drain_mult
 	var breach_leak: float = float(scfg.get("breach_o2_leak", BREACH_O2_LEAK))
-	drain += breaches * breach_leak
+	var o2_mult := suit_module("back_recycler", "oxygen", 1.0)
+	if drain > 0.0 and o2_mult < 1.0:
+		var recycler_ready: bool = false
+		if consume_recycler:
+			recycler_ready = consume_battery(suit_module("back_recycler", "battery", 0.0) * delta)
+		else:
+			# Прогноз не должен списывать заряд: проверяем только наличие питания.
+			recycler_ready = inventory != null and inventory.battery_slot.get("item") != null \
+				and float((inventory.battery_slot.get("meta", {}) as Dictionary).get("charge", 0.0)) > 0.0
+		if recycler_ready:
+			drain *= o2_mult
+	drain += breaches * breach_leak * (1.0 - suit_bonus("seal"))
 
 	var thr: float = float(scfg.get("food_water_penalty_threshold", FOOD_WATER_PENALTY_THRESHOLD))
 	if food < thr or water < thr:

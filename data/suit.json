@@ -1,0 +1,171 @@
+{
+	"branches": {
+		"armor": {
+			"label": "Обшивка",
+			"values": [
+				0.04,
+				0.08,
+				0.12,
+				0.16
+			]
+		},
+		"seal": {
+			"label": "Герметика",
+			"values": [
+				0.08,
+				0.16,
+				0.24,
+				0.32
+			]
+		},
+		"thermal": {
+			"label": "Термозащита",
+			"values": [
+				0.06,
+				0.12,
+				0.18,
+				0.24
+			]
+		},
+		"frame": {
+			"label": "Каркас",
+			"values": [
+				0.5,
+				1,
+				1.5,
+				2
+			]
+		}
+	},
+	"prices": [
+		{
+			"ore_korit": 5,
+			"ore_vyaznik": 3
+		},
+		{
+			"ore_valf": 6,
+			"ore_lumit": 4
+		},
+		{
+			"ore_piroklast": 8,
+			"ore_aurit": 3,
+			"mite_chitin": 2
+		},
+		{
+			"ore_kriolit": 10,
+			"ore_aurit": 5,
+			"bat_echo_gland": 1
+		}
+	],
+	"slots": {
+		"chest": 0,
+		"helmet": 2,
+		"back": 4,
+		"legs": 6
+	},
+	"modules": {
+		"helmet_wide": {
+			"slot": "helmet",
+			"label": "Широкий отражатель",
+			"description": "Ближняя подсветка до 3 м, расход фонаря +15%",
+			"cost": {
+				"ore_lumit": 4,
+				"ore_korit": 3
+			},
+			"effects": {
+				"range": 3,
+				"battery": 1.15
+			}
+		},
+		"helmet_filter": {
+			"slot": "helmet",
+			"label": "Токсин-фильтр",
+			"description": "Накопление спор −50%, +1 кг",
+			"cost": {
+				"ore_vyaznik": 4,
+				"mite_venom": 1
+			},
+			"effects": {
+				"spores": 0.5,
+				"mass": 1
+			}
+		},
+		"chest_sealant": {
+			"slot": "chest",
+			"label": "Автогерметик",
+			"description": "Одна заплатка на пробоину через 8 с",
+			"cost": {
+				"ore_vyaznik": 5,
+				"ore_korit": 3,
+				"mite_chitin": 1
+			},
+			"effects": {
+				"seconds": 8
+			}
+		},
+		"chest_plate": {
+			"slot": "chest",
+			"label": "Хитиновая пластина",
+			"description": "Отменяет первый пробой от попадания, +2 кг",
+			"cost": {
+				"mite_chitin": 3,
+				"ore_korit": 4
+			},
+			"effects": {
+				"mass": 2
+			}
+		},
+		"back_recycler": {
+			"slot": "back",
+			"label": "Рециркулятор",
+			"description": "Дыхание −10%, расход 0,03 заряда/с",
+			"cost": {
+				"ore_lumit": 6,
+				"bat_wing": 2
+			},
+			"effects": {
+				"oxygen": 0.9,
+				"battery": 0.03
+			}
+		},
+		"back_harness": {
+			"slot": "back",
+			"label": "Грузовая рама",
+			"description": "+3 кг к лимиту, радиус шума ×1,15",
+			"cost": {
+				"ore_korit": 6,
+				"ore_valf": 4
+			},
+			"effects": {
+				"carry": 3,
+				"noise": 1.15
+			}
+		},
+		"legs_soft": {
+			"slot": "legs",
+			"label": "Мягкие подошвы",
+			"description": "Радиус шума ×0,80, спринт −5%",
+			"cost": {
+				"bat_wing": 3,
+				"ore_vyaznik": 4
+			},
+			"effects": {
+				"noise": 0.8,
+				"sprint": 0.95
+			}
+		},
+		"legs_thermal": {
+			"slot": "legs",
+			"label": "Жаропрочные накладки",
+			"description": "Урон от лавы −15%, +1,5 кг",
+			"cost": {
+				"ore_piroklast": 5,
+				"mite_chitin": 2
+			},
+			"effects": {
+				"lava": 0.85,
+				"mass": 1
+			}
+		}
+	}
+}

@@ -9,6 +9,7 @@ signal slot_unhovered()
 signal slot_context_requested(context: Dictionary, screen_pos: Vector2)
 
 var current_corpse: Node = null
+var recover_lost_module: Callable
 var _player_inventory: InventoryComponent = null
 var _fixed_slot_uis: Array[InventorySlotUI] = []
 var _bp_slot_uis: Array[InventorySlotUI] = []
@@ -258,6 +259,8 @@ func _rebuild_backpack_grid(force: bool = false) -> void:
 	var cap: int = 0
 	if current_corpse != null and is_instance_valid(current_corpse) and current_corpse.has_method("get_zombie_backpack_capacity"):
 		cap = int(current_corpse.call("get_zombie_backpack_capacity"))
+	if current_corpse != null and is_instance_valid(current_corpse):
+		cap = maxi(cap, current_corpse.get_loot_slot_count() - PlayerZombie.SLOT_BP_START)
 	if not force and cap == _last_bp_cap:
 		return
 	_last_bp_cap = cap
@@ -326,6 +329,11 @@ func take_single_slot(slot_idx: int) -> void:
 		return
 	var count: int = int(sd.get("count", 1))
 	var meta: Dictionary = (sd.get("meta", {}) as Dictionary).duplicate(true)
+	if meta.has("suit_loss_token"):
+		if recover_lost_module.is_valid():
+			recover_lost_module.call(current_corpse, slot_idx)
+		refresh()
+		return
 
 	# 1. Рюкзак: упаковываем всё содержимое внутрь и сразу надеваем, если слот пуст.
 	if slot_idx == PlayerZombie.SLOT_BACKPACK_EQUIP:
@@ -383,7 +391,8 @@ func _packed_backpack_meta(meta: Dictionary) -> Dictionary:
 	var out: Dictionary = meta.duplicate(true)
 	var inner: Array = []
 	if current_corpse != null and is_instance_valid(current_corpse):
-		for i in range(PlayerZombie.SLOT_BP_START, current_corpse.get_loot_slot_count()):
+		var capacity := int(current_corpse.get_zombie_backpack_capacity())
+		for i in range(PlayerZombie.SLOT_BP_START, mini(current_corpse.get_loot_slot_count(), PlayerZombie.SLOT_BP_START + capacity)):
 			var sd: Dictionary = current_corpse.get_loot_slot(i)
 			if sd.get("item") != null:
 				inner.append({
@@ -400,7 +409,8 @@ func _packed_backpack_meta(meta: Dictionary) -> Dictionary:
 func _clear_corpse_backpack_slots() -> void:
 	if current_corpse == null or not is_instance_valid(current_corpse):
 		return
-	for i in range(PlayerZombie.SLOT_BP_START, current_corpse.get_loot_slot_count()):
+	var capacity := int(current_corpse.get_zombie_backpack_capacity())
+	for i in range(PlayerZombie.SLOT_BP_START, mini(current_corpse.get_loot_slot_count(), PlayerZombie.SLOT_BP_START + capacity)):
 		if current_corpse.get_loot_slot(i).get("item") != null:
 			current_corpse.set_loot_slot(i, _empty_slot())
 

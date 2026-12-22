@@ -361,6 +361,16 @@ func set_held_item(item: ItemData, lit: bool = false, burn_left: float = -1.0) -
 		FlareVisual.apply_state(_held_flare_rig, lit, false, burn_left, 8.0)
 
 
+func set_held_flare_upgrade(tier: int) -> void:
+	if _held_flare_rig.is_empty() or int(_held_flare_rig.get("upgrade_tier", -1)) == tier:
+		return
+	var light := _held_flare_rig.get("light") as OmniLight3D
+	if light != null:
+		light.omni_range = FlareVisual.LIGHT_RANGE * ProgressionManager.flare_multiplier("light_range", tier)
+		_held_flare_rig["base_energy"] = 2.4 * ProgressionManager.flare_multiplier("light_energy", tier)
+		_held_flare_rig["upgrade_tier"] = tier
+
+
 func _cache_held_bounds() -> void:
 	_has_held_bounds = false
 	var inverse: Transform3D = _held_item_node.global_transform.affine_inverse()

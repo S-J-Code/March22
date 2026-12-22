@@ -1,5 +1,7 @@
 extends RefCounted
 
+const THREAT_NOISE_SECONDS: float = 12.0
+
 var _clock: float = 0.0
 var _window: float = 0.0
 var _last_loud: float = -INF
@@ -8,6 +10,24 @@ var _boring: Dictionary = {}
 var _episode: Dictionary = {}
 var _cut: Vector3 = Vector3.INF
 var _cut_at: float = -INF
+var _threat_noise_at: float = -INF
+var _threat_noise_position: Vector3 = Vector3.INF
+var _threat_noise_depth: int = 0
+
+
+func clear_wall_reply() -> void:
+	_boring.clear()
+	_episode.clear()
+	_cut = Vector3.INF
+	_cut_at = -INF
+
+
+func threat_noise_position(depth: int) -> Vector3:
+	return _threat_noise_position if depth == _threat_noise_depth else Vector3.INF
+
+
+func has_recent_threat_noise(depth: int) -> bool:
+	return depth == _threat_noise_depth and _clock - _threat_noise_at <= THREAT_NOISE_SECONDS
 
 
 func cut(position: Vector3) -> void:
@@ -15,12 +35,16 @@ func cut(position: Vector3) -> void:
 	_cut_at = _clock
 
 
-func hear(position: Vector3, noise: String, multiplier: float, peer: int) -> void:
+func hear(position: Vector3, noise: String, multiplier: float, peer: int, depth: int = 1) -> void:
 	var rules: Dictionary = GameDB.entity_db.get("attention", {})
 	var weights: Dictionary = rules.get("noise", {})
 	var amount := float(weights.get(noise, 0.0)) * multiplier
 	if amount <= 0.0:
 		return
+	if noise in ["drill_rock", "drill_ore", "pickaxe_hit", "laser", "dynamite"]:
+		_threat_noise_at = _clock
+		_threat_noise_position = position
+		_threat_noise_depth = depth
 	peer = maxi(1, peer)
 	_peaks[peer] = maxf(amount, float(_peaks.get(peer, 0.0)))
 	if noise != "step_walk":
@@ -105,4 +129,6 @@ func _tick_reply(main, raid: Dictionary) -> void:
 		main._emit_entity_episode("ent_backfill_stop", position)
 		_episode.clear()
 	elif age >= float(cfg.gravel_delay) + float(cfg.gravel_seconds):
+		if main._entity_can_show_reply(position, float(cfg.witness_radius)):
+			main._try_entity_reply_fill(position)
 		_episode.clear()

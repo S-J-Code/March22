@@ -13,6 +13,9 @@ var _mandible_l: Node3D
 var _mandible_r: Node3D
 var _legs: Array[Dictionary] = []
 
+var _leap_damage_mult: float = 1.25
+var _leap_breach_bonus: float = 0.12
+
 var _walk_t: float = 0.0
 var _idle_t: float = 0.0
 var _mandible_open: float = 0.0
@@ -572,6 +575,21 @@ func _get_target_velocity(target: Node3D) -> Vector3:
 	return Vector3.ZERO
 
 
+func _apply_species_db_config(config: Dictionary) -> void:
+	_leap_damage_mult = float(config.get("leap_damage_mult", 1.25))
+	_leap_breach_bonus = float(config.get("leap_breach_bonus", 0.12))
+
+
+func _leap_integrity_damage() -> float:
+	var melee := attack as MeleeAttackComponent
+	return melee.integrity_damage * _leap_damage_mult if melee != null else 9.0
+
+
+func _leap_breach_chance() -> float:
+	var melee := attack as MeleeAttackComponent
+	return minf(melee.breach_chance + _leap_breach_bonus, 0.85) if melee != null else 0.35
+
+
 func _try_leap_bite(target: Node3D, radius: float) -> bool:
 	if _leap_hit_done or target == null or not is_instance_valid(target):
 		return false
@@ -582,13 +600,11 @@ func _try_leap_bite(target: Node3D, radius: float) -> bool:
 	if flat_dist > radius:
 		return false
 
-	var dmg: float = 9.0
-	var breach_ch: float = 0.35
+	var dmg: float = _leap_integrity_damage()
+	var breach_ch: float = _leap_breach_chance()
 	var kb: float = 3.5
 	if attack is MeleeAttackComponent:
 		var m := attack as MeleeAttackComponent
-		dmg = m.integrity_damage * 1.25
-		breach_ch = minf(m.breach_chance + 0.12, 0.85)
 		kb = maxf(m.knockback_force, 3.0)
 
 	var local_player: PlayerController = target as PlayerController

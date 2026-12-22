@@ -1,5 +1,25 @@
 {
 	"items": {
+		"suit_module_helmet_wide": {"display_name": "Широкий отражатель", "short_description": "Ближняя подсветка до 3 м, расход фонаря +15%", "item_type": "GENERIC", "short_label": "MOD", "icon_color": "#64c9ed", "max_stack": 1, "weight": 0.0},
+		"suit_module_helmet_filter": {"display_name": "Токсин-фильтр", "short_description": "Накопление спор −50%, +1 кг", "item_type": "GENERIC", "short_label": "MOD", "icon_color": "#64c9ed", "max_stack": 1, "weight": 0.0},
+		"suit_module_chest_sealant": {"display_name": "Автогерметик", "short_description": "Одна заплатка на пробоину через 8 с", "item_type": "GENERIC", "short_label": "MOD", "icon_color": "#64c9ed", "max_stack": 1, "weight": 0.0},
+		"suit_module_chest_plate": {"display_name": "Хитиновая пластина", "short_description": "Отменяет первый пробой от попадания, +2 кг", "item_type": "GENERIC", "short_label": "MOD", "icon_color": "#64c9ed", "max_stack": 1, "weight": 0.0},
+		"suit_module_back_recycler": {"display_name": "Рециркулятор", "short_description": "Дыхание −10%, расход 0,03 заряда/с", "item_type": "GENERIC", "short_label": "MOD", "icon_color": "#64c9ed", "max_stack": 1, "weight": 0.0},
+		"suit_module_back_harness": {"display_name": "Грузовая рама", "short_description": "+3 кг к лимиту, радиус шума ×1,15", "item_type": "GENERIC", "short_label": "MOD", "icon_color": "#64c9ed", "max_stack": 1, "weight": 0.0},
+		"suit_module_legs_soft": {"display_name": "Мягкие подошвы", "short_description": "Радиус шума ×0,80, спринт −5%", "item_type": "GENERIC", "short_label": "MOD", "icon_color": "#64c9ed", "max_stack": 1, "weight": 0.0},
+		"suit_module_legs_thermal": {"display_name": "Жаропрочные накладки", "short_description": "Урон от лавы −15%, +1,5 кг", "item_type": "GENERIC", "short_label": "MOD", "icon_color": "#64c9ed", "max_stack": 1, "weight": 0.0},
+		"entity_cargo": {
+			"can_drop": true,
+			"display_name": "Груз Узла",
+			"item_type": "GENERIC",
+			"icon_color": "#b39965",
+			"max_stack": 1.0,
+			"short_label": "УЗ",
+			"short_description": "Образец в переносной раме.",
+			"detailed_description": "Горит в печи «Кокона». Во время переноски выдаёт лишний шаг.",
+			"usage_hint": "Доставьте к алтарю на обратной стороне «Кокона».",
+			"weight": 6.0
+		},
 		"backpack_basic": {
 			"can_drop": true,
 			"detailed_description": "Стандартный шахтёрский рюкзак на 5 ячеек. Расширяется на верстаке базы.",
@@ -20,8 +40,8 @@
 			"display_name": "Экзорама",
 			"icon_color": "#5a7a9a",
 			"item_type": "BACKPACK",
-			"max_capacity": 27.0,
-			"max_charge": 27.0,
+			"max_capacity": 18.0,
+			"max_charge": 18.0,
 			"max_stack": 1.0,
 			"short_description": "Вместительный рюкзак на 27 ячеек ценой веса.",
 			"short_label": "EXO",
@@ -34,8 +54,8 @@
 			"display_name": "Грузовой экзо-ранец",
 			"icon_color": "#5a7a9a",
 			"item_type": "BACKPACK",
-			"max_capacity": 15.0,
-			"max_charge": 15.0,
+			"max_capacity": 12.0,
+			"max_charge": 12.0,
 			"max_stack": 1.0,
 			"short_description": "Вместительный рюкзак на 15 ячеек ценой веса.",
 			"short_label": "HVB",
@@ -48,8 +68,8 @@
 			"display_name": "Экспедиционный рюкзак",
 			"icon_color": "#4d7560",
 			"item_type": "BACKPACK",
-			"max_capacity": 10.0,
-			"max_charge": 10.0,
+			"max_capacity": 8.0,
+			"max_charge": 8.0,
 			"max_stack": 1.0,
 			"short_description": "Усиленный рюкзак на 10 ячеек.",
 			"short_label": "TAC",
@@ -172,7 +192,7 @@
 			"short_description": "Струя пламени на 5.5 м: жжёт врагов и поджигает их.",
 			"short_label": "FLM",
 			"usage_hint": "Удерживайте ЛКМ для струи огня, R — заправка Вязником.",
-			"weight": 2.2
+			"weight": 5.2
 		},
 		"flare": {
 			"can_drop": true,
@@ -186,7 +206,7 @@
 			"short_description": "Химическая сигнальная шашка.",
 			"short_label": "FLR",
 			"usage_hint": "Выберите в хотбаре и нажмите ЛКМ для броска.",
-			"weight": 0.06
+			"weight": 0.08
 		},
 		"injector_adrenaline": {
 			"can_drop": true,
@@ -312,7 +332,7 @@
 			"short_description": "Многоразовый баллон сжатого кислорода.",
 			"short_label": "O2",
 			"usage_hint": "Перетащите в слот костюма или нажмите ЛКМ из хотбара для быстрой замены.",
-			"weight": 1.2
+			"weight": 2.25
 		},
 		"ore_canister": {
 			"can_drop": true,
@@ -421,7 +441,7 @@
 			"short_description": "Ёмкость для спрессованной пустой породы.",
 			"short_label": "SLG",
 			"usage_hint": "Зажмите V / СКМ, чтобы выплевывать раскалённый шлак.",
-			"weight": 2.0
+			"weight": 2.5
 		},
 		"tool_drill": {
 			"can_drop": true,
@@ -435,7 +455,7 @@
 			"short_description": "Шахтёрский пылесос-дезинтегратор.",
 			"short_label": "BUR",
 			"usage_hint": "Удерживайте ЛКМ для бурения, V / СКМ — для сброса шлака.",
-			"weight": 2.5
+			"weight": 3.0
 		},
 		"torn_cloth": {
 			"can_drop": true,

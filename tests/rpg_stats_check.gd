@@ -410,9 +410,13 @@ func _ui_checks() -> void:
 	ck(win.talent_panel.cards.size() == 3, "три ветки талантов")
 	ck(str(win._weight_lbl.text).contains("Вес:"), "полоска веса подписана (%s)" % str(win._weight_lbl.text))
 	ck(str(win._weight_lbl.text).contains("Норма"), "стартовый вес — Норма")
-	ck(str(win._sta_lbl.text).contains("Энергия бега"), "строка энергии бега заполнена")
+	ck(str((win._suit_row["value"] as Label).text).contains("/"), "строка состояния костюма заполнена значением через / (%s)" % str((win._suit_row["value"] as Label).text))
+	ck(str((win._breach_row["value"] as Label).text) == "0 / %d" % _surv.get_breach_limit(), "строка пробоин показывает 0 / лимит (%s)" % str((win._breach_row["value"] as Label).text))
+	ck(str((win._food_row["title"] as Label).text) == "Еда" and str((win._water_row["title"] as Label).text) == "Вода", "строки еды и воды подписаны")
+	ck(is_equal_approx((win._suit_row["bar"] as ProgressBar).value, _surv.integrity), "прогрессбар костюма синхронизирован")
+	ck(is_equal_approx((win._food_row["bar"] as ProgressBar).value, _surv.food), "прогрессбар еды синхронизирован")
+	ck(is_equal_approx((win._water_row["bar"] as ProgressBar).value, _surv.water), "прогрессбар воды синхронизирован")
 	ck(str(win.talent_panel.status.text).contains("XP"), "строка опыта заполнена (%s)" % str(win.talent_panel.status.text))
-	ck(str(win._int_lbl.text).contains("Костюм"), "строка состояния костюма заполнена (%s)" % str(win._int_lbl.text))
 
 	# Перегруз делает строку веса красной и добавляет дебафф на верхнюю панель
 	_inv.ore_canister_slot.meta.total = 100.0

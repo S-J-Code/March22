@@ -17,7 +17,7 @@ func send_snapshot(main, peer_id: int) -> void:
 			var flare: FlareEntity = node as FlareEntity
 			if flare.net_id <= 0:
 				continue
-			props.append({"net_id": flare.net_id, "kind": "flare", "position": flare.global_position, "rotation": flare.global_rotation, "velocity": flare.linear_velocity, "burn_left": flare._time_left, "lit": flare.is_burning})
+			props.append({"net_id": flare.net_id, "kind": "flare", "position": flare.global_position, "rotation": flare.global_rotation, "velocity": flare.linear_velocity, "burn_left": flare._time_left, "lit": flare.is_burning, "flare_upgrade": flare.upgrade_tier})
 	for node in main.get_tree().get_nodes_in_group("dynamite_entities"):
 		if node is DynamiteEntity and is_instance_valid(node):
 			var dynamite: DynamiteEntity = node as DynamiteEntity
@@ -80,6 +80,7 @@ func spawn_prop(main, prop: Dictionary) -> void:
 		return
 	if kind == "flare":
 		var flare := FlareEntity.new()
+		flare.upgrade_tier = clampi(int(prop.get("flare_upgrade", 0)), 0, ProgressionManager.MAX_FLARE_UPGRADES)
 		flare.net_id = int(prop.get("net_id", 0))
 		flare.start_lit = bool(prop.get("lit", true))
 		flare.start_burn_left = float(prop.get("burn_left", -1.0))

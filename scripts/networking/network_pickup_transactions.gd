@@ -35,6 +35,8 @@ func handle_drop_requested(main, peer_id: int, item_id: String, count: int, meta
 		Net.complete_drop_request(peer_id, request_id, false)
 		return
 	main.world_manager.spawn_pickup(item, count, pos, velocity, meta)
+	if item_id == "entity_cargo":
+		main._track_entity_cargo_owner(meta, 0)
 	Net.complete_drop_request(peer_id, request_id, true)
 
 
@@ -115,6 +117,8 @@ func handle_pickup_commit(main, peer_id: int, request_id: int, accepted_count: i
 	var accepted: int = clampi(accepted_count, 0, int(offer.get("offered_count", 0)))
 	if accepted <= 0:
 		return
+	if pickup.item_data != null and pickup.item_data.id == "entity_cargo":
+		main._track_entity_cargo_owner(pickup.meta_data, peer_id)
 	pickup.count -= accepted
 	if pickup.count <= 0:
 		pickup.queue_free()

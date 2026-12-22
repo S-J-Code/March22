@@ -36,6 +36,7 @@ var _rng := RandomNumberGenerator.new()
 var _rock_mat: StandardMaterial3D
 var _was_in_air: bool = false
 var _fall_apex_y: float = 0.0
+var _weather_sync_elapsed: float = 0.0
 
 
 # Чистая математика удара: тестируется без сцены.
@@ -74,7 +75,7 @@ func get_spawn_position() -> Vector3:
 
 # Каждый физический кадр: чанки/коллайдеры идут за игроком даже при падении
 # в глубокий Рубец, а перепад высот отрыва превращается в урон костюму.
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	if player == null or not is_instance_valid(player):
 		return
 	if chunk_manager != null:
@@ -85,6 +86,12 @@ func _physics_process(_delta: float) -> void:
 		# Респаун телепортирует игрока: старый пик падения больше не актуален.
 		_was_in_air = false
 		return
+
+	# WeatherManager interpolates these values continuously, not just on state changes.
+	_weather_sync_elapsed += delta
+	if _weather_sync_elapsed >= 0.25:
+		_weather_sync_elapsed = fmod(_weather_sync_elapsed, 0.25)
+		_sync_weather_survival()
 
 	var on_floor: bool = player.is_on_floor()
 	if on_floor:
@@ -160,7 +167,6 @@ func _build_weather() -> void:
 	add_child(weather_manager)
 	weather_manager.configure(resonance, sun, _find_atmosphere(), player,
 		chunk_manager.params if chunk_manager != null else null, self)
-	weather_manager.weather_changed.connect(_on_weather_changed)
 
 
 func _find_atmosphere() -> Node:
@@ -170,11 +176,16 @@ func _find_atmosphere() -> Node:
 	return tree.get_first_node_in_group("atmosphere_controller")
 
 
-func _on_weather_changed(_state: String) -> void:
+func _sync_weather_survival() -> void:
 	if player == null or not is_instance_valid(player) or player.survival == null or weather_manager == null:
 		return
-	player.survival.set_environment(SuitSurvivalComponent.EnvKind.SURFACE,
-		0.6 * weather_manager.get_o2_mult(), weather_manager.get_breach_rate())
+	var survival := player.survival
+	var o2_mult := 0.6 * weather_manager.get_o2_mult()
+	var breach_rate := weather_manager.get_breach_rate()
+	if survival.env_kind != SuitSurvivalComponent.EnvKind.SURFACE \
+			or not is_equal_approx(survival.env_o2_drain_mult, o2_mult) \
+			or not is_equal_approx(survival.env_breach_chance_per_sec, breach_rate):
+		survival.set_environment(SuitSurvivalComponent.EnvKind.SURFACE, o2_mult, breach_rate)
 
 
 # Погодный контроллер держит «Дыхание» Сущности в шейдере всех чанков.

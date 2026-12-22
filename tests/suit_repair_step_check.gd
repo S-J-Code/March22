@@ -116,6 +116,9 @@ func _check_workbench_payment(suit: SuitSurvivalComponent) -> void:
 	var inventory := InventoryComponent.new()
 	var workbench := WorkbenchWindowUI.new()
 	add_child(workbench)
+	var station := BaseStationsImpl.SuitBenchStation.new()
+	add_child(station)
+	workbench._station = station
 	workbench._inv = inventory
 	workbench._survival = suit
 	suit.breaches = 2
@@ -137,4 +140,24 @@ func _check_workbench_payment(suit: SuitSurvivalComponent) -> void:
 	_check(is_equal_approx(suit.integrity, 31.25), "Верстак выполняет один шаг за оплату")
 	for ingredient in CraftRecipes.get_suit_repair_ingredients():
 		_check(inventory.count_item_id(ingredient.item_id) == 0, "Ресурс списан: %s" % ingredient.item_id)
+
+	suit.integrity = 0.0
+	suit.breaches = 2
+	suit.patch_breach()
+	for ingredient in CraftRecipes.get_suit_repair_batch(2):
+		inventory.add_item(GameDB.make_item_data(ingredient.item_id), ingredient.count)
+	var needed := workbench._suit_repair_steps_needed()
+	_check(needed == 4 and workbench._affordable_suit_repair_steps(needed) == 2, "Доступно два шага из четырёх")
+	workbench._on_repair_suit(4)
+	_check(is_zero_approx(suit.integrity) and suit.breaches == 1, "Отказ в полном ремонте сохраняет состояние")
+	workbench._on_repair_suit(2)
+	_check(is_equal_approx(suit.integrity, 62.5), "Частичный ремонт покупает два шага")
+	_check(suit.breaches == 0 and suit.patch_seconds_left.is_empty(), "Оплаченный ремонт герметизирует костюм")
+	suit.integrity = 0.0
+	for ingredient in CraftRecipes.get_suit_repair_batch(4):
+		inventory.add_item(GameDB.make_item_data(ingredient.item_id), ingredient.count)
+	workbench._on_repair_suit(4)
+	_check(is_equal_approx(suit.integrity, suit.max_integrity), "Одна операция восстанавливает полную прочность")
+	_check(CraftRecipes.suit_repair_steps_from_operation({"repair_steps": 5}) == 0, "Лишние шаги отклоняются")
+	_check(CraftRecipes.suit_repair_steps_from_operation({}) == 1, "Старая транзакция означает один шаг")
 	inventory.free()

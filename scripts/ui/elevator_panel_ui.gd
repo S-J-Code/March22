@@ -7,6 +7,8 @@ var is_in_mine: bool = false
 
 var _lvl_label: Label
 var _depth_label: Label
+var _entity_forecast: Label
+var _finale_btn: Button
 var _up_btn: Button
 var _down_btn: Button
 var _action_btn: Button
@@ -17,6 +19,7 @@ signal step_requested(delta_level: int)
 signal descend_requested(target_level: int)
 signal return_base_requested()
 signal unlock_requested()
+signal finale_requested()
 
 
 func _init() -> void:
@@ -50,6 +53,12 @@ func _init() -> void:
 	_depth_label = Label.new()
 	_depth_label.text = "Глубина: 35 м"
 	vbox.add_child(_depth_label)
+	_entity_forecast = Label.new()
+	_entity_forecast.visible = false
+	_entity_forecast.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_entity_forecast.custom_minimum_size.x = 260
+	_entity_forecast.modulate = Color(1.0, 0.69, 0.32)
+	vbox.add_child(_entity_forecast)
 
 	var btns := HBoxContainer.new()
 	btns.add_theme_constant_override("separation", 6)
@@ -84,6 +93,23 @@ func _init() -> void:
 	_unlock_box.add_theme_constant_override("separation", 3)
 	_unlock_box.visible = false
 	vbox.add_child(_unlock_box)
+	_finale_btn = Button.new()
+	_finale_btn.visible = false
+	_finale_btn.focus_mode = Control.FOCUS_NONE
+	_finale_btn.pressed.connect(func() -> void: finale_requested.emit())
+	vbox.add_child(_finale_btn)
+
+
+func update_finale_available(available: bool) -> void:
+	_finale_btn.visible = available
+	if available:
+		_finale_btn.text = GameDB.t("ENTITY_FINALE_PREVIEW")
+
+
+func update_entity_forecast(show_forecast: bool) -> void:
+	_entity_forecast.visible = show_forecast
+	if show_forecast:
+		_entity_forecast.text = GameDB.t("ENTITY_TIDE_FORECAST")
 
 
 func update_state(level: int, in_mine: bool, max_unlocked: int = 1) -> void:

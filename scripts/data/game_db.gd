@@ -29,6 +29,7 @@ var ores_db: Dictionary = {}
 var weapons_db: Dictionary = {}
 var enemies_db: Dictionary = {}
 var levels_db: Dictionary = {}
+var suit_db: Dictionary = {}
 var recipes_db: Dictionary = {}
 var loc_db: Dictionary = {}
 var noise_db: Dictionary = {}
@@ -59,6 +60,7 @@ func reload_all() -> void:
 	enemies_db = _load_json(FILES["enemies"])
 	levels_db = _load_json(FILES["levels"])
 	recipes_db = _load_json(FILES["recipes"])
+	suit_db = _load_json("res://data/suit.json")
 	loc_db = _load_json(FILES["loc"])
 	noise_db = _load_json(FILES["noise"])
 	dread_db = _load_json(FILES["dread"])
@@ -223,7 +225,7 @@ func make_item_data(item_id: String) -> ItemData:
 		ore_it.item_type = ItemData.ItemType.ORE_CHUNK
 		ore_it.short_label = str(od.get("short_label", "ORE"))
 		ore_it.icon_color = Color(str(od.get("color", "#ffffff")))
-		ore_it.max_stack = 32
+		ore_it.max_stack = ItemData.ORE_MAX_STACK
 		ore_it.weight = float(od.get("weight", 0.3))
 		ore_it.short_description = t("ORE_%s_DESC" % uk, str(od.get("description", "")))
 		return ore_it
@@ -660,9 +662,28 @@ func _validate_noise_dread() -> PackedStringArray:
 		if events.is_empty():
 			errors.append("dread.json: список events пуст")
 		for ev_id in events.keys():
-			var ev: Dictionary = events[ev_id]
+			var entry: Variant = events[ev_id]
+			if not entry is Dictionary:
+				errors.append("dread.json: events.%s должен быть объектом" % str(ev_id))
+				continue
+			var ev: Dictionary = entry
 			if float(ev.get("weight", 0.0)) <= 0.0:
 				errors.append("dread.json: events.%s.weight должен быть > 0" % str(ev_id))
+			var type := str(ev.get("type", "audio"))
+			if type == "distant_lamp":
+				var oxygen := float(ev.get("min_oxygen_fraction", -1.0))
+				var near := float(ev.get("min_distance", 0.0))
+				var far := float(ev.get("max_distance", 0.0))
+				if str(ev_id) != "distant_lamp" or get_level_def(int(ev.get("level", 0))).is_empty() \
+						or not (oxygen >= 0.0 and oxygen <= 1.0) or not (near > 0.0 and far > near) \
+						or not (float(ev.get("actor_clearance", -1.0)) >= 0.0) \
+						or not (float(ev.get("lift_clearance", -1.0)) >= 0.0) \
+						or not (float(ev.get("duration_sec", 0.0)) > 0.0):
+					errors.append("dread.json: некорректный профиль визуального события '%s'" % str(ev_id))
+				continue
+			if type != "audio" or str(ev_id) == "distant_lamp":
+				errors.append("dread.json: неизвестный тип '%s' для events.%s" % [type, str(ev_id)])
+				continue
 			var bus: String = str(ev.get("bus", "Dread"))
 			if bus not in [SoundManager.BUS_DREAD, SoundManager.BUS_AMBIENT, SoundManager.BUS_CAVE, SoundManager.BUS_UI]:
 				errors.append("dread.json: events.%s ссылается на неизвестную шину '%s'" % [str(ev_id), bus])

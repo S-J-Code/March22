@@ -7,6 +7,7 @@ class_name BaseWorld extends Node3D
 var chest: BaseStationsImpl.BaseChest
 var ore_sorter: BaseStationsImpl.OreSorterStation
 var workbench: BaseStationsImpl.WorkbenchStation
+var suit_bench: BaseStationsImpl.SuitBenchStation
 var elevator_pad: BaseStationsImpl.DrillElevatorPad
 var o2_gen: BaseStationsImpl.OxygenGeneratorStation
 var ration_fab: BaseStationsImpl.RationFabricatorStation
@@ -59,6 +60,10 @@ func _ready() -> void:
 	_build_path_lights()
 	_build_tower_and_elevator()
 	_build_resurrection_pod()
+	suit_bench = BaseStationsImpl.SuitBenchStation.new()
+	suit_bench.position = Vector3(4.1, 0.0, -5.0)
+	suit_bench.rotation.y = PI
+	_register_station(suit_bench)
 
 
 func get_spawn_position() -> Vector3:
@@ -331,13 +336,19 @@ func _register_station(st: BaseStation) -> void:
 	if st == null:
 		return
 	add_child(st)
-	st.network_station_key = "%s:%d" % [st.station_id, built_stations.size()]
+	if st == suit_bench:
+		st.network_station_key = "suit_bench:0"
+	else:
+		var index := built_stations.size() - int(suit_bench != null and built_stations.has(suit_bench))
+		st.network_station_key = "%s:%d" % [st.station_id, index]
 	built_stations.append(st)
 	match st.station_id:
 		"base_chest":
-			if chest == null or Net.mode == Net.MODE_OFFLINE:
-				chest = st as BaseStationsImpl.BaseChest
-				chest.is_primary_chest = true
+			var chest_station := st as BaseStationsImpl.BaseChest
+			# The starter chest is the common resource and network chest in every mode.
+			if chest == null:
+				chest = chest_station
+			chest_station.is_primary_chest = chest_station == chest
 		"ore_sorter":
 			ore_sorter = st as BaseStationsImpl.OreSorterStation
 		"workbench":

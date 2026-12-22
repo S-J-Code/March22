@@ -57,6 +57,42 @@ func get_light_exposure(point: Vector3, origin: Vector3, forward: Vector3, world
 	return clampf((1.0 - distance / _output.y) * _output.z / base_energy, 0.0, 1.0)
 
 
+# Read-only snapshot for the local HUD. No charge consumption or timer changes.
+func get_hud_state(suit: SuitSurvivalComponent, enabled: bool) -> Dictionary:
+	var fill := Vector2.ZERO
+	if suit:
+		fill = suit.inventory.get_battery_fill() if suit.inventory else Vector2(suit.battery, suit.max_battery)
+	var ratio := fill.x / fill.y if fill.y > 0.0 else 0.0
+	var light := "off"
+	if enabled:
+		if fill.x <= 0.0:
+			light = "no_power"
+		elif overheated:
+			light = "overheated"
+		elif ratio < float(_low.get("threshold_ratio", 0.0)):
+			light = "low"
+		else:
+			light = "on"
+	elif overheated:
+		light = "cooling"
+	var flash_state := "ready"
+	var progress := 1.0
+	var cost := fill.y * float(_flash.get("cost_ratio", 0.0))
+	if filter_id in _flash.get("blocked_filters", []):
+		flash_state = "blocked"
+		progress = 0.0
+	elif not enabled:
+		flash_state = "off"
+		progress = 0.0
+	elif cost <= 0.0 or fill.x < cost:
+		flash_state = "low_charge"
+		progress = 0.0
+	elif _flash_cooldown > 0.0:
+		flash_state = "cooldown"
+		progress = clampf(1.0 - _flash_cooldown / maxf(float(_flash.get("cooldown_sec", 0.0)), 0.001), 0.0, 1.0)
+	return {"light": light, "flash": flash_state, "cooldown": _flash_cooldown, "flash_progress": progress}
+
+
 func try_flash(suit: SuitSurvivalComponent, enabled: bool, filter_id: String) -> float:
 	if not enabled or not suit or _flash_cooldown > 0.0 or filter_id in _flash.get("blocked_filters", []):
 		return 0.0
@@ -76,7 +112,6 @@ var _pitch: float
 var _attenuation: float
 var lens_id: String = ""
 var lens: Dictionary
-var camera_response: float
 
 
 func select_lens(id: String) -> void:
@@ -133,7 +168,6 @@ func bind_lights(primary: SpotLight3D, secondary: SpotLight3D) -> void:
 func configure(data: Dictionary, upgrades: ProgressionManager = null) -> void:
 	_lenses = data.get("lenses", {})
 	_limits = data.get("angle_limits_deg", _limits)
-	camera_response = data.get("camera_response", 0.0)
 	select_lens(lens_id)
 	base_energy = data.get("main_energy", base_energy)
 	_spill_energy = data.get("spill_energy", _spill_energy)
@@ -203,7 +237,7 @@ func tick(delta: float, enabled: bool, suit: SuitSurvivalComponent,
 	_flash_visual = maxf(_flash_visual - delta, 0.0)
 	var ratio := 0.0
 	if enabled and suit:
-		var cost := _drain * cost_mult * float(_emitter.get("drain", 1.0)) * delta
+		var cost := _drain * cost_mult * float(_emitter.get("drain", 1.0)) * delta * suit.suit_module("helmet_wide", "battery", 1.0)
 		if cost > 0.0:
 			suit.consume_battery(cost)
 		# The suit mirrors its inventory on a separate tick. Read the actual cell after drain.
@@ -226,3 +260,17 @@ func tick(delta: float, enabled: bool, suit: SuitSurvivalComponent,
 		_low_elapsed = 0.0
 	if lit:
 		_apply_light(upgrades, ratio < float(_low.get("threshold_ratio", 0.0)), flicker)
+		var near_range := suit.suit_module("helmet_wide", "range", 0.0) if suit else 0.0
+		if near_range > 0.0 and spill:
+			spill.spot_range = near_range
+			spill.spot_angle = maxf(spill.spot_angle, 78.0)
+
+
+func play_flash_visual() -> void:
+	_flash_visual = _flash.get("visual_sec", 0.0)
+
+
+func apply_remote_light(enabled: bool, delta: float, upgrades: ProgressionManager) -> void:
+	_lit = enabled
+	_flash_visual = maxf(_flash_visual - delta, 0.0)
+	_apply_light(upgrades, false, 1.0)

@@ -159,9 +159,9 @@ static func emit_surface_noise(
 	noise_id: String,
 	surface: int,
 	encumbrance_tier: int = 0,
-	source_node: Node = null
+	source_node: Node = null, suit_mult: float = 1.0
 ) -> float:
-	var mult: float = surface_mult(surface) * encumbrance_mult(encumbrance_tier)
+	var mult: float = surface_mult(surface) * encumbrance_mult(encumbrance_tier) * suit_mult
 	return emit_noise(pos, noise_id, mult, source_node)
 
 

@@ -8,7 +8,11 @@
 	},
 	"suit_fill": {
 		"energy": 0.52,
-		"offset": [-0.90, 1.55, 0.95]
+		"offset": [
+			-0.9,
+			1.55,
+			0.95
+		]
 	},
 	"buffs": {
 		"adrenaline_dig_bonus": 0.35,
@@ -157,7 +161,7 @@
 		"close_sense_mult": 0.4,
 		"flashlight_off_aggro_mult": 0.75,
 		"footstep_db_offset": -8.0,
-		"speed_mult": 0.52
+		"speed_mult": 0.5
 	},
 	"sprint_and_dodge": {
 		"exhaust_recover_ratio": 0.2,
@@ -197,7 +201,7 @@
 			"name_key": "EFFECT_MEAL_MITE_NAME",
 			"polarity": "positive",
 			"reapply": "refresh",
-			"stamina_regen_bonus": 0.20
+			"stamina_regen_bonus": 0.2
 		},
 		"meal_bat": {
 			"description_key": "EFFECT_MEAL_BAT_TIP",
@@ -214,7 +218,7 @@
 			"name_key": "EFFECT_MEAL_CRAWLER_NAME",
 			"polarity": "positive",
 			"reapply": "refresh",
-			"throw_range_bonus": 0.10
+			"throw_range_bonus": 0.1
 		},
 		"well_fed": {
 			"description_key": "BUFF_WELL_FED_TIP",

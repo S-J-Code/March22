@@ -50,12 +50,14 @@ void vertex() {
 	float hu = fetch_h(p + ivec2(0, 1));
 
 	VERTEX.y = h;
-	wnormal = normalize(vec3(hl - hr, 2.0 * cell_step, hd - hu));
+	NORMAL = normalize(vec3(hl - hr, 2.0 * cell_step, hd - hu));
+	wnormal = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 	wpos = vec3(chunk_origin.x + VERTEX.x, h, chunk_origin.y + VERTEX.z);
 }
 
 void fragment() {
-	float slope = 1.0 - clamp(wnormal.y, 0.0, 1.0);
+	vec3 n = normalize(wnormal);
+	float slope = 1.0 - clamp(n.y, 0.0, 1.0);
 	float rockness = smoothstep(0.12, 0.36, slope);
 
 	// Слоистая порода: крупные пласты и тонкая штриховка по срезу.
@@ -106,5 +108,5 @@ void fragment() {
 	EMISSION = glow_col * glow * pulse;
 	ROUGHNESS = mix(0.94, 0.72, rockness);
 	SPECULAR = mix(0.18, 0.35, rockness);
-	NORMAL = normalize(mat3(VIEW_MATRIX) * wnormal);
+	NORMAL = normalize(mat3(VIEW_MATRIX) * n);
 }

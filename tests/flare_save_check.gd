@@ -100,7 +100,7 @@ func _physics_process(_delta: float) -> bool:
 			var f = wm._spent_flares[i]
 			if f.is_burning:
 				all_ok = false
-			var light := f.get_node_or_null("FlareLight") as OmniLight3D
+			var light := f.get_node_or_null("FlareVisualRoot/FlareLight") as OmniLight3D
 			if light == null or light.visible or light.light_energy > 0.001:
 				dark = false
 			if not f.freeze:

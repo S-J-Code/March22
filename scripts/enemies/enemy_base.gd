@@ -25,6 +25,7 @@ const LOOT_SLOT_COUNT: int = 8
 @export var spawn_height: float = 0.1
 @export var xp_reward: int = 25
 var mine_ring_multiplier := 1.0
+var is_debug_spawn: bool = false
 @export var death_sound_id: String = ""
 
 @export var leash_range: float = 22.0
@@ -60,6 +61,10 @@ var visual: Node3D
 var loot_slots: Array[Dictionary] = []
 
 var health: HealthComponent
+var entity_possessed: bool = false
+var _entity_shell: MeshInstance3D
+var _entity_base_health: float = 0.0
+var _entity_base_windup: float = -1.0
 var movement: MovementComponent
 var perception: PerceptionComponent
 var attack: AttackComponent
@@ -237,6 +242,14 @@ func _apply_db_config() -> void:
 	var d: Dictionary = db.get_enemy_def(enemy_id)
 	if d.is_empty():
 		return
+	# Select balance at the original spawn point, before applying the global ring multiplier.
+	if world_manager != null:
+		var by_level: Dictionary = d.get("level_ring_overrides", {})
+		var by_ring: Dictionary = by_level.get(str(world_manager.current_level), {})
+		var ring := BiomeConfig.get_ring_index(home_position.x, home_position.z)
+		var overrides: Dictionary = by_ring.get(str(ring), {})
+		if not overrides.is_empty():
+			d = d.merged(overrides, true)
 
 	corpse_display_name = db.get_enemy_display_name(enemy_id)
 	xp_reward = int(d.get("xp_reward", xp_reward))
@@ -272,6 +285,11 @@ func _apply_db_config() -> void:
 			light_fear.fear_chance = float(d.get("fear_chance", light_fear.fear_chance))
 			light_fear.flee_time = float(d.get("flee_time", light_fear.flee_time))
 			light_fear.brave_time = float(d.get("brave_time", light_fear.brave_time))
+	_apply_species_db_config(d)
+
+
+func _apply_species_db_config(_config: Dictionary) -> void:
+	pass
 
 
 func set_home_position(pos: Vector3) -> void:
@@ -374,6 +392,7 @@ func _disable_puppet_collisions(node: Node) -> void:
 func receive_network_snapshot(record: Dictionary) -> void:
 	if not is_network_puppet or state == State.DEAD:
 		return
+	set_entity_possessed(bool(record.get("entity_possessed", false)), false)
 	var position_raw: Variant = record.get("position", null)
 	var velocity_raw: Variant = record.get("velocity", null)
 	if not (position_raw is Vector3) or not (velocity_raw is Vector3):
@@ -997,8 +1016,50 @@ func _alert_neighbours(pos: Vector3) -> void:
 #  Реакции на компоненты
 # ═══════════════════════════════════════════════════════════════
 func _on_scared() -> void:
-	if state == State.CHASE:
+	if state == State.CHASE and not entity_possessed:
 		_enter_flee(light_fear.flee_time)
+
+
+func set_entity_possessed(active: bool, change_health: bool = true) -> void:
+	if entity_possessed == active:
+		return
+	entity_possessed = active
+	if attack != null and change_health:
+		if active:
+			_entity_base_windup = attack.windup_time
+			if enemy_id == "pale_crawler":
+				attack.windup_time *= float(GameDB.entity_db.possession.crawler_windup_multiplier)
+			elif enemy_id == "cave_bat":
+				attack.windup_time *= float(GameDB.entity_db.possession.bat_windup_multiplier)
+		elif _entity_base_windup >= 0.0:
+			attack.windup_time = _entity_base_windup
+			_entity_base_windup = -1.0
+	if health != null and change_health:
+		var ratio := health.get_ratio()
+		if active:
+			_entity_base_health = health.max_health
+			health.max_health *= float(GameDB.entity_db.possession.health_multiplier)
+		elif _entity_base_health > 0.0:
+			health.max_health = _entity_base_health
+		health.health = ratio * health.max_health
+		health.health_changed.emit(health.health, health.max_health)
+	if active and visual != null and DisplayServer.get_name() != "headless":
+		_entity_shell = MeshInstance3D.new()
+		var shell := SphereMesh.new()
+		shell.radius = 0.12
+		shell.height = 0.24
+		var material := StandardMaterial3D.new()
+		material.albedo_color = Color("#9c284e")
+		material.emission_enabled = true
+		material.emission = Color("#ff857a")
+		material.emission_energy_multiplier = 1.4
+		shell.material = material
+		_entity_shell.mesh = shell
+		visual.add_child(_entity_shell)
+		_entity_shell.position.y = center_offset + 0.12
+	elif not active and is_instance_valid(_entity_shell):
+		_entity_shell.queue_free()
+		_entity_shell = null
 
 
 func _on_attack_finished() -> void:

@@ -144,6 +144,10 @@ anti_aliasing/quality/use_taa=true
 
 [shader_globals]
 
+wind={
+"type": "vec2",
+"value": Vector2(1.5, 0.4)
+}
 lens_fog_cone={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)
@@ -159,6 +163,14 @@ wall_lamp_position_range={
 wall_lamp_direction_cone={
 "type": "vec4",
 "value": Vector4(0, 0, -1, 1)
+}
+wall_phosphor_stamps={
+"type": "sampler2D",
+"value": ""
+}
+wall_phosphor_clock={
+"type": "vec2",
+"value": Vector2(0, 0)
 }
 player_world_pos={
 "type": "vec3",

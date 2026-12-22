@@ -83,6 +83,13 @@ func _physics_process(_delta: float) -> void:
 
 
 func _build_pickup_visual() -> void:
+	if item_data != null and item_data.id == "entity_cargo":
+		var aspect := str(meta_data.get("aspect", ""))
+		if aspect in ["strata", "parasite", "reaper", "darkness"]:
+			var scene := load("res://assets/models/entity_items/cargo_%s.glb" % aspect) as PackedScene
+			if scene != null:
+				add_child(scene.instantiate())
+				return
 	if item_data != null and item_data.item_type == ItemData.ItemType.FLARE:
 		var flare_rig: Dictionary = FlareVisual.build_visual(self, 0.85, false, 0.0, false)
 		FlareVisual.apply_state(flare_rig, false, false)

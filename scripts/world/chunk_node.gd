@@ -42,9 +42,6 @@ const HEAT_SHADER_CODE: String = """
 shader_type spatial;
 render_mode unshaded, blend_mix, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled;
 #include "res://shaders/fog.gdshaderinc"
-global uniform float flashlight_uv;
-global uniform vec4 wall_lamp_position_range;
-global uniform vec4 wall_lamp_direction_cone;
 uniform sampler2D scene_color : hint_screen_texture, repeat_disable, filter_linear;
 varying vec3 heat_origin;
 void vertex() {
@@ -78,6 +75,7 @@ const ARCH_BLOBS: int = 2
 const DECOR_ROCKS: int = 10
 const DECOR_DUST: int = 11
 const DECOR_DETAILS: int = 12
+const DECOR_MUSHROOM: int = 13
 const MAX_ORE_LIGHTS_PER_CHUNK: int = 5
 # The mesher spaces sources at least 5 m apart, so at most one can match.
 const ORE_LIGHT_REUSE_DISTANCE_SQ: float = 4.0
@@ -91,6 +89,9 @@ const ORE_SHADER_CODE: String = """
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
 #include "res://shaders/fog.gdshaderinc"
+global uniform float flashlight_uv;
+global uniform vec4 wall_lamp_position_range;
+global uniform vec4 wall_lamp_direction_cone;
 
 uniform float emission_energy = 0.46;
 uniform float ore_roughness = 0.25;
@@ -153,13 +154,16 @@ render_mode diffuse_burley, specular_schlick_ggx;
 #include "res://shaders/fog.gdshaderinc"
 
 uniform float decor_roughness = 0.90;
+uniform bool mushroom_cap = false;
 uniform float fog_start = 12.0;
 uniform float fog_end = 24.0;
 
 varying vec3 world_pos;
+varying float decor_height;
 
 void vertex() {
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	decor_height = VERTEX.y;
 }
 
 void fragment() {
@@ -167,6 +171,12 @@ void fragment() {
 	float spec_fade = smoothstep(0.0, 0.25, vis);
 	ALBEDO = COLOR.rgb * vis;
 	EMISSION = COLOR.rgb * (COLOR.a * 0.55) * vis;
+	if (mushroom_cap) {
+		float cap = smoothstep(0.125, 0.18, decor_height);
+		float rim = 1.0 - smoothstep(0.17, 0.24, decor_height);
+		ALBEDO *= mix(0.38, 0.85, cap);
+		EMISSION *= cap * mix(0.42, 1.45, rim);
+	}
 	ROUGHNESS = decor_roughness;
 	METALLIC = 0.04;
 	SPECULAR = spec_fade * 0.30;
@@ -337,6 +347,23 @@ static func get_decor_mesh(decor_type: int) -> Mesh:
 			mound.radial_segments = 5
 			mound.rings = 1
 			mesh = mound
+		DECOR_MUSHROOM:
+			var stalk := CylinderMesh.new()
+			stalk.top_radius = 0.026
+			stalk.bottom_radius = 0.044
+			stalk.height = 0.20
+			stalk.radial_segments = 6
+			stalk.rings = 0
+			var cap := SphereMesh.new()
+			cap.radius = 0.16
+			cap.height = 0.15
+			cap.radial_segments = 9
+			cap.rings = 4
+			var surface := SurfaceTool.new()
+			surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+			surface.append_from(stalk, 0, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.048, 0.0)))
+			surface.append_from(cap, 0, Transform3D(Basis.IDENTITY, Vector3(0.0, 0.17, 0.0)))
+			mesh = surface.commit()
 		_:
 			var det := CylinderMesh.new()
 			det.top_radius = 0.02
@@ -391,6 +418,9 @@ static func get_decor_material(decor_type: int) -> ShaderMaterial:
 			mat.set_shader_parameter("decor_roughness", 0.96)
 		DECOR_DETAILS:
 			mat.set_shader_parameter("decor_roughness", 0.62)
+		DECOR_MUSHROOM:
+			mat.set_shader_parameter("decor_roughness", 0.91)
+			mat.set_shader_parameter("mushroom_cap", true)
 		_:
 			mat.set_shader_parameter("decor_roughness", 0.86)
 	_materials[decor_type] = mat
@@ -472,6 +502,9 @@ func _rebuild_from_result(data: ChunkData, result: Dictionary, material: ShaderM
 	_apply_ore_layer(ore_blobs_multimesh, result, "ore_blobs", "ore_blob_colors")
 	_apply_ore_layer(floor_rocks_multimesh, result, "floor_rocks", "floor_rock_colors")
 	_apply_ore_layer(floor_dust_multimesh, result, "floor_dust", "floor_dust_colors")
+	var detail_mesh := get_decor_mesh(DECOR_MUSHROOM if result.get("mushroom_caps", false) else DECOR_DETAILS)
+	if floor_details_multimesh.multimesh.mesh != detail_mesh:
+		floor_details_multimesh.multimesh.mesh = detail_mesh
 	_apply_ore_layer(floor_details_multimesh, result, "floor_details", "floor_detail_colors")
 	if s0_decor >= 0:
 		MineTrace.span(&"multimesh", s0_decor, MineTrace.chunk_fields(data.chunk_coord, data.chunk_version))

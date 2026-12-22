@@ -17,8 +17,8 @@ shape = SubResource("PlayerCollision")
 
 [node name="Visuals" type="Node3D" parent="." unique_id=359554436]
 
-[node name="PlayerModelRig" parent="Visuals" instance=ExtResource("2_model_rig")]
-position = Vector3(0, -0.8, 0)
+[node name="PlayerModelRig" parent="Visuals" unique_id=1507987142 instance=ExtResource("2_model_rig")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.8, 0)
 
 [node name="Flashlight" type="SpotLight3D" parent="Visuals" unique_id=1565050706]
 transform = Transform3D(1, 0, 0, 0, 0.9393727, 0.3428978, 0, -0.3428978, 0.9393727, -0.34593147, 0.92869854, -0.2409398)

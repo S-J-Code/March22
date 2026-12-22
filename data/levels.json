@@ -1,8 +1,18 @@
 {
 	"global": {
 		"mine_render_quality": {
-			"particle_ratios": [0.45, 0.7, 1.0, 1.0],
-			"ore_lod_distances": [8.0, 11.0, 15.0, 20.0],
+			"particle_ratios": [
+				0.45,
+				0.7,
+				1.0,
+				1.0
+			],
+			"ore_lod_distances": [
+				8.0,
+				11.0,
+				15.0,
+				20.0
+			],
 			"ore_lod_hysteresis": 2.0
 		},
 		"local_mist": {
@@ -18,8 +28,18 @@
 			"sample_interval": 0.2
 		},
 		"mine_visibility": {
-			"light_limits": [32, 48, 64, 96],
-			"shadow_limits": [1, 2, 3, 4],
+			"light_limits": [
+				32.0,
+				48.0,
+				64.0,
+				96.0
+			],
+			"shadow_limits": [
+				1.0,
+				2.0,
+				3.0,
+				4.0
+			],
 			"light_fade_seconds": 0.25,
 			"steam_full_range": 12.0,
 			"steam_reduced_ratio": 0.55,
@@ -34,7 +54,11 @@
 		"enemy_max_per_chunk": 2.0,
 		"enemy_safe_radius": 25.0,
 		"enemy_spawn_tries": 30.0,
-		"enemy_ring_multipliers": [1.0, 1.25, 1.5],
+		"enemy_ring_multipliers": [
+			1.0,
+			1.25,
+			1.5
+		],
 		"lift_safe_radius": 5.8,
 		"max_floor_details_per_chunk": 16.0,
 		"max_floor_dust_per_chunk": 22.0,
@@ -55,6 +79,21 @@
 		"ravine_width": 0.068,
 		"ring_mid_radius": 300.0,
 		"ring_near_radius": 150.0,
+		"firefly_swarm": {
+			"site_spacing": 7.0,
+			"lift_clearance": 12.0,
+			"view_range": 14.0,
+			"startle_range": 2.8,
+			"return_range": 3.8,
+			"count": 9.0
+		},
+		"fish_shoal": {
+			"min_depth": 0.65,
+			"view_range": 13.0,
+			"bank_startle_range": 1.5,
+			"water_startle_range": 3.0,
+			"recovery_seconds": 4.0
+		},
 		"trapped_miner_event": {
 			"candidate_chance": 0.32,
 			"min_distance": 38.0,
@@ -88,6 +127,11 @@
 	},
 	"levels": {
 		"1": {
+			"firefly_density": 0.65,
+			"fish_shoal": {
+				"chance": 0.3,
+				"color": "#d0e8a3"
+			},
 			"air_particle_cluster_strength": 0.5,
 			"air_particle_scale": 0.8,
 			"air_particle_wake_strength": 0.75,
@@ -98,13 +142,19 @@
 			"floor_accent": "#1a2e33",
 			"floor_primary": "#383029",
 			"floor_secondary": "#212426",
-			"hard_rock_bias": -0.07,
+			"hard_rock_bias": -0.3,
 			"hard_rock_color": "#4a4f5c",
 			"lava_threshold": 2.0,
 			"main_ores": [
 				"ore_korit",
 				"ore_vyaznik"
 			],
+			"wall_moss": {
+				"coverage": 0.24,
+				"emission": 0.18,
+				"color": "#92b6ac",
+				"lift_clearance": 12.0
+			},
 			"next_tier_ore": "ore_valf",
 			"ore_distribution_by_ring": [
 				{
@@ -146,6 +196,16 @@
 			"water_threshold": 0.42
 		},
 		"2": {
+			"firefly_density": 0.8,
+			"fish_shoal": {
+				"chance": 0.15,
+				"color": "#9fdfcd"
+			},
+			"floor_light": {
+				"shape": "mushroom",
+				"color": "#9eaf75",
+				"emission": 0.65
+			},
 			"air_particle_cluster_strength": 0.85,
 			"air_particle_scale": 1.35,
 			"air_particle_style": "spores",
@@ -185,6 +245,10 @@
 			"water_threshold": 0.34
 		},
 		"3": {
+			"floor_light": {
+				"color": "#ae6339",
+				"emission": 0.16
+			},
 			"air_particle_cluster_strength": 0.6,
 			"air_particle_scale": 0.65,
 			"air_particle_style": "ash_and_sparks",
@@ -224,6 +288,17 @@
 			"water_threshold": 0.35
 		},
 		"4": {
+			"floor_light": {
+				"color": "#53637d",
+				"emission": 0.04
+			},
+			"wall_phosphor": {
+				"color": "#b0c9c2",
+				"emission": 0.58,
+				"radius": 0.67,
+				"duration_sec": 2.6,
+				"spacing": 0.38
+			},
 			"air_particle_cluster_strength": 0.55,
 			"air_particle_scale": 1.05,
 			"air_particle_style": "ice",
@@ -262,6 +337,15 @@
 			"water_threshold": 0.4
 		},
 		"5": {
+			"floor_light": {
+				"color": "#745268",
+				"emission": 0.07
+			},
+			"wall_cilia": {
+				"color": "#b39abd",
+				"emission": 0.54,
+				"coverage": 0.23
+			},
 			"air_particle_cluster_strength": 0.8,
 			"air_particle_scale": 1.15,
 			"air_particle_style": "bioluminescent",

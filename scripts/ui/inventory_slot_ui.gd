@@ -294,6 +294,10 @@ func _gui_input(event: InputEvent) -> void:
 		return
 
 	if event.shift_pressed:
+		if container_id != "loot" and InventorySlotUI.active_loot_owner is BaseStationsImpl.WorkbenchStation:
+			_quick_transfer()
+			accept_event()
+			return
 		var item: ItemData = sd["item"] as ItemData
 		if item.item_type == ItemData.ItemType.O2_TANK and container_id != "loot" and inventory != null:
 			if container_id == "o2_tank":
@@ -318,6 +322,30 @@ func _quick_transfer() -> bool:
 	var item: ItemData = _get_current_slot_data().get("item") as ItemData
 	if item == null:
 		return false
+	var workbench := InventorySlotUI.active_loot_owner as BaseStationsImpl.WorkbenchStation
+	if container_id != "loot" and workbench != null:
+		var target_slot: int = workbench.get_quick_transfer_slot(item)
+		if target_slot < 0:
+			return false
+		var source_container: String = container_id
+		var source_index: int = slot_index
+		if container_id == "hotbar":
+			var target: Dictionary = inventory.get_hotbar_target(slot_index)
+			source_container = str(target.get("container", ""))
+			source_index = int(target.get("index", -1))
+		if source_container.is_empty() or source_index < 0:
+			return false
+		if Net.mode == Net.MODE_CLIENT:
+			var source: Dictionary = inventory.get_slot(source_container, source_index)
+			var count: int = maxi(1, int(source.get("count", 1)))
+			return Net.request_base_chest_transaction({
+				"type": "chest_deposit", "revision": Net.base_chest_revision,
+				"item_id": item.id, "count": count, "meta": (source.get("meta", {}) as Dictionary).duplicate(true),
+				"source_container": source_container, "source_index": source_index,
+				"source_count_before": count, "target_slot": target_slot,
+				"station_key": workbench.network_station_key,
+			}) > 0
+		return inventory.move_slot_to_loot(workbench, source_container, source_index, -1, target_slot)
 	if Net.mode == Net.MODE_CLIENT:
 		if container_id == "loot":
 			if loot_owner == null or not is_instance_valid(loot_owner):
@@ -344,6 +372,9 @@ func _quick_transfer() -> bool:
 	if container_id == "loot":
 		if loot_owner == null or not is_instance_valid(loot_owner):
 			return false
+		if _get_current_slot_data().get("meta", {}).has("suit_loss_token"):
+			slot_double_clicked.emit(slot_index)
+			return true
 		return inventory.move_loot_slot_to_backpack(loot_owner, slot_index)
 	var owner: Node = InventorySlotUI.active_loot_owner
 	if owner == null or not is_instance_valid(owner):
@@ -370,6 +401,8 @@ func _double_click_action() -> bool:
 
 func _get_drag_data(_at_position: Vector2) -> Variant:
 	var sd: Dictionary = _get_current_slot_data()
+	if sd.get("meta", {}).has("suit_loss_token"):
+		return null
 	var item: ItemData = sd.get("item") as ItemData
 	if item == null:
 		return null
@@ -417,6 +450,8 @@ static func make_item_drag_preview(item: ItemData) -> Control:
 
 
 func _can_drop_data(_at_position: Vector2, data: Variant) -> bool:
+	if _get_current_slot_data().get("meta", {}).has("suit_loss_token"):
+		return false
 	if not (data is Dictionary) or not data.has("from_container"):
 		return false
 	var from_c: String = str(data["from_container"])
@@ -481,11 +516,22 @@ func _drop_data(_at_position: Vector2, data: Variant) -> void:
 				source_count = 1
 			if player_item != null and source_count > 0:
 				var source_meta: Dictionary = (player_slot.get("meta", {}) as Dictionary).duplicate(true)
+				var deposit_count := source_count
+				# Reserve only what fits; the host still checks item, revision and capacity.
+				if loot_owner is BaseStationsImpl.BaseChest:
+					var target: Dictionary = loot_owner.get_loot_slot(slot_index)
+					var target_item: ItemData = target.get("item") as ItemData
+					if target_item != null:
+						if target_item.id != player_item.id or target_item.max_stack <= 1 or target.get("meta", {}) != source_meta:
+							return
+						deposit_count = mini(source_count, target_item.max_stack - int(target.get("count", 0)))
+						if deposit_count <= 0:
+							return
 				Net.request_base_chest_transaction({
 					"type": "chest_deposit",
 					"revision": Net.base_chest_revision,
 					"item_id": player_item.id,
-					"count": source_count,
+					"count": deposit_count,
 					"meta": source_meta.duplicate(true),
 					"source_container": from_c,
 					"source_index": from_i,

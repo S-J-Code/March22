@@ -2,6 +2,13 @@ class_name WorkbenchWindowUI extends DraggableWindow
 
 const RESOURCE_PAYMENT = preload("res://scripts/base/resource_payment.gd")
 var commit_host_craft_payment: Callable
+signal suit_progress_changed()
+var _module_list: VBoxContainer
+var _lamp_list: VBoxContainer
+var _suit_panel: VBoxContainer
+var _suit_summary: Label
+var _suit_preview: Node3D
+var _suit_zone := ""
 # Универсальный Верстак: 6 вкладок (Процессы / Крафт / Еда и вода / Заправка и зарядка /
 # Ремонт / Улучшения). Вкладки строятся ОДИН раз в _init(); сигнал станции
 # state_changed обновляет только прогресс-бары, подписи и слоты — карточки
@@ -19,12 +26,12 @@ const REPAIR_TAB: String = "Ремонт"
 const CRAFT_TAB: String = "Крафт"
 const FOOD_TAB: String = "Еда и вода"
 const O2_TAB: String = "Заправка и зарядка"
-const PROC_TAB: String = "Процессы"
 const FOOD_CATEGORY: String = "Еда и вода"
 
 signal slot_hovered(slot_data: Dictionary, is_loot: bool)
 signal slot_unhovered()
 signal slot_context_requested(context: Dictionary, screen_pos: Vector2)
+signal upgrade_purchased(upgrade_id: String)
 
 var _inv: InventoryComponent
 var _survival: SuitSurvivalComponent
@@ -36,23 +43,13 @@ var _tabs: TabContainer
 var _status_lbl: Label
 var _filter_row: HBoxContainer
 var _filter_buttons: Dictionary = {}
-var _filter: String = "Все"
+var _filter: String = "Расходники"
 
 var _craft_list: VBoxContainer
 var _food_list: VBoxContainer
 var _repair_list: VBoxContainer
 var _upgrade_list: VBoxContainer
 
-# Вкладка «Процессы»: только индикация (слоты живут на вкладке «Заправка и зарядка»).
-var _proc_o2_rows: Array[HBoxContainer] = []
-var _proc_o2_bars: Array[ProgressBar] = []
-var _proc_o2_lbls: Array[Label] = []
-var _proc_bat_rows: Array[HBoxContainer] = []
-var _proc_bat_bars: Array[ProgressBar] = []
-var _proc_bat_lbls: Array[Label] = []
-var _proc_dew_bar: ProgressBar
-var _proc_dew_lbl: Label
-var _proc_empty_lbl: Label
 var _out_slot_uis: Array[InventorySlotUI] = []
 
 # Вкладка «Заправка и зарядка»: блок O2 + блок аккумуляторов.
@@ -99,16 +96,26 @@ func _init() -> void:
 	_tabs.add_theme_color_override("font_selected_color", Color.WHITE)
 	_tabs.add_theme_color_override("font_unselected_color", UITheme.COL_TEXT_MUTED)
 	_tabs.add_theme_color_override("font_hovered_color", UITheme.COL_TEXT)
-	content_box.add_child(_tabs)
+	var layout := HBoxContainer.new()
+	layout.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content_box.add_child(layout)
+	_build_suit_panel(layout)
+	_tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	layout.add_child(_tabs)
 
-	_build_processes_tab()
 	_build_craft_tab()
 	_build_food_tab()
 	_build_o2_tab()
 	_build_repair_tab()
 	_build_upgrade_tab()
+	var modules := _make_tab_vbox("SuitModulesTab", "Модули")
+	_module_list = _add_list_scroll(modules, 270)
+	_tabs.set_tab_hidden(modules.get_index(), true)
+	var lamp_tab := _make_tab_vbox("SuitFlashlightTab", GameDB.t("WB_LAMP"))
+	_lamp_list = _add_list_scroll(lamp_tab, 270)
+	_tabs.set_tab_hidden(lamp_tab.get_index(), true)
 
-	_tabs.tab_changed.connect(func(_idx: int) -> void: refresh())
+	_tabs.tab_changed.connect(_on_workbench_tab_changed)
 
 	_status_lbl = Label.new()
 	_status_lbl.text = "Ресурсы берутся из рюкзака и сундука базы."
@@ -164,69 +171,7 @@ func _make_hint(text: String) -> Label:
 	return l
 
 
-# Строка процесса на вкладке «Процессы»: иконка + прогресс-бар + подпись.
-func _add_process_row(parent: VBoxContainer, rows: Array[HBoxContainer],
-		bars: Array[ProgressBar], lbls: Array[Label], icon_id: String = "") -> void:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	parent.add_child(row)
-
-	if not icon_id.is_empty():
-		row.add_child(_make_item_icon(icon_id, 24, 1, _item_display_name(icon_id)))
-
-	var bar := ProgressBar.new()
-	bar.custom_minimum_size = Vector2(0, 18)
-	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	bar.max_value = 100.0
-	bar.show_percentage = false
-	row.add_child(bar)
-
-	var lbl := Label.new()
-	lbl.custom_minimum_size = Vector2(250, 0)
-	lbl.add_theme_font_size_override("font_size", 11)
-	row.add_child(lbl)
-
-	rows.append(row)
-	bars.append(bar)
-	lbls.append(lbl)
-
-
-func _build_processes_tab() -> void:
-	var box := _make_tab_vbox("ProcTab", PROC_TAB)
-
-	var proc_card := PanelContainer.new()
-	proc_card.add_theme_stylebox_override("panel", UITheme.make_box(UITheme.COL_BG_CARD, UITheme.COL_BORDER, 1, 6, 12, 10))
-	box.add_child(proc_card)
-	var proc_box := VBoxContainer.new()
-	proc_box.add_theme_constant_override("separation", 8)
-	proc_card.add_child(proc_box)
-
-	for i in range(BaseStationsImpl.WorkbenchStation.O2_SLOTS):
-		_add_process_row(proc_box, _proc_o2_rows, _proc_o2_bars, _proc_o2_lbls, "o2_tank")
-	for i in range(BaseStationsImpl.WorkbenchStation.BAT_SLOTS):
-		_add_process_row(proc_box, _proc_bat_rows, _proc_bat_bars, _proc_bat_lbls, "battery")
-
-	var dew_row := HBoxContainer.new()
-	dew_row.add_theme_constant_override("separation", 8)
-	proc_box.add_child(dew_row)
-	dew_row.add_child(_make_item_icon("water_pack", 24, 1, "Фляга воды"))
-
-	_proc_dew_bar = ProgressBar.new()
-	_proc_dew_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_proc_dew_bar.custom_minimum_size = Vector2(0, 18)
-	_proc_dew_bar.max_value = 100.0
-	_proc_dew_bar.show_percentage = false
-	dew_row.add_child(_proc_dew_bar)
-
-	_proc_dew_lbl = Label.new()
-	_proc_dew_lbl.add_theme_font_size_override("font_size", 11)
-	dew_row.add_child(_proc_dew_lbl)
-
-	_proc_empty_lbl = Label.new()
-	_proc_empty_lbl.text = "Нет активных процессов."
-	_proc_empty_lbl.modulate = Color(0.6, 0.65, 0.7)
-	proc_box.add_child(_proc_empty_lbl)
+func _build_output_card(box: VBoxContainer) -> void:
 
 	box.add_child(_make_hint("Готовые предметы (двойной клик — забрать в рюкзак):"))
 	var out_card := PanelContainer.new()
@@ -266,6 +211,8 @@ func _build_craft_tab() -> void:
 	_filter_row.add_theme_constant_override("separation", 4)
 	box.add_child(_filter_row)
 	for cat in CraftRecipes.get_categories():
+		if cat == "Все" or cat == FOOD_CATEGORY:
+			continue
 		var b := Button.new()
 		b.text = _db().t("WB_LAMP", cat) if cat == "Фонарь" and _db() != null else cat
 		b.focus_mode = Control.FOCUS_NONE
@@ -298,7 +245,7 @@ func _build_food_tab() -> void:
 	dew_info.add_child(dew_title)
 
 	var dew_desc := Label.new()
-	dew_desc.text = "Медленно собирает влагу без затрат ресурсов. Время: 50 с на флягу; прогресс отображается во вкладке «Процессы»."
+	dew_desc.text = "Медленно собирает влагу без затрат ресурсов. Время: 50 с на флягу."
 	dew_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	dew_desc.add_theme_font_size_override("font_size", 12)
 	dew_desc.modulate = UITheme.COL_TEXT_MUTED
@@ -319,6 +266,7 @@ func _build_food_tab() -> void:
 
 	box.add_child(HSeparator.new())
 	_food_list = _add_list_scroll(box, 340)
+	_build_output_card(box)
 
 
 func _build_o2_tab() -> void:
@@ -475,7 +423,7 @@ func _build_repair_tab() -> void:
 func _build_upgrade_tab() -> void:
 	var box := _make_tab_vbox("UpgradeTab", UPGRADE_TAB)
 	var hint := Label.new()
-	hint.text = "Сначала модернизируйте системы скафандра, затем улучшайте инструменты и предметы."
+	hint.text = GameDB.t("WB_UPGRADE_HINT")
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.add_theme_font_size_override("font_size", 11)
 	hint.modulate = UITheme.COL_TEXT_MUTED
@@ -492,6 +440,25 @@ func open_workbench(inv: InventoryComponent, surv: SuitSurvivalComponent, chest:
 	_chest = chest
 	_progression = prog
 	_bind_station(station)
+	var suit_only := station is BaseStationsImpl.SuitBenchStation
+	var repair_index := _repair_list.get_parent().get_parent().get_index()
+	var upgrade_index := _upgrade_list.get_parent().get_parent().get_index()
+	var module_index := _module_list.get_parent().get_parent().get_index()
+	var lamp_index := _lamp_list.get_parent().get_parent().get_index()
+	for i in range(_tabs.get_tab_count()):
+		var suit_tab := i == module_index or i == lamp_index
+		_tabs.set_tab_hidden(i, not suit_only if suit_tab else suit_only and i != repair_index and i != upgrade_index)
+	_tabs.set_tab_title(module_index, GameDB.t("WB_SUIT_MODULES"))
+	_tabs.set_tab_title(lamp_index, GameDB.t("WB_LAMP"))
+	_suit_panel.visible = suit_only
+	_suit_zone = ""
+	_tabs.set_tab_title(repair_index, "Обслуживание" if suit_only else REPAIR_TAB)
+	_tabs.set_tab_title(upgrade_index, "Улучшения")
+	var upgrade_hint := _upgrade_list.get_parent().get_parent().get_child(0) as Label
+	upgrade_hint.text = GameDB.t("WB_SUIT_RANK_HINT") if suit_only else GameDB.t("WB_UPGRADE_HINT")
+	if suit_only:
+		_tabs.current_tab = repair_index
+	set_title(GameDB.t("WB_SUIT_BENCH", "Стенд обслуживания") if suit_only else "Верстак и Био-лаборатория")
 	_bind_icon_baker()
 	refresh()
 	open_window()
@@ -536,7 +503,19 @@ func _bind_station(st: BaseStationsImpl.WorkbenchStation) -> void:
 	if _station != null:
 		_station.state_changed.connect(_refresh_processes_only)
 		InventorySlotUI.active_loot_owner = _station
+		_update_quick_transfer_tab()
 	_rebind_slots()
+
+
+func _update_quick_transfer_tab() -> void:
+	if _station != null and is_instance_valid(_station):
+		var tab: Control = _tabs.get_current_tab_control()
+		_station.quick_transfer_tab = str(tab.name) if tab != null and not (_station is BaseStationsImpl.SuitBenchStation) else ""
+
+
+func _on_workbench_tab_changed(_index: int) -> void:
+	_update_quick_transfer_tab()
+	refresh()
 
 
 func _rebind_slots() -> void:
@@ -564,6 +543,7 @@ func close_window() -> void:
 	if _station != null and is_instance_valid(_station) and _station.state_changed.is_connected(_refresh_processes_only):
 		_station.state_changed.disconnect(_refresh_processes_only)
 	if _station != null and InventorySlotUI.active_loot_owner == _station:
+		_station.quick_transfer_tab = ""
 		InventorySlotUI.active_loot_owner = null
 	_unbind_icon_baker()
 	super.close_window()
@@ -589,82 +569,28 @@ func _refresh_processes_only() -> void:
 	for s in _out_slot_uis:
 		s.refresh()
 	_refresh_repair_cell()
-
 	if _station == null or not is_instance_valid(_station):
-		for i in range(_proc_o2_rows.size()):
-			_proc_o2_rows[i].visible = false
-		for i in range(_proc_bat_rows.size()):
-			_proc_bat_rows[i].visible = false
-		_proc_dew_bar.visible = false
-		_proc_dew_lbl.visible = false
-		_proc_empty_lbl.visible = true
 		return
-
-	var active_cnt: int = _station.get_active_process_count()
-	_tabs.set_tab_title(0, ("Процессы (%d)" % active_cnt) if active_cnt > 0 else "Процессы")
-
-	var any_active: bool = false
 	var boosted: bool = _station.is_o2_boosted()
+	var bat_base_rate: float = float(_station._cfg_battery().get("base_rate_per_sec", 1.5))
+	var bat_boost_rate: float = float(_station._cfg_battery().get("boost_rate_per_sec", 18.0))
 	for i in range(BaseStationsImpl.WorkbenchStation.O2_SLOTS):
 		var sd: Dictionary = _station.get_loot_slot(i)
-		var it: ItemData = sd.get("item") as ItemData
-		var show_row: bool = it != null and it.item_type == ItemData.ItemType.O2_TANK
-		_proc_o2_rows[i].visible = show_row
-		if not show_row:
-			_o2_state_lbls[i].text = "Баллон #%d" % (i + 1)
-			continue
-		var m: Dictionary = sd.get("meta", {})
-		var ch: float = float(m.get("charge", 0.0))
-		var mx: float = float(m.get("max_charge", 0.0))
-		if mx <= 0.0:
-			mx = it.max_charge if it.max_charge > 0.0 else 100.0
-		var pct: int = roundi(clampf(ch / mx, 0.0, 1.0) * 100.0)
-		_proc_o2_bars[i].value = float(pct)
-		var spd: String = "18 ед/с [Ускорено]" if boosted else "4 ед/с"
-		_proc_o2_lbls[i].text = "Баллон #%d: %d%% (%s)" % [i + 1, pct, "Полон" if ch >= mx - 0.5 else spd]
-		_o2_state_lbls[i].text = "Баллон #%d: %d%%" % [i + 1, pct]
-		if ch < mx - 0.5:
-			any_active = true
-
-	# Аккумуляторы: те же прогресс-бары, что и для баллонов.
-	var bcfg: Dictionary = _station._cfg_battery()
-	var bat_base_rate: float = float(bcfg.get("base_rate_per_sec", 1.5))
-	var bat_boost_rate: float = float(bcfg.get("boost_rate_per_sec", 18.0))
-	var bat_boost_sd: Dictionary = _station.get_loot_slot(BaseStationsImpl.WorkbenchStation.BAT_BOOST_IDX)
-	var bat_boosted: bool = _station.boost_bat_left > 0.01 or bat_boost_sd.get("item") != null
+		var it := sd.get("item") as ItemData
+		if it != null:
+			var charge: float = float((sd.get("meta", {}) as Dictionary).get("charge", 0.0))
+			_o2_state_lbls[i].text = "O2 %d%%" % roundi(charge)
+		else:
+			_o2_state_lbls[i].text = "O2 #%d" % (i + 1)
 	for i in range(BaseStationsImpl.WorkbenchStation.BAT_SLOTS):
-		var bsd: Dictionary = _station.get_loot_slot(BaseStationsImpl.WorkbenchStation.BAT_SLOTS_START + i)
-		var bit: ItemData = bsd.get("item") as ItemData
-		var show_bat_row: bool = bit != null and bit.item_type == ItemData.ItemType.BATTERY
-		_proc_bat_rows[i].visible = show_bat_row
-		if not show_bat_row:
-			_bat_state_lbls[i].text = "Аккум #%d" % (i + 1)
-			continue
-		var bm: Dictionary = bsd.get("meta", {})
-		var bch: float = float(bm.get("charge", 0.0))
-		var bmx: float = float(bm.get("max_charge", 0.0))
-		if bmx <= 0.0:
-			bmx = bit.max_charge if bit.max_charge > 0.0 else 100.0
-		var bpct: int = roundi(clampf(bch / bmx, 0.0, 1.0) * 100.0)
-		_proc_bat_bars[i].value = float(bpct)
-		var bspd: String = ("%.0f ед/с [Люмит]" % bat_boost_rate) if bat_boosted else ("%.1f ед/с" % bat_base_rate)
-		_proc_bat_lbls[i].text = "Аккум #%d: %d%% (%s)" % [i + 1, bpct, "Полон" if bch >= bmx - 0.5 else bspd]
-		_bat_state_lbls[i].text = "Аккум #%d: %d%%" % [i + 1, bpct]
-		if bch < bmx - 0.5:
-			any_active = true
+		var sd: Dictionary = _station.get_loot_slot(BaseStationsImpl.WorkbenchStation.BAT_SLOTS_START + i)
+		var it := sd.get("item") as ItemData
+		if it != null:
+			var charge: float = float((sd.get("meta", {}) as Dictionary).get("charge", 0.0))
+			_bat_state_lbls[i].text = "%d%%" % roundi(charge)
+		else:
+			_bat_state_lbls[i].text = "#%d" % (i + 1)
 
-	var dew_on: bool = _station.dew_queue > 0
-	_proc_dew_bar.visible = dew_on
-	_proc_dew_lbl.visible = dew_on
-	if dew_on:
-		any_active = true
-		var ratio: float = _station.get_dew_ratio()
-		_proc_dew_bar.value = ratio * 100.0
-		_proc_dew_lbl.text = "Сбор росы: %d%% (в очереди: %d/%d)" % [
-			roundi(ratio * 100.0), _station.dew_queue, _station.get_dew_max_queue()
-		]
-
-	_proc_empty_lbl.visible = not any_active and not _station.has_ready_output()
 	if _o2_speed_lbl != null:
 		_o2_speed_lbl.text = "Скорость: %s | Запас ускорения: %d O₂" % [
 			"18 ед/с (руда 1 тира)" if boosted else "4 ед/с (базовая)", roundi(_station.boost_o2_left)
@@ -674,7 +600,7 @@ func _refresh_processes_only() -> void:
 			bat_base_rate, bat_boost_rate, roundi(_station.boost_bat_left)
 		]
 	if _dew_queue_lbl != null:
-		_dew_queue_lbl.text = "В очереди: %d / %d" % [_station.dew_queue, _station.get_dew_max_queue()]
+		_dew_queue_lbl.text = "В очереди: %d / %d · %d%%" % [_station.dew_queue, _station.get_dew_max_queue(), roundi(_station.get_dew_ratio() * 100.0)]
 	if _dew_start_btn != null:
 		_dew_start_btn.disabled = _station.dew_queue >= _station.get_dew_max_queue()
 
@@ -688,6 +614,8 @@ func refresh() -> void:
 	_render_craft_list(_food_list, FOOD_CATEGORY, "Рецептов еды и воды пока нет.")
 	_render_repair_list(_repair_list)
 	_render_upgrades(_upgrade_list)
+	if _station is BaseStationsImpl.SuitBenchStation:
+		_render_flashlight(_lamp_list)
 	for key in _filter_buttons.keys():
 		(_filter_buttons[key] as Button).button_pressed = (str(key) == _filter)
 	_refresh_processes_only()
@@ -811,7 +739,9 @@ func _make_item_icon(item_id: String, px: int = 40, badge_count: int = 1, custom
 
 
 # Плашки ингредиентов: [иконка 22×22 + «есть/нужно»] в переносимом ряду.
-func _make_ingredient_chips(ingredients: Array) -> HFlowContainer:
+var _recipe_choices: Dictionary = {}
+
+func _make_ingredient_chips(ingredients: Array, show_names: bool = false) -> HFlowContainer:
 	var flow := HFlowContainer.new()
 	flow.add_theme_constant_override("h_separation", 6)
 	flow.add_theme_constant_override("v_separation", 4)
@@ -849,7 +779,7 @@ func _make_ingredient_chips(ingredients: Array) -> HFlowContainer:
 		hb.add_child(_make_item_icon(iid, 22, 1, "%s: %d / %d" % [ing_name, have, need]))
 
 		var cnt := Label.new()
-		cnt.text = "%d/%d" % [have, need]
+		cnt.text = "%s %d/%d" % [ing_name, have, need] if show_names else "%d/%d" % [have, need]
 		cnt.add_theme_font_size_override("font_size", 11)
 		cnt.add_theme_color_override("font_color", Color(0.68, 0.94, 0.68) if ok else Color(0.92, 0.56, 0.52))
 		cnt.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -902,56 +832,98 @@ func _item_tooltip_text(item_id: String, heading: String = "") -> String:
 
 # ── Карточки крафта ──────────────────────────────────────────
 
+func _lamp_module_details(slot: String, id: String) -> String:
+	var cfg: Dictionary = GameDB.get_weapon("flashlight")
+	match slot:
+		"lens":
+			var lens: Dictionary = cfg.get("lenses", {}).get(id, {})
+			return GameDB.t("WB_LAMP_LENS_STATS") % [
+				String.num(float(cfg.spot_range) * float(lens.get("range", 1.0)), 1),
+				String.num(float(cfg.spot_angle_deg) * float(lens.get("angle", 1.0)), 1),
+				roundi(float(lens.get("energy", 1.0)) * 100.0)]
+		"emitter":
+			var emitter: Dictionary = cfg.get("emitters", {}).get(id, {})
+			var details := GameDB.t("WB_LAMP_EMITTER_STATS") % [
+				roundi(float(emitter.get("energy", 1.0)) * 100.0),
+				roundi(float(emitter.get("drain", 1.0)) * 100.0)]
+			if emitter.has("fear_mult"):
+				details += "\n" + (GameDB.t("WB_LAMP_FEAR") % roundi((float(emitter.fear_mult) - 1.0) * 100.0))
+			if emitter.has("overheat_sec"):
+				details += "\n" + (GameDB.t("WB_LAMP_HEAT") % [int(emitter.overheat_sec), int(emitter.cooldown_sec)])
+			return details
+		"filter":
+			var filter: Dictionary = cfg.get("filters", {}).get(id, {})
+			if filter.get("uv", false):
+				return GameDB.t("WB_LAMP_UV_STATS") % roundi(float(filter.get("spill_mult", 1.0)) * 100.0)
+			if filter.has("range"):
+				return GameDB.t("WB_LAMP_RED_STATS") % roundi(float(filter.range) * 100.0)
+			return GameDB.t("WB_LAMP_WHITE_STATS")
+	return ""
+
+
 func _render_flashlight(list: VBoxContainer) -> void:
-	var db: Variant = _db()
-	if db == null or _inv == null or _progression == null:
+	if list == null:
 		return
-	var slots: Dictionary = db.get_weapon("flashlight").get("module_slots", {})
+	for child in list.get_children():
+		list.remove_child(child)
+		child.queue_free()
+	if _inv == null or _progression == null:
+		return
+	var cfg: Dictionary = GameDB.get_weapon("flashlight")
+	var slots: Dictionary = cfg.get("module_slots", {})
 	var tier := _progression.get_upgrade_tier("flashlight")
-	var header := Label.new()
-	header.text = "%s  ·  %d" % [db.t("WB_LAMP_BODY"), mini(tier, slots.size())]
-	header.modulate = Color(0.52, 0.92, 0.94)
-	list.add_child(header)
-	for slot: String in slots:
-		var spec: Dictionary = slots[slot]
-		var id := _inv.flashlight_id(slot)
-		var row := HFlowContainer.new()
-		list.add_child(row)
-		var title := Label.new()
-		var part: String = db.get_item_display_name(id) if not id.is_empty() else db.t("WB_LAMP_STOCK")
-		if tier < int(spec.tier):
-			part = db.t("WB_LAMP_LOCKED") % int(spec.tier)
-		elif not spec.get("active", false):
-			part = db.t("WB_LAMP_PENDING")
-		title.text = "%s  ·  %s" % [db.t("WB_LAMP_" + slot.to_upper()), part]
-		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(title)
-		if tier < int(spec.tier) or not spec.get("active", false):
-			title.modulate = Color(0.65, 0.7, 0.75)
-			continue
-		if not id.is_empty():
-			_add_module_button(row, db.t("WB_LAMP_REMOVE"), slot, "")
-		var available: Dictionary = {}
+	_add_progression_upgrade_card(list, "flashlight", GameDB.t("WB_LAMP_BODY"), "lens_spot", true)
+	list.add_child(_make_hint(GameDB.t("WB_LAMP_HELP")))
+	list.add_child(_make_hint(GameDB.t("WB_LAMP_BASE_STATS")))
+	for slot: String in ["lens", "emitter", "filter"]:
+		var spec: Dictionary = slots.get(slot, {})
+		var required := int(spec.get("tier", 1))
+		var accessible := tier >= required and bool(spec.get("active", false))
+		var slot_state := "%s %d" % [GameDB.t("WB_LAMP_BODY"), required] if accessible else GameDB.t("WB_LAMP_LOCKED") % required
+		_add_suit_heading(list, "%s  ·  %s" % [GameDB.t("WB_LAMP_" + slot.to_upper()), slot_state])
+		var equipped := _inv.flashlight_id(slot)
+		var owned: Dictionary = _inv.flashlight_owned.duplicate()
 		for cells: Array in [_inv.backpack_slots, _inv.belt_slots, _inv.chest_slots]:
 			for cell: Dictionary in cells:
-				var it: ItemData = cell.get("item")
-				if it != null and it.id != id and db.get_item_def(it.id).get("flashlight_slot", "") == slot:
-					available[it.id] = it.display_name
-		for candidate: String in available:
-			_add_module_button(row, "%s · %s" % [db.t("WB_LAMP_INSTALL"), available[candidate]], slot, candidate)
-	list.add_child(_make_hint(db.t("WB_LAMP_HELP")))
-	list.add_child(HSeparator.new())
+				var item: ItemData = cell.get("item")
+				if item != null:
+					owned[item.id] = true
+		var options: Array[String] = [""]
+		var key: String = {"lens":"lenses", "emitter":"emitters", "filter":"filters"}[slot]
+		for id: String in cfg.get(key, {}):
+			options.append(id)
+		for id: String in options:
+			var installed := id == equipped and (accessible or id.is_empty())
+			var available := id.is_empty() or owned.has(id)
+			var status := GameDB.t("WB_SUIT_INSTALLED") if installed else GameDB.t("WB_SUIT_OWNED")
+			if not accessible and not installed:
+				status = GameDB.t("WB_LAMP_LOCKED") % required
+			elif not available:
+				status = GameDB.t("WB_LAMP_UNOWNED")
+			var card := _suit_detail_card(list, GameDB.t("WB_LAMP_STOCK") if id.is_empty() else GameDB.get_item_display_name(id),
+				_lamp_module_details(slot, id), status, Color("82dba7") if installed else UITheme.COL_TEXT_MUTED)
+			if accessible and available and not installed:
+				_add_module_button(card, GameDB.t("WB_LAMP_INSTALL"), slot, id)
+			elif not available and not id.is_empty():
+				var recipe := CraftRecipes.get_recipe("craft_" + id)
+				if not recipe.is_empty():
+					card.add_child(_make_ingredient_chips(recipe.get("ingredients", []), true))
+	list.add_child(_make_hint(GameDB.t("WB_LAMP_FILTER_HINT")))
 
 
 func _add_module_button(row: Control, text: String, slot: String, id: String) -> void:
 	var button := Button.new()
 	button.text = text
 	button.focus_mode = Control.FOCUS_NONE
+	button.size_flags_horizontal = Control.SIZE_SHRINK_END
+	button.disabled = Net.is_client()
 	button.pressed.connect(_change_flashlight_module.bind(slot, id))
 	row.add_child(button)
 
 
 func _change_flashlight_module(slot: String, id: String) -> void:
+	if not (_station is BaseStationsImpl.SuitBenchStation) or Net.is_client():
+		return
 	if _inv == null or _progression == null or _db() == null:
 		return
 	var changed := _inv.change_flashlight_module(slot, id, _progression.get_upgrade_tier("flashlight"))
@@ -965,8 +937,6 @@ func _render_craft_list(list: VBoxContainer, cat: String, empty_text: String) ->
 	for ch in list.get_children():
 		ch.queue_free()
 
-	if cat == "Фонарь":
-		_render_flashlight(list)
 	var shown: int = 0
 	for rec in CraftRecipes.get_all_recipes():
 		if cat != "Все" and str(rec.get("category", "")) != cat:
@@ -1020,6 +990,10 @@ func _make_craft_card(rec: Dictionary) -> PanelContainer:
 
 	# Назначение результата берём из той же базы, что и подсказки.
 	var description: String = _item_description(out_item)
+	if out_item != null:
+		var lamp_slot: String = str(GameDB.get_item_def(out_item.id).get("flashlight_slot", ""))
+		if not lamp_slot.is_empty():
+			description = _lamp_module_details(lamp_slot, out_item.id)
 	if out_item != null and out_item.item_type == ItemData.ItemType.RATION:
 		description = out_item.detailed_description
 	if not description.is_empty():
@@ -1030,23 +1004,80 @@ func _make_craft_card(rec: Dictionary) -> PanelContainer:
 		desc.modulate = Color(0.55, 0.88, 0.92) if is_bio else UITheme.COL_TEXT_MUTED
 		info.add_child(desc)
 
+	var choices: Dictionary = _recipe_choices.get(str(rec["id"]), {})
+	var resolved := CraftRecipes.resolve_ingredients(rec, choices)
 	var can_craft: bool = true
-	for ing in rec["ingredients"]:
+	for ing in resolved["ingredients"]:
 		var have: int = CraftRecipes.count_item_available(ing["item_id"], _inv, _chest)
 		if have < int(ing["count"]):
 			can_craft = false
 			break
-	# Иконки ингредиентов с «есть/нужно» вместо длинной текстовой строки.
-	info.add_child(_make_ingredient_chips(rec["ingredients"]))
+	info.add_child(_make_recipe_ingredients(rec, choices))
 
 	var btn := Button.new()
 	btn.text = "Создать"
 	btn.disabled = not can_craft
+	var db: Variant = _db()
+	if out_item != null and db != null and db.get_item_def(out_item.id).has("flashlight_slot"):
+		var unlocked: bool = _inv != null and _inv.flashlight_owned.has(out_item.id)
+		btn.disabled = btn.disabled or unlocked or Net.is_client()
+		if unlocked:
+			btn.text = "Открыто"
 	btn.focus_mode = Control.FOCUS_NONE
-	btn.pressed.connect(_craft_recipe.bind(rec))
+	btn.pressed.connect(_craft_recipe.bind(resolved))
 	row.add_child(btn)
 
 	return card
+
+
+func _make_recipe_ingredients(rec: Dictionary, choices: Dictionary) -> HFlowContainer:
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", 5)
+	var ingredients: Array = rec.get("ingredients", [])
+	for index in ingredients.size():
+		if index > 0:
+			flow.add_child(_ingredient_separator("+"))
+		var ingredient: Dictionary = ingredients[index]
+		var alternatives: Array = ingredient.get("alternatives", [])
+		if alternatives.is_empty():
+			flow.add_child(_make_ingredient_chips([ingredient]))
+			continue
+		var group := HBoxContainer.new()
+		group.add_theme_constant_override("separation", 4)
+		flow.add_child(group)
+		group.add_child(_ingredient_separator("("))
+		var options: Array = [ingredient["item_id"]]
+		options.append_array(alternatives)
+		var selected := str(choices.get(str(index), options[0]))
+		for option_index in options.size():
+			if option_index > 0:
+				group.add_child(_ingredient_separator(str(_db().t("WORKBENCH_INGREDIENT_OR", "или")) if _db() != null else "или"))
+			var iid := str(options[option_index])
+			var option := {"item_id": iid, "name": _item_display_name(iid), "count": ingredient.get("count", 1)}
+			var chips := _make_ingredient_chips([option], true)
+			group.add_child(chips)
+			var chip := chips.get_child(0) as PanelContainer
+			var chip_row := chip.get_child(0) as Control
+			for child: Node in chip_row.get_children():
+				if child is Control:
+					(child as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
+			if iid == selected:
+				var selected_style := (chip.get_theme_stylebox("panel") as StyleBoxFlat).duplicate() as StyleBoxFlat
+				selected_style.border_color = Color(0.95, 0.76, 0.30)
+				selected_style.set_border_width_all(2)
+				chip.add_theme_stylebox_override("panel", selected_style)
+			chip.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			chip.tooltip_text += "\n" + (str(_db().t("WORKBENCH_SELECT_INGREDIENT", "ЛКМ — выбрать материал")) if _db() != null else "ЛКМ — выбрать материал")
+			chip.gui_input.connect(_on_ingredient_select.bind(str(rec["id"]), index, iid))
+		group.add_child(_ingredient_separator(")"))
+	return flow
+
+
+func _ingredient_separator(value: String) -> Label:
+	var label := Label.new()
+	label.text = value
+	label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return label
 
 
 # ── Вкладка «Улучшения»: Бур / Костюм / Сортировщик ──────────
@@ -1091,6 +1122,7 @@ func _make_upgrade_card(title_text: String, bonus_text: String, icon_id: String 
 	ing_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	info.add_child(ing_row)
 	var ing := Label.new()
+	ing.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ing.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ing.add_theme_font_size_override("font_size", 11)
 	ing_row.add_child(ing)
@@ -1135,21 +1167,30 @@ func _upgrade_bonus_text(upgrade_id: String) -> String:
 				(1.0 - _progression.get_breach_chance_mult()) * 100.0
 			]
 		"flashlight":
-			return "Дальность луча: +%.0f%% • сила свечения: +%.0f%%" % [
-				(_progression.get_flashlight_range_mult() - 1.0) * 100.0,
-				(_progression.get_flashlight_energy_mult() - 1.0) * 100.0
-			]
+			return GameDB.t("WB_LAMP_BODY_STATS") % [
+				roundi((_progression.get_flashlight_range_mult() - 1.0) * 100.0),
+				roundi((_progression.get_flashlight_width_mult() - 1.0) * 100.0),
+				roundi((_progression.get_flashlight_energy_mult() - 1.0) * 100.0)
+			] + "\n" + GameDB.t("WB_LAMP_PROGRESSION")
 		"boots":
 			return "Снижение урона от лавы: %.0f%%" % [(1.0 - _progression.get_lava_damage_mult()) * 100.0]
 		"sorter":
 			return "Переработка руды %.1f ед/с" % _progression.get_sorter_speed()
+		"flare":
+			return "Горение +%.0f%% • яркость +%.0f%% • радиус +%.0f%%" % [
+				(ProgressionManager.flare_multiplier("burn_time", _progression.flare_upgrade) - 1.0) * 100.0,
+				(ProgressionManager.flare_multiplier("light_energy", _progression.flare_upgrade) - 1.0) * 100.0,
+				(ProgressionManager.flare_multiplier("light_range", _progression.flare_upgrade) - 1.0) * 100.0,
+			]
 	return ""
 
 
 func _add_progression_upgrade_card(target: VBoxContainer, upgrade_id: String, title_text: String, icon_id: String, prominent: bool = false) -> void:
 	var tier: int = _progression.get_upgrade_tier(upgrade_id)
+	var caption: String = GameDB.t("WB_LAMP_HOUSING_TIER") % [tier, ProgressionManager.MAX_UPGRADE_TIER] if upgrade_id == "flashlight" else "%s — %s %d/%d" % [title_text, "Улучшение" if upgrade_id == "flare" else "Тир", tier,
+		ProgressionManager.MAX_FLARE_UPGRADES if upgrade_id == "flare" else ProgressionManager.MAX_UPGRADE_TIER]
 	var card := _make_upgrade_card(
-		"%s — Тир %d/%d" % [title_text, tier, ProgressionManager.MAX_UPGRADE_TIER],
+		caption,
 		_upgrade_bonus_text(upgrade_id),
 		icon_id
 	)
@@ -1165,25 +1206,35 @@ func _add_progression_upgrade_card(target: VBoxContainer, upgrade_id: String, ti
 		(card["bonus"] as Label).add_theme_font_size_override("font_size", 12)
 
 	var btn: Button = card["btn"]
+	if upgrade_id == "flashlight":
+		btn.text = GameDB.t("WB_SUIT_UPGRADE")
 	var rec: Array[Dictionary] = _progression.get_upgrade_recipe(upgrade_id)
 	if rec.is_empty():
-		_set_cost_text(card, "Максимальный тир достигнут.", Color(0.75, 0.90, 0.75))
-		btn.text = "МАКС"
+		_set_cost_text(card, GameDB.t("WB_LAMP_HOUSING_MAX") if upgrade_id == "flashlight" else "Максимальный тир достигнут.", Color(0.75, 0.90, 0.75))
+		btn.text = GameDB.t("WB_SUIT_MAX") if upgrade_id == "flashlight" else "МАКС"
 		btn.disabled = true
 	else:
 		var can: bool = _progression.can_buy_upgrade(upgrade_id, _inv, _chest)
 		_swap_cost_to_chips(card, rec)
-		btn.disabled = not can
+		btn.disabled = not can or (upgrade_id == "flashlight" and Net.is_client())
 		btn.pressed.connect(_on_buy_upgrade.bind(upgrade_id))
+	(card["card"] as PanelContainer).set_meta("progression_upgrade", upgrade_id)
 	target.add_child(card["card"])
 
 
 func _render_upgrades(target: VBoxContainer = null) -> void:
+	if _station is BaseStationsImpl.SuitBenchStation and target != null:
+		for child in target.get_children():
+			target.remove_child(child)
+			child.queue_free()
+		_render_suit_upgrades(target)
+		return
 	if target == null:
 		target = _upgrade_list
 	if target == null:
 		return
 	for ch in target.get_children():
+		target.remove_child(ch)
 		ch.queue_free()
 
 	if _progression == null:
@@ -1193,52 +1244,17 @@ func _render_upgrades(target: VBoxContainer = null) -> void:
 		target.add_child(l)
 		return
 
-	# Главный блок вкладки: три независимых модуля скафандра.
-	var suit_panel := PanelContainer.new()
-	var suit_style := StyleBoxFlat.new()
-	suit_style.bg_color = Color(0.055, 0.105, 0.14, 0.98)
-	suit_style.border_color = Color(0.20, 0.72, 0.78, 1.0)
-	suit_style.set_border_width_all(2)
-	suit_style.set_corner_radius_all(9)
-	suit_style.set_content_margin_all(12)
-	suit_panel.add_theme_stylebox_override("panel", suit_style)
-	target.add_child(suit_panel)
-
-	var suit_box := VBoxContainer.new()
-	suit_box.add_theme_constant_override("separation", 9)
-	suit_panel.add_child(suit_box)
-
-	var suit_title := Label.new()
-	suit_title.text = "МОДЕРНИЗАЦИЯ СКАФАНДРА"
-	suit_title.add_theme_font_size_override("font_size", 18)
-	suit_title.modulate = Color(0.48, 0.91, 0.91)
-	suit_box.add_child(suit_title)
-
-	var suit_desc := Label.new()
-	suit_desc.text = "Основные системы выживания: защита корпуса, освещение и термозащита ног. Каждый модуль прокачивается независимо."
-	suit_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	suit_desc.add_theme_font_size_override("font_size", 12)
-	suit_desc.modulate = Color(0.76, 0.86, 0.90)
-	suit_box.add_child(suit_desc)
-
-	_add_progression_upgrade_card(suit_box, "armor", "Усиление корпуса", "o2_tank", true)
-	_add_progression_upgrade_card(suit_box, "flashlight", "Оптика фонаря", "battery", true)
-	_add_progression_upgrade_card(suit_box, "boots", "Термостойкие ботинки", "ore_kriolit", true)
-
 	var equipment_title := Label.new()
 	equipment_title.text = "МОДИФИКАЦИИ ПРЕДМЕТОВ"
 	equipment_title.add_theme_font_size_override("font_size", 16)
 	equipment_title.modulate = Color(0.94, 0.77, 0.40)
 	target.add_child(equipment_title)
 
-	var equipment_desc := Label.new()
-	equipment_desc.text = "Улучшения инструментов и оборудования базы."
-	equipment_desc.add_theme_font_size_override("font_size", 11)
-	equipment_desc.modulate = UITheme.COL_TEXT_MUTED
-	target.add_child(equipment_desc)
-
 	_add_progression_upgrade_card(target, "drill", "Бур-дезинтегратор", "tool_drill")
+	_add_progression_upgrade_card(target, "flare", "Файеры", "flare")
 	_add_progression_upgrade_card(target, "sorter", "Рудный сортировщик", "ore_canister")
+	for item_id: String in ["o2_tank", "ore_canister", "slag_canister"]:
+		_add_container_upgrade_card(target, item_id)
 
 	# ── Улучшение надетого рюкзака (+1 ячейка за шаг, макс. +5) ──
 	if _inv != null:
@@ -1339,6 +1355,66 @@ func _render_upgrades(target: VBoxContainer = null) -> void:
 		target.add_child(pk_card["card"])
 
 
+func _container_upgrade_cost(level: int) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var db: Variant = _db()
+	if db == null:
+		return out
+	var levels: Dictionary = db.recipes_db.get("container_upgrades", {}).get("levels", {})
+	for raw: Dictionary in levels.get(str(level), []):
+		var iid := str(raw.get("item_id", ""))
+		out.append({"item_id": iid, "name": _item_display_name(iid), "count": int(raw.get("count", 1))})
+	return out
+
+
+func _add_container_upgrade_card(target: VBoxContainer, item_id: String) -> void:
+	var found: Dictionary = _inv.find_container_upgrade_target(item_id) if _inv != null else {}
+	var level: int = int(found.get("level", 0))
+	var card := _make_upgrade_card(
+		"%s +%d/%d" % [_item_display_name(item_id), level, InventoryComponent.CONTAINER_MAX_UPGRADES],
+		GameDB.t("WB_CONTAINER_WEIGHT_UPGRADE"), item_id)
+	var btn: Button = card["btn"]
+	if found.is_empty():
+		_set_cost_text(card, GameDB.t("WB_CONTAINER_NO_TARGET"), UITheme.COL_TEXT_MUTED)
+		btn.disabled = true
+	elif level >= InventoryComponent.CONTAINER_MAX_UPGRADES:
+		_set_cost_text(card, "МАКС", UITheme.COL_TEXT_MUTED)
+		btn.disabled = true
+	else:
+		var cost := _container_upgrade_cost(level + 1)
+		var affordable: bool = not cost.is_empty()
+		for ing in cost:
+			if CraftRecipes.count_item_available(ing["item_id"], _inv, _chest) < int(ing["count"]):
+				affordable = false
+		_swap_cost_to_chips(card, cost)
+		btn.disabled = not affordable or Net.is_client()
+		btn.pressed.connect(_on_upgrade_container.bind(item_id, str(found["container"]), int(found["index"]), level))
+	target.add_child(card["card"])
+
+
+func _on_upgrade_container(item_id: String, container: String, index: int, level: int) -> void:
+	if Net.is_client() or _inv == null:
+		return
+	var slot: Dictionary = _inv.get_slot(container, index)
+	var item := slot.get("item") as ItemData
+	if item == null or item.id != item_id or int((slot.get("meta", {}) as Dictionary).get("upgrade_lvl", 0)) != level:
+		refresh()
+		return
+	var cost := _container_upgrade_cost(level + 1)
+	if level >= InventoryComponent.CONTAINER_MAX_UPGRADES or cost.is_empty():
+		return
+	for ing in cost:
+		if CraftRecipes.count_item_available(ing["item_id"], _inv, _chest) < int(ing["count"]):
+			return
+	for ing in cost:
+		CraftRecipes.consume_item(ing["item_id"], int(ing["count"]), _inv, _chest)
+	if _inv.upgrade_container_in_slot(container, index, item_id):
+		upgrade_purchased.emit("container")
+		_play_battery_click()
+		_status_lbl.text = GameDB.t("WB_CONTAINER_UPGRADED") % [item.display_name, level + 1]
+	refresh()
+
+
 func _find_pickaxe_level(db: Variant) -> int:
 	if _inv == null:
 		return -1
@@ -1415,8 +1491,12 @@ func _on_buy_upgrade(upgrade_id: String) -> void:
 		return
 	if _progression == null:
 		return
+	if upgrade_id == "flashlight" and not (_station is BaseStationsImpl.SuitBenchStation):
+		_status_lbl.text = GameDB.t("WB_LAMP_STATION_REQUIRED")
+		return
 	if _progression.buy_upgrade(upgrade_id, _inv, _chest):
-		_status_lbl.text = "Улучшение установлено: %s -> тир %d" % [upgrade_id, _progression.get_upgrade_tier(upgrade_id)]
+		upgrade_purchased.emit(upgrade_id)
+		_status_lbl.text = GameDB.t("WB_LAMP_HOUSING_UPGRADED") % _progression.get_upgrade_tier(upgrade_id) if upgrade_id == "flashlight" else "Улучшение установлено: %s -> тир %d" % [upgrade_id, _progression.get_upgrade_tier(upgrade_id)]
 		_apply_progression_bonuses()
 	else:
 		_status_lbl.text = "Недостаточно ресурсов для улучшения!"
@@ -1430,15 +1510,30 @@ func _apply_progression_bonuses() -> void:
 		_survival.bind_progression(_progression)
 
 
+func _on_ingredient_select(event: InputEvent, recipe_id: String, index: int, item_id: String) -> void:
+	if event is not InputEventMouseButton or not event.pressed or event.button_index != MOUSE_BUTTON_LEFT:
+		return
+	var choices: Dictionary = _recipe_choices.get(recipe_id, {})
+	choices[str(index)] = item_id
+	_recipe_choices[recipe_id] = choices
+	refresh()
+
 func _craft_recipe(rec: Dictionary) -> void:
 	if _inv == null:
 		return
 	var amounts: Dictionary = RESOURCE_PAYMENT.cost(rec)
 	if amounts.is_empty():
 		return
+	var make_fn: Callable = rec["make_item"]
+	var item: ItemData = make_fn.call() as ItemData
+	var db: Variant = _db()
+	var permanent := item != null and db != null and not str(db.get_item_def(item.id).get("flashlight_slot", "")).is_empty()
+	if permanent and (_inv.flashlight_owned.has(item.id) or Net.is_client()):
+		return
 	if Net.is_client():
 		var request_id: int = Net.request_base_chest_transaction({
 			"type": "workbench_craft", "recipe_id": str(rec["id"]),
+			"ingredient_choices": _recipe_choices.get(str(rec["id"]), {}),
 			"station_key": _station.network_station_key if _station != null else "",
 			"revision": Net.base_chest_revision, "personal": RESOURCE_PAYMENT.personal_share(amounts, _inv),
 		})
@@ -1450,11 +1545,9 @@ func _craft_recipe(rec: Dictionary) -> void:
 		_status_lbl.text = "Недостаточно ресурсов!"
 		refresh()
 		return
-	var make_fn: Callable = rec["make_item"]
-	var item: ItemData = make_fn.call() as ItemData
 	var meta: Dictionary = (rec.get("out_meta", {}) as Dictionary).duplicate(true)
 	var count: int = int(rec.get("out_count", 1))
-	if item == null or _inv.get_add_capacity(item, count, meta) < count:
+	if item == null or (not permanent and _inv.get_add_capacity(item, count, meta) < count):
 		_status_lbl.text = "Рюкзак переполнен!"
 		return
 	var spent_shared: bool = false
@@ -1469,6 +1562,8 @@ func _craft_recipe(rec: Dictionary) -> void:
 		checkpoint.capture_player_inventory(_inv)
 		previous_chest = _chest.get_save_data()
 	RESOURCE_PAYMENT.apply(plan, _inv, _chest)
+	if permanent:
+		_inv.flashlight_owned[item.id] = true
 	if checkpoint != null:
 		var committed: bool = commit_host_craft_payment.is_valid() and bool(commit_host_craft_payment.call())
 		if not committed:
@@ -1478,7 +1573,10 @@ func _craft_recipe(rec: Dictionary) -> void:
 			_status_lbl.text = "Не удалось сохранить оплату крафта."
 			return
 		checkpoint.free()
-	_inv.add_item(item, count, meta)
+	if permanent:
+		_inv.inventory_changed.emit()
+	else:
+		_inv.add_item(item, count, meta)
 	if spent_shared:
 		_chest._update_label()
 		_chest.loot_changed.emit()
@@ -1504,47 +1602,80 @@ func show_repair_result(accepted: bool) -> void:
 		refresh()
 
 
-func _on_repair_suit() -> void:
-	if _survival == null or _inv == null or _repair_pending():
+func _suit_repair_steps_needed() -> int:
+	if _survival == null or _survival.max_integrity <= 0.0:
+		return 0
+	var missing := (_survival.max_integrity - _survival.integrity) / _survival.max_integrity
+	return CraftRecipes.suit_repair_steps_for(missing)
+
+
+func _suit_repair_payment(steps: int) -> Dictionary:
+	return RESOURCE_PAYMENT.cost({"ingredients": CraftRecipes.get_suit_repair_batch(steps)})
+
+
+func _affordable_suit_repair_steps(needed: int) -> int:
+	var low := 0
+	var high := needed
+	while low < high:
+		var candidate := low + ceili((high - low) * 0.5)
+		var cost := _suit_repair_payment(candidate)
+		if not cost.is_empty() and RESOURCE_PAYMENT.plan(cost, _inv, _chest) is Array:
+			low = candidate
+		else:
+			high = candidate - 1
+	return low
+
+
+func _on_repair_suit(steps: int = 1) -> void:
+	if not (_station is BaseStationsImpl.SuitBenchStation) or _survival == null or _inv == null or _repair_pending():
 		return
 	_play_battery_click()
-	if _survival.integrity >= _survival.max_integrity:
+	var needed := _suit_repair_steps_needed()
+	if needed <= 0:
 		_status_lbl.text = GameDB.t("WB_SUIT_FULL")
 		return
-	var ingredients: Array[Dictionary] = CraftRecipes.get_suit_repair_ingredients()
+	# The button confirms the displayed quantity. A stale quote must not silently
+	# purchase a different number of steps.
+	if steps <= 0 or steps > needed:
+		refresh()
+		return
+	var amounts := _suit_repair_payment(steps)
+	var plan: Variant = RESOURCE_PAYMENT.plan(amounts, _inv, _chest)
+	if amounts.is_empty() or not plan is Array:
+		_status_lbl.text = GameDB.t("WB_REPAIR_UNAVAILABLE")
+		refresh()
+		return
 	if Net.is_client():
-		var amounts: Dictionary = RESOURCE_PAYMENT.cost({"ingredients": ingredients})
-		if _station == null or amounts.is_empty() or not RESOURCE_PAYMENT.plan(amounts, _inv, _chest) is Array:
-			_status_lbl.text = GameDB.t("WB_REPAIR_UNAVAILABLE")
-			return
 		var request_id: int = Net.request_base_chest_transaction({
 			"type": "workbench_craft", "recipe_id": CraftRecipes.SUIT_REPAIR_ID,
 			"station_key": _station.network_station_key, "revision": Net.base_chest_revision,
-			"personal": RESOURCE_PAYMENT.personal_share(amounts, _inv),
+			"personal": RESOURCE_PAYMENT.personal_share(amounts, _inv), "repair_steps": steps,
 		})
 		_status_lbl.text = GameDB.t("WB_REPAIR_PENDING" if request_id > 0 else "WB_REPAIR_UNAVAILABLE")
 		refresh()
 		return
-	for ing in ingredients:
-		if CraftRecipes.count_item_available(ing.item_id, _inv, _chest) < ing.count:
-			var name_parts: Array[String] = []
-			for item in ingredients:
-				name_parts.append("%s ×%d" % [item.item_id, item.count])
-			_status_lbl.text = "Недостаточно ресурсов: %s" % ", ".join(name_parts)
-			return
-	for ing in ingredients:
-		CraftRecipes.consume_item(ing.item_id, ing.count, _inv, _chest)
-	_survival.repair_suit_step()
+	var used_chest := false
+	for payment in plan:
+		if payment["source"] == "base":
+			used_chest = true
+			break
+	RESOURCE_PAYMENT.apply(plan, _inv, _chest)
+	_survival.repair_suit_at_station(steps)
+	if used_chest:
+		_chest._update_label()
+		_chest.loot_changed.emit()
+	(_station as BaseStationsImpl.SuitBenchStation).play_repair()
 	_status_lbl.text = GameDB.t("WB_SUIT_DONE") % _suit_integrity_percent()
 	refresh()
 
 
 func _on_seal_breaches() -> void:
-	if _survival == null or (_survival.breaches == 0 and _survival.patch_seconds_left.is_empty()):
+	if not (_station is BaseStationsImpl.SuitBenchStation) or _survival == null or (_survival.breaches == 0 and _survival.patch_seconds_left.is_empty()):
 		return
 	# Личный костюм владельца. Общие ресурсы станции не расходуются.
 	_play_battery_click()
 	_survival.seal_all_breaches()
+	(_station as BaseStationsImpl.SuitBenchStation).play_repair()
 	_status_lbl.text = GameDB.t("WB_SEALED")
 	refresh()
 
@@ -1558,8 +1689,10 @@ func _render_repair_list(target: VBoxContainer = null) -> void:
 		ch.queue_free()
 	if _inv == null:
 		return
-	target.add_child(_make_suit_repair_card())
-	target.add_child(_make_seal_card())
+	if _station is BaseStationsImpl.SuitBenchStation:
+		target.add_child(_make_suit_repair_card())
+		target.add_child(_make_seal_card())
+		return
 	target.add_child(_make_repair_cell_card())
 	target.add_child(HSeparator.new())
 	var damaged: Array[Dictionary] = _inv.get_damaged_items()
@@ -1762,17 +1895,40 @@ func _suit_integrity_percent() -> int:
 
 func _make_suit_repair_card() -> PanelContainer:
 	var repair_percent: float = CraftRecipes.get_suit_repair_ratio_per_step() * 100.0
+	var needed := _suit_repair_steps_needed()
+	var available := _affordable_suit_repair_steps(needed)
+	var pending := _repair_pending()
+	var caption := GameDB.t("WB_SUIT_REPAIR_FULL")
+	var desc := GameDB.t("WB_SUIT_DESC") % String.num(repair_percent, 2)
+	if needed == 0:
+		desc = GameDB.t("WB_SUIT_FULL")
+	elif available == 0:
+		desc += "\n" + GameDB.t("WB_SUIT_NO_STEPS")
+	else:
+		var current: float = 100.0 * _survival.integrity / _survival.max_integrity
+		var restored := minf(100.0, current + available * repair_percent)
+		desc += "\n" + (GameDB.t("WB_SUIT_REPAIR_QUOTE") % [available, needed, String.num(restored, 1)])
+		if available < needed:
+			caption = GameDB.t("WB_SUIT_REPAIR_PARTIAL")
+		elif restored - current < available * repair_percent and not is_equal_approx(restored - current, available * repair_percent):
+			desc += "\n" + GameDB.t("WB_SUIT_LAST_STEP")
 	var c: Dictionary = _make_service_card(
 		GameDB.t("WB_SUIT_TITLE") % _suit_integrity_percent(),
-		GameDB.t("WB_SUIT_DESC") % String.num(repair_percent, 2),
-		GameDB.t("WB_SUIT_REPAIR")
+		desc,
+		caption
 	)
-	var ingredients: Array[Dictionary] = CraftRecipes.get_suit_repair_ingredients()
 	var vb: VBoxContainer = c["vb"]
-	vb.add_child(_make_ingredient_chips(ingredients))
+	if needed > 0:
+		_add_suit_resource_breakdown(vb, _suit_repair_payment(maxi(1, available)))
 	var btn: Button = c["btn"]
-	btn.disabled = _survival == null or _survival.integrity >= _survival.max_integrity or not _can_afford_cost(ingredients) or _repair_pending()
-	btn.pressed.connect(_on_repair_suit)
+	btn.disabled = available == 0 or pending
+	btn.pressed.connect(_on_repair_suit.bind(available))
+	if available > 1:
+		var step_button := Button.new()
+		step_button.text = GameDB.t("WB_SUIT_REPAIR_ONE") % String.num(repair_percent, 2)
+		step_button.disabled = pending
+		step_button.pressed.connect(_on_repair_suit.bind(1))
+		vb.add_child(step_button)
 	return c["card"] as PanelContainer
 
 
@@ -1896,3 +2052,378 @@ func _on_repair_all_pressed() -> void:
 	else:
 		_status_lbl.text = "Недостаточно ресурсов для ремонта"
 		refresh()
+
+func _suit_bonus_text(id: String, value: float) -> String:
+	match id:
+		"armor": return GameDB.t("WB_SUIT_ARMOR_VALUE") % roundi(value * 100.0)
+		"seal": return GameDB.t("WB_SUIT_SEAL_VALUE") % roundi(value * 100.0)
+		"thermal": return GameDB.t("WB_SUIT_THERMAL_VALUE") % roundi(value * 100.0)
+		"frame": return GameDB.t("WB_SUIT_FRAME_VALUE") % String.num(value, 1)
+	return ""
+
+
+func _render_suit_upgrades(target: VBoxContainer) -> void:
+	if _survival == null:
+		return
+	_update_suit_summary()
+	_render_suit_modules()
+	var config := GameDB.suit_db
+	var prices: Array = config.get("prices", [])
+	var branches: Dictionary = config.get("branches", {})
+	_add_suit_heading(target, GameDB.t("WB_SUIT_PERMANENT"))
+	for id: String in branches:
+		var branch: Dictionary = branches[id]
+		var values: Array = branch.get("values", [])
+		var rank := _survival.suit_rank(id)
+		var title: String = branch.get("label", id)
+		var current := float(values[rank - 1]) if rank > 0 and rank <= values.size() else 0.0
+		var can_upgrade := rank < prices.size() and rank < values.size()
+		var detail := GameDB.t("WB_SUIT_CURRENT_VALUE") % _suit_bonus_text(id, current)
+		if can_upgrade:
+			detail += "\n" + (GameDB.t("WB_SUIT_NEXT_VALUE") % _suit_bonus_text(id, float(values[rank])))
+		var card := _suit_detail_card(target, title, detail, "%d/%d" % [rank, values.size()], UITheme.COL_ACCENT)
+		var progress := ProgressBar.new()
+		progress.show_percentage = false
+		progress.max_value = values.size()
+		progress.value = rank
+		progress.custom_minimum_size.y = 5
+		card.add_child(progress)
+		if not can_upgrade:
+			card.add_child(_make_hint(GameDB.t("WB_SUIT_MAX")))
+			continue
+		var price: Dictionary = prices[rank]
+		_add_suit_button(card, GameDB.t("WB_SUIT_UPGRADE"), price, _buy_suit_rank.bind(id, rank, price))
+
+
+func _render_suit_modules() -> void:
+	for child in _module_list.get_children():
+		_module_list.remove_child(child)
+		child.queue_free()
+	var target := _module_list
+	if _survival == null:
+		return
+	var config := GameDB.suit_db
+	var modules: Dictionary = config.get("modules", {})
+	for slot: String in ["helmet", "chest", "back", "legs"]:
+		if not _suit_zone.is_empty() and slot != _suit_zone:
+			continue
+		var required := int(config.get("slots", {}).get(slot, 0))
+		_add_suit_heading(target, "%s  ·  %s" % [GameDB.t("WB_SUIT_ZONE_" + slot.to_upper()), GameDB.t("WB_SUIT_REQUIRED") % required])
+		for id: String in modules:
+			var module: Dictionary = modules[id]
+			if module.get("slot", "") != slot:
+				continue
+			var title: String = module["label"]
+			var installed: bool = _survival.suit_equipped.get(slot, "") == id
+			var owned: bool = _survival.suit_owned.has(id)
+			var lost: bool = _survival.suit_lost.has(id)
+			var locked: bool = _survival.suit_rank_total() < required
+			var postponed: bool = id == "helmet_filter" and not owned
+			var status := GameDB.t("WB_SUIT_INSTALLED") if installed else (GameDB.t("WB_SUIT_OWNED") if owned else GameDB.t("WB_SUIT_NOT_CRAFTED"))
+			if lost:
+				status = GameDB.t("WB_SUIT_LOST")
+			elif postponed:
+				status = GameDB.t("WB_SUIT_POSTPONED")
+			elif locked:
+				status = GameDB.t("WB_SUIT_LOCKED")
+			var card := _suit_detail_card(target, title, str(module["description"]), status, Color("82dba7") if installed else UITheme.COL_TEXT_MUTED)
+			if lost:
+				var loss: Dictionary = _survival.suit_lost[id]
+				card.add_child(_make_hint(GameDB.t("WB_SUIT_LOST_HINT") % int(loss["level"])))
+				_add_suit_button(card, GameDB.t("WB_SUIT_ABANDON"), {}, _confirm_suit_module_loss.bind(id, str(loss["token"])))
+			elif postponed:
+				card.add_child(_make_hint(GameDB.t("WB_SUIT_POSTPONED_HINT")))
+			elif locked:
+				card.add_child(_make_hint(GameDB.t("WB_SUIT_REQUIRED") % required))
+			elif owned:
+				var action := GameDB.t("WB_LAMP_REMOVE") if installed else (GameDB.t("WB_SUIT_REPLACE") if _survival.suit_equipped.has(slot) else GameDB.t("WB_LAMP_INSTALL"))
+				_add_suit_button(card, action, {}, _toggle_suit_module.bind(slot, id))
+			elif CraftRecipes.count_item_available("suit_module_" + id, _inv, null) > 0:
+				_add_suit_button(card, GameDB.t("WB_SUIT_RECOVER"), {}, _recover_suit_module.bind(id))
+			else:
+				var cost: Dictionary = module["cost"]
+				_add_suit_button(card, GameDB.t("WB_SUIT_CRAFT"), cost, _craft_suit_module.bind(slot, id, required, cost))
+
+
+func _add_suit_heading(target: VBoxContainer, heading: String) -> void:
+	var label := Label.new()
+	label.text = heading
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.add_theme_font_size_override("font_size", 15)
+	label.modulate = UITheme.COL_ACCENT
+	target.add_child(label)
+	target.add_child(HSeparator.new())
+
+
+func _suit_detail_card(target: VBoxContainer, title: String, detail: String, state: String, accent: Color) -> VBoxContainer:
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UITheme.make_box(UITheme.COL_BG_CARD, accent.darkened(0.45), 1, 6, 10, 7))
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 5)
+	panel.add_child(box)
+	target.add_child(panel)
+	var header := HBoxContainer.new()
+	box.add_child(header)
+	var label := Label.new()
+	label.text = title
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.add_theme_font_size_override("font_size", 15)
+	header.add_child(label)
+	var badge := Label.new()
+	badge.text = state
+	badge.add_theme_font_size_override("font_size", 12)
+	badge.modulate = accent
+	badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	header.add_child(badge)
+	if not detail.is_empty():
+		var desc := Label.new()
+		desc.text = detail
+		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		desc.add_theme_font_size_override("font_size", 13)
+		desc.modulate = Color("c2d5e4")
+		box.add_child(desc)
+	return box
+
+
+func _add_suit_button(target: VBoxContainer, caption: String, cost: Dictionary, action: Callable) -> void:
+	var button := Button.new()
+	button.text = caption
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation", 8)
+	target.add_child(actions)
+	if not cost.is_empty():
+		var costs := VBoxContainer.new()
+		costs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		actions.add_child(costs)
+		_add_suit_resource_breakdown(costs, cost)
+	else:
+		var spacer := Control.new()
+		spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		actions.add_child(spacer)
+	actions.add_child(button)
+	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	if cost.is_empty():
+		button.pressed.connect(action)
+		return
+	button.disabled = not (RESOURCE_PAYMENT.plan(cost, _inv, _chest) is Array)
+	button.text = GameDB.t("WB_SUIT_HOLD") % caption
+	var hold := Timer.new()
+	hold.one_shot = true
+	hold.wait_time = 0.8
+	button.add_child(hold)
+	button.button_down.connect(func(): hold.start())
+	button.button_up.connect(hold.stop)
+	button.mouse_exited.connect(hold.stop)
+	button.visibility_changed.connect(func():
+		if not button.is_visible_in_tree():
+			hold.stop()
+	)
+	hold.timeout.connect(func():
+		if button.is_visible_in_tree() and not button.disabled:
+			action.call()
+	)
+
+
+func _suit_action_allowed() -> bool:
+	return is_instance_valid(_station) and _station is BaseStationsImpl.SuitBenchStation and _survival != null and _survival.safe_zone
+
+
+func _request_guest_suit(action: String, id: String, cost: Dictionary = {}) -> void:
+	for record: Dictionary in Net.get_unresolved_base_chest_transactions().values():
+		if record.get("world_id", "") == Net.client_chest_world_id and record.get("operation", {}).get("recipe_id", "") == "suit_progress":
+			_status_lbl.text = "Ожидание ответа хоста."
+			return
+	if not (RESOURCE_PAYMENT.plan(cost, _inv, _chest) is Array):
+		_status_lbl.text = "Недостаточно материалов."
+		return
+	var request := Net.request_base_chest_transaction({
+		"type": "workbench_craft", "recipe_id": "suit_progress",
+		"station_key": _station.network_station_key, "revision": Net.base_chest_revision,
+		"personal": RESOURCE_PAYMENT.personal_share(cost, _inv),
+		"suit_action": action, "suit_id": id, "suit_revision": _survival.suit_revision,
+	})
+	_status_lbl.text = "Ожидание ответа хоста." if request > 0 else "Не удалось отправить запрос."
+
+
+func _pay_suit_cost(cost: Dictionary) -> bool:
+	if not _suit_action_allowed() or cost.is_empty():
+		return false
+	var payment: Variant = RESOURCE_PAYMENT.plan(cost, _inv, _chest)
+	if not payment is Array:
+		return false
+	RESOURCE_PAYMENT.apply(payment, _inv, _chest)
+	if _chest != null:
+		_chest._update_label()
+		_chest.loot_changed.emit()
+	return true
+
+
+func _buy_suit_rank(id: String, rank: int, cost: Dictionary) -> void:
+	if Net.is_client() and _suit_action_allowed() and _survival.suit_rank(id) == rank:
+		_request_guest_suit("rank", id, cost)
+		return
+	if Net.is_client():
+		return
+	if _suit_action_allowed() and _survival.suit_rank(id) == rank and _pay_suit_cost(cost):
+		_survival.suit_ranks[id] = rank + 1
+		(_station as BaseStationsImpl.SuitBenchStation).play_upgrade()
+		_suit_progress_changed()
+
+
+func _craft_suit_module(_slot: String, id: String, required: int, cost: Dictionary) -> void:
+	if Net.is_client():
+		if _suit_action_allowed():
+			_request_guest_suit("craft", id, cost)
+		return
+	if _suit_action_allowed() and not _survival.suit_lost.has(id) and not _survival.suit_owned.has(id) and CraftRecipes.count_item_available("suit_module_" + id, _inv, null) == 0 and _survival.suit_rank_total() >= required and _pay_suit_cost(cost):
+		_survival.suit_owned[id] = true
+		(_station as BaseStationsImpl.SuitBenchStation).play_module(id)
+		_suit_progress_changed()
+
+
+func _toggle_suit_module(slot: String, id: String) -> void:
+	if not _suit_action_allowed() or not _survival.suit_owned.has(id):
+		return
+	if Net.is_client():
+		_request_guest_suit("remove" if _survival.suit_equipped.get(slot, "") == id else "equip", id)
+		return
+	if _survival.suit_equipped.get(slot, "") == id:
+		_survival.suit_equipped.erase(slot)
+	else:
+		_survival.suit_equipped[slot] = id
+	(_station as BaseStationsImpl.SuitBenchStation).play_module(id)
+	_suit_progress_changed()
+
+
+func _suit_progress_changed() -> void:
+	_survival.stats_changed.emit()
+	suit_progress_changed.emit()
+	refresh()
+
+
+func _recover_suit_module(id: String) -> void:
+	if Net.is_client() or not _suit_action_allowed() or _survival.suit_owned.has(id) or _survival.suit_lost.has(id):
+		return
+	var item_id := "suit_module_" + id
+	if CraftRecipes.count_item_available(item_id, _inv, null) < 1:
+		return
+	if _inv.consume_item_id(item_id, 1) != 0:
+		return
+	_survival.suit_owned[id] = true
+	(_station as BaseStationsImpl.SuitBenchStation).play_module(id)
+	_suit_progress_changed()
+
+
+func _confirm_suit_module_loss(id: String, token: String) -> void:
+	if not _suit_action_allowed():
+		return
+	var dialog := ConfirmationDialog.new()
+	dialog.dialog_text = "Этот экземпляр больше нельзя будет вернуть. После отказа модуль можно изготовить заново."
+	add_child(dialog)
+	dialog.confirmed.connect(func():
+		if _suit_action_allowed() and _survival.suit_lost.get(id, {}).get("token", "") == token:
+			if Net.is_client():
+				_request_guest_suit("abandon", id)
+			else:
+				_survival.suit_lost.erase(id)
+				_suit_progress_changed()
+		dialog.queue_free()
+	)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup_centered()
+
+func _build_suit_panel(layout: HBoxContainer) -> void:
+	_suit_panel = VBoxContainer.new()
+	_suit_panel.custom_minimum_size.x = 220
+	_suit_panel.hide()
+	layout.add_child(_suit_panel)
+	_suit_summary = Label.new()
+	_suit_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_suit_panel.add_child(_suit_summary)
+	if DisplayServer.get_name() != "headless":
+		var view := SubViewportContainer.new()
+		view.custom_minimum_size = Vector2(220, 255)
+		view.stretch = true
+		_suit_panel.add_child(view)
+		var viewport := SubViewport.new()
+		viewport.own_world_3d = true
+		viewport.transparent_bg = true
+		viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
+		view.add_child(viewport)
+		var camera := Camera3D.new()
+		camera.position = Vector3(0.0, 0.86, 3.0)
+		camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+		camera.size = 2.0
+		viewport.add_child(camera)
+		camera.current = true
+		var light := DirectionalLight3D.new()
+		light.rotation_degrees = Vector3(-25, 26, 0)
+		viewport.add_child(light)
+		var path := "res://assets/models/player/player.glb"
+		if ResourceLoader.exists(path):
+			var model := load(path) as PackedScene
+			if model != null:
+				_suit_preview = model.instantiate() as Node3D
+				viewport.add_child(_suit_preview)
+				view.gui_input.connect(func(event: InputEvent):
+					if event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+						_suit_preview.rotate_y(event.relative.x * 0.014)
+						view.accept_event()
+				)
+	for zone: String in ["", "helmet", "chest", "back", "legs"]:
+		var button := Button.new()
+		button.text = {"": "Все модули", "helmet": "Шлем", "chest": "Грудь", "back": "Спина", "legs": "Ноги"}[zone]
+		button.pressed.connect(_select_suit_zone.bind(zone))
+		_suit_panel.add_child(button)
+
+
+func _select_suit_zone(zone: String) -> void:
+	_suit_zone = zone
+	_tabs.current_tab = _module_list.get_parent().get_parent().get_index()
+	_render_suit_modules()
+
+
+func _update_suit_summary() -> void:
+	if _survival == null:
+		return
+	_suit_summary.text = "%s\n%s\n%s" % [
+		GameDB.t("WB_SUIT_SUMMARY_INTEGRITY") % _suit_integrity_percent(),
+		GameDB.t("WB_SUIT_SUMMARY_BREACHES") % [_survival.breaches, _survival.patch_seconds_left.size()],
+		GameDB.t("WB_SUIT_SUMMARY_RANK") % [_survival.suit_rank_total(), 16]]
+
+
+func _add_suit_resource_breakdown(target: VBoxContainer, cost: Dictionary) -> void:
+	var inventory_share := RESOURCE_PAYMENT.personal_share(cost, _inv)
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", 6)
+	flow.add_theme_constant_override("v_separation", 4)
+	target.add_child(flow)
+	for id: String in cost:
+		var chest_available := 0
+		if _chest != null:
+			for entry: Dictionary in _chest.slots:
+				var item := entry.get("item") as ItemData
+				if item != null and item.id == id and (entry.get("meta", {}) as Dictionary).is_empty():
+					chest_available += int(entry.get("count", 0))
+		var personal := int(inventory_share.get(id, 0))
+		var required := int(cost[id])
+		var shared := mini(required - personal, chest_available)
+		var sufficient := personal + shared >= required
+		var color := Color("90d9a1") if sufficient else Color("ed9c92")
+		var chip := PanelContainer.new()
+		chip.add_theme_stylebox_override("panel", UITheme.make_box(Color("111c24"), color.darkened(0.5), 1, 4, 6, 3))
+		var info := VBoxContainer.new()
+		info.add_theme_constant_override("separation", 0)
+		chip.add_child(info)
+		var name_label := Label.new()
+		name_label.text = "%s  %d/%d" % [_item_display_name(id), personal + shared, required]
+		name_label.modulate = color
+		name_label.add_theme_font_size_override("font_size", 12)
+		info.add_child(name_label)
+		var source := Label.new()
+		source.text = GameDB.t("WB_SUIT_COST_SOURCE") % [personal, shared]
+		source.add_theme_font_size_override("font_size", 10)
+		source.modulate = UITheme.COL_TEXT_MUTED
+		info.add_child(source)
+		flow.add_child(chip)

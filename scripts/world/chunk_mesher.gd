@@ -189,6 +189,12 @@ static func build_chunk(data: ChunkData, _noise: FastNoiseLite, biome: BiomeConf
 static func capture_build_settings(biome: BiomeConfig, use_cap_cache: bool = true) -> Dictionary:
 	var db: Variant = _db()
 	var world: Dictionary = db.get_world_global() if db != null else {}
+	var depth := biome.level if biome != null else 1
+	var level: Dictionary = db.get_level_def(depth) if db != null else {}
+	var light: Dictionary = level.get("floor_light", {})
+	var detail := _biome_detail_color(depth, biome)
+	detail = Color.from_string(str(light.get("color", "")), detail)
+	detail.a = clampf(float(light.get("emission", detail.a)), 0.0, 1.0)
 	var ore_colors: Dictionary = {}
 	var ore_emission: Dictionary = {}
 	var ore_archetypes: Dictionary = {}
@@ -204,7 +210,8 @@ static func capture_build_settings(biome: BiomeConfig, use_cap_cache: bool = tru
 		"hard": biome.hard_rock_color if biome else MAT_COLOR_HARD_ROCK,
 		"bedrock": biome.bedrock_color if biome else MAT_COLOR_BEDROCK,
 		"floor": biome.floor_primary if biome else Color(0.20, 0.17, 0.15),
-		"detail": _biome_detail_color(biome.level if biome else 1, biome),
+		"detail": detail,
+		"mushroom_caps": str(light.get("shape", "")) == "mushroom",
 		"scree": biome.scree_chance if biome else BiomeConfig.DEFAULT_SCREE_CHANCE,
 		"ledge_strength": biome.wall_ledge_strength if biome else 0.7,
 		"max_rocks": int(world.get("max_floor_rocks_per_chunk", MAX_FLOOR_ROCKS)),
@@ -504,6 +511,7 @@ static func calculate_chunk(data: ChunkData, settings: Dictionary, measure_cap: 
 	var result: Dictionary = _pack_result(arrays, collision_verts, ore_crystals, ore_crystal_colors,
 		ore_metals, ore_metal_colors, ore_blobs, ore_blob_colors, ore_lights,
 		floor_rocks, floor_rock_colors, floor_dust, floor_dust_colors, floor_details, floor_detail_colors)
+	result["mushroom_caps"] = settings.get("mushroom_caps", false)
 	if measure_cap and not arrays.is_empty():
 		result["cap_stats"] = {"duration_us": s0_cap_us, "calls": s0_cap_calls}
 	return result
